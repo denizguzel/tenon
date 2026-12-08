@@ -1,0 +1,285 @@
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::io::{Read, Write};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+
+use tenon_model::{Error, ErrorKind, RepoEvent, RepoId, RepoInfo, RepoStatus, Result};
+use tenon_proto::{
+    Call, CallId, ClientMessage, DebugCall, FrameReader, FrameWriter, PROTOCOL_VERSION, Reply,
+    ServerMessage,
+};
+
+use crate::Backend;
+
+/// How to start a `tenon-agent` process.
+#[derive(Debug, Clone)]
+pub struct AgentCommand {
+    pub program: OsString,
+    pub args: Vec<OsString>,
+}
+
+impl AgentCommand {
+    /// Runs the agent binary at `path` directly.
+    pub fn local(path: impl Into<OsString>) -> Self {
+        Self {
+            program: path.into(),
+            args: Vec::new(),
+        }
+    }
+
+    /// Runs the agent inside a WSL distribution. `agent_path` is a Linux path.
+    /// `--exec` skips the login shell, which keeps startup fast and the pipe clean.
+    pub fn wsl(distro: &str, agent_path: &str) -> Self {
+        Self {
+            program: "wsl.exe".into(),
+            args: ["-d", distro, "--exec", agent_path]
+                .map(OsString::from)
+                .to_vec(),
+        }
+    }
+}
+
+type Writer = FrameWriter<Box<dyn Write + Send>>;
+type PendingCalls = HashMap<CallId, flume::Sender<Result<Reply>>>;
+
+/// Talks to a `tenon-agent` over a pair of byte streams.
+pub struct RemoteBackend {
+    writer: Mutex<Option<Writer>>,
+    /// `None` once the connection is gone; no new calls can be registered after that.
+    pending: Arc<Mutex<Option<PendingCalls>>>,
+    next_call: AtomicU64,
+    events: flume::Receiver<RepoEvent>,
+    agent_version: String,
+    reader: Option<JoinHandle<()>>,
+    child: Option<Child>,
+}
+
+impl std::fmt::Debug for RemoteBackend {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RemoteBackend")
+            .field("agent_version", &self.agent_version)
+            .field("pid", &self.child.as_ref().map(Child::id))
+            .finish_non_exhaustive()
+    }
+}
+
+impl RemoteBackend {
+    /// Starts the agent process and connects to it. Its stderr is inherited for logging.
+    pub fn spawn(command: &AgentCommand) -> Result<Self> {
+        let mut cmd = Command::new(&command.program);
+        cmd.args(&command.args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let mut child = cmd.spawn().map_err(|err| {
+            Error::new(
+                ErrorKind::AgentDisconnected,
+                format!("cannot start {:?}: {err}", command.program),
+            )
+        })?;
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            return Err(Error::internal("agent stdio was not piped"));
+        };
+        let mut backend = Self::connect(stdout, stdin)?;
+        backend.child = Some(child);
+        Ok(backend)
+    }
+
+    /// Connects over existing streams. Blocks until the agent's `Hello` arrives.
+    pub fn connect(
+        input: impl Read + Send + 'static,
+        output: impl Write + Send + 'static,
+    ) -> Result<Self> {
+        let mut reader = FrameReader::new(input);
+        let agent_version = match reader.recv::<ServerMessage>() {
+            Ok(Some(ServerMessage::Hello {
+                protocol,
+                agent_version,
+            })) => {
+                if protocol != PROTOCOL_VERSION {
+                    return Err(Error::new(
+                        ErrorKind::ProtocolMismatch {
+                            ours: PROTOCOL_VERSION,
+                            theirs: protocol,
+                        },
+                        format!("agent {agent_version} speaks protocol {protocol}"),
+                    ));
+                }
+                agent_version
+            }
+            Ok(Some(other)) => {
+                return Err(Error::internal(format!("expected Hello, got {other:?}")));
+            }
+            Ok(None) => return Err(disconnected("agent exited before saying hello")),
+            Err(err) => return Err(disconnected(err)),
+        };
+
+        let pending = Arc::new(Mutex::new(Some(PendingCalls::new())));
+        let (events_tx, events) = flume::unbounded();
+        let reader = {
+            let pending = Arc::clone(&pending);
+            std::thread::Builder::new()
+                .name("tenon-remote-reader".into())
+                .spawn(move || read_loop(reader, &pending, &events_tx))
+                .map_err(Error::internal)?
+        };
+        let output: Box<dyn Write + Send> = Box::new(output);
+        Ok(Self {
+            writer: Mutex::new(Some(FrameWriter::new(output))),
+            pending,
+            next_call: AtomicU64::new(1),
+            events,
+            agent_version,
+            reader: Some(reader),
+            child: None,
+        })
+    }
+
+    pub fn agent_version(&self) -> &str {
+        &self.agent_version
+    }
+
+    /// See [`crate::LocalBackend::debug_write_file`].
+    pub fn debug_write_file(
+        &self,
+        repo: RepoId,
+        rel_path: &str,
+        contents: Option<Vec<u8>>,
+    ) -> Result<()> {
+        let call = DebugCall::WriteFile {
+            repo,
+            rel_path: rel_path.into(),
+            contents,
+        };
+        match self.call(Call::Debug(call))? {
+            Reply::Done => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn call(&self, call: Call) -> Result<Reply> {
+        let id = CallId(self.next_call.fetch_add(1, Ordering::Relaxed));
+        let (reply_tx, reply_rx) = flume::bounded(1);
+        match lock(&self.pending).as_mut() {
+            Some(pending) => pending.insert(id, reply_tx),
+            None => return Err(disconnected("connection closed")),
+        };
+        let sent = match lock(&self.writer).as_mut() {
+            Some(writer) => writer
+                .send(&ClientMessage::Call { id, call })
+                .map_err(disconnected),
+            None => Err(disconnected("connection closed")),
+        };
+        if let Err(err) = sent {
+            if let Some(pending) = lock(&self.pending).as_mut() {
+                pending.remove(&id);
+            }
+            return Err(err);
+        }
+        // The reader thread drops every pending sender when the connection ends.
+        reply_rx
+            .recv()
+            .map_err(|_| disconnected("agent exited before replying"))?
+    }
+}
+
+impl Backend for RemoteBackend {
+    fn open_repo(&self, path: &str) -> Result<RepoInfo> {
+        match self.call(Call::OpenRepo { path: path.into() })? {
+            Reply::RepoOpened(info) => Ok(info),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn close_repo(&self, repo: RepoId) -> Result<()> {
+        match self.call(Call::CloseRepo { repo })? {
+            Reply::Done => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn status(&self, repo: RepoId) -> Result<RepoStatus> {
+        match self.call(Call::Status { repo })? {
+            Reply::Status(status) => Ok(status),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn events(&self) -> flume::Receiver<RepoEvent> {
+        self.events.clone()
+    }
+}
+
+impl Drop for RemoteBackend {
+    fn drop(&mut self) {
+        // Closing our end of the pipe tells the agent to exit.
+        drop(lock(&self.writer).take());
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Some(reader) = self.reader.take() {
+            let _ = reader.join();
+        }
+    }
+}
+
+fn read_loop(
+    mut reader: FrameReader<impl Read>,
+    pending: &Mutex<Option<PendingCalls>>,
+    events: &flume::Sender<RepoEvent>,
+) {
+    loop {
+        match reader.recv::<ServerMessage>() {
+            Ok(Some(ServerMessage::Reply { id, result })) => {
+                let reply_tx = lock(pending)
+                    .as_mut()
+                    .and_then(|pending| pending.remove(&id));
+                match reply_tx {
+                    Some(reply_tx) => {
+                        let _ = reply_tx.send(result);
+                    }
+                    None => tracing::warn!("reply for unknown call {id:?}"),
+                }
+            }
+            Ok(Some(ServerMessage::Event(event))) => {
+                let _ = events.send(event);
+            }
+            Ok(Some(ServerMessage::Hello { .. })) => tracing::warn!("unexpected second Hello"),
+            Ok(None) => {
+                tracing::info!("agent closed the connection");
+                break;
+            }
+            Err(err) => {
+                tracing::error!("reading from agent failed: {err}");
+                break;
+            }
+        }
+    }
+    // Fail all waiting calls and refuse new ones. Returning drops the event sender, which
+    // ends the event stream.
+    lock(pending).take();
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn disconnected(detail: impl std::fmt::Display) -> Error {
+    Error::new(ErrorKind::AgentDisconnected, detail.to_string())
+}
+
+fn unexpected(reply: &Reply) -> Error {
+    Error::internal(format!("unexpected reply: {reply:?}"))
+}

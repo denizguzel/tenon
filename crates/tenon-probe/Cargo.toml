@@ -1,0 +1,16 @@
+[package]
+name = "tenon-probe"
+description = "Developer tool: starts tenon-agent, opens a repository and measures refresh latency."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tenon-backend.workspace = true
+tenon-model.workspace = true
+anyhow.workspace = true
+flume.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,5 @@
+# Read by the `fl!` macro at compile time and by `cargo i18n`.
+fallback_language = "en-US"
+
+[fluent]
+assets_dir = "i18n"

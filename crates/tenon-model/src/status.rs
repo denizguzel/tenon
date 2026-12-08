@@ -1,0 +1,34 @@
+use serde::{Deserialize, Serialize};
+
+use crate::Head;
+
+/// The equivalent of `git status` for one repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoStatus {
+    pub head: Head,
+    /// Sorted by path, at most one entry per path.
+    pub entries: Vec<StatusEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusEntry {
+    /// Path relative to the repository root, separated by `/`.
+    pub path: String,
+    /// Change between `HEAD` and the index.
+    pub staged: Option<FileChange>,
+    /// Change between the index and the worktree.
+    pub unstaged: Option<FileChange>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FileChange {
+    Added,
+    Modified,
+    Deleted,
+    Renamed { from: String },
+    Copied { from: String },
+    TypeChange,
+    Untracked,
+    Conflicted,
+    IntentToAdd,
+}

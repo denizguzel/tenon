@@ -1,0 +1,63 @@
+//! Wire protocol between the Tenon UI and `tenon-agent`.
+//!
+//! The client sends [`ClientMessage`]s, the server answers with [`ServerMessage`]s. Every
+//! call gets exactly one reply carrying the same [`CallId`]; events arrive unsolicited.
+//! The server sends [`ServerMessage::Hello`] first, before anything else.
+
+mod frame;
+
+pub use frame::{FrameReader, FrameWriter, MAX_FRAME_LEN};
+
+use serde::{Deserialize, Serialize};
+use tenon_model::{Error, RepoEvent, RepoId, RepoInfo, RepoStatus};
+
+/// Bump on every incompatible change to the types in this crate or in `tenon-model`.
+pub const PROTOCOL_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CallId(pub u64);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClientMessage {
+    Call { id: CallId, call: Call },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ServerMessage {
+    Hello {
+        protocol: u32,
+        agent_version: String,
+    },
+    Reply {
+        id: CallId,
+        result: Result<Reply, Error>,
+    },
+    Event(RepoEvent),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Call {
+    OpenRepo { path: String },
+    CloseRepo { repo: RepoId },
+    Status { repo: RepoId },
+    Debug(DebugCall),
+}
+
+/// Calls that exist for tooling such as `tenon-probe`, not for the UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DebugCall {
+    /// Writes `contents` to a file in the worktree, or deletes it if `None`. Lets a client
+    /// on the other side of the pipe trigger a file change locally on the agent's side.
+    WriteFile {
+        repo: RepoId,
+        rel_path: String,
+        contents: Option<Vec<u8>>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Reply {
+    RepoOpened(RepoInfo),
+    Status(RepoStatus),
+    Done,
+}

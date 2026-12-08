@@ -1,0 +1,17 @@
+[package]
+name = "tenon-git"
+description = "Read-only git access for Tenon, built on gix."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tenon-model.workspace = true
+gix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

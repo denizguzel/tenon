@@ -1,0 +1,15 @@
+[package]
+name = "tenon-proto"
+description = "Wire protocol between the Tenon UI and tenon-agent."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tenon-model.workspace = true
+serde.workspace = true
+postcard.workspace = true
+
+[lints]
+workspace = true

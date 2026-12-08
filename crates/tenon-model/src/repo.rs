@@ -1,0 +1,30 @@
+use serde::{Deserialize, Serialize};
+
+/// Identifies an open repository within one backend. Assigned by the backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct RepoId(pub u32);
+
+impl std::fmt::Display for RepoId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "repo#{}", self.0)
+    }
+}
+
+/// What the backend reports after opening a repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoInfo {
+    pub id: RepoId,
+    /// Worktree root, in the backend's own path syntax (a Linux path for WSL repositories).
+    pub workdir: String,
+}
+
+/// Where `HEAD` points.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Head {
+    /// On a branch that has at least one commit. Holds the short branch name.
+    Branch(String),
+    /// On a branch without commits yet. Holds the short branch name.
+    Unborn(String),
+    /// Detached at a commit. Holds the full hex object id.
+    Detached(String),
+}

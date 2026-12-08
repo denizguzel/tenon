@@ -1,0 +1,16 @@
+[package]
+name = "tenon-agent"
+description = "Runs next to the repositories (inside WSL) and serves them to the Tenon UI over stdio."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tenon-backend.workspace = true
+tenon-watch.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

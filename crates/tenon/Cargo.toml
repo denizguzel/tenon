@@ -1,0 +1,21 @@
+[package]
+name = "tenon"
+description = "The Tenon desktop git client."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tenon-model.workspace = true
+tenon-backend.workspace = true
+tenon-watch.workspace = true
+i18n-embed.workspace = true
+i18n-embed-fl.workspace = true
+rust-embed.workspace = true
+
+[dev-dependencies]
+fluent-syntax.workspace = true
+
+[lints]
+workspace = true
