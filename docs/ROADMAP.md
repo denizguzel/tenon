@@ -30,16 +30,17 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
 ### Progress (2026-12-09)
 
 - **Done:** M1 (shell, tabs, Quick Launch, persisted tabs and window), M2 (Local Changes with
-  hunk and line staging, commit box, Amend), M4 backend and toolbar (checkout, branch, tag,
-  merge, rebase, cherry-pick, revert, reset, fetch/pull/push with progress and cancel,
-  ahead/behind, automatic fetch, credential prompts in a dialog), clone (into a tab with
-  progress) and init, submodules in the sidebar, M7 themes and the Preferences dialog,
-  logging to a file and no console window.
-- **Backend done, UI pending:** interactive rebase (`rebase_commits` +
-  `Operation::InteractiveRebase`), conflict resolution (`worktree_file` +
-  `Operation::ResolveConflict`), blame, file history (`LogQuery::path`), search.
-- **In progress:** M3 History view (graph, details tabs, search).
-- **Not started:** custom commands, installer and updates, app icon and manifest, CI.
+  hunk and line staging, commit box, Amend, diff options, conflict editor with ours/theirs
+  and a merged result), M3 (History with graph, details tabs, File Tree, search), M4
+  (checkout, branch, tag, merge, rebase, cherry-pick, revert, reset, fetch/pull/push with
+  progress and cancel, ahead/behind, automatic fetch, remotes, credential prompts in a
+  dialog), clone (into a tab with progress) and init, interactive rebase (dialog with
+  pick/reword/edit/squash/fixup/drop and reordering), submodules in the sidebar,
+  per-repository identity, custom commands, M7 themes and the Preferences dialog, logging to
+  a file and no console window, app icon, CI on Linux and Windows.
+- **In progress:** blame and file history UI (backend done: `Backend::blame`,
+  `LogQuery::path`), showing a stash's changes.
+- **Not started:** installer and updates, worktrees, LFS, git-flow, patches (create/apply).
 
 ### M0: Foundations (short)
 
