@@ -1,33 +1,49 @@
-use std::rc::Rc;
+//! One open repository: toolbar, sidebar (views, branches, remotes, tags, stashes) and the
+//! active view (Local Changes or All Commits). Keeps the repository's status and refs
+//! current from the backend's events and hands them to the views.
+
 use std::sync::Arc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme as _, StyledExt as _, alert::Alert, h_flex, list::ListItem, tooltip::Tooltip,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
+    button::{Button, ButtonVariants as _},
+    h_flex,
+    input::{Input, InputEvent, InputState},
+    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, Context, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, div, prelude::FluentBuilder as _,
-    uniform_list,
+    AnyElement, AppContext as _, ClickEvent, Context, ElementId, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Task, Window, div, prelude::FluentBuilder as _,
 };
 use tenon_backend::{Backend, Router};
-use tenon_model::{Error, ErrorKind, RepoEvent, RepoInfo, RepoStatus, Result};
+use tenon_model::{
+    Error, ErrorKind, Head, OpId, OpProgress, Operation, RefsSnapshot, RepoEvent, RepoInfo,
+    RepoState, RepoStatus, Result,
+};
 
-use crate::changes::{self, Row, Tone};
+use super::dialogs;
+use super::history::HistoryView;
+use super::local_changes::LocalChangesView;
+use super::repo::{RepoHandle, next_op_id};
+use crate::i18n::fl;
 use crate::text;
 
 /// A repository that has just been opened, before it gets a view.
 pub(super) struct OpenedRepo {
-    backend: Arc<dyn Backend>,
+    handle: RepoHandle,
     events: flume::Receiver<RepoEvent>,
     info: RepoInfo,
     status: RepoStatus,
-    display_path: String,
+    refs: Option<RefsSnapshot>,
 }
 
 impl OpenedRepo {
     /// Blocking: resolves the backend (possibly starting a WSL agent), opens the repository
-    /// and reads its first status.
+    /// and reads its first status and refs.
     pub(super) fn open(router: &Router, path: &str) -> Result<Self> {
         let resolved = router.resolve(path)?;
         let backend = resolved.backend;
@@ -41,41 +57,90 @@ impl OpenedRepo {
                 return Err(error);
             }
         };
+        let refs = backend
+            .refs(info.id)
+            .inspect_err(|error| tracing::warn!("cannot read refs: {error}"))
+            .ok();
         Ok(Self {
-            backend,
+            handle: RepoHandle {
+                backend,
+                id: info.id,
+                path: path.to_owned().into(),
+                distro: resolved.distro.map(SharedString::from),
+            },
             events,
             info,
             status,
-            display_path: path.to_owned(),
+            refs,
         })
     }
 
     pub(super) fn close_in_background(self) {
-        close_in_background(self.backend, &self.info);
+        close_in_background(Arc::clone(&self.handle.backend), &self.info);
     }
 }
 
-/// One open repository: its head, a summary and the list of changes, updated live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    LocalChanges,
+    History,
+}
+
+/// Sidebar sections that can be collapsed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Section {
+    Branches,
+    Remotes,
+    Tags,
+    Stashes,
+}
+
+/// What the status bar shows for this repository.
+pub(super) struct StatusLine {
+    pub(super) location: SharedString,
+    pub(super) watch_problem: Option<SharedString>,
+    pub(super) progress: Option<SharedString>,
+}
+
 pub(super) struct RepoView {
-    backend: Arc<dyn Backend>,
+    handle: RepoHandle,
     info: RepoInfo,
-    display_path: SharedString,
-    head: SharedString,
-    summary: SharedString,
-    rows: Rc<Vec<Row>>,
+    status: RepoStatus,
+    refs: Option<RefsSnapshot>,
+    mode: Mode,
+    local_changes: Entity<LocalChangesView>,
+    history: Entity<HistoryView>,
+    filter: Entity<InputState>,
+    collapsed: Vec<Section>,
+    /// The long-running operation shown in the toolbar and status bar, if any.
+    running: Option<Running>,
     /// The latest problem reported while the repository was open.
     problem: Option<Error>,
     _events: Task<()>,
+    _subscriptions: Vec<Subscription>,
+}
+
+struct Running {
+    op: OpId,
+    kind: RunningKind,
+    progress: Option<OpProgress>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RunningKind {
+    Fetch,
+    Pull,
+    Push,
 }
 
 impl RepoView {
-    pub(super) fn new(opened: OpenedRepo, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(opened: OpenedRepo, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let OpenedRepo {
-            backend,
+            handle,
             events,
             info,
             status,
-            display_path,
+            refs,
         } = opened;
         let events_task = cx.spawn(async move |this, cx| {
             while let Ok(event) = events.recv_async().await {
@@ -91,25 +156,120 @@ impl RepoView {
                 cx.notify();
             });
         });
-        let mut this = Self {
-            backend,
+
+        let local_changes = cx.new(|cx| {
+            let mut view = LocalChangesView::new(handle.clone(), window, cx);
+            view.set_status(&status, cx);
+            if let Some(refs) = &refs {
+                view.set_refs(refs, cx);
+            }
+            view
+        });
+        let history = cx.new(|cx| {
+            let mut view = HistoryView::new(handle.clone(), window, cx);
+            view.set_status(&status, cx);
+            if let Some(refs) = &refs {
+                view.set_refs(refs, cx);
+            }
+            view
+        });
+        let filter =
+            cx.new(|cx| InputState::new(window, cx).placeholder(fl!("sidebar-filter-placeholder")));
+        let filter_changed = cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+
+        Self {
+            handle,
             info,
-            display_path: display_path.into(),
-            head: SharedString::default(),
-            summary: SharedString::default(),
-            rows: Rc::default(),
+            status,
+            refs,
+            mode: Mode::LocalChanges,
+            local_changes,
+            history,
+            filter,
+            collapsed: Vec::new(),
+            running: None,
             problem: None,
             _events: events_task,
+            _subscriptions: vec![filter_changed],
+        }
+    }
+
+    pub(super) fn handle(&self) -> &RepoHandle {
+        &self.handle
+    }
+
+    /// Whether the working tree has uncommitted changes (the dot on the tab).
+    pub(super) fn has_changes(&self) -> bool {
+        !self.status.entries.is_empty()
+    }
+
+    pub(super) fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        self.mode = mode;
+        cx.notify();
+    }
+
+    pub(super) fn status_line(&self) -> StatusLine {
+        let location = match &self.handle.distro {
+            Some(distro) => fl!("location-wsl", distro = distro.as_ref()),
+            None => fl!("location-windows"),
         };
-        this.set_status(&status);
-        this
+        let watch_problem = self
+            .info
+            .watch_error
+            .as_ref()
+            .or(self.problem.as_ref())
+            .map(|error| text::error(error).into());
+        let progress = self.running.as_ref().map(|running| {
+            let action = match running.kind {
+                RunningKind::Fetch => fl!("progress-fetching"),
+                RunningKind::Pull => fl!("progress-pulling"),
+                RunningKind::Push => fl!("progress-pushing"),
+            };
+            match running.progress.as_ref().and_then(|p| p.percent) {
+                Some(percent) => fl!(
+                    "progress-percent",
+                    action = action,
+                    percent = u32::from(percent)
+                ),
+                None => action,
+            }
+            .into()
+        });
+        StatusLine {
+            location: location.into(),
+            watch_problem,
+            progress,
+        }
     }
 
     fn apply(&mut self, event: RepoEvent, cx: &mut Context<Self>) {
         match event {
             RepoEvent::StatusChanged { repo, status, .. } if repo == self.info.id => {
-                self.set_status(&status);
+                self.local_changes
+                    .update(cx, |view, cx| view.set_status(&status, cx));
+                self.history
+                    .update(cx, |view, cx| view.set_status(&status, cx));
+                self.status = status;
                 cx.notify();
+            }
+            RepoEvent::RefsChanged { repo, refs } if repo == self.info.id => {
+                self.local_changes
+                    .update(cx, |view, cx| view.set_refs(&refs, cx));
+                self.history.update(cx, |view, cx| view.set_refs(&refs, cx));
+                self.refs = Some(refs);
+                cx.notify();
+            }
+            RepoEvent::Progress(progress) if progress.repo == self.info.id => {
+                if let Some(running) = &mut self.running
+                    && running.op == progress.op
+                {
+                    running.progress = Some(progress);
+                    cx.notify();
+                }
             }
             RepoEvent::Problem { repo, error } if repo == self.info.id => {
                 self.problem = Some(error);
@@ -119,16 +279,865 @@ impl RepoView {
         }
     }
 
-    fn set_status(&mut self, status: &RepoStatus) {
-        self.head = text::head(&status.head).into();
-        self.summary = text::status_summary(status.entries.len()).into();
-        self.rows = Rc::new(changes::rows(status));
+    /// Runs fetch, pull or push, showing progress; clicking the button again cancels.
+    fn run_remote(&mut self, kind: RunningKind, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(running) = &self.running {
+            if running.kind == kind {
+                self.handle.cancel(running.op, cx);
+            }
+            return;
+        }
+        let operation = match kind {
+            RunningKind::Fetch => Operation::Fetch {
+                remote: None,
+                prune: true,
+            },
+            RunningKind::Pull => Operation::Pull { rebase: false },
+            RunningKind::Push => {
+                let set_upstream = self.current_branch_has_no_upstream();
+                Operation::Push {
+                    remote: None,
+                    branch: None,
+                    set_upstream,
+                    force_with_lease: false,
+                    tags: false,
+                }
+            }
+        };
+        let op = next_op_id();
+        self.running = Some(Running {
+            op,
+            kind,
+            progress: None,
+        });
+        let task = self.handle.run_with_id(op, operation, window, cx);
+        cx.spawn(async move |this, cx| {
+            task.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.running.as_ref().is_some_and(|r| r.op == op) {
+                    this.running = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
     }
+
+    fn current_branch_has_no_upstream(&self) -> bool {
+        self.refs.as_ref().is_some_and(|refs| {
+            refs.branches
+                .iter()
+                .any(|branch| branch.is_head && branch.upstream.is_none())
+        })
+    }
+
+    fn run(&self, operation: Operation, window: &mut Window, cx: &mut Context<Self>) {
+        self.handle.run(operation, window, cx).detach();
+    }
+
+    fn new_branch(&self, start: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let handle = self.handle.clone();
+        dialogs::prompt(
+            window,
+            cx,
+            fl!("branch-new-title"),
+            start
+                .as_ref()
+                .map(|start| fl!("branch-new-description", start = start.as_str())),
+            String::new(),
+            fl!("branch-new-ok"),
+            move |name, window, cx| {
+                let operation = Operation::CreateBranch {
+                    name: branch_name(&name),
+                    start: start.clone(),
+                    checkout: true,
+                };
+                handle.run(operation, window, cx).detach();
+            },
+        );
+    }
+
+    fn stash(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let handle = self.handle.clone();
+        dialogs::prompt(
+            window,
+            cx,
+            fl!("stash-title"),
+            None,
+            String::new(),
+            fl!("stash-ok"),
+            move |message, window, cx| {
+                let operation = Operation::StashSave {
+                    message: Some(message),
+                    include_untracked: true,
+                    staged_only: false,
+                };
+                handle.run(operation, window, cx).detach();
+            },
+        );
+    }
+
+    fn open_in_explorer(&self) {
+        spawn_detached("explorer.exe", &[self.handle.path.as_ref()]);
+    }
+
+    fn open_terminal(&self) {
+        match (&self.handle.distro, linux_path(&self.handle.path)) {
+            (Some(distro), Some(path)) => {
+                spawn_detached("wt.exe", &["wsl.exe", "-d", distro, "--cd", &path]);
+            }
+            _ => spawn_detached("wt.exe", &["-d", self.handle.path.as_ref()]),
+        }
+    }
+
+    fn render_toolbar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let head = self
+            .refs
+            .as_ref()
+            .and_then(|refs| refs.branches.iter().find(|branch| branch.is_head).cloned());
+        let ahead = head
+            .as_ref()
+            .and_then(|b| b.upstream.as_ref())
+            .and_then(|u| u.ahead)
+            .filter(|n| *n > 0);
+        let behind = head
+            .as_ref()
+            .and_then(|b| b.upstream.as_ref())
+            .and_then(|u| u.behind)
+            .filter(|n| *n > 0);
+        let running = self.running.as_ref().map(|r| r.kind);
+        let remote_button = |id: &'static str,
+                             icon: IconName,
+                             label: String,
+                             count: Option<u32>,
+                             kind: RunningKind,
+                             cx: &mut Context<Self>| {
+            let busy = running == Some(kind);
+            Button::new(id)
+                .ghost()
+                .small()
+                .icon(icon)
+                .label(match count {
+                    Some(count) => fl!("toolbar-with-count", label = label, count = count),
+                    None => label,
+                })
+                .loading(busy)
+                .disabled(running.is_some() && !busy)
+                .tooltip(if busy {
+                    fl!("toolbar-cancel-tooltip")
+                } else {
+                    String::new()
+                })
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.run_remote(kind, window, cx);
+                }))
+        };
+
+        let branch_label: SharedString = match &self.status.head {
+            Head::Branch(name) | Head::Unborn(name) => name.clone().into(),
+            Head::Detached(id) => {
+                fl!("head-detached-short", commit = id.get(..8).unwrap_or(id)).into()
+            }
+        };
+        let repo_name = repo_title(&self.handle.path);
+
+        h_flex()
+            .flex_none()
+            .h_10()
+            .px_2()
+            .gap_3()
+            .border_b_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .child(
+                h_flex()
+                    .gap_1()
+                    .child(remote_button(
+                        "fetch",
+                        IconName::RefreshCw,
+                        fl!("toolbar-fetch"),
+                        None,
+                        RunningKind::Fetch,
+                        cx,
+                    ))
+                    .child(remote_button(
+                        "pull",
+                        IconName::ArrowDownToLine,
+                        fl!("toolbar-pull"),
+                        behind,
+                        RunningKind::Pull,
+                        cx,
+                    ))
+                    .child(remote_button(
+                        "push",
+                        IconName::ArrowUpFromLine,
+                        fl!("toolbar-push"),
+                        ahead,
+                        RunningKind::Push,
+                        cx,
+                    )),
+            )
+            .child(
+                h_flex()
+                    .gap_1()
+                    .child(
+                        Button::new("stash")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Archive)
+                            .label(fl!("toolbar-stash"))
+                            .disabled(self.status.entries.is_empty())
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.stash(window, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("branch")
+                            .ghost()
+                            .small()
+                            .icon(IconName::GitBranchPlus)
+                            .label(fl!("toolbar-branch"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.new_branch(None, window, cx)
+                            })),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .justify_center()
+                    .gap_1()
+                    .text_sm()
+                    .child(div().text_color(theme.muted_foreground).child(repo_name))
+                    .child(div().text_color(theme.muted_foreground).child("/"))
+                    .child(div().font_medium().truncate().child(branch_label)),
+            )
+            .child(
+                h_flex()
+                    .gap_1()
+                    .child(
+                        Button::new("terminal")
+                            .ghost()
+                            .small()
+                            .icon(IconName::SquareTerminal)
+                            .tooltip(fl!("toolbar-terminal"))
+                            .on_click(
+                                cx.listener(|this, _: &ClickEvent, _, _| this.open_terminal()),
+                            ),
+                    )
+                    .child(
+                        Button::new("explorer")
+                            .ghost()
+                            .small()
+                            .icon(IconName::FolderOpen)
+                            .tooltip(fl!("toolbar-explorer"))
+                            .on_click(
+                                cx.listener(|this, _: &ClickEvent, _, _| this.open_in_explorer()),
+                            ),
+                    ),
+            )
+    }
+
+    fn render_sidebar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let filter = self.filter.read(cx).value().to_lowercase();
+        let matches = |name: &str| filter.is_empty() || name.to_lowercase().contains(&filter);
+        let changes = self.status.entries.len();
+
+        let mut list = v_flex().w_full().pb_2();
+        list = list
+            .child(self.nav_row(
+                "nav-local-changes",
+                IconName::FileDiff,
+                fl!("sidebar-local-changes"),
+                (changes > 0).then_some(changes),
+                Mode::LocalChanges,
+                cx,
+            ))
+            .child(self.nav_row(
+                "nav-history",
+                IconName::GitCommitHorizontal,
+                fl!("sidebar-all-commits"),
+                None,
+                Mode::History,
+                cx,
+            ));
+
+        if let Some(refs) = self.refs.clone() {
+            if refs.state != RepoState::Clean {
+                list = list.child(self.render_state_banner(refs.state, cx));
+            }
+
+            let branches: Vec<_> = refs.branches.iter().filter(|b| matches(&b.name)).collect();
+            list = list.child(self.section_header(
+                Section::Branches,
+                fl!("sidebar-branches"),
+                branches.len(),
+                cx,
+            ));
+            if !self.collapsed.contains(&Section::Branches) {
+                for branch in branches {
+                    let name = branch.name.clone();
+                    let mut suffix = String::new();
+                    if let Some(upstream) = &branch.upstream {
+                        if let Some(ahead) = upstream.ahead.filter(|n| *n > 0) {
+                            suffix.push_str(&format!("↑{ahead}"));
+                        }
+                        if let Some(behind) = upstream.behind.filter(|n| *n > 0) {
+                            suffix.push_str(&format!(" ↓{behind}"));
+                        }
+                    }
+                    let icon = if branch.is_head {
+                        IconName::Check
+                    } else {
+                        IconName::GitBranch
+                    };
+                    let is_head = branch.is_head;
+                    let menu_name = name.clone();
+                    let row = self
+                        .ref_row(
+                            ElementId::Name(format!("branch-{name}").into()),
+                            icon,
+                            name.clone(),
+                            suffix,
+                            is_head,
+                            1,
+                            cx,
+                        )
+                        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                            if event.click_count() >= 2 && !is_head {
+                                this.run(
+                                    Operation::Checkout {
+                                        target: name.clone(),
+                                    },
+                                    window,
+                                    cx,
+                                );
+                            }
+                        }));
+                    let view = cx.entity();
+                    list = list.child(div().child(row).context_menu(move |menu, _, _| {
+                        branch_menu(menu, &view, &menu_name, is_head)
+                    }));
+                }
+            }
+
+            list = list.child(self.section_header(
+                Section::Remotes,
+                fl!("sidebar-remotes"),
+                refs.remotes.len(),
+                cx,
+            ));
+            if !self.collapsed.contains(&Section::Remotes) {
+                for remote in &refs.remotes {
+                    list = list.child(self.ref_row(
+                        ElementId::Name(format!("remote-{}", remote.name).into()),
+                        IconName::Cloud,
+                        remote.name.clone(),
+                        String::new(),
+                        false,
+                        1,
+                        cx,
+                    ));
+                    for branch in refs
+                        .remote_branches
+                        .iter()
+                        .filter(|b| b.remote == remote.name)
+                        .filter(|b| matches(&format!("{}/{}", b.remote, b.name)))
+                    {
+                        let full = format!("{}/{}", branch.remote, branch.name);
+                        let target = full.clone();
+                        let menu_remote = branch.remote.clone();
+                        let menu_branch = branch.name.clone();
+                        let row = self
+                            .ref_row(
+                                ElementId::Name(format!("remote-branch-{full}").into()),
+                                IconName::GitBranch,
+                                branch.name.clone(),
+                                String::new(),
+                                false,
+                                2,
+                                cx,
+                            )
+                            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                                if event.click_count() >= 2 {
+                                    this.run(
+                                        Operation::Checkout {
+                                            target: target.clone(),
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                }
+                            }));
+                        let view = cx.entity();
+                        list = list.child(div().child(row).context_menu(move |menu, _, _| {
+                            remote_branch_menu(menu, &view, &menu_remote, &menu_branch)
+                        }));
+                    }
+                }
+            }
+
+            let tags: Vec<_> = refs.tags.iter().filter(|t| matches(&t.name)).collect();
+            list =
+                list.child(self.section_header(Section::Tags, fl!("sidebar-tags"), tags.len(), cx));
+            if !self.collapsed.contains(&Section::Tags) {
+                for tag in tags {
+                    let menu_name = tag.name.clone();
+                    let row = self.ref_row(
+                        ElementId::Name(format!("tag-{}", tag.name).into()),
+                        IconName::Tag,
+                        tag.name.clone(),
+                        String::new(),
+                        false,
+                        1,
+                        cx,
+                    );
+                    let view = cx.entity();
+                    let remotes: Vec<String> =
+                        refs.remotes.iter().map(|r| r.name.clone()).collect();
+                    list = list.child(div().child(row).context_menu(move |menu, _, _| {
+                        tag_menu(menu, &view, &menu_name, &remotes)
+                    }));
+                }
+            }
+
+            list = list.child(self.section_header(
+                Section::Stashes,
+                fl!("sidebar-stashes"),
+                refs.stashes.len(),
+                cx,
+            ));
+            if !self.collapsed.contains(&Section::Stashes) {
+                for stash in &refs.stashes {
+                    let index = stash.index;
+                    let row = self.ref_row(
+                        ElementId::Name(format!("stash-{}", stash.id).into()),
+                        IconName::Archive,
+                        stash.message.clone(),
+                        String::new(),
+                        false,
+                        1,
+                        cx,
+                    );
+                    let view = cx.entity();
+                    list = list.child(
+                        div()
+                            .child(row)
+                            .context_menu(move |menu, _, _| stash_menu(menu, &view, index)),
+                    );
+                }
+            }
+        }
+
+        v_flex()
+            .flex_none()
+            .w_64()
+            .h_full()
+            .bg(theme.sidebar)
+            .text_color(theme.sidebar_foreground)
+            .border_r_1()
+            .border_color(theme.sidebar_border)
+            .child(
+                div()
+                    .flex_none()
+                    .p_2()
+                    .child(Input::new(&self.filter).small().cleanable(true)),
+            )
+            .child(
+                div()
+                    .id("sidebar-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(list),
+            )
+    }
+
+    fn nav_row(
+        &self,
+        id: &'static str,
+        icon: IconName,
+        label: String,
+        count: Option<usize>,
+        mode: Mode,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let selected = self.mode == mode;
+        h_flex()
+            .id(id)
+            .mx_1()
+            .h_6()
+            .px_2()
+            .gap_1p5()
+            .rounded(theme.radius)
+            .text_sm()
+            .when(selected, |this| this.bg(theme.sidebar_accent).font_medium())
+            .hover(|this| this.bg(theme.list_hover))
+            .child(Icon::new(icon).size_4().text_color(theme.muted_foreground))
+            .child(div().flex_1().min_w_0().truncate().child(label))
+            .children(count.map(|count| {
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(count.to_string())
+            }))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_mode(mode, cx)))
+    }
+
+    fn section_header(
+        &self,
+        section: Section,
+        title: String,
+        count: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let collapsed = self.collapsed.contains(&section);
+        h_flex()
+            .id(ElementId::Name(format!("section-{section:?}").into()))
+            .mt_2()
+            .mx_1()
+            .h_6()
+            .px_1()
+            .gap_1()
+            .text_xs()
+            .font_medium()
+            .text_color(theme.muted_foreground)
+            .child(
+                Icon::new(if collapsed {
+                    IconName::ChevronRight
+                } else {
+                    IconName::ChevronDown
+                })
+                .size_3p5(),
+            )
+            .child(div().flex_1().child(title))
+            .when(count > 0, |this| this.child(count.to_string()))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                if let Some(ix) = this.collapsed.iter().position(|s| *s == section) {
+                    this.collapsed.remove(ix);
+                } else {
+                    this.collapsed.push(section);
+                }
+                cx.notify();
+            }))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn ref_row(
+        &self,
+        id: ElementId,
+        icon: IconName,
+        label: String,
+        suffix: String,
+        emphasized: bool,
+        depth: usize,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+        let theme = cx.theme().clone();
+        let tooltip: SharedString = label.clone().into();
+        h_flex()
+            .id(id)
+            .mx_1()
+            .h_6()
+            .pr_2()
+            .when(depth == 1, |this| this.pl_4())
+            .when(depth >= 2, |this| this.pl_8())
+            .gap_1p5()
+            .rounded(theme.radius)
+            .text_sm()
+            .hover(|this| this.bg(theme.list_hover))
+            .when(emphasized, |this| this.font_medium())
+            .child(Icon::new(icon).size_3p5().text_color(if emphasized {
+                theme.primary
+            } else {
+                theme.muted_foreground
+            }))
+            .child(div().flex_1().min_w_0().truncate().child(label))
+            .when(!suffix.is_empty(), |this| {
+                this.child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(suffix),
+                )
+            })
+            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+    }
+
+    fn render_state_banner(&self, state: RepoState, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let label = match state {
+            RepoState::Merging => fl!("state-merging"),
+            RepoState::Rebasing => fl!("state-rebasing"),
+            RepoState::CherryPicking => fl!("state-cherry-picking"),
+            RepoState::Reverting => fl!("state-reverting"),
+            RepoState::Bisecting => fl!("state-bisecting"),
+            RepoState::ApplyingPatches => fl!("state-applying-patches"),
+            RepoState::Clean => return div().into_any_element(),
+        };
+        let can_continue = !matches!(state, RepoState::Bisecting);
+        v_flex()
+            .m_2()
+            .p_2()
+            .gap_2()
+            .rounded(theme.radius)
+            .border_1()
+            .border_color(theme.warning)
+            .text_sm()
+            .child(
+                h_flex()
+                    .gap_1p5()
+                    .child(
+                        Icon::new(IconName::TriangleAlert)
+                            .size_4()
+                            .text_color(theme.warning),
+                    )
+                    .child(label),
+            )
+            .child(
+                h_flex()
+                    .gap_1()
+                    .when(can_continue, |this| {
+                        this.child(
+                            Button::new("state-continue")
+                                .xsmall()
+                                .outline()
+                                .label(fl!("state-continue"))
+                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                    this.run(Operation::Continue, window, cx)
+                                })),
+                        )
+                    })
+                    .child(
+                        Button::new("state-abort")
+                            .xsmall()
+                            .ghost()
+                            .label(fl!("state-abort"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.run(Operation::Abort, window, cx)
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
+fn branch_menu(menu: PopupMenu, view: &Entity<RepoView>, name: &str, is_head: bool) -> PopupMenu {
+    let item = |label: String, operation: Operation| {
+        let view = view.clone();
+        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| this.run(operation.clone(), window, cx));
+        })
+    };
+    let mut menu = menu;
+    if !is_head {
+        menu = menu
+            .item(item(
+                fl!("menu-checkout", name = name),
+                Operation::Checkout {
+                    target: name.to_owned(),
+                },
+            ))
+            .item(item(
+                fl!("menu-merge-into-head", name = name),
+                Operation::Merge {
+                    rev: name.to_owned(),
+                    no_ff: false,
+                    squash: false,
+                },
+            ))
+            .item(item(
+                fl!("menu-rebase-onto", name = name),
+                Operation::Rebase {
+                    onto: name.to_owned(),
+                },
+            ))
+            .separator();
+    }
+    let new_from = {
+        let view = view.clone();
+        let start = name.to_owned();
+        PopupMenuItem::new(fl!("menu-new-branch-from", name = name)).on_click(
+            move |_, window, cx| {
+                view.update(cx, |this, cx| {
+                    this.new_branch(Some(start.clone()), window, cx)
+                });
+            },
+        )
+    };
+    let rename = {
+        let view = view.clone();
+        let from = name.to_owned();
+        PopupMenuItem::new(fl!("menu-rename")).on_click(move |_, window, cx| {
+            let handle = view.read(cx).handle.clone();
+            let from = from.clone();
+            dialogs::prompt(
+                window,
+                cx,
+                fl!("branch-rename-title"),
+                None,
+                from.clone(),
+                fl!("branch-rename-ok"),
+                move |to, window, cx| {
+                    let operation = Operation::RenameBranch {
+                        from: from.clone(),
+                        to: branch_name(&to),
+                    };
+                    handle.run(operation, window, cx).detach();
+                },
+            );
+        })
+    };
+    menu = menu.item(new_from).item(rename);
+    if !is_head {
+        let view = view.clone();
+        let name = name.to_owned();
+        menu = menu.separator().item(
+            PopupMenuItem::new(fl!("menu-delete-branch", name = name.as_str()))
+                .danger()
+                .on_click(move |_, window, cx| {
+                    let handle = view.read(cx).handle.clone();
+                    let name = name.clone();
+                    dialogs::confirm(
+                        window,
+                        cx,
+                        fl!("branch-delete-title"),
+                        fl!("branch-delete-description", name = name.as_str()),
+                        fl!("branch-delete-ok"),
+                        true,
+                        move |window, cx| {
+                            let operation = Operation::DeleteBranch {
+                                name: name.clone(),
+                                force: true,
+                            };
+                            handle.run(operation, window, cx).detach();
+                        },
+                    );
+                }),
+        );
+    }
+    menu
+}
+
+fn remote_branch_menu(
+    menu: PopupMenu,
+    view: &Entity<RepoView>,
+    remote: &str,
+    branch: &str,
+) -> PopupMenu {
+    let full = format!("{remote}/{branch}");
+    let run = |label: String, operation: Operation| {
+        let view = view.clone();
+        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| this.run(operation.clone(), window, cx));
+        })
+    };
+    let delete = {
+        let view = view.clone();
+        let (remote, branch) = (remote.to_owned(), branch.to_owned());
+        let full = full.clone();
+        PopupMenuItem::new(fl!("menu-delete-remote-branch", name = full.as_str()))
+            .danger()
+            .on_click(move |_, window, cx| {
+                let handle = view.read(cx).handle.clone();
+                let (remote, branch) = (remote.clone(), branch.clone());
+                dialogs::confirm(
+                    window,
+                    cx,
+                    fl!("branch-delete-title"),
+                    fl!("branch-delete-remote-description", name = full.as_str()),
+                    fl!("branch-delete-ok"),
+                    true,
+                    move |window, cx| {
+                        let operation = Operation::DeleteRemoteBranch {
+                            remote: remote.clone(),
+                            name: branch.clone(),
+                        };
+                        handle.run(operation, window, cx).detach();
+                    },
+                );
+            })
+    };
+    menu.item(run(
+        fl!("menu-checkout", name = full.as_str()),
+        Operation::Checkout {
+            target: full.clone(),
+        },
+    ))
+    .item(run(
+        fl!("menu-merge-into-head", name = full.as_str()),
+        Operation::Merge {
+            rev: full.clone(),
+            no_ff: false,
+            squash: false,
+        },
+    ))
+    .item(run(
+        fl!("menu-rebase-onto", name = full.as_str()),
+        Operation::Rebase { onto: full.clone() },
+    ))
+    .separator()
+    .item(delete)
+}
+
+fn tag_menu(menu: PopupMenu, view: &Entity<RepoView>, name: &str, remotes: &[String]) -> PopupMenu {
+    let mut menu = menu;
+    for remote in remotes {
+        let view = view.clone();
+        let operation = Operation::PushTag {
+            remote: remote.clone(),
+            name: name.to_owned(),
+        };
+        menu = menu.item(
+            PopupMenuItem::new(fl!("menu-push-tag", remote = remote.as_str())).on_click(
+                move |_, window, cx| {
+                    view.update(cx, |this, cx| this.run(operation.clone(), window, cx));
+                },
+            ),
+        );
+    }
+    let view = view.clone();
+    let operation = Operation::DeleteTag {
+        name: name.to_owned(),
+    };
+    menu.separator().item(
+        PopupMenuItem::new(fl!("menu-delete-tag", name = name))
+            .danger()
+            .on_click(move |_, window, cx| {
+                view.update(cx, |this, cx| this.run(operation.clone(), window, cx));
+            }),
+    )
+}
+
+fn stash_menu(menu: PopupMenu, view: &Entity<RepoView>, index: u32) -> PopupMenu {
+    let item = |label: String, operation: Operation| {
+        let view = view.clone();
+        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| this.run(operation.clone(), window, cx));
+        })
+    };
+    menu.item(item(
+        fl!("menu-stash-apply"),
+        Operation::StashApply { index, pop: false },
+    ))
+    .item(item(
+        fl!("menu-stash-pop"),
+        Operation::StashApply { index, pop: true },
+    ))
+    .separator()
+    .item(item(fl!("menu-stash-drop"), Operation::StashDrop { index }).danger())
 }
 
 impl Drop for RepoView {
     fn drop(&mut self) {
-        close_in_background(Arc::clone(&self.backend), &self.info);
+        close_in_background(Arc::clone(&self.handle.backend), &self.info);
     }
 }
 
@@ -137,124 +1146,57 @@ fn close_in_background(backend: Arc<dyn Backend>, info: &RepoInfo) {
     let id = info.id;
     std::thread::spawn(move || {
         if let Err(error) = backend.close_repo(id) {
-            eprintln!("closing {id} failed: {error}");
+            tracing::warn!("closing {id} failed: {error}");
         }
     });
 }
 
 impl Render for RepoView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (muted, border) = (theme.muted_foreground, theme.border);
-        let rows = Rc::clone(&self.rows);
-        let list = if rows.is_empty() {
-            v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .text_color(muted)
-                .child(self.summary.clone())
-                .into_any_element()
-        } else {
-            uniform_list("changes", rows.len(), move |range, _, cx| {
-                range.map(|ix| render_row(&rows[ix], cx)).collect()
-            })
-            .size_full()
-            .into_any_element()
+        let content = match self.mode {
+            Mode::LocalChanges => self.local_changes.clone().into_any_element(),
+            Mode::History => self.history.clone().into_any_element(),
         };
-
         v_flex()
             .size_full()
             .min_h_0()
+            .child(self.render_toolbar(cx))
             .child(
                 h_flex()
-                    .flex_none()
-                    .gap_3()
-                    .px_4()
-                    .py_2()
-                    .border_b_1()
-                    .border_color(border)
-                    .child(div().font_medium().child(self.head.clone()))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(muted)
-                            .child(self.summary.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(muted)
-                            .truncate()
-                            .child(self.display_path.clone()),
-                    ),
+                    .flex_1()
+                    .min_h_0()
+                    .items_start()
+                    .child(self.render_sidebar(cx))
+                    .child(div().flex_1().min_w_0().h_full().child(content)),
             )
-            .when_some(self.info.watch_error.as_ref(), |this, error| {
-                this.child(Alert::warning("watch-error", text::error(error)).banner())
-            })
-            .when_some(self.problem.as_ref(), |this, error| {
-                this.child(Alert::warning("repo-problem", text::error(error)).banner())
-            })
-            .child(div().flex_1().min_h_0().child(list))
     }
 }
 
-fn render_row(row: &Row, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    match row {
-        Row::Header { id, title, count } => ListItem::new(SharedString::from(id.clone()))
-            .h_8()
-            .w_full()
-            .px_4()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(div().font_semibold().child(title.clone()))
-                    .child(count.to_string()),
-            )
-            .into_any_element(),
-        Row::Change(change) => {
-            let color = match change.tone {
-                Tone::Added => theme.success,
-                Tone::Modified => theme.warning,
-                Tone::Deleted | Tone::Conflicted => theme.danger,
-            };
-            let label = SharedString::from(change.label.clone());
-            ListItem::new(SharedString::from(change.id.clone()))
-                .h_8()
-                .w_full()
-                .px_4()
-                .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .min_w_0()
-                        .gap_2()
-                        .child(
-                            h_flex()
-                                .w_4()
-                                .flex_none()
-                                .justify_center()
-                                .font_semibold()
-                                .text_color(color)
-                                .child(change.code),
-                        )
-                        .child(div().flex_none().text_sm().child(change.file_name.clone()))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .truncate()
-                                .child(change.directory.clone()),
-                        ),
-                )
-                .into_any_element()
-        }
+/// The last component of a path, for tab titles.
+pub(super) fn repo_title(path: &str) -> String {
+    path.trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(path)
+        .to_owned()
+}
+
+/// Spaces in branch names become dashes.
+fn branch_name(name: &str) -> String {
+    name.trim().replace(char::is_whitespace, "-")
+}
+
+/// The Linux path of a `\\wsl.localhost\<distro>\...` path.
+fn linux_path(path: &str) -> Option<String> {
+    match tenon_backend::locate(path) {
+        tenon_backend::Location::Wsl { path, .. } => Some(path),
+        tenon_backend::Location::Local(_) => None,
+    }
+}
+
+fn spawn_detached(program: &str, args: &[&str]) {
+    if let Err(err) = std::process::Command::new(program).args(args).spawn() {
+        tracing::warn!("cannot start {program}: {err}");
     }
 }

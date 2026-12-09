@@ -55,10 +55,88 @@ error-details = Ayrıntılar: { $detail }
 
 ## Window
 
-open-placeholder = Repo yolu, ör. C:\src\proje veya \\wsl.localhost\Ubuntu\home\ben\proje
 open-button = Aç
-open-empty = Değişikliklerini görmek için bir repo açın.
 open-in-progress = Repo açılıyor…
+
+## Window and tabs
+
+operation-failed = İşlem başarısız oldu
+dialog-cancel = Vazgeç
+open-dialog-title = Repo aç
+open-dialog-description = Windows'ta (C:\src\proje) ya da WSL'de (\\wsl.localhost\Ubuntu\home\ben\proje) bir klasör.
+tab-new-tooltip = Repo aç (Ctrl+T)
+welcome-title = Açık repo yok
+welcome-description = Başlamak için Windows'ta ya da WSL'de bir repo açın.
+welcome-recent = Son açılanlar
+theme-menu = Tema
+theme-light = Açık
+theme-dark = Koyu
+theme-system = Sistem
+location-windows = Windows
+location-wsl = WSL: { $distro }
+
+## Toolbar
+
+toolbar-fetch = Fetch
+toolbar-pull = Pull
+toolbar-push = Push
+toolbar-stash = Stash
+toolbar-branch = Branch
+toolbar-terminal = Burada terminal aç
+toolbar-explorer = Dosya Gezgini'nde göster
+# A toolbar button with a count, e.g. "Pull 3".
+toolbar-with-count = { $label } { $count }
+toolbar-cancel-tooltip = İptal etmek için tıklayın
+head-detached-short = Ayrık HEAD: { $commit }
+progress-fetching = Fetch yapılıyor…
+progress-pulling = Pull yapılıyor…
+progress-pushing = Push yapılıyor…
+# e.g. "Fetching… 45%"
+progress-percent = { $action } %{ $percent }
+
+## Sidebar
+
+sidebar-filter-placeholder = Filtrele
+sidebar-local-changes = Yerel Değişiklikler
+sidebar-all-commits = Tüm Commit'ler
+sidebar-branches = Branch'ler
+sidebar-remotes = Remote'lar
+sidebar-tags = Tag'ler
+sidebar-stashes = Stash'ler
+state-merging = Bir merge sürüyor.
+state-rebasing = Bir rebase sürüyor.
+state-cherry-picking = Bir cherry-pick sürüyor.
+state-reverting = Bir revert sürüyor.
+state-bisecting = Bir bisect sürüyor.
+state-applying-patches = Yamalar uygulanıyor.
+state-continue = Devam et
+state-abort = İptal et
+
+## Branch, tag and stash actions
+
+menu-checkout = Checkout: { $name }
+menu-merge-into-head = Mevcut branch'e merge et: { $name }
+menu-rebase-onto = Mevcut branch'i rebase et, hedef: { $name }
+menu-new-branch-from = Buradan yeni branch: { $name }…
+menu-rename = Yeniden adlandır…
+menu-delete-branch = Sil: { $name }…
+menu-delete-remote-branch = Remote'tan sil: { $name }…
+menu-push-tag = Push et, remote: { $remote }
+menu-delete-tag = Tag'i sil: { $name }
+menu-stash-apply = Uygula
+menu-stash-pop = Uygula ve sil
+menu-stash-drop = Sil
+branch-new-title = Yeni branch
+branch-new-description = Başlangıç noktası: { $start }
+branch-new-ok = Oluştur ve checkout yap
+branch-rename-title = Branch'i yeniden adlandır
+branch-rename-ok = Yeniden adlandır
+branch-delete-title = Branch'i sil
+branch-delete-description = Bu branch silinsin mi: { $name }? Başka hiçbir branch'te olmayan commit'ler kaybolabilir.
+branch-delete-remote-description = Bu branch remote repodan silinsin mi: { $name }?
+branch-delete-ok = Sil
+stash-title = Değişiklikleri stash'le
+stash-ok = Stash'le
 
 ## Console view (until the window exists)
 

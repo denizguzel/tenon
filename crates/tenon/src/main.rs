@@ -6,7 +6,9 @@
 mod agent;
 mod changes;
 mod console;
+mod graph;
 mod i18n;
+mod settings;
 mod text;
 #[cfg(windows)]
 mod ui;

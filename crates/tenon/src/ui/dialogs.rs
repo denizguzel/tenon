@@ -1,0 +1,105 @@
+//! Small reusable dialogs: ask for one line of text, or confirm an action.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui_kit::component::{
+    WindowExt as _,
+    button::{Button, ButtonVariant, ButtonVariants as _},
+    dialog::{DialogAction, DialogClose, DialogFooter},
+    input::{Input, InputState},
+    v_flex,
+};
+use gpui_kit::{
+    App, AppContext as _, Focusable as _, ParentElement as _, SharedString, Styled as _, Window,
+    div,
+};
+
+use crate::i18n::fl;
+
+/// Asks for one line of text. `on_ok` gets the trimmed text and is not called for an empty
+/// one.
+pub(super) fn prompt(
+    window: &mut Window,
+    cx: &mut App,
+    title: String,
+    description: Option<String>,
+    initial: String,
+    ok_text: String,
+    on_ok: impl Fn(String, &mut Window, &mut App) + 'static,
+) {
+    let input = cx.new(|cx| InputState::new(window, cx).default_value(initial));
+    let initial_focus = Cell::new(true);
+    let on_ok = Rc::new(on_ok);
+    let title = SharedString::from(title);
+    let description = description.map(SharedString::from);
+    let ok_text = SharedString::from(ok_text);
+    window.open_dialog(cx, move |dialog, window, cx| {
+        if initial_focus.replace(false) {
+            input.focus_handle(cx).focus(window, cx);
+        }
+        let submit_input = input.clone();
+        let on_ok = Rc::clone(&on_ok);
+        dialog
+            .title(title.clone())
+            .child(
+                v_flex()
+                    .gap_2()
+                    .children(description.clone().map(|text| div().text_sm().child(text)))
+                    .child(Input::new(&input)),
+            )
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        DialogClose::new()
+                            .child(Button::new("cancel").label(fl!("dialog-cancel")).outline()),
+                    )
+                    .child(
+                        DialogAction::new()
+                            .child(Button::new("ok").label(ok_text.clone()).primary()),
+                    ),
+            )
+            .on_ok(move |_, window, cx| {
+                let value = submit_input.read(cx).value().trim().to_owned();
+                if value.is_empty() {
+                    return false;
+                }
+                on_ok(value, window, cx);
+                true
+            })
+    });
+}
+
+/// Asks the user to confirm an action; `danger` marks destructive ones.
+pub(super) fn confirm(
+    window: &mut Window,
+    cx: &mut App,
+    title: String,
+    description: String,
+    ok_text: String,
+    danger: bool,
+    on_ok: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    let title = SharedString::from(title);
+    let description = SharedString::from(description);
+    let ok_text = SharedString::from(ok_text);
+    let on_ok = Rc::new(on_ok);
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let on_ok = Rc::clone(&on_ok);
+        alert
+            .title(title.clone())
+            .description(description.clone())
+            .show_cancel(true)
+            .cancel_text(fl!("dialog-cancel"))
+            .ok_text(ok_text.clone())
+            .ok_variant(if danger {
+                ButtonVariant::Danger
+            } else {
+                ButtonVariant::Primary
+            })
+            .on_ok(move |_, window, cx| {
+                on_ok(window, cx);
+                true
+            })
+    });
+}

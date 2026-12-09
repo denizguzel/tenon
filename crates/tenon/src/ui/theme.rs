@@ -1,0 +1,171 @@
+//! Tenon's themes: the embedded `themes/tenon.json` (Tenon Light and Tenon Dark), the
+//! user's Light/Dark/System preference, and the colors gpui-kit has no token for
+//! (file status, diff, ref badges, graph lanes). See `docs/DESIGN.md`.
+
+use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode, ThemeRegistry};
+use gpui_kit::{App, Global, Hsla, Window, WindowAppearance, rgba};
+
+use crate::settings::ThemePreference;
+
+const THEME_FILE: &str = include_str!("../../themes/tenon.json");
+const LIGHT: &str = "Tenon Light";
+const DARK: &str = "Tenon Dark";
+
+/// The user's preference, kept so a change of the system appearance can be followed.
+struct Preference(ThemePreference);
+
+impl Global for Preference {}
+
+/// Registers the Tenon themes and applies `preference`. Call once, after `gpui_kit::init`.
+pub(crate) fn init(preference: ThemePreference, cx: &mut App) {
+    let registry = ThemeRegistry::global_mut(cx);
+    if let Err(err) = registry.load_themes_from_str(THEME_FILE) {
+        tracing::error!("the embedded theme file is invalid: {err:#}");
+    }
+    let themes = ThemeRegistry::global(cx).themes();
+    let light = themes.get(LIGHT).cloned();
+    let dark = themes.get(DARK).cloned();
+    Theme::update(cx, |theme| {
+        if let Some(light) = light {
+            theme.light_theme = light;
+        }
+        if let Some(dark) = dark {
+            theme.dark_theme = dark;
+        }
+    });
+    set_preference(preference, None, cx);
+}
+
+pub(crate) fn preference(cx: &App) -> ThemePreference {
+    cx.try_global::<Preference>()
+        .map_or(ThemePreference::System, |preference| preference.0)
+}
+
+/// Switches to `preference` now. `window` resolves "System" more reliably than the app.
+pub(crate) fn set_preference(
+    preference: ThemePreference,
+    window: Option<&mut Window>,
+    cx: &mut App,
+) {
+    cx.set_global(Preference(preference));
+    let mode = match preference {
+        ThemePreference::Light => ThemeMode::Light,
+        ThemePreference::Dark => ThemeMode::Dark,
+        ThemePreference::System => {
+            let appearance = window
+                .as_ref()
+                .map_or_else(|| cx.window_appearance(), |window| window.appearance());
+            mode_for(appearance)
+        }
+    };
+    Theme::change(mode, None, cx);
+}
+
+/// Call when the window's appearance changes; follows it if the preference is "System".
+pub(crate) fn appearance_changed(window: &mut Window, cx: &mut App) {
+    if preference(cx) == ThemePreference::System {
+        let mode = mode_for(window.appearance());
+        if cx.theme().mode != mode {
+            Theme::change(mode, None, cx);
+        }
+    }
+}
+
+fn mode_for(appearance: WindowAppearance) -> ThemeMode {
+    match appearance {
+        WindowAppearance::Dark | WindowAppearance::VibrantDark => ThemeMode::Dark,
+        WindowAppearance::Light | WindowAppearance::VibrantLight => ThemeMode::Light,
+    }
+}
+
+/// Colors Tenon needs beyond gpui-kit's tokens, for the active mode.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TenonColors {
+    pub(crate) added: Hsla,
+    pub(crate) modified: Hsla,
+    pub(crate) deleted: Hsla,
+    pub(crate) renamed: Hsla,
+    pub(crate) conflict: Hsla,
+    pub(crate) untracked: Hsla,
+    pub(crate) tag_foreground: Hsla,
+    pub(crate) tag_background: Hsla,
+    pub(crate) tag_border: Hsla,
+    pub(crate) stash_foreground: Hsla,
+    pub(crate) stash_background: Hsla,
+    pub(crate) stash_border: Hsla,
+    /// Commit graph lane colors, indexed by lane color mod 8.
+    pub(crate) lanes: [Hsla; 8],
+}
+
+impl TenonColors {
+    pub(crate) fn get(cx: &App) -> Self {
+        if cx.theme().is_dark() {
+            Self::dark()
+        } else {
+            Self::light()
+        }
+    }
+
+    pub(crate) fn lane(&self, index: usize) -> Hsla {
+        self.lanes[index % self.lanes.len()]
+    }
+
+    // The token tables of `docs/DESIGN.md`, section 5.
+    fn light() -> Self {
+        Self {
+            added: color(0x2d8a50ff),
+            modified: color(0x986c08ff),
+            deleted: color(0xc9463fff),
+            renamed: color(0x19808fff),
+            conflict: color(0xc2621bff),
+            untracked: color(0x6b6d76ff),
+            tag_foreground: color(0x986c08ff),
+            tag_background: color(0x986c081a),
+            tag_border: color(0x986c084d),
+            stash_foreground: color(0x7b56c2ff),
+            stash_background: color(0x7b56c21a),
+            stash_border: color(0x7b56c24d),
+            lanes: [
+                color(0x2f6bdeff),
+                color(0x2d8a50ff),
+                color(0x986c08ff),
+                color(0x7b56c2ff),
+                color(0x19808fff),
+                color(0xc9463fff),
+                color(0xc2621bff),
+                color(0xb8508aff),
+            ],
+        }
+    }
+
+    fn dark() -> Self {
+        Self {
+            added: color(0x6fbf8bff),
+            modified: color(0xd9b15cff),
+            deleted: color(0xe07a75ff),
+            renamed: color(0x5fb8c2ff),
+            conflict: color(0xe0915aff),
+            untracked: color(0x8e9099ff),
+            tag_foreground: color(0xd9b15cff),
+            tag_background: color(0xd9b15c1f),
+            tag_border: color(0xd9b15c4d),
+            stash_foreground: color(0xa78bdbff),
+            stash_background: color(0xa78bdb1f),
+            stash_border: color(0xa78bdb4d),
+            lanes: [
+                color(0x6ea0f5ff),
+                color(0x6fbf8bff),
+                color(0xd9b15cff),
+                color(0xa78bdbff),
+                color(0x5fb8c2ff),
+                color(0xe07a75ff),
+                color(0xe0915aff),
+                color(0xd488b0ff),
+            ],
+        }
+    }
+}
+
+fn color(hex: u32) -> Hsla {
+    rgba(hex).into()
+}

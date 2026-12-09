@@ -1,32 +1,68 @@
 //! The window, built with gpui-kit.
 //!
-//! Only presentation lives here: what to show comes from `crate::changes` and `crate::text`,
-//! and every repository is reached through a `tenon_backend::Backend`.
+//! Only presentation lives here: what to show comes from GPUI-free modules such as
+//! `crate::changes`, `crate::graph` and `crate::text`, and every repository is reached
+//! through a `tenon_backend::Backend`. Colors come from the theme (`theme.rs`, and
+//! `docs/DESIGN.md` for the rules).
 
+mod dialogs;
+mod history;
+mod local_changes;
+mod repo;
 mod repo_view;
+mod theme;
 mod workspace;
 
 use std::sync::Arc;
 
-use gpui_kit::{AppContext as _, TaskExt as _, WindowBounds, WindowOptions, px, size};
+use gpui_kit::component::TitleBar;
+use gpui_kit::{
+    AppContext as _, Bounds, TaskExt as _, WindowBounds, WindowOptions, point, px, size,
+};
 use tenon_backend::Router;
 
+use crate::settings::Settings;
 use workspace::Workspace;
 
 /// Runs the application until its window closes. Opens `initial_path` right away if given.
 pub(crate) fn run(router: Arc<Router>, initial_path: Option<String>) {
+    let settings_path = Settings::default_path();
+    let settings = settings_path
+        .as_deref()
+        .map(Settings::load)
+        .unwrap_or_default();
+
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            theme::init(settings.theme, cx);
+            cx.bind_keys(workspace::key_bindings());
+
+            let bounds = match settings.window {
+                Some(geometry) if geometry.width >= 400. && geometry.height >= 300. => {
+                    let bounds = Bounds::new(
+                        point(px(geometry.x), px(geometry.y)),
+                        size(px(geometry.width), px(geometry.height)),
+                    );
+                    if geometry.maximized {
+                        WindowBounds::Maximized(bounds)
+                    } else {
+                        WindowBounds::Windowed(bounds)
+                    }
+                }
+                _ => WindowBounds::centered(None, size(px(1280.), px(800.)), cx),
+            };
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(None, size(px(1000.), px(720.)), cx)),
-                window_min_size: Some(size(px(480.), px(320.))),
+                window_bounds: Some(bounds),
+                window_min_size: Some(size(px(960.), px(600.))),
                 app_id: Some("tenon".into()),
-                ..WindowOptions::default()
+                ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
-                cx.new(|cx| Workspace::new(router, initial_path, window, cx))
+                cx.new(|cx| {
+                    Workspace::new(router, settings, settings_path, initial_path, window, cx)
+                })
             })
             .detach_and_log_err(cx);
             cx.activate(true);

@@ -13,6 +13,9 @@ tenon-watch.workspace = true
 i18n-embed.workspace = true
 i18n-embed-fl.workspace = true
 rust-embed.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
 
 # The window. Only Windows for now: building GPUI on Linux needs system libraries
 # (wayland, xkbcommon) that WSL does not have by default.
@@ -21,6 +24,7 @@ gpui-kit.workspace = true
 flume.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 fluent-syntax.workspace = true
 
 [lints]
