@@ -233,3 +233,10 @@ commit-staged-hint = { $count ->
    *[other] { $count } files staged
 }
 commit-nothing-staged-hint = Nothing staged
+
+## Credentials
+
+credential-title = Authentication
+credential-ok = Continue
+credential-host-title = Unknown host
+credential-host-trust = Trust and connect

@@ -144,9 +144,12 @@ impl RepoView {
             status,
             refs,
         } = opened;
-        let events_task = cx.spawn(async move |this, cx| {
+        let events_task = cx.spawn_in(window, async move |this, cx| {
             while let Ok(event) = events.recv_async().await {
-                if this.update(cx, |this, cx| this.apply(event, cx)).is_err() {
+                if this
+                    .update_in(cx, |this, window, cx| this.apply(event, window, cx))
+                    .is_err()
+                {
                     return; // The view is gone.
                 }
             }
@@ -249,7 +252,7 @@ impl RepoView {
         }
     }
 
-    fn apply(&mut self, event: RepoEvent, cx: &mut Context<Self>) {
+    fn apply(&mut self, event: RepoEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             RepoEvent::StatusChanged { repo, status, .. } if repo == self.info.id => {
                 self.local_changes
@@ -277,6 +280,13 @@ impl RepoView {
                     running.progress = Some(progress);
                     cx.notify();
                 }
+            }
+            RepoEvent::CredentialRequested(request) if request.repo == self.info.id => {
+                let handle = self.handle.clone();
+                let id = request.id;
+                dialogs::credential(window, cx, &request, move |answer, cx| {
+                    handle.answer_credential(id, answer, cx);
+                });
             }
             RepoEvent::Problem { repo, error } if repo == self.info.id => {
                 self.problem = Some(error);

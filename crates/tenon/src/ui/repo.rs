@@ -87,6 +87,18 @@ impl RepoHandle {
             })
             .detach();
     }
+
+    /// Answers a credential request of git's; `None` declines.
+    pub(super) fn answer_credential(&self, id: u64, answer: Option<String>, cx: &App) {
+        let backend = Arc::clone(&self.backend);
+        cx.background_executor()
+            .spawn(async move {
+                if let Err(error) = backend.answer_credential(id, answer) {
+                    tracing::warn!("answering a credential request failed: {error}");
+                }
+            })
+            .detach();
+    }
 }
 
 /// Ids are unique per process, which makes them unique per backend connection too.

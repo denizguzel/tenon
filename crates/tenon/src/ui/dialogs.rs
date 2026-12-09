@@ -15,6 +15,8 @@ use gpui_kit::{
     div,
 };
 
+use tenon_model::CredentialRequest;
+
 use crate::i18n::fl;
 
 /// Asks for one line of text. `on_ok` gets the trimmed text and is not called for an empty
@@ -100,6 +102,100 @@ pub(super) fn confirm(
             .on_ok(move |_, window, cx| {
                 on_ok(window, cx);
                 true
+            })
+    });
+}
+
+/// Asks the user what git asked (a user name, password or passphrase, or whether to trust
+/// an SSH host key) and passes the answer, or `None` if cancelled, to `on_answer` exactly
+/// once.
+pub(super) fn credential(
+    window: &mut Window,
+    cx: &mut App,
+    request: &CredentialRequest,
+    on_answer: impl Fn(Option<String>, &mut App) + 'static,
+) {
+    let answered = Rc::new(Cell::new(false));
+    let on_answer = Rc::new(on_answer);
+    let prompt = SharedString::from(request.prompt.trim().to_owned());
+
+    // ssh asks whether to trust an unknown host key with a yes/no question.
+    if request.prompt.contains("(yes/no") {
+        let ok_answered = Rc::clone(&answered);
+        let ok_answer = Rc::clone(&on_answer);
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let ok_answered = Rc::clone(&ok_answered);
+            let ok_answer = Rc::clone(&ok_answer);
+            let close_answered = Rc::clone(&answered);
+            let close_answer = Rc::clone(&on_answer);
+            alert
+                .title(fl!("credential-host-title"))
+                .description(prompt.clone())
+                .show_cancel(true)
+                .cancel_text(fl!("dialog-cancel"))
+                .ok_text(fl!("credential-host-trust"))
+                .on_ok(move |_, _, cx| {
+                    ok_answered.set(true);
+                    ok_answer(Some("yes".into()), cx);
+                    true
+                })
+                .on_close(move |_, _, cx| {
+                    if !close_answered.replace(true) {
+                        close_answer(None, cx);
+                    }
+                })
+        });
+        return;
+    }
+
+    let input = cx.new(|cx| InputState::new(window, cx).masked(request.secret));
+    let secret = request.secret;
+    let initial_focus = Cell::new(true);
+    window.open_dialog(cx, move |dialog, window, cx| {
+        if initial_focus.replace(false) {
+            input.focus_handle(cx).focus(window, cx);
+        }
+        let field = if secret {
+            Input::new(&input).mask_toggle()
+        } else {
+            Input::new(&input)
+        };
+        let ok_input = input.clone();
+        let ok_answered = Rc::clone(&answered);
+        let ok_answer = Rc::clone(&on_answer);
+        let close_answered = Rc::clone(&answered);
+        let close_answer = Rc::clone(&on_answer);
+        dialog
+            .title(fl!("credential-title"))
+            .w_112()
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(div().text_sm().child(prompt.clone()))
+                    .child(field),
+            )
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        DialogClose::new()
+                            .child(Button::new("cancel").label(fl!("dialog-cancel")).outline()),
+                    )
+                    .child(
+                        DialogAction::new()
+                            .child(Button::new("ok").label(fl!("credential-ok")).primary()),
+                    ),
+            )
+            .on_ok(move |_, _, cx| {
+                // Passwords are passed as typed; only a trailing newline would break them.
+                let value = ok_input.read(cx).value().to_string();
+                ok_answered.set(true);
+                ok_answer(Some(value), cx);
+                true
+            })
+            .on_close(move |_, _, cx| {
+                if !close_answered.replace(true) {
+                    close_answer(None, cx);
+                }
             })
     });
 }

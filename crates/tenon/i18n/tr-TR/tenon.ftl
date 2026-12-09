@@ -226,3 +226,10 @@ commit-nothing-staged-hint = Stage'de bir şey yok
 
 console-watching = İzlenen konum: { $path }. Çıkmak için Ctrl+C'ye basın.
 console-usage = Kullanım: tenon --console REPO_YOLU
+
+## Credentials
+
+credential-title = Kimlik doğrulama
+credential-ok = Devam et
+credential-host-title = Bilinmeyen sunucu
+credential-host-trust = Güven ve bağlan
