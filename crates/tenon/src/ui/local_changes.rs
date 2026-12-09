@@ -1198,6 +1198,21 @@ impl LocalChangesView {
             Section::Staged => "staged-list",
         };
         let _ = window;
+        // An empty pane says so, quietly, instead of showing a blank area.
+        let empty = list.lines.is_empty().then(|| {
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(match section {
+                    Section::Unstaged => fl!("changes-unstaged-empty"),
+                    Section::Staged => fl!("changes-staged-empty"),
+                })
+        });
         v_flex()
             .size_full()
             .min_h_0()
@@ -1231,7 +1246,8 @@ impl LocalChangesView {
                         .track_scroll(&scroll)
                         .size_full(),
                     )
-                    .child(Scrollbar::vertical(&scroll)),
+                    .child(Scrollbar::vertical(&scroll))
+                    .children(empty),
             )
             .into_any_element()
     }
@@ -1993,8 +2009,11 @@ impl LocalChangesView {
                             .child(hint),
                     )
                     .child(
+                        // Neutral while it cannot commit: a faded primary button reads as
+                        // pale blue on pale blue (design review, 2026-12-09).
                         Button::new("commit")
-                            .primary()
+                            .when(verdict.is_ok(), |button| button.primary())
+                            .when(verdict.is_err(), |button| button.outline())
                             .small()
                             .label(fl!("commit-button"))
                             .loading(self.committing)

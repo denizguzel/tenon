@@ -220,6 +220,11 @@ start; M7 only adds the preferences UI around it.
   token in the app. Builds are numbered by commit count; development builds (0) never
   update. The running executable is renamed to `tenon.exe.old` (Windows allows renaming a
   running executable) and removed at the next start.
+- 2026-12-09: design review by Fable of all three themes: consistent. Acted on: tag and
+  stash badges are neutral with a colored icon (one accent), the selected mode gets an
+  accent icon, worktree rows keep their name, a disabled Commit button is neutral, empty
+  Unstaged/Staged panes say so. Checked and kept: commit rows are 28 logical px (the
+  review measured 33 physical px at 125% scaling), SHAs are 12px mono.
 
 ## Blocked
 

@@ -307,6 +307,8 @@ commit-staged-hint = { $count ->
    *[other] { $count } files staged
 }
 commit-nothing-staged-hint = Nothing staged
+changes-unstaged-empty = No changes
+changes-staged-empty = Nothing staged
 
 ## Credentials
 

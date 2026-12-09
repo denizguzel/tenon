@@ -235,6 +235,8 @@ commit-staged-hint = { $count ->
    *[other] { $count } dosya stage'de
 }
 commit-nothing-staged-hint = Stage'de bir şey yok
+changes-unstaged-empty = Değişiklik yok
+changes-staged-empty = Stage'de bir şey yok
 
 ## History
 
