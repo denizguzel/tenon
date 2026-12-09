@@ -265,7 +265,50 @@ fn log_filters_by_path_and_search() {
         })
         .unwrap();
     assert_eq!(page.commits[0].summary, "change lib");
+    assert_eq!(page.paths, ["src"]);
     assert!(page.has_more);
+}
+
+#[test]
+fn file_history_follows_renames() {
+    let dir = init();
+    let p = dir.path();
+    let body =
+        "fn main() {\n    println!(\"hello\");\n}\n// a few lines so the rename is detected\n";
+    write(p, "old.rs", body);
+    git(p, &["add", "."]);
+    commit_at(p, "add old", 1000);
+    write(p, "old.rs", &format!("{body}// more\n"));
+    commit_at(p, "edit old", 2000);
+    git(p, &["mv", "old.rs", "new.rs"]);
+    commit_index_at(p, "rename", 3000);
+    write(p, "new.rs", &format!("{body}// more\n// again\n"));
+    commit_at(p, "edit new", 4000);
+    // An unrelated file that reuses the old name later is not part of the history.
+    write(p, "unrelated.txt", "x\n");
+    git(p, &["add", "."]);
+    commit_at(p, "unrelated", 5000);
+
+    let repo = GitRepo::discover(p).unwrap();
+    let page = repo
+        .log(&LogQuery {
+            limit: 100,
+            path: Some("new.rs".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let summaries: Vec<&str> = page.commits.iter().map(|c| c.summary.as_str()).collect();
+    assert_eq!(summaries, ["edit new", "rename", "edit old", "add old"]);
+    assert_eq!(page.paths, ["new.rs", "new.rs", "old.rs", "old.rs"]);
+
+    // Without a path there are no paths.
+    let all = repo
+        .log(&LogQuery {
+            limit: 100,
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(all.paths.is_empty());
 }
 
 #[test]

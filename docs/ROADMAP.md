@@ -38,9 +38,12 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   pick/reword/edit/squash/fixup/drop and reordering), submodules in the sidebar,
   per-repository identity, custom commands, M7 themes and the Preferences dialog, logging to
   a file and no console window, app icon, CI on Linux and Windows.
-- **In progress:** blame and file history UI (backend done: `Backend::blame`,
-  `LogQuery::path`), showing a stash's changes.
-- **Not started:** installer and updates, worktrees, LFS, git-flow, patches (create/apply).
+- **Also done:** blame and file history (follows renames), stashes shown from the sidebar
+  (click a branch, tag or stash to show its commit in History), worktrees (list, add from a
+  branch, open in a tab, remove), patches (save a commit as a patch, apply a patch file),
+  Pull and Push dialogs (remote branch, rebase, autostash, tracking, tags, force with
+  lease).
+- **Not started:** installer and updates, LFS, git-flow.
 
 ### M0: Foundations (short)
 

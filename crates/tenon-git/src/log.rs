@@ -20,14 +20,19 @@ impl GitRepo {
         if tips.is_empty() {
             return Ok(LogPage {
                 commits: Vec::new(),
+                paths: Vec::new(),
                 has_more: false,
             });
         }
-        let path = query
+        // The names the file had; a rename adds the older one.
+        let mut names: Vec<String> = query
             .path
             .as_deref()
             .map(|p| p.trim_matches('/'))
-            .filter(|p| !p.is_empty());
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
         let needle = query
             .search
             .as_deref()
@@ -45,13 +50,22 @@ impl GitRepo {
         let limit = query.limit as usize;
         let mut matched = 0usize;
         let mut commits = Vec::new();
+        let mut paths = Vec::new();
         let mut has_more = false;
         for info in walk {
             let info = info.map_err(Error::internal)?;
-            if let Some(path) = path
-                && !self.touches_path(&info, path)?
-            {
-                continue;
+            let mut touched = None;
+            if !names.is_empty() {
+                let Some((name, added)) = self.touched_name(&info, &names)? else {
+                    continue;
+                };
+                if added
+                    && let Some(source) = self.rename_source(&info, &name)?
+                    && !names.contains(&source)
+                {
+                    names.push(source);
+                }
+                touched = Some(name);
             }
             let mut commit = None;
             if let Some(needle) = &needle {
@@ -75,8 +89,13 @@ impl GitRepo {
                 None => info.object().map_err(Error::internal)?,
             };
             commits.push(summary(&commit)?);
+            paths.extend(touched);
         }
-        Ok(LogPage { commits, has_more })
+        Ok(LogPage {
+            commits,
+            paths,
+            has_more,
+        })
     }
 
     pub fn commit_details(&self, id: &CommitId) -> Result<CommitDetails> {
@@ -184,19 +203,80 @@ impl GitRepo {
         Ok(tips)
     }
 
-    /// Whether the commit changed `path` compared to its first parent.
-    fn touches_path(&self, info: &gix::revision::walk::Info<'_>, path: &str) -> Result<bool> {
-        let entry_id = |commit: gix::Commit<'_>| -> Result<Option<gix::ObjectId>> {
-            let tree = commit.tree().map_err(Error::internal)?;
-            let entry = tree.lookup_entry_by_path(path).map_err(Error::internal)?;
-            Ok(entry.map(|e| e.object_id()))
-        };
-        let new = entry_id(info.object().map_err(Error::internal)?)?;
-        let old = match info.parent_ids.first() {
-            Some(parent) => entry_id(self.inner.find_commit(*parent).map_err(Error::internal)?)?,
+    /// The first of `names` the commit changed compared to its first parent, and whether
+    /// the commit added a file under that name.
+    fn touched_name(
+        &self,
+        info: &gix::revision::walk::Info<'_>,
+        names: &[String],
+    ) -> Result<Option<(String, bool)>> {
+        let new_tree = info
+            .object()
+            .map_err(Error::internal)?
+            .tree()
+            .map_err(Error::internal)?;
+        let old_tree = match info.parent_ids.first() {
+            Some(parent) => Some(
+                self.inner
+                    .find_commit(*parent)
+                    .map_err(Error::internal)?
+                    .tree()
+                    .map_err(Error::internal)?,
+            ),
             None => None,
         };
-        Ok(new != old)
+        let entry = |tree: &gix::Tree<'_>, name: &str| -> Result<Option<(gix::ObjectId, bool)>> {
+            let entry = tree.lookup_entry_by_path(name).map_err(Error::internal)?;
+            Ok(entry.map(|e| (e.object_id(), e.mode().is_blob_or_symlink())))
+        };
+        for name in names {
+            let new = entry(&new_tree, name)?;
+            let old = match &old_tree {
+                Some(tree) => entry(tree, name)?,
+                None => None,
+            };
+            if new != old {
+                let added = old.is_none() && new.is_some_and(|(_, file)| file);
+                return Ok(Some((name.clone(), added)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The path `path` was renamed from in this commit, if it was.
+    fn rename_source(
+        &self,
+        info: &gix::revision::walk::Info<'_>,
+        path: &str,
+    ) -> Result<Option<String>> {
+        let Some(parent) = info.parent_ids.first() else {
+            return Ok(None);
+        };
+        let old_tree = self
+            .inner
+            .find_commit(*parent)
+            .map_err(Error::internal)?
+            .tree()
+            .map_err(Error::internal)?;
+        let new_tree = info
+            .object()
+            .map_err(Error::internal)?
+            .tree()
+            .map_err(Error::internal)?;
+        let options = gix::diff::Options::default().with_rewrites(Some(Default::default()));
+        let changes = self
+            .inner
+            .diff_tree_to_tree(Some(&old_tree), Some(&new_tree), options)
+            .map_err(Error::internal)?;
+        Ok(changes.iter().find_map(|change| match change {
+            gix::object::tree::diff::ChangeDetached::Rewrite {
+                source_location,
+                location,
+                copy: false,
+                ..
+            } if location == path => Some(source_location.to_str_lossy().into_owned()),
+            _ => None,
+        }))
     }
 }
 

@@ -48,6 +48,8 @@ enum Load<T> {
 struct HistoryRow {
     summary: CommitSummary,
     date: SharedString,
+    /// The file's path in this commit; differs from the dialog's path before a rename.
+    path: String,
 }
 
 struct HistoryList {
@@ -166,11 +168,16 @@ impl FileView {
         }
     }
 
-    fn history_rows(commits: Vec<CommitSummary>) -> impl Iterator<Item = HistoryRow> {
-        commits.into_iter().map(|summary| HistoryRow {
-            date: commits::format_date(&summary.author).into(),
-            summary,
-        })
+    fn history_rows(&self, page: tenon_model::LogPage) -> Vec<HistoryRow> {
+        let mut paths = page.paths.into_iter();
+        page.commits
+            .into_iter()
+            .map(|summary| HistoryRow {
+                date: commits::format_date(&summary.author).into(),
+                summary,
+                path: paths.next().unwrap_or_else(|| self.path.clone()),
+            })
+            .collect()
     }
 
     fn load_history(&mut self, cx: &mut Context<Self>) {
@@ -185,9 +192,10 @@ impl FileView {
                 match result {
                     Ok(page) => {
                         let first = page.commits.first().map(|c| c.id.clone());
+                        let has_more = page.has_more;
                         this.history = Load::Ready(HistoryList {
-                            rows: Self::history_rows(page.commits).collect(),
-                            has_more: page.has_more,
+                            rows: this.history_rows(page),
+                            has_more,
                             loading_more: false,
                         });
                         if this.selected.is_none()
@@ -226,14 +234,15 @@ impl FileView {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
+                let rows = result.map(|page| (page.has_more, this.history_rows(page)));
                 let Load::Ready(list) = &mut this.history else {
                     return;
                 };
                 list.loading_more = false;
-                match result {
-                    Ok(page) => {
-                        list.has_more = page.has_more;
-                        list.rows.extend(Self::history_rows(page.commits));
+                match rows {
+                    Ok((has_more, rows)) => {
+                        list.has_more = has_more;
+                        list.rows.extend(rows);
                     }
                     Err(error) => {
                         tracing::warn!("reading more of the file history failed: {error}");
@@ -251,9 +260,17 @@ impl FileView {
     fn select(&mut self, id: CommitId, cx: &mut Context<Self>) {
         self.selected = Some(id.clone());
         self.diff_shown = DiffShown::Loading;
+        let path = match &self.history {
+            Load::Ready(list) => list
+                .rows
+                .iter()
+                .find(|row| row.summary.id == id)
+                .map(|row| row.path.clone()),
+            _ => None,
+        };
         let target = DiffTarget::Commit {
             id: id.clone(),
-            path: self.path.clone(),
+            path: path.unwrap_or_else(|| self.path.clone()),
         };
         let options = diff_settings::options(cx);
         let task = self

@@ -82,6 +82,10 @@ pub struct LogQuery {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogPage {
     pub commits: Vec<CommitSummary>,
+    /// With [`LogQuery::path`]: the path in each commit, parallel to `commits`. A file's
+    /// history follows renames, so older commits may name the file differently. Empty
+    /// without a path.
+    pub paths: Vec<String>,
     /// Whether more commits follow this page.
     pub has_more: bool,
 }
