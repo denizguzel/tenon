@@ -14,6 +14,7 @@ mod console;
 mod graph;
 mod i18n;
 mod logging;
+mod patch;
 mod settings;
 mod text;
 #[cfg(windows)]
