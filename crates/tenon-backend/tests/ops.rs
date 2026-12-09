@@ -323,12 +323,50 @@ fn clone_and_init(backend: &dyn Backend) {
     backend.close_repo(info.id).unwrap();
 }
 
+/// git-flow through the backend: set up, read back through `config`, start a feature.
+fn flow(backend: &dyn Backend) {
+    use tenon_model::{FlowConfig, FlowKind};
+    let dir = repo_with_one_commit();
+    let repo = backend.open_repo(dir.path().to_str().unwrap()).unwrap().id;
+    let keys: Vec<String> = FlowConfig::KEYS.iter().map(|k| (*k).to_owned()).collect();
+    let values = backend.config(repo, keys.clone()).unwrap();
+    assert_eq!(FlowConfig::from_values(&values), None);
+    let config = FlowConfig::defaults("master");
+    backend
+        .run(
+            repo,
+            OpId(40),
+            Operation::FlowInit {
+                config: config.clone(),
+            },
+        )
+        .unwrap();
+    let values = backend.config(repo, keys).unwrap();
+    assert_eq!(FlowConfig::from_values(&values), Some(config));
+    backend
+        .run(
+            repo,
+            OpId(41),
+            Operation::FlowStart {
+                kind: FlowKind::Feature,
+                name: "x".into(),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        git_stdout(dir.path(), &["branch", "--show-current"]).trim_end(),
+        "feature/x"
+    );
+    backend.close_repo(repo).unwrap();
+}
+
 #[test]
 fn ops_through_local_backend() {
     scenario(&LocalBackend::new(WatchConfig::default()));
     clone_and_init(&LocalBackend::new(WatchConfig::default()));
     config(&LocalBackend::new(WatchConfig::default()));
     worktrees(&LocalBackend::new(WatchConfig::default()));
+    flow(&LocalBackend::new(WatchConfig::default()));
 }
 
 #[test]
@@ -347,6 +385,7 @@ fn ops_through_remote_backend() {
     clone_and_init(&remote);
     config(&remote);
     worktrees(&remote);
+    flow(&remote);
     drop(remote);
     server.join().unwrap().unwrap();
 }

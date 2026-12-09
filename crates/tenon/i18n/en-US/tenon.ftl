@@ -473,3 +473,35 @@ tag-name = Name
 tag-message = Message
 tag-message-description = Optional; with a message the tag is annotated.
 tag-push = Push to { $remote }
+
+## git-flow
+
+toolbar-git-flow = Git Flow
+flow-init = Set up git-flow…
+flow-init-title = Set up git-flow
+flow-settings = git-flow settings…
+flow-settings-title = git-flow settings
+flow-init-ok = Save
+flow-main-branch = Main branch
+flow-develop-branch = Develop branch
+flow-feature-prefix = Feature prefix
+flow-release-prefix = Release prefix
+flow-hotfix-prefix = Hotfix prefix
+flow-tag-prefix = Version tag prefix
+flow-start-feature = Start feature…
+flow-start-release = Start release…
+flow-start-hotfix = Start hotfix…
+flow-start-feature-title = Start feature
+flow-start-release-title = Start release
+flow-start-hotfix-title = Start hotfix
+flow-feature-name = Name
+flow-version = Version
+flow-start-description = Creates { $branch } from { $base }.
+flow-start-ok = Start
+flow-finish = Finish { $branch }…
+flow-finish-title = Finish { $branch }
+flow-finish-description = Merges { $branch } into { $develop }.
+flow-finish-tagged-description = Merges { $branch } into { $main }, tags it as { $tag } and merges it into { $develop }.
+flow-tag-message = Tag message
+flow-keep-branch = Keep the branch
+flow-finish-ok = Finish

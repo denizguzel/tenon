@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{CommitId, RepoId};
+use crate::{CommitId, FlowConfig, FlowKind, RepoId};
 
 /// Identifies a running [`Operation`] so it can be cancelled and its progress matched.
 /// Chosen by the caller; unique per backend connection.
@@ -161,6 +161,25 @@ pub enum Operation {
     RemoveWorktree {
         path: String,
         force: bool,
+    },
+    /// Writes the git-flow settings and creates the develop branch from main if needed.
+    FlowInit {
+        config: FlowConfig,
+    },
+    /// Creates and checks out the git-flow branch `name` (without its prefix).
+    FlowStart {
+        kind: FlowKind,
+        name: String,
+    },
+    /// Merges the git-flow branch `name` back (see [`FlowKind`]), tags releases and
+    /// hotfixes with `tag_message` (the name if `None`), and deletes the branch unless
+    /// `keep_branch`. Ends on the develop branch. After a merge conflict is resolved and
+    /// committed, finishing again picks up where it stopped.
+    FlowFinish {
+        kind: FlowKind,
+        name: String,
+        tag_message: Option<String>,
+        keep_branch: bool,
     },
     /// Appends `pattern` to the `.gitignore` at the root, unless it is already there.
     Ignore {

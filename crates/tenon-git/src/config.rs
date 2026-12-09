@@ -1,7 +1,7 @@
 //! Reading git configuration through the CLI, so that values written a moment ago (and
 //! includes, conditional includes, environment overrides) are seen exactly as git sees them.
 
-use tenon_model::{ConfigValue, Result};
+use tenon_model::{ConfigValue, Error, ErrorKind, FlowConfig, Result};
 
 use crate::GitRepo;
 use crate::ops::{CancelToken, exec};
@@ -45,5 +45,44 @@ impl GitRepo {
             Some(1) => Ok(None),
             _ => Err(finished.into_error("config")),
         }
+    }
+
+    /// The git-flow settings; `None` if git-flow is not set up.
+    pub fn flow_config(&self) -> Result<Option<FlowConfig>> {
+        let args = ["config", "-z", "--get-regexp", r"^gitflow\."].map(str::to_owned);
+        let finished = exec(
+            self.workdir(),
+            &args,
+            None,
+            &[],
+            &CancelToken::default(),
+            &mut |_, _| {},
+        )?;
+        match finished.code {
+            // `-z`: every entry is `key\nvalue\0`.
+            Some(0) => {
+                let text = String::from_utf8_lossy(&finished.stdout);
+                Ok(FlowConfig::from_pairs(
+                    text.split('\0')
+                        .filter(|entry| !entry.is_empty())
+                        .map(|entry| entry.split_once('\n').unwrap_or((entry, ""))),
+                ))
+            }
+            // 1: no key matches.
+            Some(1) => Ok(None),
+            _ => Err(finished.into_error("config")),
+        }
+    }
+
+    /// Like [`Self::flow_config`], failing when git-flow is not set up.
+    pub(crate) fn require_flow_config(&self) -> Result<FlowConfig> {
+        self.flow_config()?.ok_or_else(|| {
+            Error::new(
+                ErrorKind::NotFound {
+                    what: "git-flow configuration".into(),
+                },
+                "git-flow is not set up in this repository",
+            )
+        })
     }
 }

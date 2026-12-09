@@ -47,6 +47,14 @@ pub(crate) fn rows<'a, T>(
     out
 }
 
+/// The keys of the folders `name` is inside, outermost first: `a/b/c` is in `a` and `a/b`.
+pub(crate) fn folder_keys(key_prefix: &str, name: &str) -> Vec<String> {
+    let segments: Vec<&str> = name.split('/').collect();
+    (1..segments.len())
+        .map(|end| format!("{key_prefix}:{}", segments[..end].join("/")))
+        .collect()
+}
+
 struct Options<'p> {
     key_prefix: &'p str,
     expand_all: bool,
@@ -116,6 +124,12 @@ mod tests {
                 TreeRow::Item { label, depth, .. } => format!("{depth} {label}"),
             })
             .collect()
+    }
+
+    #[test]
+    fn keys_of_the_enclosing_folders() {
+        assert_eq!(folder_keys("b", "a/b/c"), ["b:a", "b:a/b"]);
+        assert!(folder_keys("b", "main").is_empty());
     }
 
     const NAMES: [&str; 5] = ["ag/fix/a", "ag/index", "main", "topic/", "zed"];

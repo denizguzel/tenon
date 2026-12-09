@@ -11,7 +11,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{Input, InputEvent, InputState},
-    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
     notification::Notification,
     tooltip::Tooltip,
     v_flex,
@@ -28,6 +28,7 @@ use tenon_model::{
 };
 
 use super::dialogs;
+use super::flow;
 use super::history::{HistoryView, ShowLocalChanges};
 use super::local_changes::LocalChangesView;
 use super::repo::{RepoHandle, next_op_id};
@@ -134,6 +135,8 @@ pub(super) struct RepoView {
     problem: Option<Error>,
     /// When the last fetch (manual or automatic) started.
     last_fetch: Option<std::time::Instant>,
+    /// The git-flow settings, read when the repository opens and after changing them.
+    flow: Option<tenon_model::FlowConfig>,
     _events: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -224,8 +227,55 @@ impl RepoView {
             running: None,
             problem: None,
             last_fetch: Some(std::time::Instant::now()),
+            flow: None,
             _events: events_task,
             _subscriptions: vec![filter_changed, show_local],
+        }
+        .with_flow_loaded(cx)
+    }
+
+    fn with_flow_loaded(self, cx: &mut Context<Self>) -> Self {
+        self.reload_flow(cx);
+        self
+    }
+
+    fn reload_flow(&self, cx: &mut Context<Self>) {
+        let task = flow::load(&self.handle, cx);
+        cx.spawn(async move |this, cx| {
+            let config = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.flow = config;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn flow_context(&self, cx: &mut Context<Self>) -> flow::FlowContext {
+        let branches = self
+            .refs
+            .as_ref()
+            .map(|refs| refs.branches.as_slice())
+            .unwrap_or_default();
+        let head = match &self.status.head {
+            Head::Branch(name) => Some(name.clone()),
+            _ => None,
+        };
+        let default_main = ["main", "master"]
+            .into_iter()
+            .find(|name| branches.iter().any(|b| b.name == *name))
+            .map(str::to_owned)
+            .or_else(|| head.clone())
+            .unwrap_or_else(|| "main".to_owned());
+        let this = cx.entity().downgrade();
+        flow::FlowContext {
+            repo: self.handle.clone(),
+            config: self.flow.clone(),
+            head,
+            default_main,
+            on_changed: std::rc::Rc::new(move |cx| {
+                let _ = this.update(cx, |this, cx| this.reload_flow(cx));
+            }),
         }
     }
 
@@ -303,6 +353,14 @@ impl RepoView {
                 self.local_changes
                     .update(cx, |view, cx| view.set_refs(&refs, cx));
                 self.history.update(cx, |view, cx| view.set_refs(&refs, cx));
+                let old_head = self.refs.as_ref().map(|old| &old.head);
+                if old_head != Some(&refs.head)
+                    && let Head::Branch(name) = &refs.head
+                {
+                    // Show the checked-out branch even when it is inside a folder.
+                    self.expanded_folders
+                        .extend(crate::ref_tree::folder_keys("branch", name));
+                }
                 self.refs = Some(refs);
                 cx.notify();
             }
@@ -723,7 +781,17 @@ impl RepoView {
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                 this.new_branch(None, window, cx)
                             })),
-                    ),
+                    )
+                    .child({
+                        let flow = self.flow_context(cx);
+                        Button::new("git-flow")
+                            .ghost()
+                            .small()
+                            .icon(IconName::GitMerge)
+                            .label(fl!("toolbar-git-flow"))
+                            .dropdown_caret(true)
+                            .dropdown_menu(move |menu, _, _| flow::menu(menu, &flow))
+                    }),
             )
             .child(
                 h_flex()

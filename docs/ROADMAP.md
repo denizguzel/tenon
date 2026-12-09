@@ -42,8 +42,9 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   (click a branch, tag or stash to show its commit in History), worktrees (list, add from a
   branch, open in a tab, remove), patches (save a commit as a patch, apply a patch file),
   Pull and Push dialogs (remote branch, rebase, autostash, tracking, tags, force with
-  lease).
-- **Not started:** installer and updates, LFS, git-flow.
+  lease), new tag dialog (annotated tags, push right away), git-flow (set up, start and
+  finish features, releases and hotfixes).
+- **Not started:** installer and updates, LFS.
 
 ### M0: Foundations (short)
 
@@ -183,6 +184,13 @@ start; M7 only adds the preferences UI around it.
   under that name (`LogPage::paths`).
 - 2026-12-09: after every operation the backend refreshes status and refs itself, for
   effects the watcher ignores (e.g. `.git/worktrees`).
+- 2026-12-09: git-flow is done with plain git commands (no git-flow extension needed) and
+  the settings the git-flow tools use (`gitflow.branch.*`, `gitflow.prefix.*`), so both
+  work on the same repository. Finishing merges with `--no-ff`; releases and hotfixes are
+  merged into main, tagged, then the branch is merged into develop. After a merge
+  conflict is resolved and committed, Finish again continues (merges that are already
+  done are no-ops, an existing tag is kept). The UI reads the settings when the
+  repository opens and after changing them.
 
 ## Blocked
 

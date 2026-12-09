@@ -6,6 +6,7 @@
 mod diff;
 mod error;
 mod event;
+mod flow;
 mod history;
 mod ops;
 mod refs;
@@ -15,6 +16,7 @@ mod status;
 pub use diff::{DiffContent, DiffOptions, DiffTarget, FileDiff};
 pub use error::{Error, ErrorKind};
 pub use event::{RefreshTiming, RepoEvent};
+pub use flow::{FlowConfig, FlowKind};
 pub use history::{
     Blame, BlameHunk, ChangedFile, CommitDetails, CommitId, CommitSummary, FileContent, LogPage,
     LogQuery, Signature, TreeEntry, TreeEntryKind,

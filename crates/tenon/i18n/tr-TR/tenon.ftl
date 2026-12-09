@@ -466,3 +466,35 @@ tag-name = Ad
 tag-message = Mesaj
 tag-message-description = İsteğe bağlı; mesaj yazılırsa tag annotated olur.
 tag-push = { $remote } remote'una push'la
+
+## git-flow
+
+toolbar-git-flow = Git Flow
+flow-init = git-flow'u kur…
+flow-init-title = git-flow'u kur
+flow-settings = git-flow ayarları…
+flow-settings-title = git-flow ayarları
+flow-init-ok = Kaydet
+flow-main-branch = Ana dal
+flow-develop-branch = Geliştirme dalı
+flow-feature-prefix = Özellik öneki
+flow-release-prefix = Sürüm öneki
+flow-hotfix-prefix = Acil düzeltme öneki
+flow-tag-prefix = Sürüm etiketi öneki
+flow-start-feature = Özellik başlat…
+flow-start-release = Sürüm başlat…
+flow-start-hotfix = Acil düzeltme başlat…
+flow-start-feature-title = Özellik başlat
+flow-start-release-title = Sürüm başlat
+flow-start-hotfix-title = Acil düzeltme başlat
+flow-feature-name = Ad
+flow-version = Sürüm
+flow-start-description = { $base } dalından { $branch } dalı oluşturulur.
+flow-start-ok = Başlat
+flow-finish = { $branch } dalını bitir…
+flow-finish-title = { $branch } dalını bitir
+flow-finish-description = { $branch } dalı { $develop } dalıyla birleştirilir.
+flow-finish-tagged-description = { $branch } dalı { $main } dalıyla birleştirilir, { $tag } olarak etiketlenir ve { $develop } dalıyla da birleştirilir.
+flow-tag-message = Etiket mesajı
+flow-keep-branch = Dalı koru
+flow-finish-ok = Bitir

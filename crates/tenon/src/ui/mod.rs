@@ -9,6 +9,7 @@ mod clone;
 mod dialogs;
 mod diff_settings;
 mod file_view;
+mod flow;
 mod history;
 mod local_changes;
 mod patch;

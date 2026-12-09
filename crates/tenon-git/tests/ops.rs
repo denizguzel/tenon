@@ -1154,3 +1154,123 @@ fn ignoring_appends_to_the_root_gitignore_once() {
     assert!(ignore("a\nb").is_err());
     assert!(ignore("  ").is_err());
 }
+
+#[test]
+fn git_flow_start_and_finish() {
+    use tenon_model::{FlowConfig, FlowKind};
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    let git_repo = GitRepo::discover(dir).unwrap();
+    assert_eq!(git_repo.flow_config().unwrap(), None);
+    let err = run(
+        dir,
+        Op::FlowStart {
+            kind: FlowKind::Feature,
+            name: "x".into(),
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(err.kind, ErrorKind::NotFound { .. }), "{err:?}");
+
+    let mut config = FlowConfig::defaults("master");
+    config.tag_prefix = "v".into();
+    ok(
+        dir,
+        Op::FlowInit {
+            config: config.clone(),
+        },
+    );
+    assert_eq!(git_repo.flow_config().unwrap(), Some(config));
+    assert_eq!(
+        git_out(dir, &["branch", "--format=%(refname:short)"]),
+        "develop\nmaster\n"
+    );
+
+    // A feature goes back into develop only.
+    ok(
+        dir,
+        Op::FlowStart {
+            kind: FlowKind::Feature,
+            name: "login".into(),
+        },
+    );
+    assert_eq!(
+        git_out(dir, &["branch", "--show-current"]),
+        "feature/login\n"
+    );
+    write(dir, "login.txt", "login\n");
+    commit_all(dir, "login");
+    ok(
+        dir,
+        Op::FlowFinish {
+            kind: FlowKind::Feature,
+            name: "login".into(),
+            tag_message: None,
+            keep_branch: false,
+        },
+    );
+    assert_eq!(git_out(dir, &["branch", "--show-current"]), "develop\n");
+    assert_eq!(git_out(dir, &["branch", "--list", "feature/*"]), "");
+    assert_eq!(
+        git_out(dir, &["log", "-1", "--format=%p"])
+            .split(' ')
+            .count(),
+        2
+    );
+    assert_eq!(
+        git_out(dir, &["ls-tree", "--name-only", "master"]),
+        "a.txt\n"
+    );
+
+    // A release goes into master (tagged) and develop.
+    ok(
+        dir,
+        Op::FlowStart {
+            kind: FlowKind::Release,
+            name: "1.0".into(),
+        },
+    );
+    write(dir, "version.txt", "1.0\n");
+    commit_all(dir, "1.0");
+    ok(
+        dir,
+        Op::FlowFinish {
+            kind: FlowKind::Release,
+            name: "1.0".into(),
+            tag_message: Some("First release".into()),
+            keep_branch: true,
+        },
+    );
+    assert_eq!(git_out(dir, &["branch", "--show-current"]), "develop\n");
+    assert_eq!(
+        git_out(dir, &["tag", "-n"])
+            .split_whitespace()
+            .collect::<Vec<_>>(),
+        ["v1.0", "First", "release"]
+    );
+    assert_eq!(
+        git_out(dir, &["ls-tree", "--name-only", "master"]),
+        "a.txt\nlogin.txt\nversion.txt\n"
+    );
+    assert_eq!(
+        git_out(dir, &["ls-tree", "--name-only", "v1.0"]),
+        "a.txt\nlogin.txt\nversion.txt\n"
+    );
+    assert_eq!(
+        git_out(dir, &["branch", "--list", "release/1.0"]),
+        "  release/1.0\n"
+    );
+
+    // A hotfix starts from master.
+    ok(
+        dir,
+        Op::FlowStart {
+            kind: FlowKind::Hotfix,
+            name: "1.0.1".into(),
+        },
+    );
+    assert_eq!(
+        git_out(dir, &["merge-base", "HEAD", "master"]),
+        git_out(dir, &["rev-parse", "master"])
+    );
+}

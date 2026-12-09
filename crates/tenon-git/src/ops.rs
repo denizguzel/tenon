@@ -866,6 +866,55 @@ impl GitRepo {
                     .arg("--")
                     .arg(path),
             ],
+            Op::FlowInit { config } => {
+                let mut plan = Vec::new();
+                for (key, value) in tenon_model::FlowConfig::KEYS.iter().zip(config.values()) {
+                    if value.starts_with('-') {
+                        return Err(Error::internal(format!("invalid value {value:?}")));
+                    }
+                    plan.push(inv(["config", "--local", key, value]));
+                }
+                let develop = plain(&config.develop)?;
+                if !self.ref_exists(&format!("refs/heads/{develop}"), cancel)? {
+                    plan.push(inv(["branch", develop, plain(&config.main)?]));
+                }
+                plan
+            }
+            Op::FlowStart { kind, name } => {
+                let config = self.require_flow_config()?;
+                let branch = config.branch(*kind, plain(name)?);
+                vec![inv(["switch", "-c", &branch, plain(config.base(*kind))?])]
+            }
+            Op::FlowFinish {
+                kind,
+                name,
+                tag_message,
+                keep_branch,
+            } => {
+                let config = self.require_flow_config()?;
+                let branch = config.branch(*kind, plain(name)?);
+                let merge = |into: &str| -> Result<[Invocation; 2]> {
+                    Ok([
+                        inv(["switch", plain(into)?]),
+                        inv(["merge", "--no-ff", "--no-edit", &branch]),
+                    ])
+                };
+                let mut plan = Vec::new();
+                if kind.is_tagged() {
+                    plan.extend(merge(&config.main)?);
+                    // Already there when finishing again after a conflict.
+                    let tag = format!("{}{name}", config.tag_prefix);
+                    if !self.ref_exists(&format!("refs/tags/{tag}"), cancel)? {
+                        let message = tag_message.as_deref().unwrap_or(name);
+                        plan.push(inv(["tag", "-a", "-m", message, plain(&tag)?]));
+                    }
+                }
+                plan.extend(merge(&config.develop)?);
+                if !*keep_branch {
+                    plan.push(inv(["branch", "-d", &branch]));
+                }
+                plan
+            }
         })
     }
 }
