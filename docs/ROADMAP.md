@@ -199,6 +199,9 @@ start; M7 only adds the preferences UI around it.
   conflict is resolved and committed, Finish again continues (merges that are already
   done are no-ops, an existing tag is kept). The UI reads the settings when the
   repository opens and after changing them.
+- 2026-12-09: gix reads a repository's config once, when it is opened. Remotes and
+  upstreams changed later by git commands would stay stale, so reading refs checks the
+  mtime of `.git/config` and reopens the repository when it changed.
 
 ## Blocked
 
@@ -208,6 +211,3 @@ start; M7 only adds the preferences UI around it.
 ## Open questions
 
 - Are Linux or macOS windows needed at all?
-- 2026-12-09: gix reads a repository's config once, when it is opened. Remotes and
-  upstreams changed later by git commands would stay stale, so reading refs checks the
-  mtime of `.git/config` and reopens the repository when it changed.
