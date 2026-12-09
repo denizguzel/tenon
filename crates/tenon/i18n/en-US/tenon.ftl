@@ -145,6 +145,28 @@ branch-delete-ok = Delete
 stash-title = Stash changes
 stash-ok = Stash
 
+## Quick Launch and preferences
+
+quick-launch-placeholder = Open a repository or run a command…
+quick-launch-repositories = Repositories
+quick-launch-commands = Commands
+preferences-title = Preferences
+preferences-tooltip = Preferences (Ctrl+,)
+preferences-theme = Theme
+preferences-language = Language
+preferences-language-system = System
+preferences-language-restart = Takes effect after restarting Tenon.
+preferences-folders = Source folders
+preferences-folders-placeholder = C:\src; \\wsl.localhost\Ubuntu\home\me\src
+preferences-folders-description = Quick Launch (Ctrl+P) lists the repositories in these folders. Separate folders with semicolons.
+preferences-fetch = Fetch automatically
+preferences-fetch-off = Off
+preferences-fetch-minutes = { $minutes ->
+    [one] Every minute
+   *[other] Every { $minutes } minutes
+}
+preferences-save = Save
+
 ## Console view (until the window exists)
 
 console-watching = Watching { $path }. Press Ctrl+C to quit.

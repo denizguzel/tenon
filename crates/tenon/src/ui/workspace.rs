@@ -16,17 +16,17 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, ElementId, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div,
-    prelude::FluentBuilder as _,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, WindowBounds,
+    actions, div, prelude::FluentBuilder as _,
 };
 use tenon_backend::Router;
 use tenon_model::Error;
 
-use super::dialogs;
 use super::repo_view::{Mode, OpenedRepo, RepoView, repo_title};
 use super::theme;
+use super::{dialogs, preferences, quick_launch};
 use crate::i18n::fl;
-use crate::settings::{Settings, ThemePreference};
+use crate::settings::{Settings, ThemePreference, WindowGeometry};
 use crate::text;
 
 actions!(
@@ -39,6 +39,8 @@ actions!(
         PreviousTab,
         ShowLocalChanges,
         ShowHistory,
+        QuickLaunch,
+        OpenPreferences,
     ]
 );
 
@@ -55,6 +57,8 @@ pub(super) fn key_bindings() -> Vec<gpui_kit::KeyBinding> {
         KeyBinding::new("ctrl-shift-tab", PreviousTab, context),
         KeyBinding::new("ctrl-1", ShowLocalChanges, context),
         KeyBinding::new("ctrl-2", ShowHistory, context),
+        KeyBinding::new("ctrl-p", QuickLaunch, context),
+        KeyBinding::new("ctrl-,", OpenPreferences, context),
     ]
 }
 
@@ -82,6 +86,9 @@ pub(super) struct Workspace {
     closed: Vec<String>,
     next_key: u64,
     focus_handle: FocusHandle,
+    /// Repositories found in the source folders, refreshed whenever Quick Launch opens.
+    found: Vec<String>,
+    _auto_fetch: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -101,6 +108,41 @@ impl Workspace {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
 
+        // Remember the window's place for the next start.
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            let (bounds, maximized) = match window.window_bounds() {
+                WindowBounds::Windowed(bounds) => (bounds, false),
+                WindowBounds::Maximized(bounds) | WindowBounds::Fullscreen(bounds) => {
+                    (bounds, true)
+                }
+            };
+            let geometry = WindowGeometry {
+                x: bounds.origin.x.as_f32(),
+                y: bounds.origin.y.as_f32(),
+                width: bounds.size.width.as_f32(),
+                height: bounds.size.height.as_f32(),
+                maximized,
+            };
+            let _ = weak.update(cx, |this, cx| {
+                this.settings.window = Some(geometry);
+                this.save(cx);
+            });
+            true
+        });
+
+        let auto_fetch = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(60))
+                    .await;
+                let alive = this.update(cx, |this, cx| this.auto_fetch_tick(cx));
+                if alive.is_err() {
+                    return;
+                }
+            }
+        });
+
         let mut this = Self {
             router,
             settings_path,
@@ -109,6 +151,8 @@ impl Workspace {
             closed: Vec::new(),
             next_key: 0,
             focus_handle,
+            found: Vec::new(),
+            _auto_fetch: auto_fetch,
             _subscriptions: vec![appearance],
             settings,
         };
@@ -225,6 +269,92 @@ impl Workspace {
         theme::set_preference(preference, Some(window), cx);
         self.settings.theme = preference;
         self.save(cx);
+    }
+
+    /// Runs every minute: fetches repositories whose last fetch is older than the
+    /// configured interval.
+    fn auto_fetch_tick(&mut self, cx: &mut Context<Self>) {
+        let minutes = self.settings.auto_fetch_minutes;
+        if minutes == 0 {
+            return;
+        }
+        let interval = std::time::Duration::from_secs(u64::from(minutes) * 60);
+        for tab in &self.tabs {
+            if let TabState::Open(view) = &tab.state {
+                view.update(cx, |view, cx| view.auto_fetch(interval, cx));
+            }
+        }
+    }
+
+    fn open_quick_launch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        quick_launch::open(
+            cx.weak_entity(),
+            &self.settings.recent,
+            &self.found,
+            window,
+            cx,
+        );
+        // Rescan for the next opening; folders on WSL can be slow over 9P.
+        let folders = self.settings.source_folders.clone();
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_spawn(async move {
+                    folders
+                        .iter()
+                        .flat_map(|folder| quick_launch::scan(folder))
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = this.update(cx, |this, _| this.found = found);
+        })
+        .detach();
+    }
+
+    pub(super) fn quick_launch(
+        &mut self,
+        entry: quick_launch::Entry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use quick_launch::{Entry, QuickCommand};
+        let repo = self.active_repo().cloned();
+        match entry {
+            Entry::Open(path) => self.open(path, true, cx),
+            Entry::Command(QuickCommand::OpenRepository) => self.ask_for_repository(window, cx),
+            Entry::Command(QuickCommand::Preferences) => self.open_preferences(window, cx),
+            Entry::Command(command) => {
+                if let Some(repo) = repo {
+                    repo.update(cx, |repo, cx| match command {
+                        QuickCommand::Fetch => repo.fetch(window, cx),
+                        QuickCommand::Pull => repo.pull(window, cx),
+                        QuickCommand::Push => repo.push(window, cx),
+                        QuickCommand::LocalChanges => repo.set_mode(Mode::LocalChanges, cx),
+                        QuickCommand::History => repo.set_mode(Mode::History, cx),
+                        QuickCommand::OpenRepository | QuickCommand::Preferences => {}
+                    });
+                }
+            }
+        }
+    }
+
+    fn open_preferences(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        preferences::open(cx.weak_entity(), &self.settings, window, cx);
+    }
+
+    pub(super) fn apply_preferences(
+        &mut self,
+        theme: ThemePreference,
+        language: Option<String>,
+        source_folders: Vec<String>,
+        auto_fetch_minutes: u32,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.theme = theme;
+        self.settings.language = language;
+        self.settings.source_folders = source_folders;
+        self.settings.auto_fetch_minutes = auto_fetch_minutes;
+        self.save(cx);
+        cx.notify();
     }
 
     fn active_repo(&self) -> Option<&Entity<RepoView>> {
@@ -533,6 +663,12 @@ impl Render for Workspace {
             .size_full()
             .bg(background)
             .text_color(foreground)
+            .on_action(
+                cx.listener(|this, _: &QuickLaunch, window, cx| this.open_quick_launch(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &OpenPreferences, window, cx| {
+                this.open_preferences(window, cx)
+            }))
             .on_action(cx.listener(|this, _: &OpenRepository, window, cx| {
                 this.ask_for_repository(window, cx)
             }))
@@ -572,7 +708,30 @@ impl Render for Workspace {
                             .h_full()
                             .child(self.render_tabs(cx)),
                     )
-                    .child(h_flex().px_1().child(self.render_theme_menu(cx))),
+                    .child(
+                        h_flex()
+                            .px_1()
+                            .gap_0p5()
+                            .child(self.render_theme_menu(cx))
+                            .child(
+                                div()
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .child(
+                                        Button::new("preferences")
+                                            .ghost()
+                                            .small()
+                                            .icon(IconName::Settings)
+                                            .tooltip(fl!("preferences-tooltip"))
+                                            .on_click(cx.listener(
+                                                |this, _: &ClickEvent, window, cx| {
+                                                    this.open_preferences(window, cx)
+                                                },
+                                            )),
+                                    ),
+                            ),
+                    ),
             )
             .child(div().flex_1().min_h_0().child(self.render_body(cx)))
             .child(self.render_status_bar(cx))

@@ -138,6 +138,28 @@ branch-delete-ok = Sil
 stash-title = Değişiklikleri stash'le
 stash-ok = Stash'le
 
+## Quick Launch and preferences
+
+quick-launch-placeholder = Repo aç ya da komut çalıştır…
+quick-launch-repositories = Repolar
+quick-launch-commands = Komutlar
+preferences-title = Tercihler
+preferences-tooltip = Tercihler (Ctrl+,)
+preferences-theme = Tema
+preferences-language = Dil
+preferences-language-system = Sistem
+preferences-language-restart = Tenon yeniden başlatılınca geçerli olur.
+preferences-folders = Kaynak klasörler
+preferences-folders-placeholder = C:\src; \\wsl.localhost\Ubuntu\home\ben\src
+preferences-folders-description = Hızlı Başlat (Ctrl+P) bu klasörlerdeki repoları listeler. Klasörleri noktalı virgülle ayırın.
+preferences-fetch = Otomatik fetch
+preferences-fetch-off = Kapalı
+preferences-fetch-minutes = { $minutes ->
+    [one] Her dakika
+   *[other] { $minutes } dakikada bir
+}
+preferences-save = Kaydet
+
 ## Console view (until the window exists)
 
 console-watching = İzlenen konum: { $path }. Çıkmak için Ctrl+C'ye basın.

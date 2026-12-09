@@ -116,6 +116,8 @@ pub(super) struct RepoView {
     running: Option<Running>,
     /// The latest problem reported while the repository was open.
     problem: Option<Error>,
+    /// When the last fetch (manual or automatic) started.
+    last_fetch: Option<std::time::Instant>,
     _events: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -193,6 +195,7 @@ impl RepoView {
             collapsed: Vec::new(),
             running: None,
             problem: None,
+            last_fetch: Some(std::time::Instant::now()),
             _events: events_task,
             _subscriptions: vec![filter_changed],
         }
@@ -305,6 +308,9 @@ impl RepoView {
             }
         };
         let op = next_op_id();
+        if kind != RunningKind::Push {
+            self.last_fetch = Some(std::time::Instant::now());
+        }
         self.running = Some(Running {
             op,
             kind,
@@ -322,6 +328,47 @@ impl RepoView {
         })
         .detach();
         cx.notify();
+    }
+
+    pub(super) fn fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_remote(RunningKind::Fetch, window, cx);
+    }
+
+    pub(super) fn pull(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_remote(RunningKind::Pull, window, cx);
+    }
+
+    pub(super) fn push(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_remote(RunningKind::Push, window, cx);
+    }
+
+    /// Fetches quietly if the last fetch is older than `interval` and nothing else runs.
+    /// Failures (e.g. no network) are only logged.
+    pub(super) fn auto_fetch(&mut self, interval: std::time::Duration, cx: &mut Context<Self>) {
+        let due = self
+            .last_fetch
+            .is_none_or(|last| last.elapsed() >= interval);
+        let has_remote = self
+            .refs
+            .as_ref()
+            .is_some_and(|refs| !refs.remotes.is_empty());
+        if !due || !has_remote || self.running.is_some() {
+            return;
+        }
+        self.last_fetch = Some(std::time::Instant::now());
+        let operation = Operation::Fetch {
+            remote: None,
+            prune: true,
+        };
+        let task = self.handle.call(cx, move |backend, id| {
+            backend.run(id, next_op_id(), operation)
+        });
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                tracing::info!("automatic fetch failed: {error}");
+            }
+        })
+        .detach();
     }
 
     fn current_branch_has_no_upstream(&self) -> bool {

@@ -3,11 +3,15 @@
 //! `tenon [REPO_PATH]` opens the window (Windows only for now); `tenon --console REPO_PATH`
 //! prints the live status in the terminal instead.
 
+// Release builds of the window have no console; logs go to a file (see `logging`).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod agent;
 mod changes;
 mod console;
 mod graph;
 mod i18n;
+mod logging;
 mod settings;
 mod text;
 #[cfg(windows)]
@@ -20,13 +24,19 @@ use tenon_backend::{LocalBackend, Router};
 use tenon_watch::WatchConfig;
 
 fn main() -> ExitCode {
-    i18n::init();
-
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let console = args.first().is_some_and(|arg| arg == "--console");
     if console {
         args.remove(0);
     }
+    logging::init(console);
+    let settings_path = settings::Settings::default_path();
+    let settings = settings_path
+        .as_deref()
+        .map(settings::Settings::load)
+        .unwrap_or_default();
+    i18n::init(settings.language.as_deref());
+
     let router = Arc::new(Router::with_boxed_launcher(
         LocalBackend::new(WatchConfig::default()),
         agent::launcher(),
@@ -34,7 +44,7 @@ fn main() -> ExitCode {
 
     #[cfg(windows)]
     if !console {
-        ui::run(router, args.into_iter().next());
+        ui::run(router, settings, settings_path, args.into_iter().next());
         return ExitCode::SUCCESS;
     }
     console::run(&router, &args)

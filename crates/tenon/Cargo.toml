@@ -16,6 +16,7 @@ rust-embed.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+tracing-subscriber.workspace = true
 
 # The window. Only Windows for now: building GPUI on Linux needs system libraries
 # (wayland, xkbcommon) that WSL does not have by default.

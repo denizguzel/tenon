@@ -39,12 +39,24 @@ macro_rules! fl {
 }
 pub(crate) use fl;
 
-/// Picks the best available languages for the user. The `TENON_LANG` environment variable
-/// (e.g. `TENON_LANG=tr-TR`) overrides the operating system's preference.
+/// Picks the best available languages for the user: the `TENON_LANG` environment variable
+/// (e.g. `TENON_LANG=tr-TR`) if set, else `preferred` (the language chosen in the
+/// preferences), else the operating system's preference.
 ///
 /// Returns the languages now in use, most preferred first.
-pub(crate) fn init() -> Vec<LanguageIdentifier> {
-    select(&LOADER, &requested_languages())
+pub(crate) fn init(preferred: Option<&str>) -> Vec<LanguageIdentifier> {
+    select(&LOADER, &requested_languages(preferred))
+}
+
+/// The languages Tenon ships, as locale ids.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn available() -> Vec<String> {
+    let mut locales: Vec<String> = Localizations::iter()
+        .filter_map(|file| file.split_once('/').map(|(locale, _)| locale.to_owned()))
+        .collect();
+    locales.sort();
+    locales.dedup();
+    locales
 }
 
 /// Loads the best match for `requested` into `loader`, falling back to en-US.
@@ -61,9 +73,11 @@ fn select(
     selected
 }
 
-fn requested_languages() -> Vec<LanguageIdentifier> {
-    if let Some(lang) = std::env::var("TENON_LANG")
-        .ok()
+fn requested_languages(preferred: Option<&str>) -> Vec<LanguageIdentifier> {
+    let from_env = std::env::var("TENON_LANG").ok();
+    if let Some(lang) = from_env
+        .as_deref()
+        .or(preferred)
         .and_then(|v| v.parse().ok())
     {
         return vec![lang];

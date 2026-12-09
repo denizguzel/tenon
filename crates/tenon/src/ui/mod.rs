@@ -8,11 +8,14 @@
 mod dialogs;
 mod history;
 mod local_changes;
+mod preferences;
+mod quick_launch;
 mod repo;
 mod repo_view;
 mod theme;
 mod workspace;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::component::TitleBar;
@@ -25,13 +28,12 @@ use crate::settings::Settings;
 use workspace::Workspace;
 
 /// Runs the application until its window closes. Opens `initial_path` right away if given.
-pub(crate) fn run(router: Arc<Router>, initial_path: Option<String>) {
-    let settings_path = Settings::default_path();
-    let settings = settings_path
-        .as_deref()
-        .map(Settings::load)
-        .unwrap_or_default();
-
+pub(crate) fn run(
+    router: Arc<Router>,
+    settings: Settings,
+    settings_path: Option<PathBuf>,
+    initial_path: Option<String>,
+) {
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
