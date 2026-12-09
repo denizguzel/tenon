@@ -1335,8 +1335,15 @@ impl RepoView {
             .rounded(theme.radius)
             .text_sm()
             .when(selected, |this| this.bg(theme.sidebar_accent).font_medium())
-            .hover(|this| this.bg(theme.list_hover))
-            .child(Icon::new(icon).size_4().text_color(theme.muted_foreground))
+            .when(!selected, |this| {
+                this.hover(|this| this.bg(theme.list_hover))
+            })
+            // The selected mode also gets an accent icon, so hover never looks like it.
+            .child(Icon::new(icon).size_4().text_color(if selected {
+                theme.primary
+            } else {
+                theme.muted_foreground
+            }))
             .child(div().flex_1().min_w_0().truncate().child(label))
             .children(count.map(|count| {
                 div()
@@ -1451,9 +1458,14 @@ impl RepoView {
             }))
             .child(div().flex_1().min_w_0().truncate().child(label))
             .when(!suffix.is_empty(), |this| {
+                // At most half the row, so a long suffix (a worktree's branch) never
+                // squeezes the name away.
                 this.child(
                     div()
-                        .flex_none()
+                        .flex_shrink(1.)
+                        .min_w_0()
+                        .max_w_1_2()
+                        .truncate()
                         .text_xs()
                         .text_color(theme.muted_foreground)
                         .child(suffix),

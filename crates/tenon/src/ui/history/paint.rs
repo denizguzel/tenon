@@ -235,24 +235,27 @@ fn ref_badge(
                 theme.border,
             ),
         ),
-        RefKind::Tag => (
-            IconName::Tag,
-            badge_frame(
-                colors.tag_foreground,
-                colors.tag_background,
-                colors.tag_border,
-            ),
-        ),
-        RefKind::Stash => (
-            IconName::Archive,
-            badge_frame(
-                colors.stash_foreground,
-                colors.stash_background,
-                colors.stash_border,
-            ),
+        // Tags and stashes keep the neutral frame of a branch; only their icon is colored,
+        // so the accent stays the one strong color in the list.
+        RefKind::Tag | RefKind::Stash => (
+            if label.kind == RefKind::Tag {
+                IconName::Tag
+            } else {
+                IconName::Archive
+            },
+            badge_frame(theme.foreground, theme.muted, theme.border),
         ),
     };
-    let mut frame = frame.child(Icon::new(icon).size_3());
+    let icon_color = match label.kind {
+        RefKind::Tag => Some(colors.tag_foreground),
+        RefKind::Stash => Some(colors.stash_foreground),
+        _ => None,
+    };
+    let icon = Icon::new(icon).size_3();
+    let mut frame = frame.child(match icon_color {
+        Some(color) => icon.text_color(color),
+        None => icon,
+    });
     if label.in_sync_remote.is_some() {
         frame = frame.child(Icon::new(IconName::Cloud).size_3());
     }

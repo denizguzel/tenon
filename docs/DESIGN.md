@@ -195,8 +195,11 @@ hairline `border` between gutter and code.
 | HEAD / current branch | `check` | `primary_foreground` | `primary` | none |
 | Local branch | `git-branch` | `foreground` | `muted` | `border` |
 | Remote branch | `cloud` | `muted_foreground` | transparent | `border` |
-| Tag | `tag` | yellow (L #986c08, D #d9b15c) | yellow at 10% (L #986c081a, D #d9b15c1f) | yellow at 30% |
-| Stash | `archive` | magenta (L #7b56c2, D #a78bdb) | magenta at 10% (L #7b56c21a, D #a78bdb1f) | magenta at 30% |
+| Tag | `tag` in yellow (L #986c08, D #d9b15c) | `foreground` | `muted` | `border` |
+| Stash | `archive` in magenta (L #7b56c2, D #a78bdb) | `foreground` | `muted` | `border` |
+
+Tags and stashes color only their icon (2026-12-09 review: the yellow frame read as a second accent and
+the yellow text on yellow was under 4.5:1 in Light).
 
 A local branch and its in-sync remote merge into one badge (branch icon + cloud icon), as in other clients'
 compact labels. HEAD is the only filled badge on screen.

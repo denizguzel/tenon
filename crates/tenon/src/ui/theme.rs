@@ -98,11 +98,7 @@ pub(crate) struct TenonColors {
     pub(crate) conflict: Hsla,
     pub(crate) untracked: Hsla,
     pub(crate) tag_foreground: Hsla,
-    pub(crate) tag_background: Hsla,
-    pub(crate) tag_border: Hsla,
     pub(crate) stash_foreground: Hsla,
-    pub(crate) stash_background: Hsla,
-    pub(crate) stash_border: Hsla,
     /// Commit graph lane colors, indexed by lane color mod 8.
     pub(crate) lanes: [Hsla; 8],
 }
@@ -130,11 +126,7 @@ impl TenonColors {
             conflict: color(0xc2621bff),
             untracked: color(0x6b6d76ff),
             tag_foreground: color(0x986c08ff),
-            tag_background: color(0x986c081a),
-            tag_border: color(0x986c084d),
             stash_foreground: color(0x7b56c2ff),
-            stash_background: color(0x7b56c21a),
-            stash_border: color(0x7b56c24d),
             lanes: [
                 color(0x2f6bdeff),
                 color(0x2d8a50ff),
@@ -157,11 +149,7 @@ impl TenonColors {
             conflict: color(0xe0915aff),
             untracked: color(0x8e9099ff),
             tag_foreground: color(0xd9b15cff),
-            tag_background: color(0xd9b15c1f),
-            tag_border: color(0xd9b15c4d),
             stash_foreground: color(0xa78bdbff),
-            stash_background: color(0xa78bdb1f),
-            stash_border: color(0xa78bdb4d),
             lanes: [
                 color(0x6ea0f5ff),
                 color(0x6fbf8bff),
