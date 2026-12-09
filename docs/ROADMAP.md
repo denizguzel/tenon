@@ -62,8 +62,8 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
 
 ### M0: Foundations (short)
 
-- mimalloc as the agent's global allocator, closing the ~1.75x musl slowdown (needs
-  `musl-tools` in WSL to build).
+- mimalloc as the agent's global allocator, closing the ~1.75x musl slowdown (done:
+  status 7.1 ms vs 6.5 ms for glibc; `scripts/musl-gcc.sh` builds it without root).
 - No console window for `tenon.exe` (`windows_subsystem = "windows"`); logs go to
   `%LOCALAPPDATA%\tenon\logs`, the agent's stderr is captured into the same place.
 - Settings file and persisted app state (open tabs, window bounds) under `%APPDATA%\tenon`.
@@ -211,8 +211,7 @@ start; M7 only adds the preferences UI around it.
 
 ## Blocked
 
-- mimalloc for the musl agent needs `musl-tools` (`sudo apt install musl-tools`), which
-  needs the user.
+- Nothing at the moment.
 
 ## Open questions
 

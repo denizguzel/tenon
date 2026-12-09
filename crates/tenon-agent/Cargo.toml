@@ -13,6 +13,10 @@ tenon-watch.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
+# musl's allocator makes the static agent ~1.75x slower; mimalloc closes the gap.
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = { version = "0.1", default-features = false }
+
 [dev-dependencies]
 flume.workspace = true
 tenon-model.workspace = true

@@ -13,6 +13,9 @@ target_dir=${TENON_WINDOWS_TARGET:-$profile\\.cache\\tenon\\target}
 
 [ $# -gt 0 ] || set -- -p tenon -p tenon-probe
 
+# mimalloc (the agent's allocator) is C; compile it with musl, without needing root.
+command -v musl-gcc >/dev/null 2>&1 ||
+    export CC_x86_64_unknown_linux_musl="$PWD/scripts/musl-gcc.sh"
 cargo build --release -p tenon-agent --target x86_64-unknown-linux-musl
 agent=$(wslpath -w "$PWD/target/x86_64-unknown-linux-musl/release/tenon-agent")
 

@@ -11,6 +11,11 @@ use tenon_backend::{LocalBackend, askpass, serve};
 use tenon_watch::WatchConfig;
 use tracing_subscriber::EnvFilter;
 
+// The static (musl) build: musl's allocator is much slower than glibc's.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> ExitCode {
     // git runs the agent to ask for passwords; see `tenon_backend::askpass`.
     if let Some(code) = askpass::run_if_requested() {
