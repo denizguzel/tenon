@@ -2,6 +2,7 @@
 //! active view (Local Changes or All Commits). Keeps the repository's status and refs
 //! current from the backend's events and hands them to the views.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -32,6 +33,7 @@ use super::local_changes::LocalChangesView;
 use super::repo::{RepoHandle, next_op_id};
 use super::sync_dialogs;
 use crate::i18n::fl;
+use crate::ref_tree::TreeRow;
 use crate::text;
 
 /// A repository that has just been opened, before it gets a view.
@@ -124,6 +126,8 @@ pub(super) struct RepoView {
     history: Entity<HistoryView>,
     filter: Entity<InputState>,
     collapsed: Vec<Section>,
+    /// Open branch folders (`feature/…`), by [`crate::ref_tree::TreeRow::Folder`] key.
+    expanded_folders: HashSet<String>,
     /// The long-running operation shown in the toolbar and status bar, if any.
     running: Option<Running>,
     /// The latest problem reported while the repository was open.
@@ -216,6 +220,7 @@ impl RepoView {
             history,
             filter,
             collapsed: Vec::new(),
+            expanded_folders: HashSet::new(),
             running: None,
             problem: None,
             last_fetch: Some(std::time::Instant::now()),
@@ -810,7 +815,29 @@ impl RepoView {
                     .context_menu(move |menu, _, _| branches_header_menu(menu, &header_view)),
             );
             if !self.collapsed.contains(&Section::Branches) {
-                for branch in branches {
+                let tree = crate::ref_tree::rows(
+                    &branches,
+                    |b| b.name.as_str(),
+                    "branch",
+                    1,
+                    !filter.is_empty(),
+                    |key| self.expanded_folders.contains(key),
+                );
+                for tree_row in tree {
+                    let (branch, label, depth) = match tree_row {
+                        TreeRow::Folder {
+                            key,
+                            name,
+                            depth,
+                            expanded,
+                            count,
+                        } => {
+                            list =
+                                list.child(self.folder_row(key, name, depth, expanded, count, cx));
+                            continue;
+                        }
+                        TreeRow::Item { item, label, depth } => (item, label, depth),
+                    };
                     let name = branch.name.clone();
                     let mut suffix = String::new();
                     if let Some(upstream) = &branch.upstream {
@@ -833,10 +860,10 @@ impl RepoView {
                         .ref_row(
                             ElementId::Name(format!("branch-{name}").into()),
                             icon,
-                            name.clone(),
+                            label.to_owned(),
                             suffix,
                             is_head,
-                            1,
+                            depth,
                             cx,
                         )
                         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -894,12 +921,35 @@ impl RepoView {
                         list.child(div().child(row).context_menu(move |menu, _, _| {
                             remote_menu(menu, &view, &menu_remote)
                         }));
-                    for branch in refs
+                    let remote_branches: Vec<_> = refs
                         .remote_branches
                         .iter()
                         .filter(|b| b.remote == remote.name)
                         .filter(|b| matches(&format!("{}/{}", b.remote, b.name)))
-                    {
+                        .collect();
+                    let tree = crate::ref_tree::rows(
+                        &remote_branches,
+                        |b| b.name.as_str(),
+                        &format!("remote-{}", remote.name),
+                        2,
+                        !filter.is_empty(),
+                        |key| self.expanded_folders.contains(key),
+                    );
+                    for tree_row in tree {
+                        let (branch, label, depth) = match tree_row {
+                            TreeRow::Folder {
+                                key,
+                                name,
+                                depth,
+                                expanded,
+                                count,
+                            } => {
+                                list = list
+                                    .child(self.folder_row(key, name, depth, expanded, count, cx));
+                                continue;
+                            }
+                            TreeRow::Item { item, label, depth } => (item, label, depth),
+                        };
                         let full = format!("{}/{}", branch.remote, branch.name);
                         let target = full.clone();
                         let commit = branch.target.clone();
@@ -909,10 +959,10 @@ impl RepoView {
                             .ref_row(
                                 ElementId::Name(format!("remote-branch-{full}").into()),
                                 IconName::GitBranch,
-                                branch.name.clone(),
+                                label.to_owned(),
                                 String::new(),
                                 false,
-                                2,
+                                depth,
                                 cx,
                             )
                             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -1087,7 +1137,9 @@ impl RepoView {
                         let row = self
                             .ref_row(
                                 ElementId::Name(format!("worktree-{}", worktree.path).into()),
-                                if worktree.locked {
+                                if is_current {
+                                    IconName::Check
+                                } else if worktree.locked {
                                     IconName::FolderLock
                                 } else {
                                     IconName::FolderGit2
@@ -1208,6 +1260,37 @@ impl RepoView {
             }))
     }
 
+    /// A branch folder; a click opens or closes it.
+    fn folder_row(
+        &self,
+        key: String,
+        name: &str,
+        depth: usize,
+        expanded: bool,
+        count: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        self.ref_row(
+            ElementId::Name(format!("folder-{key}").into()),
+            if expanded {
+                IconName::FolderOpen
+            } else {
+                IconName::FolderClosed
+            },
+            name.to_owned(),
+            count.to_string(),
+            false,
+            depth,
+            cx,
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            if !this.expanded_folders.remove(&key) {
+                this.expanded_folders.insert(key.clone());
+            }
+            cx.notify();
+        }))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn ref_row(
         &self,
@@ -1220,14 +1303,16 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) -> gpui_kit::Stateful<gpui_kit::Div> {
         let theme = cx.theme().clone();
-        let tooltip: SharedString = label.clone().into();
+        // Only names too long for the sidebar get a tooltip; a short one would just cover
+        // the rows below.
+        let tooltip: Option<SharedString> =
+            (label.chars().count() + 2 * depth > 30).then(|| label.clone().into());
         h_flex()
             .id(id)
             .mx_1()
             .h_6()
             .pr_2()
-            .when(depth == 1, |this| this.pl_4())
-            .when(depth >= 2, |this| this.pl_8())
+            .pl(gpui_kit::px(16. * depth.max(1) as f32))
             .gap_1p5()
             .rounded(theme.radius)
             .text_sm()
@@ -1248,7 +1333,9 @@ impl RepoView {
                         .child(suffix),
                 )
             })
-            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            .when_some(tooltip, |this, tooltip| {
+                this.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            })
     }
 
     fn render_state_banner(&self, state: RepoState, cx: &mut Context<Self>) -> AnyElement {

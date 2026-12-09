@@ -54,14 +54,13 @@ pub(super) fn prompt(
             )
             .footer(
                 DialogFooter::new()
-                    .child(
-                        DialogClose::new()
-                            .child(Button::new("cancel").label(fl!("dialog-cancel")).outline()),
-                    )
-                    .child(
+                    .child(slot(DialogClose::new().child(
+                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
+                    )))
+                    .child(slot(
                         DialogAction::new()
                             .child(Button::new("ok").label(ok_text.clone()).primary()),
-                    ),
+                    )),
             )
             .on_ok(move |_, window, cx| {
                 let value = submit_input.read(cx).value().trim().to_owned();
@@ -109,21 +108,23 @@ pub(super) fn prompt_fields(
         dialog
             .title(title.clone())
             .w_112()
-            .child(Form::new().label_layout(Axis::Horizontal).children(
-                inputs.iter().map(|(label, input)| {
-                    Field::new().label(label.clone()).child(Input::new(input))
-                }),
-            ))
+            .child(
+                Form::new()
+                    .label_layout(Axis::Horizontal)
+                    .label_width(gpui_kit::px(112.))
+                    .children(inputs.iter().map(|(label, input)| {
+                        Field::new().label(label.clone()).child(Input::new(input))
+                    })),
+            )
             .footer(
                 DialogFooter::new()
-                    .child(
-                        DialogClose::new()
-                            .child(Button::new("cancel").label(fl!("dialog-cancel")).outline()),
-                    )
-                    .child(
+                    .child(slot(DialogClose::new().child(
+                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
+                    )))
+                    .child(slot(
                         DialogAction::new()
                             .child(Button::new("ok").label(ok_text.clone()).primary()),
-                    ),
+                    )),
             )
             .on_ok(move |_, window, cx| {
                 let values: Vec<String> = submit
@@ -243,14 +244,12 @@ pub(super) fn credential(
             )
             .footer(
                 DialogFooter::new()
-                    .child(
-                        DialogClose::new()
-                            .child(Button::new("cancel").label(fl!("dialog-cancel")).outline()),
-                    )
-                    .child(
-                        DialogAction::new()
-                            .child(Button::new("ok").label(fl!("credential-ok")).primary()),
-                    ),
+                    .child(slot(DialogClose::new().child(
+                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
+                    )))
+                    .child(slot(DialogAction::new().child(
+                        Button::new("ok").label(fl!("credential-ok")).primary(),
+                    ))),
             )
             .on_ok(move |_, _, cx| {
                 // Passwords are passed as typed; only a trailing newline would break them.
@@ -316,8 +315,14 @@ pub(super) fn output(
                             ),
                     ),
             )
-            .footer(DialogFooter::new().child(
+            .footer(DialogFooter::new().child(slot(
                 DialogClose::new().child(Button::new("close").label(fl!("dialog-close")).primary()),
-            ))
+            )))
     });
+}
+
+/// Keeps a footer button (`DialogClose`, `DialogAction`) at its natural width; on their own
+/// they fill the footer, which makes the primary button a wide slab.
+pub(super) fn slot(button: impl gpui_kit::IntoElement) -> impl gpui_kit::IntoElement {
+    div().flex_none().min_w_20().child(button)
 }

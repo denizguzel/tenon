@@ -22,6 +22,7 @@ mod logging;
 mod patch;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod paths;
+mod ref_tree;
 mod settings;
 mod sync;
 mod text;

@@ -81,14 +81,13 @@ pub(super) fn open_pull(
             .child(form.clone())
             .footer(
                 DialogFooter::new()
-                    .child(
-                        DialogClose::new()
-                            .child(Button::new("cancel").label(fl!("dialog-cancel")).outline()),
-                    )
-                    .child(
+                    .child(super::dialogs::slot(DialogClose::new().child(
+                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
+                    )))
+                    .child(super::dialogs::slot(
                         DialogAction::new()
                             .child(Button::new("ok").label(fl!("pull-ok")).primary()),
-                    ),
+                    )),
             )
             .on_ok(move |_, window, cx| {
                 let form = ok_form.read(cx);
@@ -127,6 +126,7 @@ impl Render for PullForm {
             .outline()
             .small()
             .w_full()
+            .dropdown_caret(true)
             .label(label)
             .dropdown_menu(move |menu, _, _| {
                 choices.iter().fold(menu, |menu, choice| {
@@ -146,6 +146,7 @@ impl Render for PullForm {
             });
         Form::new()
             .label_layout(Axis::Horizontal)
+            .label_width(gpui_kit::px(112.))
             .child(
                 Field::new().label(fl!("pull-remote-branch")).child(
                     div()
@@ -229,14 +230,13 @@ pub(super) fn open_push(
             .child(form.clone())
             .footer(
                 DialogFooter::new()
-                    .child(
-                        DialogClose::new()
-                            .child(Button::new("cancel").label(fl!("dialog-cancel")).outline()),
-                    )
-                    .child(
+                    .child(super::dialogs::slot(DialogClose::new().child(
+                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
+                    )))
+                    .child(super::dialogs::slot(
                         DialogAction::new()
                             .child(Button::new("ok").label(fl!("push-ok")).primary()),
-                    ),
+                    )),
             )
             .on_ok(move |_, window, cx| {
                 let form = ok_form.read(cx);
@@ -268,6 +268,7 @@ impl Render for PushForm {
         let remote_picker = Button::new("push-remote")
             .outline()
             .small()
+            .dropdown_caret(true)
             .label(current.clone())
             .dropdown_menu(move |menu, _, _| {
                 remotes.iter().fold(menu, |menu, remote| {
@@ -290,6 +291,7 @@ impl Render for PushForm {
         };
         Form::new()
             .label_layout(Axis::Horizontal)
+            .label_width(gpui_kit::px(112.))
             .child(
                 Field::new()
                     .label(fl!("push-branch"))

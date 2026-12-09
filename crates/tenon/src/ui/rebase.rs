@@ -125,14 +125,13 @@ fn show(
             .child(plan.clone())
             .footer(
                 DialogFooter::new()
-                    .child(
-                        DialogClose::new()
-                            .child(Button::new("cancel").label(fl!("dialog-cancel")).outline()),
-                    )
-                    .child(
+                    .child(super::dialogs::slot(DialogClose::new().child(
+                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
+                    )))
+                    .child(super::dialogs::slot(
                         DialogAction::new()
                             .child(Button::new("ok").label(fl!("rebase-start")).primary()),
-                    ),
+                    )),
             )
             .on_ok(move |_, window, cx| {
                 let plan = ok_plan.read(cx);

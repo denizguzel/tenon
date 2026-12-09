@@ -75,14 +75,12 @@ fn show(repo: RepoHandle, values: Vec<ConfigValue>, window: &mut Window, cx: &mu
             )
             .footer(
                 DialogFooter::new()
-                    .child(
-                        DialogClose::new()
-                            .child(Button::new("cancel").label(fl!("dialog-cancel")).outline()),
-                    )
-                    .child(
-                        DialogAction::new()
-                            .child(Button::new("ok").label(fl!("preferences-save")).primary()),
-                    ),
+                    .child(super::dialogs::slot(DialogClose::new().child(
+                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
+                    )))
+                    .child(super::dialogs::slot(DialogAction::new().child(
+                        Button::new("ok").label(fl!("preferences-save")).primary(),
+                    ))),
             )
             .on_ok(move |_, window, cx| {
                 for (input, old) in save_inputs.iter().zip(&save_values) {

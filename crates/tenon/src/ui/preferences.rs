@@ -179,14 +179,12 @@ pub(super) fn open(
             )
             .footer(
                 DialogFooter::new()
-                    .child(
-                        DialogClose::new()
-                            .child(Button::new("cancel").label(fl!("dialog-cancel")).outline()),
-                    )
-                    .child(
-                        DialogAction::new()
-                            .child(Button::new("ok").label(fl!("preferences-save")).primary()),
-                    ),
+                    .child(super::dialogs::slot(DialogClose::new().child(
+                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
+                    )))
+                    .child(super::dialogs::slot(DialogAction::new().child(
+                        Button::new("ok").label(fl!("preferences-save")).primary(),
+                    ))),
             )
             .on_ok(move |_, _, cx| {
                 ok_confirmed.set(true);
