@@ -70,6 +70,8 @@ cargo clippy --workspace --all-targets
 cargo build --release && target/release/tenon-probe --iterations 40 <repo>
 TENON_LANG=tr-TR cargo run -p tenon -- --console <repo>   # console view in Turkish
 scripts/build-windows.sh                        # Windows tenon.exe (agent embedded) + tenon-probe.exe
+scripts/dev/wincargo.sh clippy -p tenon --all-targets   # Windows clippy (also: test)
+scripts/release.sh /mnt/z/tenon                 # publish a numbered build to an update folder
 # From Windows, against WSL:
 tenon-probe --wsl Ubuntu --agent /path/to/tenon-agent <linux repo path>
 ```
@@ -99,3 +101,24 @@ Zed (the Windows version opens WSL folders with an agent model), VS Code Remote-
 The source stays in WSL; `scripts/build-windows.sh` builds the static Linux agent, then calls the Windows toolchain through interop with the target dir on the Windows disk (`%USERPROFILE%\.cache\tenon\target`), so only the workspace sources cross 9P. Extra arguments go to the Windows cargo (default `-p tenon -p tenon-probe`). A running `tenon.exe` locks its file; close it before rebuilding.
 
 Environment variables reach Windows processes only through `WSLENV` (e.g. `WSLENV=TENON_LANG`).
+
+## Setting up a new machine
+
+The source lives in WSL (Ubuntu); Windows only builds and runs the UI.
+
+1. Windows, in cmd: `scripts\setup-windows.cmd` (winget: Git, GitHub CLI, VS Build Tools with the C++ workload, rustup with the MSVC toolchain, clippy, rustfmt).
+2. WSL: clone the repository, then `scripts/setup-wsl.sh` (apt: build tools, git, git-lfs, gh, musl-tools; rustup with the `x86_64-unknown-linux-musl` target; builds the static agent as a check).
+3. `gh auth login` in WSL, then `cargo test --workspace` and `scripts/build-windows.sh`.
+
+Without root, skip `musl-tools`: `scripts/musl-gcc.sh` fetches musl itself. Windows interop must be on (`cmd.exe` callable from WSL).
+
+## Dev tools (`scripts/dev/`)
+
+Run from WSL inside the checkout (a git worktree works too: it gets its own Windows target dir).
+
+- `wincargo.sh <cargo args>`: the Windows cargo, e.g. `scripts/dev/wincargo.sh clippy -p tenon --all-targets` or `scripts/dev/wincargo.sh test -p tenon-git`. Sets `core.autocrlf=false`, which the Windows tests need.
+- `run-tenon.sh OUT.png [REPO] [SECONDS]`: builds the agent and `tenon.exe`, starts it (closing a running one), and saves a screenshot. `REPO` as Windows sees it: `'\\wsl.localhost\Ubuntu\path'`.
+- `input.sh [--click X,Y] [--right] [--double] [--keys KEYS] [--out PNG] [--wait MS]`: clicks or types into the running window (coordinates are screenshot pixels, keys in SendKeys syntax such as `^p`, `{ENTER}`), then optionally saves a screenshot. Read the PNG to see the result.
+- `set-theme.ps1 -Light 0|1`: switches Windows between dark and light apps and notifies running apps, to check that the System theme follows. Put it back afterwards.
+- `mk-scratch.sh [DIR]`, `mk-conflict.sh [DIR]`: throwaway repositories with mixed changes, or in the middle of a conflicted merge.
+- `shot.ps1`, `input.ps1`: the PowerShell halves of the above (Win32 window capture and input).
