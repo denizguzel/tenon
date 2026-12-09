@@ -7,6 +7,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod agent;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod blame;
 mod changes;
 mod commits;
 mod console;

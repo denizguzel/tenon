@@ -8,6 +8,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     diff::{Diff, DiffFile},
     h_flex,
+    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
     tab::{Tab, TabBar},
     v_flex,
 };
@@ -26,6 +27,8 @@ use super::{DetailTab, HistoryView, Loadable, Selected, ShowLocalChanges};
 use crate::commits;
 use crate::i18n::fl;
 use crate::text;
+use crate::ui::file_view::{self, FileTab};
+use crate::ui::repo::RepoHandle;
 use crate::ui::theme::TenonColors;
 
 /// Most lines of a file shown in the File Tree tab.
@@ -636,54 +639,63 @@ impl HistoryView {
                 };
                 let path = file.path.clone();
                 let deleted = file.change == FileChange::Deleted;
+                let (menu_repo, menu_path, menu_rev) =
+                    (self.repo.clone(), file.path.clone(), details.id.clone());
                 Some(
-                    h_flex()
-                        .id(ElementId::from(("history-file", ix)))
-                        .h_6()
-                        .px_2()
-                        .gap_1p5()
-                        .items_center()
-                        .text_sm()
-                        .when(selected, |this| {
-                            this.bg(if focused {
-                                theme.list_active
-                            } else {
-                                theme.sidebar_accent
-                            })
+                    div()
+                        .w_full()
+                        .context_menu(move |menu, _, _| {
+                            file_menu(menu, &menu_repo, &menu_path, &menu_rev, !deleted)
                         })
-                        .when(!selected, |this| {
-                            this.hover(|this| this.bg(theme.list_hover))
-                        })
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.select_file(path.clone(), cx);
-                        }))
                         .child(
-                            div()
-                                .w_4()
-                                .flex_none()
-                                .text_xs()
-                                .font_medium()
-                                .text_color(color)
-                                .child(letter),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .max_w(rems(10.))
-                                .truncate()
-                                .when(deleted, |this| {
-                                    this.text_color(theme.muted_foreground).line_through()
+                            h_flex()
+                                .id(ElementId::from(("history-file", ix)))
+                                .h_6()
+                                .px_2()
+                                .gap_1p5()
+                                .items_center()
+                                .text_sm()
+                                .when(selected, |this| {
+                                    this.bg(if focused {
+                                        theme.list_active
+                                    } else {
+                                        theme.sidebar_accent
+                                    })
                                 })
-                                .child(name),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(dir),
+                                .when(!selected, |this| {
+                                    this.hover(|this| this.bg(theme.list_hover))
+                                })
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    this.select_file(path.clone(), cx);
+                                }))
+                                .child(
+                                    div()
+                                        .w_4()
+                                        .flex_none()
+                                        .text_xs()
+                                        .font_medium()
+                                        .text_color(color)
+                                        .child(letter),
+                                )
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .max_w(rems(10.))
+                                        .truncate()
+                                        .when(deleted, |this| {
+                                            this.text_color(theme.muted_foreground).line_through()
+                                        })
+                                        .child(name),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(dir),
+                                ),
                         )
                         .into_any_element(),
                 )
@@ -793,7 +805,14 @@ impl HistoryView {
                 } else {
                     IconName::File
                 };
-                Some(
+                let menu_target = (!is_dir).then(|| {
+                    (
+                        self.repo.clone(),
+                        row.entry.path.clone(),
+                        details.id.clone(),
+                    )
+                });
+                let row = div().w_full().child(
                     h_flex()
                         .id(ElementId::from(("history-tree-row", ix)))
                         .h_6()
@@ -835,11 +854,45 @@ impl HistoryView {
                                 .min_w_0()
                                 .truncate()
                                 .child(row.entry.name.clone()),
-                        )
+                        ),
+                );
+                Some(match menu_target {
+                    Some((repo, path, rev)) => row
+                        .context_menu(move |menu, _, _| file_menu(menu, &repo, &path, &rev, true))
                         .into_any_element(),
-                )
+                    None => row.into_any_element(),
+                })
             })
             .collect()
+    }
+}
+
+/// The context menu of a file in a commit: its history and its blame at that commit.
+fn file_menu(
+    menu: PopupMenu,
+    repo: &RepoHandle,
+    path: &str,
+    rev: &CommitId,
+    blame: bool,
+) -> PopupMenu {
+    let item = |label: String, tab: FileTab| {
+        let (repo, path, rev) = (repo.clone(), path.to_owned(), rev.clone());
+        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            file_view::open(
+                repo.clone(),
+                path.clone(),
+                tab,
+                Some(rev.clone()),
+                window,
+                cx,
+            );
+        })
+    };
+    let menu = menu.item(item(fl!("file-menu-history"), FileTab::History));
+    if blame {
+        menu.item(item(fl!("file-menu-blame"), FileTab::Blame))
+    } else {
+        menu
     }
 }
 

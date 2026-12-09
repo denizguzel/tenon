@@ -38,6 +38,7 @@ use tenon_model::{
 
 use super::dialogs;
 use super::diff_settings;
+use super::file_view::{self, FileTab};
 use super::repo::RepoHandle;
 use super::theme::TenonColors;
 use crate::changes::{self, ChangeRow, Section};
@@ -1805,7 +1806,21 @@ fn change_menu(
             view.read(cx).show_in_explorer(&path);
         })
     };
-    let mut menu = menu.item(stage).item(copy).item(explorer);
+    let file_item = |label: String, tab: FileTab| {
+        let (view, path) = (view.clone(), path.to_owned());
+        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            let repo = view.read(cx).repo.clone();
+            file_view::open(repo, path.clone(), tab, None, window, cx);
+        })
+    };
+    let mut menu = menu
+        .item(stage)
+        .separator()
+        .item(file_item(fl!("file-menu-history"), FileTab::History))
+        .item(file_item(fl!("file-menu-blame"), FileTab::Blame))
+        .separator()
+        .item(copy)
+        .item(explorer);
     if section == Section::Unstaged {
         let (view, path) = (view.clone(), path.to_owned());
         menu = menu.separator().item(

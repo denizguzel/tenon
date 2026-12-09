@@ -1,0 +1,623 @@
+//! The history and blame of one file, in a large dialog with two tabs.
+
+use std::ops::Range;
+
+use gpui_kit::component::{
+    ActiveTheme as _, Sizable as _, Theme, WindowExt as _,
+    button::{Button, ButtonVariants as _},
+    dialog::{DialogClose, DialogFooter},
+    diff::{Diff, DiffFile, DiffState},
+    h_flex,
+    tab::{Tab, TabBar},
+    tooltip::Tooltip,
+    v_flex,
+};
+use gpui_kit::{
+    AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, Entity,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
+    StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle, Window, div,
+    prelude::FluentBuilder as _, px, rems, uniform_list,
+};
+use tenon_model::{
+    Blame, CommitId, CommitSummary, DiffContent, DiffTarget, Error, ErrorKind, LogQuery,
+};
+
+use super::diff_settings;
+use super::repo::RepoHandle;
+use crate::blame::{self, LineMeta};
+use crate::commits;
+use crate::i18n::fl;
+use crate::text;
+
+/// Commits per request of the file's history.
+const PAGE: u32 = 100;
+/// How close to the end of the list the next page is requested.
+const PREFETCH: usize = 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum FileTab {
+    History,
+    Blame,
+}
+
+enum Load<T> {
+    Idle,
+    Loading,
+    Ready(T),
+    Failed(Error),
+}
+
+struct HistoryRow {
+    summary: CommitSummary,
+    date: SharedString,
+}
+
+struct HistoryList {
+    rows: Vec<HistoryRow>,
+    has_more: bool,
+    loading_more: bool,
+}
+
+enum DiffShown {
+    Idle,
+    Loading,
+    /// The text is in the view's `DiffState`.
+    Text,
+    Binary,
+    TooLarge,
+    Unchanged,
+    Failed(Error),
+}
+
+struct Blamed {
+    blame: Blame,
+    meta: Vec<LineMeta>,
+}
+
+pub(super) struct FileView {
+    repo: RepoHandle,
+    path: String,
+    /// The commit the blame is taken at; `None` blames the worktree.
+    rev: Option<CommitId>,
+    tab: FileTab,
+
+    history: Load<HistoryList>,
+    history_scroll: UniformListScrollHandle,
+    selected: Option<CommitId>,
+    diff: Entity<DiffState>,
+    diff_shown: DiffShown,
+
+    blamed: Load<Blamed>,
+    blame_scroll: UniformListScrollHandle,
+}
+
+/// Opens the dialog for `path` (relative to the repository root).
+pub(super) fn open(
+    repo: RepoHandle,
+    path: String,
+    tab: FileTab,
+    rev: Option<CommitId>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let view = cx.new(|cx| FileView::new(repo, path.clone(), rev, tab, cx));
+    let viewport = window.viewport_size();
+    let width = viewport.width * 0.9;
+    let height = (viewport.height - px(176.)).max(px(320.));
+    let title = SharedString::from(path);
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog
+            .title(title.clone())
+            .w(width)
+            .max_w(width)
+            .margin_top(px(24.))
+            .child(div().h(height).child(view.clone()))
+            .footer(DialogFooter::new().child(
+                DialogClose::new().child(Button::new("close").label(fl!("dialog-close")).primary()),
+            ))
+    });
+}
+
+impl FileView {
+    fn new(
+        repo: RepoHandle,
+        path: String,
+        rev: Option<CommitId>,
+        tab: FileTab,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let diff = cx.new(|cx| DiffState::new(Vec::<DiffFile>::new(), cx));
+        let mut this = Self {
+            repo,
+            path,
+            rev,
+            tab,
+            history: Load::Idle,
+            history_scroll: UniformListScrollHandle::new(),
+            selected: None,
+            diff,
+            diff_shown: DiffShown::Idle,
+            blamed: Load::Idle,
+            blame_scroll: UniformListScrollHandle::new(),
+        };
+        this.prepare(cx);
+        this
+    }
+
+    /// Loads what the visible tab needs.
+    fn prepare(&mut self, cx: &mut Context<Self>) {
+        match self.tab {
+            FileTab::History if matches!(self.history, Load::Idle) => self.load_history(cx),
+            FileTab::Blame if matches!(self.blamed, Load::Idle) => self.load_blame(cx),
+            _ => {}
+        }
+    }
+
+    fn set_tab(&mut self, tab: FileTab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        self.prepare(cx);
+        cx.notify();
+    }
+
+    fn log_query(&self, offset: usize) -> LogQuery {
+        LogQuery {
+            offset: offset as u32,
+            limit: PAGE,
+            path: Some(self.path.clone()),
+            search: None,
+        }
+    }
+
+    fn history_rows(commits: Vec<CommitSummary>) -> impl Iterator<Item = HistoryRow> {
+        commits.into_iter().map(|summary| HistoryRow {
+            date: commits::format_date(&summary.author).into(),
+            summary,
+        })
+    }
+
+    fn load_history(&mut self, cx: &mut Context<Self>) {
+        self.history = Load::Loading;
+        let query = self.log_query(0);
+        let task = self
+            .repo
+            .call(cx, move |backend, id| backend.log(id, query));
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(page) => {
+                        let first = page.commits.first().map(|c| c.id.clone());
+                        this.history = Load::Ready(HistoryList {
+                            rows: Self::history_rows(page.commits).collect(),
+                            has_more: page.has_more,
+                            loading_more: false,
+                        });
+                        if this.selected.is_none()
+                            && let Some(first) = first
+                        {
+                            this.select(first, cx);
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!("reading the file history failed: {error}");
+                        this.history = Load::Failed(error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn load_more(&mut self, cx: &mut Context<Self>) {
+        let Load::Ready(list) = &self.history else {
+            return;
+        };
+        if list.loading_more || !list.has_more {
+            return;
+        }
+        let query = self.log_query(list.rows.len());
+        if let Load::Ready(list) = &mut self.history {
+            list.loading_more = true;
+        }
+        let task = self
+            .repo
+            .call(cx, move |backend, id| backend.log(id, query));
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let Load::Ready(list) = &mut this.history else {
+                    return;
+                };
+                list.loading_more = false;
+                match result {
+                    Ok(page) => {
+                        list.has_more = page.has_more;
+                        list.rows.extend(Self::history_rows(page.commits));
+                    }
+                    Err(error) => {
+                        tracing::warn!("reading more of the file history failed: {error}");
+                        list.has_more = false;
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Shows the changes one commit made to the file.
+    fn select(&mut self, id: CommitId, cx: &mut Context<Self>) {
+        self.selected = Some(id.clone());
+        self.diff_shown = DiffShown::Loading;
+        let target = DiffTarget::Commit {
+            id: id.clone(),
+            path: self.path.clone(),
+        };
+        let options = diff_settings::options(cx);
+        let task = self
+            .repo
+            .call(cx, move |backend, repo| backend.diff(repo, target, options));
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.selected.as_ref() != Some(&id) {
+                    return;
+                }
+                this.diff_shown = match result {
+                    Ok(diff) => match diff.content {
+                        DiffContent::Text { patch } => match DiffFile::parse(&patch) {
+                            Ok(files) => {
+                                this.diff.update(cx, |state, cx| state.set_files(files, cx));
+                                DiffShown::Text
+                            }
+                            Err(error) => DiffShown::Failed(Error::new(
+                                ErrorKind::Internal,
+                                format!("cannot parse the diff of {}: {error}", this.path),
+                            )),
+                        },
+                        DiffContent::Binary => DiffShown::Binary,
+                        DiffContent::TooLarge { .. } => DiffShown::TooLarge,
+                        DiffContent::Unchanged => DiffShown::Unchanged,
+                    },
+                    Err(error) => DiffShown::Failed(error),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Switches to the history with `id` selected.
+    fn show_commit(&mut self, id: CommitId, cx: &mut Context<Self>) {
+        self.tab = FileTab::History;
+        self.select(id.clone(), cx);
+        self.prepare(cx);
+        if let Load::Ready(list) = &self.history
+            && let Some(ix) = list.rows.iter().position(|row| row.summary.id == id)
+        {
+            self.history_scroll
+                .scroll_to_item(ix, ScrollStrategy::Center);
+        }
+        cx.notify();
+    }
+
+    fn load_blame(&mut self, cx: &mut Context<Self>) {
+        self.blamed = Load::Loading;
+        let path = self.path.clone();
+        let rev = self.rev.clone();
+        let task = self
+            .repo
+            .call(cx, move |backend, id| backend.blame(id, path, rev));
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.blamed = match result {
+                    Ok(blame) => Load::Ready(Blamed {
+                        meta: blame::line_meta(&blame),
+                        blame,
+                    }),
+                    Err(error) => {
+                        tracing::warn!("blaming the file failed: {error}");
+                        Load::Failed(error)
+                    }
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}
+
+impl Render for FileView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let view = cx.entity();
+        let selected_tab = match self.tab {
+            FileTab::History => 0,
+            FileTab::Blame => 1,
+        };
+        let tabs = TabBar::new("file-tabs")
+            .underline()
+            .small()
+            .selected_index(selected_tab)
+            .on_click(move |ix, _, cx| {
+                let tab = if *ix == 0 {
+                    FileTab::History
+                } else {
+                    FileTab::Blame
+                };
+                view.update(cx, |this, cx| this.set_tab(tab, cx));
+            })
+            .child(Tab::new().label(fl!("file-tab-history")))
+            .child(Tab::new().label(fl!("file-tab-blame")));
+        let body = match self.tab {
+            FileTab::History => self.render_history(&theme, cx),
+            FileTab::Blame => self.render_blame(&theme, cx),
+        };
+        v_flex()
+            .size_full()
+            .border_1()
+            .border_color(theme.border)
+            .rounded(theme.radius)
+            .overflow_hidden()
+            .child(
+                div()
+                    .flex_none()
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(tabs),
+            )
+            .child(div().flex_1().min_h_0().child(body))
+    }
+}
+
+impl FileView {
+    fn render_history(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let list: AnyElement = match &self.history {
+            Load::Idle | Load::Loading => div().into_any_element(),
+            Load::Failed(error) => centered_text(text::error(error), theme),
+            Load::Ready(list) if list.rows.is_empty() => {
+                centered_text(fl!("file-history-empty"), theme)
+            }
+            Load::Ready(list) => uniform_list(
+                "file-history",
+                list.rows.len(),
+                cx.processor(|this, range: Range<usize>, _, cx| this.render_commit_rows(range, cx)),
+            )
+            .track_scroll(&self.history_scroll)
+            .size_full()
+            .into_any_element(),
+        };
+        let right = match &self.diff_shown {
+            DiffShown::Idle => centered_text(fl!("file-history-select"), theme),
+            DiffShown::Loading => div().into_any_element(),
+            DiffShown::Text => Diff::new(&self.diff)
+                .header_visible(false)
+                .soft_wrap(diff_settings::get(cx).wrap_lines)
+                .size_full()
+                .into_any_element(),
+            DiffShown::Binary => centered_text(fl!("commit-detail-binary"), theme),
+            DiffShown::TooLarge => centered_text(fl!("diff-too-large-title"), theme),
+            DiffShown::Unchanged => centered_text(fl!("commit-detail-unchanged"), theme),
+            DiffShown::Failed(error) => centered_text(text::error(error), theme),
+        };
+        h_flex()
+            .size_full()
+            .child(
+                div()
+                    .w(rems(26.))
+                    .flex_none()
+                    .h_full()
+                    .border_r_1()
+                    .border_color(theme.border)
+                    .child(list),
+            )
+            .child(div().flex_1().min_w_0().h_full().child(right))
+            .into_any_element()
+    }
+
+    fn render_commit_rows(
+        &mut self,
+        range: Range<usize>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let count = match &self.history {
+            Load::Ready(list) => list.rows.len(),
+            _ => 0,
+        };
+        if range.end + PREFETCH >= count {
+            self.load_more(cx);
+        }
+        let theme = cx.theme().clone();
+        let Load::Ready(list) = &self.history else {
+            return Vec::new();
+        };
+        range
+            .filter_map(|ix| {
+                let row = list.rows.get(ix)?;
+                let id = row.summary.id.clone();
+                let selected = self.selected.as_ref() == Some(&id);
+                Some(
+                    v_flex()
+                        .id(ElementId::from(("file-commit", ix)))
+                        .h_10()
+                        .px_2()
+                        .justify_center()
+                        .when(selected, |this| this.bg(theme.list_active))
+                        .when(!selected, |this| {
+                            this.hover(|this| this.bg(theme.list_hover))
+                        })
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.select(id.clone(), cx);
+                        }))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_sm()
+                                .child(row.summary.summary.clone()),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .child(row.summary.author.name.clone()),
+                                )
+                                .child(div().flex_none().child(row.date.clone()))
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .font_family(theme.mono_font_family.clone())
+                                        .child(row.summary.id.short(7).to_owned()),
+                                ),
+                        )
+                        .into_any_element(),
+                )
+            })
+            .collect()
+    }
+
+    fn render_blame(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        match &self.blamed {
+            Load::Idle | Load::Loading => div().into_any_element(),
+            Load::Failed(error) => centered_text(text::error(error), theme),
+            Load::Ready(blamed) if blamed.blame.lines.is_empty() => {
+                centered_text(fl!("file-blame-empty"), theme)
+            }
+            Load::Ready(blamed) => uniform_list(
+                "file-blame",
+                blamed.blame.lines.len(),
+                cx.processor(|this, range: Range<usize>, _, cx| this.render_blame_rows(range, cx)),
+            )
+            .track_scroll(&self.blame_scroll)
+            .size_full()
+            .into_any_element(),
+        }
+    }
+
+    fn render_blame_rows(
+        &mut self,
+        range: Range<usize>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let theme = cx.theme().clone();
+        let Load::Ready(blamed) = &self.blamed else {
+            return Vec::new();
+        };
+        let width = blamed.blame.lines.len().to_string().len().max(3);
+        range
+            .filter_map(|ix| {
+                let line = blamed.blame.lines.get(ix)?;
+                let meta = blamed.meta.get(ix)?;
+                let hunk = blamed.blame.hunks.get(meta.hunk)?;
+                let uncommitted = blame::is_uncommitted(&hunk.commit);
+                let id = hunk.commit.clone();
+                let summary = if uncommitted {
+                    fl!("file-blame-uncommitted")
+                } else {
+                    fl!(
+                        "file-blame-tooltip",
+                        summary = hunk.summary.as_str(),
+                        author = hunk.author.name.as_str(),
+                        date = blame::short_date(&hunk.author)
+                    )
+                };
+                let gutter = h_flex()
+                    .id(ElementId::from(("blame-gutter", ix)))
+                    .w(rems(18.))
+                    .flex_none()
+                    .h_full()
+                    .px_2()
+                    .gap_2()
+                    .text_color(theme.muted_foreground)
+                    .when(!uncommitted, |this| {
+                        this.hover(|this| this.bg(theme.list_hover))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.show_commit(id.clone(), cx);
+                            }))
+                    })
+                    .tooltip(move |window, cx| Tooltip::new(summary.clone()).build(window, cx))
+                    .when(meta.first, |this| {
+                        if uncommitted {
+                            this.child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(fl!("file-blame-uncommitted")),
+                            )
+                        } else {
+                            this.child(
+                                div()
+                                    .flex_none()
+                                    .text_color(theme.foreground)
+                                    .child(hunk.commit.short(7).to_owned()),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(hunk.author.name.clone()),
+                            )
+                            .child(div().flex_none().child(blame::short_date(&hunk.author)))
+                        }
+                    });
+                Some(
+                    h_flex()
+                        .h_5()
+                        .w_full()
+                        .text_xs()
+                        .font_family(theme.mono_font_family.clone())
+                        .bg(if meta.shaded {
+                            theme.muted
+                        } else {
+                            theme.background
+                        })
+                        .child(gutter)
+                        .child(
+                            div()
+                                .flex_none()
+                                .w(rems(width as f32 * 0.5 + 1.))
+                                .pr_2()
+                                .text_right()
+                                .text_color(theme.muted_foreground)
+                                .child((ix + 1).to_string()),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .child(line.replace('\t', "    ")),
+                        )
+                        .into_any_element(),
+                )
+            })
+            .collect()
+    }
+}
+
+fn centered_text(text: String, theme: &Theme) -> AnyElement {
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p_4()
+        .text_sm()
+        .text_color(theme.muted_foreground)
+        .child(text)
+        .into_any_element()
+}
