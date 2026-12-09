@@ -89,6 +89,15 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
             operation,
         } => backend.run(repo, op, operation).map(|()| Reply::Done),
         Call::Cancel { op } => backend.cancel(op).map(|()| Reply::Done),
+        Call::CloneRepo {
+            op,
+            url,
+            path,
+            recursive,
+        } => backend
+            .clone_repo(op, url, path, recursive)
+            .map(|()| Reply::Done),
+        Call::InitRepo { path } => backend.init_repo(path).map(|()| Reply::Done),
         Call::AnswerCredential { id, answer } => {
             backend.answer_credential(id, answer).map(|()| Reply::Done)
         }

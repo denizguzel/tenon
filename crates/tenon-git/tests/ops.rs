@@ -820,3 +820,51 @@ fn cancelling_kills_a_slow_push() {
         start.elapsed()
     );
 }
+
+#[test]
+fn refs_list_submodules_and_notice_moved_ones() {
+    let lib = init();
+    write(lib.path(), "lib.txt", "lib\n");
+    commit_all(lib.path(), "lib");
+    let sup = init();
+    write(sup.path(), "a.txt", "a\n");
+    commit_all(sup.path(), "init");
+    git(
+        sup.path(),
+        &[
+            "submodule",
+            "add",
+            "-q",
+            lib.path().to_str().unwrap(),
+            "libs/lib",
+        ],
+    );
+    commit_all(sup.path(), "add lib");
+
+    let refs = GitRepo::discover(sup.path()).unwrap().refs().unwrap();
+    let [submodule] = refs.submodules.as_slice() else {
+        panic!("{:?}", refs.submodules);
+    };
+    assert_eq!(submodule.path, "libs/lib");
+    assert_eq!(submodule.name, "libs/lib");
+    assert!(submodule.url.is_some());
+    assert!(submodule.recorded.is_some());
+    assert_eq!(submodule.checked_out, submodule.recorded);
+    assert!(!submodule.is_modified());
+
+    let inner = sup.path().join("libs/lib");
+    write(&inner, "more.txt", "more\n");
+    commit_all(&inner, "more");
+    let refs = GitRepo::discover(sup.path()).unwrap().refs().unwrap();
+    assert!(refs.submodules[0].is_modified());
+
+    // A repository without submodules has none.
+    assert!(
+        GitRepo::discover(lib.path())
+            .unwrap()
+            .refs()
+            .unwrap()
+            .submodules
+            .is_empty()
+    );
+}

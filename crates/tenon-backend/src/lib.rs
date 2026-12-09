@@ -72,6 +72,14 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
     /// Cancels a running operation. Succeeds if it is no longer running.
     fn cancel(&self, op: OpId) -> Result<()>;
 
+    /// Clones `url` into `path` (backend path syntax), which must not exist or be empty.
+    /// Progress and credential requests carry `op` and [`RepoId::NONE`]; cancel with
+    /// [`Backend::cancel`]. Open the result with [`Backend::open_repo`].
+    fn clone_repo(&self, op: OpId, url: String, path: String, recursive: bool) -> Result<()>;
+
+    /// Creates a new repository in `path`, creating the directory if needed.
+    fn init_repo(&self, path: String) -> Result<()>;
+
     /// Answers a [`RepoEvent::CredentialRequested`]; `None` declines, which makes the
     /// operation fail. Succeeds if the request is no longer pending.
     fn answer_credential(&self, id: u64, answer: Option<String>) -> Result<()>;

@@ -160,9 +160,49 @@ fn scenario(backend: &dyn Backend) {
     );
 }
 
+/// Clone and init, which run outside any open repository.
+fn clone_and_init(backend: &dyn Backend) {
+    let source = repo_with_one_commit();
+    let target = tempfile::tempdir().unwrap();
+    let dest = target.path().join("nested").join("copy");
+    backend
+        .clone_repo(
+            OpId(10),
+            source.path().to_str().unwrap().to_owned(),
+            dest.to_str().unwrap().to_owned(),
+            false,
+        )
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dest.join("a.txt")).unwrap(),
+        "hello\n"
+    );
+    let info = backend.open_repo(dest.to_str().unwrap()).unwrap();
+    backend.close_repo(info.id).unwrap();
+
+    // Cloning into a non-empty directory fails with git's message.
+    let err = backend
+        .clone_repo(
+            OpId(11),
+            source.path().to_str().unwrap().to_owned(),
+            dest.to_str().unwrap().to_owned(),
+            false,
+        )
+        .unwrap_err();
+    assert!(matches!(err.kind, ErrorKind::GitFailed { .. }), "{err:?}");
+
+    let fresh = target.path().join("fresh");
+    backend
+        .init_repo(fresh.to_str().unwrap().to_owned())
+        .unwrap();
+    let info = backend.open_repo(fresh.to_str().unwrap()).unwrap();
+    backend.close_repo(info.id).unwrap();
+}
+
 #[test]
 fn ops_through_local_backend() {
     scenario(&LocalBackend::new(WatchConfig::default()));
+    clone_and_init(&LocalBackend::new(WatchConfig::default()));
 }
 
 #[test]
@@ -178,6 +218,7 @@ fn ops_through_remote_backend() {
     });
     let remote = RemoteBackend::connect(client_rx, client_tx).unwrap();
     scenario(&remote);
+    clone_and_init(&remote);
     drop(remote);
     server.join().unwrap().unwrap();
 }

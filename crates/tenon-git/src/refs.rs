@@ -2,7 +2,7 @@ use gix::remote::Direction;
 use gix::state::InProgress;
 use tenon_model::{
     BranchInfo, CommitId, Error, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState, Result,
-    StashInfo, TagInfo, Upstream,
+    StashInfo, SubmoduleInfo, TagInfo, Upstream,
 };
 
 use crate::GitRepo;
@@ -103,8 +103,45 @@ impl GitRepo {
             remotes,
             tags,
             stashes: self.stashes()?,
+            submodules: self.submodules(),
             state: self.repo_state(),
         })
+    }
+
+    /// The submodules listed in `.gitmodules`; empty if there are none or the file is
+    /// unreadable (a broken `.gitmodules` should not hide the branches).
+    fn submodules(&self) -> Vec<SubmoduleInfo> {
+        let submodules = match self.inner.submodules() {
+            Ok(Some(submodules)) => submodules,
+            Ok(None) => return Vec::new(),
+            Err(err) => {
+                tracing::warn!("cannot read .gitmodules: {err}");
+                return Vec::new();
+            }
+        };
+        let mut list: Vec<SubmoduleInfo> =
+            submodules
+                .filter_map(|submodule| {
+                    let path = submodule.path().ok()?.to_string();
+                    Some(SubmoduleInfo {
+                        name: submodule.name().to_string(),
+                        url: submodule.url().ok().map(|url| url.to_bstring().to_string()),
+                        recorded: submodule
+                            .index_id()
+                            .ok()
+                            .flatten()
+                            .map(|id| CommitId(id.to_string())),
+                        // `head_id()` is what the superproject's HEAD records; the checkout
+                        // is the submodule repository's own HEAD.
+                        checked_out: submodule.open().ok().flatten().and_then(|repo| {
+                            repo.head_id().ok().map(|id| CommitId(id.to_string()))
+                        }),
+                        path,
+                    })
+                })
+                .collect();
+        list.sort_by(|a, b| a.path.cmp(&b.path));
+        list
     }
 
     fn upstream_of(&self, branch: &gix::refs::FullName, local: gix::ObjectId) -> Option<Upstream> {

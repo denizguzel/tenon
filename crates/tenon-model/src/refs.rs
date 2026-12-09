@@ -18,6 +18,8 @@ pub struct RefsSnapshot {
     pub tags: Vec<TagInfo>,
     /// Newest first: `stash@{0}` is first.
     pub stashes: Vec<StashInfo>,
+    /// Sorted by path.
+    pub submodules: Vec<SubmoduleInfo>,
     pub state: RepoState,
 }
 
@@ -72,6 +74,25 @@ pub struct StashInfo {
     pub message: String,
     /// Seconds since the Unix epoch.
     pub time: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubmoduleInfo {
+    pub name: String,
+    /// Relative to the superproject's worktree, with `/` separators.
+    pub path: String,
+    pub url: Option<String>,
+    /// The commit the superproject's index records for the submodule.
+    pub recorded: Option<CommitId>,
+    /// The commit checked out in the submodule; `None` if it is not initialized.
+    pub checked_out: Option<CommitId>,
+}
+
+impl SubmoduleInfo {
+    /// Initialized and at a different commit than the superproject records.
+    pub fn is_modified(&self) -> bool {
+        self.checked_out.is_some() && self.checked_out != self.recorded
+    }
 }
 
 /// An operation in progress that needs the user to continue or abort it.

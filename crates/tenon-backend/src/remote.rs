@@ -313,6 +313,25 @@ impl Backend for RemoteBackend {
         }
     }
 
+    fn clone_repo(&self, op: OpId, url: String, path: String, recursive: bool) -> Result<()> {
+        match self.call(Call::CloneRepo {
+            op,
+            url,
+            path,
+            recursive,
+        })? {
+            Reply::Done => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn init_repo(&self, path: String) -> Result<()> {
+        match self.call(Call::InitRepo { path })? {
+            Reply::Done => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
     fn answer_credential(&self, id: u64, answer: Option<String>) -> Result<()> {
         match self.call(Call::AnswerCredential { id, answer })? {
             Reply::Done => Ok(()),

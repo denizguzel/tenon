@@ -17,5 +17,5 @@ mod tree;
 
 pub use env::{login_environment, resolve_login_environment};
 pub use ignore::IgnoreMatcher;
-pub use ops::{CancelToken, ProgressFn};
+pub use ops::{CancelToken, ProgressFn, clone_repository, init_repository};
 pub use repo::GitRepo;

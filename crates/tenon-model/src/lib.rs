@@ -21,7 +21,8 @@ pub use history::{
 };
 pub use ops::{CredentialRequest, OpId, OpProgress, Operation, PatchTarget, ResetMode};
 pub use refs::{
-    BranchInfo, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState, StashInfo, TagInfo, Upstream,
+    BranchInfo, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState, StashInfo, SubmoduleInfo,
+    TagInfo, Upstream,
 };
 pub use repo::{Head, RepoId, RepoInfo};
 pub use status::{FileChange, RepoStatus, StatusEntry};

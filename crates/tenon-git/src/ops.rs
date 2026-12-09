@@ -86,6 +86,59 @@ fn spawn_error(err: std::io::Error) -> Error {
     }
 }
 
+/// Clones `url` into `dest`, which must not exist or be an empty directory. Its parent
+/// directories are created. `env` is added to git's environment (e.g. `GIT_ASKPASS`).
+pub fn clone_repository(
+    url: &str,
+    dest: &Path,
+    recursive: bool,
+    env: &[(String, String)],
+    cancel: &CancelToken,
+    progress: &mut ProgressFn<'_>,
+) -> Result<()> {
+    let parent = dest
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .ok_or_else(|| Error::internal(format!("{} has no parent directory", dest.display())))?;
+    std::fs::create_dir_all(parent).map_err(Error::internal)?;
+    let mut args: Vec<String> = vec!["clone".into(), "--progress".into()];
+    if recursive {
+        args.push("--recurse-submodules".into());
+    }
+    args.extend(["--".into(), url.to_owned(), dest.display().to_string()]);
+    let finished = exec(parent, &args, None, env, cancel, progress)?;
+    if cancel.is_cancelled() {
+        // git leaves nothing behind when killed early, but may when killed late.
+        let _ = std::fs::remove_dir_all(dest);
+        return Err(Error::new(ErrorKind::Cancelled, "cancelled by the user"));
+    }
+    if finished.success() {
+        Ok(())
+    } else {
+        Err(finished.into_error("clone"))
+    }
+}
+
+/// Creates a repository in `path`, creating the directory if needed. Reinitializing an
+/// existing repository is harmless.
+pub fn init_repository(path: &Path) -> Result<()> {
+    std::fs::create_dir_all(path).map_err(Error::internal)?;
+    let args = vec!["init".to_owned()];
+    let finished = exec(
+        path,
+        &args,
+        None,
+        &[],
+        &CancelToken::default(),
+        &mut |_, _| {},
+    )?;
+    if finished.success() {
+        Ok(())
+    } else {
+        Err(finished.into_error("init"))
+    }
+}
+
 impl GitRepo {
     /// Writes a commit-graph file if the repository has none. Walking the history in date
     /// order without one has to read every commit before returning the first (hundreds of

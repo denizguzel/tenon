@@ -4,6 +4,12 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct RepoId(pub u32);
 
+impl RepoId {
+    /// Stands for "no repository" where an operation runs outside one, e.g. a clone's
+    /// progress. Backends never assign it.
+    pub const NONE: RepoId = RepoId(0);
+}
+
 impl std::fmt::Display for RepoId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "repo#{}", self.0)

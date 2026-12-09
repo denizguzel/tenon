@@ -89,6 +89,15 @@ pub enum Call {
     Cancel {
         op: OpId,
     },
+    CloneRepo {
+        op: OpId,
+        url: String,
+        path: String,
+        recursive: bool,
+    },
+    InitRepo {
+        path: String,
+    },
     AnswerCredential {
         id: u64,
         answer: Option<String>,

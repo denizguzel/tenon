@@ -105,6 +105,23 @@ impl LocalBackend {
         }
     }
 
+    /// `GIT_ASKPASS` and friends for operation `op`, if prompts are relayed.
+    fn askpass_env(&self, op: OpId) -> Vec<(String, String)> {
+        self.shared
+            .askpass
+            .as_ref()
+            .map(|askpass| askpass.env(op))
+            .unwrap_or_default()
+    }
+
+    /// Forgets a finished operation and any question of it still waiting.
+    fn finish_op(&self, op: OpId) {
+        lock(&self.shared.ops).remove(&op);
+        if let Some(askpass) = &self.shared.askpass {
+            askpass.decline_all(op);
+        }
+    }
+
     /// Writes `contents` to `rel_path` in the worktree, or deletes it if `None`.
     /// For tooling that needs to trigger a change on this side of a pipe.
     pub fn debug_write_file(
@@ -260,12 +277,7 @@ impl Backend for LocalBackend {
         let git = self.git(repo)?;
         let cancel = CancelToken::default();
         lock(&self.shared.ops).insert(op, (repo, cancel.clone()));
-        let env = self
-            .shared
-            .askpass
-            .as_ref()
-            .map(|askpass| askpass.env(op))
-            .unwrap_or_default();
+        let env = self.askpass_env(op);
         let events = &self.shared.events;
         let mut progress = |phase: &str, percent: Option<u8>| {
             events.send(&RepoEvent::Progress(OpProgress {
@@ -276,10 +288,7 @@ impl Backend for LocalBackend {
             }));
         };
         let result = git.run_with_env(&operation, &env, &cancel, &mut progress);
-        lock(&self.shared.ops).remove(&op);
-        if let Some(askpass) = &self.shared.askpass {
-            askpass.decline_all(op);
-        }
+        self.finish_op(op);
         result
     }
 
@@ -291,6 +300,35 @@ impl Backend for LocalBackend {
             askpass.decline_all(op);
         }
         Ok(())
+    }
+
+    fn clone_repo(&self, op: OpId, url: String, path: String, recursive: bool) -> Result<()> {
+        let cancel = CancelToken::default();
+        lock(&self.shared.ops).insert(op, (RepoId::NONE, cancel.clone()));
+        let env = self.askpass_env(op);
+        let events = &self.shared.events;
+        let mut progress = |phase: &str, percent: Option<u8>| {
+            events.send(&RepoEvent::Progress(OpProgress {
+                repo: RepoId::NONE,
+                op,
+                phase: phase.to_owned(),
+                percent,
+            }));
+        };
+        let result = tenon_git::clone_repository(
+            &url,
+            Path::new(&path),
+            recursive,
+            &env,
+            &cancel,
+            &mut progress,
+        );
+        self.finish_op(op);
+        result
+    }
+
+    fn init_repo(&self, path: String) -> Result<()> {
+        tenon_git::init_repository(Path::new(&path))
     }
 
     fn answer_credential(&self, id: u64, answer: Option<String>) -> Result<()> {
