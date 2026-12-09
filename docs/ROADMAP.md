@@ -52,6 +52,8 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   order (date or topological). Selected files can be stashed on their own from Local Changes.
   Remotes can be renamed and their URL changed (Edit… in the remote's menu).
   Git LFS locks: lock, unlock and force unlock a file from its Local Changes menu.
+  Commits open on their hosting service (GitHub, GitLab, Bitbucket and Bitbucket Server,
+  Gitea), and branch, remote branch and tag menus copy the name.
 - **Not started:** installer and updates.
 
 ### M0: Foundations (short)
@@ -211,3 +213,7 @@ start; M7 only adds the preferences UI around it.
 ## Open questions
 
 - Are Linux or macOS windows needed at all?
+- Installer and updates (the last part of M7, not started): other clients uses Velopack, which
+  would fit here too (per-user install, delta updates). It needs a place to publish
+  releases; GitHub Releases on the private repository would need a token in the app, so
+  the host has to be decided first.

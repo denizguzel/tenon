@@ -227,6 +227,7 @@ menu-commit-reset-soft = Soft (keep staged and local changes)
 menu-commit-reset-mixed = Mixed (keep local changes)
 menu-commit-reset-hard = Hard (discard all changes)
 menu-commit-copy-sha = Copy SHA
+menu-commit-open-in-browser = Open in browser
 menu-commit-copy-message = Copy message
 
 ## Console view (until the window exists)
@@ -330,6 +331,7 @@ menu-submodule-update = Update
 menu-remote-add = Add remote…
 menu-remote-fetch = Fetch { $remote }
 menu-remote-copy-url = Copy URL
+menu-copy-name = Copy name
 menu-remote-remove = Remove…
 remote-add-title = Add remote
 remote-name = Name

@@ -1599,7 +1599,11 @@ fn branch_menu(menu: PopupMenu, view: &Entity<RepoView>, name: &str, is_head: bo
                 });
             })
     };
-    menu = menu.item(new_from).item(rename).item(new_worktree);
+    menu = menu
+        .item(new_from)
+        .item(rename)
+        .item(new_worktree)
+        .item(copy_name(name));
     if !is_head {
         let view = view.clone();
         let name = name.to_owned();
@@ -1687,8 +1691,17 @@ fn remote_branch_menu(
         fl!("menu-rebase-onto", name = full.as_str()),
         Operation::Rebase { onto: full.clone() },
     ))
+    .item(copy_name(&full))
     .separator()
     .item(delete)
+}
+
+/// "Copy name" for a branch, remote branch or tag.
+fn copy_name(name: &str) -> PopupMenuItem {
+    let name = name.to_owned();
+    PopupMenuItem::new(fl!("menu-copy-name")).on_click(move |_, _, cx| {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(name.clone()));
+    })
 }
 
 fn tag_menu(menu: PopupMenu, view: &Entity<RepoView>, name: &str, remotes: &[String]) -> PopupMenu {
@@ -1711,7 +1724,7 @@ fn tag_menu(menu: PopupMenu, view: &Entity<RepoView>, name: &str, remotes: &[Str
     let operation = Operation::DeleteTag {
         name: name.to_owned(),
     };
-    menu.separator().item(
+    menu.item(copy_name(name)).separator().item(
         PopupMenuItem::new(fl!("menu-delete-tag", name = name))
             .danger()
             .on_click(move |_, window, cx| {

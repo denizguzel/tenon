@@ -17,6 +17,8 @@ mod custom;
 // Only the window (Windows for now) draws the graph.
 #[cfg_attr(not(windows), allow(dead_code))]
 mod graph;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod hosting;
 mod i18n;
 mod logging;
 mod patch;

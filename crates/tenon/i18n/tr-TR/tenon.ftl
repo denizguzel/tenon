@@ -282,6 +282,7 @@ menu-commit-reset-soft = Soft (hazırlanan ve yerel değişiklikler kalır)
 menu-commit-reset-mixed = Mixed (yerel değişiklikler kalır)
 menu-commit-reset-hard = Hard (tüm değişiklikler silinir)
 menu-commit-copy-sha = SHA'yı kopyala
+menu-commit-open-in-browser = Tarayıcıda aç
 menu-commit-copy-message = Mesajı kopyala
 
 ## Console view (until the window exists)
@@ -323,6 +324,7 @@ menu-submodule-update = Güncelle
 menu-remote-add = Remote ekle…
 menu-remote-fetch = Fetch: { $remote }
 menu-remote-copy-url = URL'yi kopyala
+menu-copy-name = Adı kopyala
 menu-remote-remove = Kaldır…
 remote-add-title = Remote ekle
 remote-name = Ad

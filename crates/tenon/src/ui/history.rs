@@ -650,6 +650,19 @@ fn commit_menu(
                 super::compare::CompareWith::Commit(other),
             )
         });
+    // The commit's page on the hosting service of `origin` (or the first remote).
+    let web_url = history.refs.as_ref().and_then(|refs| {
+        let remote = refs
+            .remotes
+            .iter()
+            .find(|remote| remote.name == "origin")
+            .or(refs.remotes.first())?;
+        crate::hosting::commit_url(remote.fetch_url.as_deref()?, &id.0)
+    });
+    let open_in_browser = web_url.map(|url| {
+        PopupMenuItem::new(fl!("menu-commit-open-in-browser"))
+            .on_click(move |_, _, cx| cx.open_url(&url))
+    });
     let compare_head = compare_item(
         fl!("menu-commit-compare-head"),
         super::compare::CompareWith::Head,
@@ -718,6 +731,7 @@ fn commit_menu(
     .separator()
     .item(copy_sha)
     .item(copy_message)
+    .when_some(open_in_browser, |menu, item| menu.item(item))
 }
 
 impl HistoryView {
