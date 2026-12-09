@@ -7,12 +7,13 @@ use gpui_kit::component::{
     WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
     dialog::{DialogAction, DialogClose, DialogFooter},
+    form::{Field, Form},
     input::{Input, InputState},
     v_flex,
 };
 use gpui_kit::{
-    App, AppContext as _, Focusable as _, ParentElement as _, SharedString, Styled as _, Window,
-    div,
+    App, AppContext as _, Axis, Focusable as _, ParentElement as _, SharedString, Styled as _,
+    Window, div,
 };
 
 use tenon_model::CredentialRequest;
@@ -67,6 +68,71 @@ pub(super) fn prompt(
                     return false;
                 }
                 on_ok(value, window, cx);
+                true
+            })
+    });
+}
+
+/// Asks for several lines of text at once, e.g. a remote's name and URL. `on_ok` gets the
+/// trimmed values in field order and is only called when none is empty.
+pub(super) fn prompt_fields(
+    window: &mut Window,
+    cx: &mut App,
+    title: String,
+    fields: Vec<(String, String)>,
+    ok_text: String,
+    on_ok: impl Fn(Vec<String>, &mut Window, &mut App) + 'static,
+) {
+    let inputs: Vec<(SharedString, gpui_kit::Entity<InputState>)> = fields
+        .into_iter()
+        .map(|(label, initial)| {
+            (
+                SharedString::from(label),
+                cx.new(|cx| InputState::new(window, cx).default_value(initial)),
+            )
+        })
+        .collect();
+    let initial_focus = Cell::new(true);
+    let on_ok = Rc::new(on_ok);
+    let title = SharedString::from(title);
+    let ok_text = SharedString::from(ok_text);
+    window.open_dialog(cx, move |dialog, window, cx| {
+        if initial_focus.replace(false)
+            && let Some((_, first)) = inputs.first()
+        {
+            first.focus_handle(cx).focus(window, cx);
+        }
+        let submit: Vec<gpui_kit::Entity<InputState>> =
+            inputs.iter().map(|(_, input)| input.clone()).collect();
+        let on_ok = Rc::clone(&on_ok);
+        dialog
+            .title(title.clone())
+            .w_112()
+            .child(Form::new().label_layout(Axis::Horizontal).children(
+                inputs.iter().map(|(label, input)| {
+                    Field::new().label(label.clone()).child(Input::new(input))
+                }),
+            ))
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        DialogClose::new()
+                            .child(Button::new("cancel").label(fl!("dialog-cancel")).outline()),
+                    )
+                    .child(
+                        DialogAction::new()
+                            .child(Button::new("ok").label(ok_text.clone()).primary()),
+                    ),
+            )
+            .on_ok(move |_, window, cx| {
+                let values: Vec<String> = submit
+                    .iter()
+                    .map(|input| input.read(cx).value().trim().to_owned())
+                    .collect();
+                if values.iter().any(String::is_empty) {
+                    return false;
+                }
+                on_ok(values, window, cx);
                 true
             })
     });

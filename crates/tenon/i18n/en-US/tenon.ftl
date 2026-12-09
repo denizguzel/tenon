@@ -262,3 +262,17 @@ submodule-not-initialized = not initialized
 submodule-modified = modified
 menu-submodule-open = Open
 menu-submodule-update = Update
+
+## Remotes
+
+menu-remote-add = Add remote…
+menu-remote-fetch = Fetch { $remote }
+menu-remote-copy-url = Copy URL
+menu-remote-remove = Remove…
+remote-add-title = Add remote
+remote-name = Name
+remote-url = URL
+remote-add-ok = Add
+remote-remove-title = Remove remote
+remote-remove-description = Remove the remote { $remote } and its remote branches? The repository on the server is not touched.
+remote-remove-ok = Remove

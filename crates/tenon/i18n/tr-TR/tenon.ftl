@@ -255,3 +255,17 @@ submodule-not-initialized = başlatılmamış
 submodule-modified = değişmiş
 menu-submodule-open = Aç
 menu-submodule-update = Güncelle
+
+## Remotes
+
+menu-remote-add = Remote ekle…
+menu-remote-fetch = Fetch: { $remote }
+menu-remote-copy-url = URL'yi kopyala
+menu-remote-remove = Kaldır…
+remote-add-title = Remote ekle
+remote-name = Ad
+remote-url = URL
+remote-add-ok = Ekle
+remote-remove-title = Remote'u kaldır
+remote-remove-description = { $remote } remote'u ve remote branch'leri kaldırılsın mı? Sunucudaki repoya dokunulmaz.
+remote-remove-ok = Kaldır

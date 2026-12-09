@@ -21,8 +21,8 @@ use gpui_kit::{
 };
 use tenon_backend::{Backend, Router};
 use tenon_model::{
-    Error, ErrorKind, Head, OpId, OpProgress, Operation, RefsSnapshot, RepoEvent, RepoInfo,
-    RepoState, RepoStatus, Result,
+    Error, ErrorKind, Head, OpId, OpProgress, Operation, RefsSnapshot, RemoteInfo, RepoEvent,
+    RepoInfo, RepoState, RepoStatus, Result,
 };
 
 use super::dialogs;
@@ -406,6 +406,29 @@ impl RepoView {
         self.handle.run(operation, window, cx).detach();
     }
 
+    fn add_remote(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity();
+        dialogs::prompt_fields(
+            window,
+            cx,
+            fl!("remote-add-title"),
+            vec![
+                (fl!("remote-name"), String::new()),
+                (fl!("remote-url"), String::new()),
+            ],
+            fl!("remote-add-ok"),
+            move |values, window, cx| {
+                if let [name, url] = values.as_slice() {
+                    let operation = Operation::AddRemote {
+                        name: name.clone(),
+                        url: url.clone(),
+                    };
+                    view.update(cx, |this, cx| this.run(operation, window, cx));
+                }
+            },
+        );
+    }
+
     fn new_branch(&self, start: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let handle = self.handle.clone();
         dialogs::prompt(
@@ -695,15 +718,27 @@ impl RepoView {
                 }
             }
 
-            list = list.child(self.section_header(
-                Section::Remotes,
-                fl!("sidebar-remotes"),
-                refs.remotes.len(),
-                cx,
-            ));
+            let header_view = cx.entity();
+            list = list.child(
+                div()
+                    .child(self.section_header(
+                        Section::Remotes,
+                        fl!("sidebar-remotes"),
+                        refs.remotes.len(),
+                        cx,
+                    ))
+                    .context_menu(move |menu, _, _| {
+                        let view = header_view.clone();
+                        menu.item(PopupMenuItem::new(fl!("menu-remote-add")).on_click(
+                            move |_, window, cx| {
+                                view.update(cx, |this, cx| this.add_remote(window, cx));
+                            },
+                        ))
+                    }),
+            );
             if !self.collapsed.contains(&Section::Remotes) {
                 for remote in &refs.remotes {
-                    list = list.child(self.ref_row(
+                    let row = self.ref_row(
                         ElementId::Name(format!("remote-{}", remote.name).into()),
                         IconName::Cloud,
                         remote.name.clone(),
@@ -711,7 +746,13 @@ impl RepoView {
                         false,
                         1,
                         cx,
-                    ));
+                    );
+                    let view = cx.entity();
+                    let menu_remote = remote.clone();
+                    list =
+                        list.child(div().child(row).context_menu(move |menu, _, _| {
+                            remote_menu(menu, &view, &menu_remote)
+                        }));
                     for branch in refs
                         .remote_branches
                         .iter()
@@ -1252,6 +1293,53 @@ fn stash_menu(menu: PopupMenu, view: &Entity<RepoView>, index: u32) -> PopupMenu
     ))
     .separator()
     .item(item(fl!("menu-stash-drop"), Operation::StashDrop { index }).danger())
+}
+
+fn remote_menu(menu: PopupMenu, view: &Entity<RepoView>, remote: &RemoteInfo) -> PopupMenu {
+    let fetch_view = view.clone();
+    let fetch_name = remote.name.clone();
+    let remove_view = view.clone();
+    let remove_name = remote.name.clone();
+    let url = remote.fetch_url.clone();
+    menu.item(
+        PopupMenuItem::new(fl!("menu-remote-fetch", remote = remote.name.clone())).on_click(
+            move |_, window, cx| {
+                let operation = Operation::Fetch {
+                    remote: Some(fetch_name.clone()),
+                    prune: true,
+                };
+                fetch_view.update(cx, |this, cx| this.run(operation, window, cx));
+            },
+        ),
+    )
+    .when_some(url, |menu, url| {
+        menu.item(
+            PopupMenuItem::new(fl!("menu-remote-copy-url")).on_click(move |_, _, cx| {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url.clone()));
+            }),
+        )
+    })
+    .separator()
+    .item(
+        PopupMenuItem::new(fl!("menu-remote-remove"))
+            .danger()
+            .on_click(move |_, window, cx| {
+                let view = remove_view.clone();
+                let name = remove_name.clone();
+                dialogs::confirm(
+                    window,
+                    cx,
+                    fl!("remote-remove-title"),
+                    fl!("remote-remove-description", remote = name.clone()),
+                    fl!("remote-remove-ok"),
+                    true,
+                    move |window, cx| {
+                        let operation = Operation::RemoveRemote { name: name.clone() };
+                        view.update(cx, |this, cx| this.run(operation, window, cx));
+                    },
+                );
+            }),
+    )
 }
 
 fn submodule_menu(menu: PopupMenu, view: &Entity<RepoView>, path: &str) -> PopupMenu {
