@@ -32,7 +32,7 @@ static STATE: Mutex<State> = Mutex::new(State {
 static READY: Condvar = Condvar::new();
 
 /// Starts reading the login shell's environment (`$SHELL -lic env`) in the background.
-/// Git processes started before it finishes wait for it, at most a few seconds. Does
+/// Write operations started before it finishes wait for it, at most a few seconds. Does
 /// nothing where there is no `SHELL` (Windows).
 pub fn resolve_login_environment() {
     let Some(shell) = std::env::var_os("SHELL").filter(|shell| !shell.is_empty()) else {
@@ -64,9 +64,10 @@ fn set(vars: Vec<(OsString, OsString)>) {
     READY.notify_all();
 }
 
-/// Adds the resolved variables to `command`; call before setting Tenon's own variables so
-/// that those win.
-pub(crate) fn apply(command: &mut Command) {
+/// Waits (a few seconds at most) until the login shell's environment is known. Write
+/// operations call it, since they may need `SSH_AUTH_SOCK` or hooks on the profile's
+/// `PATH`; reads such as diffs do not wait.
+pub(crate) fn wait_until_resolved() {
     let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let deadline = Instant::now() + SHELL_TIMEOUT + Duration::from_secs(1);
     while state.resolving {
@@ -79,6 +80,12 @@ pub(crate) fn apply(command: &mut Command) {
             .unwrap_or_else(PoisonError::into_inner)
             .0;
     }
+}
+
+/// Adds the variables resolved so far to `command`; call before setting Tenon's own
+/// variables so that those win.
+pub(crate) fn apply(command: &mut Command) {
+    let state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     command.envs(state.vars.iter().map(|(k, v)| (k, v)));
 }
 

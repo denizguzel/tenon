@@ -107,6 +107,7 @@ fn main() -> Result<()> {
         status.head,
         status.entries.len()
     );
+    time_reads(&backend, info.id)?;
     if let Some(err) = &info.watch_error {
         println!("not watched: {err}");
         return Ok(());
@@ -134,6 +135,72 @@ fn main() -> Result<()> {
     result?;
 
     report(&samples);
+    Ok(())
+}
+
+/// Times the calls the window makes when a repository opens and a commit is selected.
+fn time_reads(backend: &RemoteBackend, repo: RepoId) -> Result<()> {
+    fn timed<T>(label: &str, f: impl Fn() -> tenon_model::Result<T>) -> Result<T> {
+        // Twice: the first run pays for cold caches, the second is what browsing feels like.
+        let started = Instant::now();
+        let _ = f();
+        let cold = started.elapsed();
+        let started = Instant::now();
+        let value = f().map_err(|err| anyhow::anyhow!("{label}: {err}"))?;
+        println!(
+            "{label:<16} cold {:>9}  warm {:>9}",
+            ms(cold),
+            ms(started.elapsed())
+        );
+        Ok(value)
+    }
+    let refs = timed("refs", || backend.refs(repo))?;
+    let page = timed("log (200)", || {
+        backend.log(
+            repo,
+            tenon_model::LogQuery {
+                offset: 0,
+                limit: 200,
+                path: None,
+                search: None,
+            },
+        )
+    })?;
+    println!(
+        "{:<16} {} branches, {} tags, {} commits on the first page",
+        "",
+        refs.branches.len(),
+        refs.tags.len(),
+        page.commits.len()
+    );
+    if let Some(commit) = page.commits.first() {
+        let details = timed("commit details", || {
+            backend.commit_details(repo, commit.id.clone())
+        })?;
+        if let Some(file) = details.files.first() {
+            timed("commit diff", || {
+                backend.diff(
+                    repo,
+                    tenon_model::DiffTarget::Commit {
+                        id: commit.id.clone(),
+                        path: file.path.clone(),
+                    },
+                    tenon_model::DiffOptions::default(),
+                )
+            })?;
+        }
+    }
+    timed("search", || {
+        backend.log(
+            repo,
+            tenon_model::LogQuery {
+                offset: 0,
+                limit: 200,
+                path: None,
+                search: Some("fix".into()),
+            },
+        )
+    })?;
     Ok(())
 }
 

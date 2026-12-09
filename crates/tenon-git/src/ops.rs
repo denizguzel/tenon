@@ -104,6 +104,7 @@ pub fn clone_repository(
         .filter(|parent| !parent.as_os_str().is_empty())
         .ok_or_else(|| Error::internal(format!("{} has no parent directory", dest.display())))?;
     std::fs::create_dir_all(parent).map_err(Error::internal)?;
+    crate::env::wait_until_resolved();
     let mut args: Vec<String> = vec!["clone".into(), "--progress".into()];
     if recursive {
         args.push("--recurse-submodules".into());
@@ -385,6 +386,7 @@ impl GitRepo {
         cancel: &CancelToken,
         progress: &mut ProgressFn<'_>,
     ) -> Result<()> {
+        crate::env::wait_until_resolved();
         for invocation in self.plan(operation, cancel)? {
             if cancel.is_cancelled() {
                 return Err(Error::new(ErrorKind::Cancelled, "cancelled by the user"));
