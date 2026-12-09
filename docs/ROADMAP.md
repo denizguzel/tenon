@@ -169,15 +169,25 @@ start; M7 only adds the preferences UI around it.
   (editing an already modified file), so an open diff reloads.
 - 2026-12-09: Open uses the system folder dialog (it browses `\\wsl.localhost` too); typing a
   path stays available through Quick Launch. Clone is Ctrl+N, New repository Ctrl+Shift+N.
+- 2026-12-09: git runs without a console window on Windows (`CREATE_NO_WINDOW`) and in
+  its own process group on Unix; cancelling stops the whole tree (`taskkill /T`, `kill
+  -- -pgid`), so `git-remote-http`, credential helpers and hooks do not linger.
+- 2026-12-09: the credential dialog is verified on Windows too (tenon.exe as
+  `GIT_ASKPASS` against an HTTP server asking for Basic auth). A credential helper such as
+  Git Credential Manager still takes precedence.
+- 2026-12-09: Pull and Push open dialogs; Pull remembers "rebase" and
+  "autostash". Push names the remote and refspec explicitly, so new branches work without
+  `push.autoSetupRemote`.
+- 2026-12-09: file history follows renames in the gix walk: when the file appears in a
+  commit, a rewrite-tracking tree diff finds its old name, and older commits are matched
+  under that name (`LogPage::paths`).
+- 2026-12-09: after every operation the backend refreshes status and refs itself, for
+  effects the watcher ignores (e.g. `.git/worktrees`).
 
 ## Blocked
 
 - mimalloc for the musl agent needs `musl-tools` (`sudo apt install musl-tools`), which
   needs the user.
-
-- The credential dialog is tested end to end on Linux (real git over HTTP, through a real
-  agent process); on Windows, `tenon.exe` as `GIT_ASKPASS` is built for it but not yet
-  tried against a server that asks.
 
 ## Open questions
 
