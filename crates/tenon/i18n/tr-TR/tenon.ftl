@@ -233,3 +233,17 @@ credential-title = Kimlik doğrulama
 credential-ok = Devam et
 credential-host-title = Bilinmeyen sunucu
 credential-host-trust = Güven ve bağlan
+
+## Clone and init
+
+clone-title = Clone
+clone-url = URL
+clone-url-placeholder = https://github.com/sahip/repo.git
+clone-folder = Klasör
+clone-browse = Klasör seç
+clone-name = Ad
+clone-recursive = Submodule'leri de clone'la
+clone-ok = Clone'la
+clone-in-progress = { $path } konumuna clone'lanıyor…
+init-title = Yeni repo
+init-failed = Repo oluşturulamadı

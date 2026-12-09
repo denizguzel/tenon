@@ -29,6 +29,8 @@ pub(super) enum Entry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum QuickCommand {
     OpenRepository,
+    CloneRepository,
+    InitRepository,
     Fetch,
     Pull,
     Push,
@@ -57,6 +59,16 @@ pub(super) fn open(
             QuickCommand::OpenRepository,
             fl!("open-dialog-title"),
             IconName::FolderOpen,
+        ),
+        (
+            QuickCommand::CloneRepository,
+            fl!("clone-title"),
+            IconName::Download,
+        ),
+        (
+            QuickCommand::InitRepository,
+            fl!("init-title"),
+            IconName::Plus,
         ),
         (
             QuickCommand::Fetch,

@@ -240,3 +240,17 @@ credential-title = Authentication
 credential-ok = Continue
 credential-host-title = Unknown host
 credential-host-trust = Trust and connect
+
+## Clone and init
+
+clone-title = Clone
+clone-url = URL
+clone-url-placeholder = https://github.com/owner/repository.git
+clone-folder = Folder
+clone-browse = Choose a folder
+clone-name = Name
+clone-recursive = Clone submodules too
+clone-ok = Clone
+clone-in-progress = Cloning into { $path }…
+init-title = New repository
+init-failed = Could not create the repository

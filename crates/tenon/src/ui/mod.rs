@@ -5,6 +5,7 @@
 //! through a `tenon_backend::Backend`. Colors come from the theme (`theme.rs`, and
 //! `docs/DESIGN.md` for the rules).
 
+mod clone;
 mod dialogs;
 mod history;
 mod local_changes;

@@ -6,25 +6,28 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, TitleBar,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, TitleBar, WindowExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     menu::{DropdownMenu as _, PopupMenuItem},
+    notification::Notification,
     spinner::Spinner,
     v_flex,
 };
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, ElementId, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, WindowBounds,
-    actions, div, prelude::FluentBuilder as _,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, PathPromptOptions,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
+    WindowBounds, actions, div, prelude::FluentBuilder as _,
 };
-use tenon_backend::Router;
-use tenon_model::Error;
+use tenon_backend::{Backend, Router};
+use tenon_model::{Error, ErrorKind, OpId, OpProgress, RepoEvent, RepoId};
 
+use super::clone::CloneRequest;
+use super::repo::next_op_id;
 use super::repo_view::{Mode, OpenedRepo, RepoView, repo_title};
 use super::theme;
-use super::{dialogs, preferences, quick_launch};
+use super::{clone, dialogs, preferences, quick_launch};
 use crate::i18n::fl;
 use crate::settings::{Settings, ThemePreference, WindowGeometry};
 use crate::text;
@@ -33,6 +36,8 @@ actions!(
     tenon,
     [
         OpenRepository,
+        CloneRepository,
+        InitRepository,
         CloseTab,
         ReopenClosedTab,
         NextTab,
@@ -51,6 +56,8 @@ pub(super) fn key_bindings() -> Vec<gpui_kit::KeyBinding> {
     vec![
         KeyBinding::new("ctrl-t", OpenRepository, context),
         KeyBinding::new("ctrl-o", OpenRepository, context),
+        KeyBinding::new("ctrl-n", CloneRepository, context),
+        KeyBinding::new("ctrl-shift-n", InitRepository, context),
         KeyBinding::new("ctrl-w", CloseTab, context),
         KeyBinding::new("ctrl-shift-t", ReopenClosedTab, context),
         KeyBinding::new("ctrl-tab", NextTab, context),
@@ -63,9 +70,19 @@ pub(super) fn key_bindings() -> Vec<gpui_kit::KeyBinding> {
 }
 
 enum TabState {
+    Cloning(Cloning),
     Opening,
     Failed(Error),
     Open(Entity<RepoView>),
+}
+
+/// A clone running for a tab; the repository opens in the tab when it is done.
+struct Cloning {
+    op: OpId,
+    backend: Arc<dyn Backend>,
+    progress: Option<OpProgress>,
+    /// Shows the clone's progress and credential prompts; dropped with the state.
+    _events: Task<()>,
 }
 
 struct Tab {
@@ -192,21 +209,7 @@ impl Workspace {
                 .background_spawn(async move { OpenedRepo::open(&router, &task_path) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                let Some(tab) = this.tabs.iter_mut().find(|tab| tab.key == key) else {
-                    if let Ok(stale) = opened {
-                        stale.close_in_background();
-                    }
-                    return;
-                };
-                tab.state = match opened {
-                    Ok(opened) => {
-                        let view = cx.new(|cx| RepoView::new(opened, window, cx));
-                        cx.observe(&view, |_, _, cx| cx.notify()).detach();
-                        TabState::Open(view)
-                    }
-                    Err(error) => TabState::Failed(error),
-                };
-                cx.notify();
+                this.opened(key, opened, window, cx);
             });
         });
         self.tabs.push(Tab {
@@ -222,6 +225,234 @@ impl Workspace {
         self.settings.remember(&path);
         self.save(cx);
         cx.notify();
+    }
+
+    /// Shows the result of opening the repository of tab `key`.
+    fn opened(
+        &mut self,
+        key: u64,
+        opened: tenon_model::Result<OpenedRepo>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.key == key) else {
+            if let Ok(stale) = opened {
+                stale.close_in_background();
+            }
+            return;
+        };
+        tab.state = match opened {
+            Ok(opened) => {
+                let view = cx.new(|cx| RepoView::new(opened, window, cx));
+                cx.observe(&view, |_, _, cx| cx.notify()).detach();
+                TabState::Open(view)
+            }
+            Err(error) => TabState::Failed(error),
+        };
+        cx.notify();
+    }
+
+    fn ask_to_clone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let folder = self
+            .settings
+            .clone_folder
+            .clone()
+            .or_else(|| self.settings.source_folders.first().cloned())
+            .unwrap_or_default();
+        clone::open(cx.weak_entity(), folder, window, cx);
+    }
+
+    /// Clones into a new tab that shows the progress, then opens the repository there.
+    pub(super) fn clone_repository(
+        &mut self,
+        request: CloneRequest,
+        folder: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.clone_folder = Some(folder);
+        let key = self.next_key;
+        self.next_key += 1;
+        let op = next_op_id();
+        let router = Arc::clone(&self.router);
+        let CloneRequest {
+            url,
+            path,
+            recursive,
+        } = request;
+        let task_path = path.clone();
+        let task = cx.spawn_in(window, async move |this, cx| {
+            let resolve_path = task_path.clone();
+            let resolve_router = Arc::clone(&router);
+            let resolved = cx
+                .background_spawn(async move { resolve_router.resolve(&resolve_path) })
+                .await;
+            let resolved = match resolved {
+                Ok(resolved) => resolved,
+                Err(error) => {
+                    let _ = this.update(cx, |this, cx| this.set_failed(key, error, cx));
+                    return;
+                }
+            };
+            let backend = Arc::clone(&resolved.backend);
+            let _ = this.update_in(cx, |this, window, cx| {
+                let events = this.watch_clone(key, op, Arc::clone(&backend), window, cx);
+                if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.key == key) {
+                    tab.state = TabState::Cloning(Cloning {
+                        op,
+                        backend: Arc::clone(&backend),
+                        progress: None,
+                        _events: events,
+                    });
+                    cx.notify();
+                }
+            });
+            let target = resolved.path.clone();
+            let result = cx
+                .background_spawn(async move { backend.clone_repo(op, url, target, recursive) })
+                .await;
+            match result {
+                Ok(()) => {
+                    let _ = this.update(cx, |this, cx| {
+                        if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.key == key) {
+                            tab.state = TabState::Opening;
+                            cx.notify();
+                        }
+                    });
+                    let opened = cx
+                        .background_spawn(async move { OpenedRepo::open(&router, &task_path) })
+                        .await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.opened(key, opened, window, cx);
+                    });
+                }
+                Err(error) if error.kind == ErrorKind::Cancelled => {
+                    let _ = this.update(cx, |this, cx| {
+                        if let Some(ix) = this.tabs.iter().position(|tab| tab.key == key) {
+                            this.tabs.remove(ix);
+                            this.active = this.active.min(this.tabs.len().saturating_sub(1));
+                            this.save(cx);
+                            cx.notify();
+                        }
+                    });
+                }
+                Err(error) => {
+                    let _ = this.update(cx, |this, cx| this.set_failed(key, error, cx));
+                }
+            }
+        });
+        self.tabs.push(Tab {
+            key,
+            title: repo_title(&path).into(),
+            path: path.clone(),
+            state: TabState::Opening,
+            _task: task,
+        });
+        self.active = self.tabs.len() - 1;
+        self.settings.remember(&path);
+        self.save(cx);
+        cx.notify();
+    }
+
+    /// Follows the events of clone `op`: progress for the tab, questions in dialogs.
+    fn watch_clone(
+        &mut self,
+        key: u64,
+        op: OpId,
+        backend: Arc<dyn Backend>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        let events = backend.subscribe();
+        cx.spawn_in(window, async move |this, cx| {
+            while let Ok(event) = events.recv_async().await {
+                let alive = this.update_in(cx, |this, window, cx| match event {
+                    RepoEvent::Progress(progress)
+                        if progress.op == op && progress.repo == RepoId::NONE =>
+                    {
+                        if let Some(TabState::Cloning(cloning)) = this
+                            .tabs
+                            .iter_mut()
+                            .find(|tab| tab.key == key)
+                            .map(|tab| &mut tab.state)
+                        {
+                            cloning.progress = Some(progress);
+                            cx.notify();
+                        }
+                    }
+                    RepoEvent::CredentialRequested(request)
+                        if request.op == op && request.repo == RepoId::NONE =>
+                    {
+                        let backend = Arc::clone(&backend);
+                        let id = request.id;
+                        dialogs::credential(window, cx, &request, move |answer, cx| {
+                            let backend = Arc::clone(&backend);
+                            cx.background_executor()
+                                .spawn(async move { backend.answer_credential(id, answer) })
+                                .detach();
+                        });
+                    }
+                    _ => {}
+                });
+                if alive.is_err() {
+                    return;
+                }
+            }
+        })
+    }
+
+    fn cancel_clone(&mut self, cx: &mut Context<Self>) {
+        if let Some(TabState::Cloning(cloning)) = self.tabs.get(self.active).map(|tab| &tab.state) {
+            let backend = Arc::clone(&cloning.backend);
+            let op = cloning.op;
+            cx.background_executor()
+                .spawn(async move { backend.cancel(op) })
+                .detach();
+        }
+    }
+
+    fn set_failed(&mut self, key: u64, error: Error, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.key == key) {
+            tab.state = TabState::Failed(error);
+            cx.notify();
+        }
+    }
+
+    /// Asks for a folder, creates a repository there and opens it.
+    fn ask_to_init(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(fl!("init-title").into()),
+        });
+        let router = Arc::clone(&self.router);
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let path = path.display().to_string();
+            let init_path = path.clone();
+            let result = cx
+                .background_spawn(async move {
+                    let resolved = router.resolve(&init_path)?;
+                    resolved.backend.init_repo(resolved.path)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(()) => this.open(path, true, cx),
+                Err(error) => {
+                    window.push_notification(
+                        Notification::error(text::error(&error)).title(fl!("init-failed")),
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
     }
 
     fn close(&mut self, ix: usize, cx: &mut Context<Self>) {
@@ -245,6 +476,36 @@ impl Workspace {
         }
     }
 
+    /// Asks for a repository folder with the system's folder dialog.
+    fn pick_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(fl!("open-button").into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            match picked.await {
+                Ok(Ok(Some(paths))) => {
+                    if let Some(path) = paths.into_iter().next() {
+                        let _ = this.update(cx, |this, cx| {
+                            this.open(path.display().to_string(), true, cx);
+                        });
+                    }
+                }
+                Ok(Ok(None)) => {}
+                // No system dialog: ask for the path as text.
+                _ => {
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.ask_for_repository(window, cx);
+                    });
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Asks for a repository path as text (any path, including `\\wsl.localhost\...`).
     fn ask_for_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity();
         dialogs::prompt(
@@ -322,6 +583,8 @@ impl Workspace {
             Entry::Open(path) => self.open(path, true, cx),
             Entry::Command(QuickCommand::OpenRepository) => self.ask_for_repository(window, cx),
             Entry::Command(QuickCommand::Preferences) => self.open_preferences(window, cx),
+            Entry::Command(QuickCommand::CloneRepository) => self.ask_to_clone(window, cx),
+            Entry::Command(QuickCommand::InitRepository) => self.ask_to_init(window, cx),
             Entry::Command(command) => {
                 if let Some(repo) = repo {
                     repo.update(cx, |repo, cx| match command {
@@ -330,7 +593,10 @@ impl Workspace {
                         QuickCommand::Push => repo.push(window, cx),
                         QuickCommand::LocalChanges => repo.set_mode(Mode::LocalChanges, cx),
                         QuickCommand::History => repo.set_mode(Mode::History, cx),
-                        QuickCommand::OpenRepository | QuickCommand::Preferences => {}
+                        QuickCommand::OpenRepository
+                        | QuickCommand::CloneRepository
+                        | QuickCommand::InitRepository
+                        | QuickCommand::Preferences => {}
                     });
                 }
             }
@@ -390,7 +656,7 @@ impl Workspace {
                 TabState::Open(view) => view.read(cx).has_changes(),
                 _ => false,
             };
-            let loading = matches!(tab.state, TabState::Opening);
+            let loading = matches!(tab.state, TabState::Opening | TabState::Cloning(_));
             strip = strip.child(
                 h_flex()
                     .id(ElementId::Name(format!("tab-{}", tab.key).into()))
@@ -512,6 +778,35 @@ impl Workspace {
         let centered = || v_flex().size_full().items_center().justify_center().gap_2();
         match &tab.state {
             TabState::Open(view) => view.clone().into_any_element(),
+            TabState::Cloning(cloning) => {
+                let phase = cloning
+                    .progress
+                    .as_ref()
+                    .map(|progress| match progress.percent {
+                        Some(percent) => fl!(
+                            "progress-percent",
+                            action = progress.phase.clone(),
+                            percent = u32::from(percent)
+                        ),
+                        None => progress.phase.clone(),
+                    });
+                centered()
+                    .text_sm()
+                    .text_color(muted)
+                    .child(Spinner::new())
+                    .child(fl!("clone-in-progress", path = tab.path.clone()))
+                    .children(phase.map(|phase| div().text_xs().child(phase)))
+                    .child(
+                        Button::new("clone-cancel")
+                            .small()
+                            .outline()
+                            .label(fl!("dialog-cancel"))
+                            .on_click(
+                                cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_clone(cx)),
+                            ),
+                    )
+                    .into_any_element()
+            }
             TabState::Opening => centered()
                 .text_sm()
                 .text_color(muted)
@@ -565,12 +860,38 @@ impl Workspace {
                     .child(fl!("welcome-description")),
             )
             .child(
-                Button::new("welcome-open")
-                    .small()
-                    .label(fl!("open-dialog-title"))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.ask_for_repository(window, cx)
-                    })),
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("welcome-open")
+                            .small()
+                            .primary()
+                            .icon(IconName::FolderOpen)
+                            .label(fl!("open-dialog-title"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.pick_repository(window, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("welcome-clone")
+                            .small()
+                            .outline()
+                            .icon(IconName::Download)
+                            .label(fl!("clone-title"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.ask_to_clone(window, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("welcome-init")
+                            .small()
+                            .outline()
+                            .icon(IconName::Plus)
+                            .label(fl!("init-title"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.ask_to_init(window, cx)
+                            })),
+                    ),
             )
             .when(!recent.is_empty(), |this| {
                 this.child(
@@ -669,9 +990,17 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &OpenPreferences, window, cx| {
                 this.open_preferences(window, cx)
             }))
-            .on_action(cx.listener(|this, _: &OpenRepository, window, cx| {
-                this.ask_for_repository(window, cx)
-            }))
+            .on_action(
+                cx.listener(|this, _: &CloneRepository, window, cx| this.ask_to_clone(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &InitRepository, window, cx| this.ask_to_init(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &OpenRepository, window, cx| {
+                    this.pick_repository(window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &CloseTab, _, cx| this.close(this.active, cx)))
             .on_action(cx.listener(|this, _: &ReopenClosedTab, _, cx| {
                 if let Some(path) = this.closed.pop() {

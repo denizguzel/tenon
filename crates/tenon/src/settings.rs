@@ -33,6 +33,8 @@ pub(crate) struct Settings {
     pub(crate) source_folders: Vec<String>,
     /// Minutes between automatic fetches; 0 turns it off.
     pub(crate) auto_fetch_minutes: u32,
+    /// The folder the last clone went into, offered for the next one.
+    pub(crate) clone_folder: Option<String>,
     pub(crate) window: Option<WindowGeometry>,
 }
 
@@ -46,6 +48,7 @@ impl Default for Settings {
             recent: Vec::new(),
             source_folders: Vec::new(),
             auto_fetch_minutes: 10,
+            clone_folder: None,
             window: None,
         }
     }

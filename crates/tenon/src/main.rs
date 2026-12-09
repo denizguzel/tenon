@@ -15,6 +15,8 @@ mod graph;
 mod i18n;
 mod logging;
 mod patch;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod paths;
 mod settings;
 mod text;
 #[cfg(windows)]
