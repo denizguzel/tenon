@@ -25,7 +25,7 @@ use tenon_model::{Error, ErrorKind, OpId, OpProgress, RepoEvent, RepoId};
 
 use super::clone::CloneRequest;
 use super::repo::next_op_id;
-use super::repo_view::{Mode, OpenedRepo, RepoView, repo_title};
+use super::repo_view::{Mode, OpenedRepo, RepoView, RepoViewEvent, repo_title};
 use super::theme;
 use super::{clone, dialogs, preferences, quick_launch};
 use crate::i18n::fl;
@@ -245,6 +245,10 @@ impl Workspace {
             Ok(opened) => {
                 let view = cx.new(|cx| RepoView::new(opened, window, cx));
                 cx.observe(&view, |_, _, cx| cx.notify()).detach();
+                cx.subscribe(&view, |this, _, event: &RepoViewEvent, cx| match event {
+                    RepoViewEvent::Open(path) => this.open(path.clone(), true, cx),
+                })
+                .detach();
                 TabState::Open(view)
             }
             Err(error) => TabState::Failed(error),

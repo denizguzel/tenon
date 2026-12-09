@@ -93,7 +93,16 @@ enum Section {
     Remotes,
     Tags,
     Stashes,
+    Submodules,
 }
+
+/// What a repository view asks of the workspace.
+pub(super) enum RepoViewEvent {
+    /// Open this path (a submodule) in a tab.
+    Open(String),
+}
+
+impl gpui_kit::EventEmitter<RepoViewEvent> for RepoView {}
 
 /// What the status bar shows for this repository.
 pub(super) struct StatusLine {
@@ -792,6 +801,55 @@ impl RepoView {
                     );
                 }
             }
+
+            // The section only exists in repositories with submodules.
+            let submodules: Vec<_> = refs
+                .submodules
+                .iter()
+                .filter(|s| matches(&s.path))
+                .collect();
+            if !refs.submodules.is_empty() {
+                list = list.child(self.section_header(
+                    Section::Submodules,
+                    fl!("sidebar-submodules"),
+                    submodules.len(),
+                    cx,
+                ));
+            }
+            if !self.collapsed.contains(&Section::Submodules) {
+                for submodule in submodules {
+                    let suffix = if submodule.checked_out.is_none() {
+                        fl!("submodule-not-initialized")
+                    } else if submodule.is_modified() {
+                        fl!("submodule-modified")
+                    } else {
+                        String::new()
+                    };
+                    let path = submodule_path(&self.handle.path, &submodule.path);
+                    let open_path = path.clone();
+                    let row = self
+                        .ref_row(
+                            ElementId::Name(format!("submodule-{}", submodule.path).into()),
+                            IconName::Package,
+                            submodule.path.clone(),
+                            suffix,
+                            false,
+                            1,
+                            cx,
+                        )
+                        .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
+                            if event.click_count() == 2 {
+                                cx.emit(RepoViewEvent::Open(open_path.clone()));
+                            }
+                        }));
+                    let view = cx.entity();
+                    list = list.child(
+                        div()
+                            .child(row)
+                            .context_menu(move |menu, _, _| submodule_menu(menu, &view, &path)),
+                    );
+                }
+            }
         }
 
         v_flex()
@@ -1194,6 +1252,41 @@ fn stash_menu(menu: PopupMenu, view: &Entity<RepoView>, index: u32) -> PopupMenu
     ))
     .separator()
     .item(item(fl!("menu-stash-drop"), Operation::StashDrop { index }).danger())
+}
+
+fn submodule_menu(menu: PopupMenu, view: &Entity<RepoView>, path: &str) -> PopupMenu {
+    let open_view = view.clone();
+    let open_path = path.to_owned();
+    let update_view = view.clone();
+    menu.item(
+        PopupMenuItem::new(fl!("menu-submodule-open")).on_click(move |_, _, cx| {
+            open_view.update(cx, |_, cx| cx.emit(RepoViewEvent::Open(open_path.clone())));
+        }),
+    )
+    .item(
+        PopupMenuItem::new(fl!("menu-submodule-update")).on_click(move |_, window, cx| {
+            update_view.update(cx, |this, cx| {
+                this.run(
+                    Operation::SubmoduleUpdate {
+                        init: true,
+                        recursive: true,
+                    },
+                    window,
+                    cx,
+                );
+            });
+        }),
+    )
+}
+
+/// The path of submodule `relative` (with `/`) inside the repository at `repo`, in the
+/// syntax of `repo`.
+fn submodule_path(repo: &str, relative: &str) -> String {
+    if repo.contains('\\') {
+        crate::paths::join(repo, &relative.replace('/', "\\"))
+    } else {
+        crate::paths::join(repo, relative)
+    }
 }
 
 impl Drop for RepoView {

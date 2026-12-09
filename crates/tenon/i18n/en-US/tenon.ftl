@@ -254,3 +254,11 @@ clone-ok = Clone
 clone-in-progress = Cloning into { $path }…
 init-title = New repository
 init-failed = Could not create the repository
+
+## Submodules
+
+sidebar-submodules = Submodules
+submodule-not-initialized = not initialized
+submodule-modified = modified
+menu-submodule-open = Open
+menu-submodule-update = Update

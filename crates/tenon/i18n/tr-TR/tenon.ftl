@@ -247,3 +247,11 @@ clone-ok = Clone'la
 clone-in-progress = { $path } konumuna clone'lanıyor…
 init-title = Yeni repo
 init-failed = Repo oluşturulamadı
+
+## Submodules
+
+sidebar-submodules = Submodule'ler
+submodule-not-initialized = başlatılmamış
+submodule-modified = değişmiş
+menu-submodule-open = Aç
+menu-submodule-update = Güncelle
