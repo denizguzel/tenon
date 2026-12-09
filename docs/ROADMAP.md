@@ -27,6 +27,20 @@ Close to other clients', because that is the workflow the user knows:
 
 Ordered by dependency and daily value; each one leaves Tenon more useful than before.
 
+### Progress (2026-12-09)
+
+- **Done:** M1 (shell, tabs, Quick Launch, persisted tabs and window), M2 (Local Changes with
+  hunk and line staging, commit box, Amend), M4 backend and toolbar (checkout, branch, tag,
+  merge, rebase, cherry-pick, revert, reset, fetch/pull/push with progress and cancel,
+  ahead/behind, automatic fetch, credential prompts in a dialog), clone (into a tab with
+  progress) and init, submodules in the sidebar, M7 themes and the Preferences dialog,
+  logging to a file and no console window.
+- **Backend done, UI pending:** interactive rebase (`rebase_commits` +
+  `Operation::InteractiveRebase`), conflict resolution (`worktree_file` +
+  `Operation::ResolveConflict`), blame, file history (`LogQuery::path`), search.
+- **In progress:** M3 History view (graph, details tabs, search).
+- **Not started:** custom commands, installer and updates, app icon and manifest, CI.
+
 ### M0: Foundations (short)
 
 - mimalloc as the agent's global allocator, closing the ~1.75x musl slowdown (needs
@@ -130,11 +144,36 @@ start; M7 only adds the preferences UI around it.
 ## Decisions
 
 - 2026-12-09: no MVP cut; all other clients features are in scope. Themes: Light, Dark, System.
+- 2026-12-09: diffs come from the git CLI (`git diff`), not gix: identical output to what
+  users know, rename detection and `--no-index` for untracked files for free; gix only
+  checks sizes first so huge and binary files never reach the CLI.
+- 2026-12-09: a repository without a commit-graph file gets one written in the background
+  on open (`git commit-graph write --reachable`): date-order log walks drop from ~500 ms to
+  ~2 ms on 100k commits.
+- 2026-12-09: the agent reads the login shell's environment (`$SHELL -lic env`) once in the
+  background and gives it to every git process, since `wsl.exe --exec` skips the profile
+  (no `SSH_AUTH_SOCK`, a short `PATH`).
+- 2026-12-09: credential prompts: git and ssh run Tenon's own executable as
+  `GIT_ASKPASS`/`SSH_ASKPASS` (`SSH_ASKPASS_REQUIRE=force`); it reaches the backend over a
+  loopback TCP port with a random token and the backend turns the prompt into a
+  `CredentialRequested` event. TCP because std has no named pipes on Windows and the same
+  code then serves both worlds.
+- 2026-12-09: interactive rebase writes its todo list into `.git/tenon-rebase/` and sets
+  `GIT_SEQUENCE_EDITOR=cp <todo>`; rewording is a `pick` followed by
+  `exec git commit --amend --only -F <file>`, so no editor ever opens.
+- 2026-12-09: `FilesChanged` events report worktree changes that keep the status the same
+  (editing an already modified file), so an open diff reloads.
+- 2026-12-09: Open uses the system folder dialog (it browses `\\wsl.localhost` too); typing a
+  path stays available through Quick Launch. Clone is Ctrl+N, New repository Ctrl+Shift+N.
 
 ## Blocked
 
 - mimalloc for the musl agent needs `musl-tools` (`sudo apt install musl-tools`), which
   needs the user.
+
+- The credential dialog is tested end to end on Linux (real git over HTTP, through a real
+  agent process); on Windows, `tenon.exe` as `GIT_ASKPASS` is built for it but not yet
+  tried against a server that asks.
 
 ## Open questions
 
