@@ -1848,15 +1848,15 @@ fn change_menu(
             file_view::open(repo, path.clone(), tab, None, window, cx);
         })
     };
-    let mut menu = menu
-        .item(stage)
-        .separator()
-        .item(file_item(fl!("file-menu-history"), FileTab::History))
-        .item(file_item(fl!("file-menu-blame"), FileTab::Blame))
-        .separator()
-        .item(open)
-        .item(copy)
-        .item(explorer);
+    let mut menu = menu.item(stage).separator();
+    // An untracked file has no history to show.
+    if !untracked {
+        menu = menu
+            .item(file_item(fl!("file-menu-history"), FileTab::History))
+            .item(file_item(fl!("file-menu-blame"), FileTab::Blame))
+            .separator();
+    }
+    menu = menu.item(open).item(copy).item(explorer);
     if untracked {
         let rules = changes::ignore_rules(path);
         let view = view.clone();
