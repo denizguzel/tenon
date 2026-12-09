@@ -62,6 +62,7 @@ pub(crate) struct WindowGeometry {
 }
 
 /// How many entries [`Settings::recent`] keeps.
+#[cfg_attr(not(windows), allow(dead_code))]
 const RECENT_LIMIT: usize = 30;
 
 impl Settings {
@@ -93,6 +94,7 @@ impl Settings {
     }
 
     /// Writes atomically: a crash mid-write leaves the previous file intact.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn save(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -104,6 +106,7 @@ impl Settings {
     }
 
     /// Moves `path` to the front of the recent list.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn remember(&mut self, path: &str) {
         self.recent.retain(|recent| recent != path);
         self.recent.insert(0, path.to_owned());

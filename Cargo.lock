@@ -7910,6 +7910,7 @@ dependencies = [
  "tenon-model",
  "tenon-watch",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
