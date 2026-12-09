@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
-use tenon_model::{Error, ErrorKind, Head, Operation, PatchTarget, ResetMode, Result};
+use tenon_model::{
+    Error, ErrorKind, Head, Operation, PatchTarget, RebaseAction, RebaseStep, ResetMode, Result,
+};
 
 use crate::GitRepo;
 
@@ -299,6 +301,7 @@ pub(crate) fn exec(
 struct Invocation {
     args: Vec<String>,
     stdin: Option<Vec<u8>>,
+    env: Vec<(String, String)>,
 }
 
 impl Invocation {
@@ -306,7 +309,13 @@ impl Invocation {
         Self {
             args: args.map(str::to_owned).into(),
             stdin: None,
+            env: Vec::new(),
         }
+    }
+
+    fn env(mut self, key: &str, value: impl Into<String>) -> Self {
+        self.env.push((key.to_owned(), value.into()));
+        self
     }
 
     fn arg(mut self, arg: impl Into<String>) -> Self {
@@ -338,6 +347,13 @@ impl Invocation {
             .find(|arg| !arg.starts_with('-'))
             .map_or("git", String::as_str)
     }
+}
+
+/// `path` as a single-quoted word for the shell git runs editors and `exec` lines with.
+/// Forward slashes work for Git for Windows' shell too.
+fn shell_quote(path: &Path) -> String {
+    let path = path.display().to_string().replace('\\', "/");
+    format!("'{}'", path.replace('\'', "'\\''"))
 }
 
 /// Rejects values that git would read as options.
@@ -372,11 +388,12 @@ impl GitRepo {
             if cancel.is_cancelled() {
                 return Err(Error::new(ErrorKind::Cancelled, "cancelled by the user"));
             }
+            let env: Vec<(String, String)> = env.iter().chain(&invocation.env).cloned().collect();
             let finished = exec(
                 self.workdir(),
                 &invocation.args,
                 invocation.stdin.as_deref(),
-                env,
+                &env,
                 cancel,
                 progress,
             )?;
@@ -388,7 +405,7 @@ impl GitRepo {
     }
 
     /// Runs git and returns stdout, failing like [`Self::run`] on a non-zero exit.
-    fn query(&self, args: &[&str], cancel: &CancelToken) -> Result<Vec<u8>> {
+    pub(crate) fn query(&self, args: &[&str], cancel: &CancelToken) -> Result<Vec<u8>> {
         let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
         let finished = exec(self.workdir(), &args, None, &[], cancel, &mut |_, _| {})?;
         if finished.success() {
@@ -432,6 +449,41 @@ impl GitRepo {
 
     /// Translates an operation into git command lines. Some need to look at the repository
     /// first (unborn branch, local vs remote branch, tracked vs untracked paths).
+    /// Writes the todo list (and reworded messages) for an interactive rebase into
+    /// `.git/tenon-rebase/` and returns the `GIT_SEQUENCE_EDITOR` that installs it.
+    fn write_rebase_todo(&self, steps: &[RebaseStep]) -> Result<String> {
+        if steps.is_empty() {
+            return Err(Error::internal(
+                "an interactive rebase needs at least one step",
+            ));
+        }
+        let dir = self.inner.git_dir().join("tenon-rebase");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(Error::internal)?;
+        let mut todo = String::new();
+        for (ix, step) in steps.iter().enumerate() {
+            let id = plain(&step.id.0)?;
+            match &step.action {
+                RebaseAction::Pick => todo.push_str(&format!("pick {id}\n")),
+                RebaseAction::Reword { message } => {
+                    let file = dir.join(format!("message-{ix}"));
+                    std::fs::write(&file, message).map_err(Error::internal)?;
+                    todo.push_str(&format!(
+                        "pick {id}\nexec git commit --amend --only --allow-empty -q -F {}\n",
+                        shell_quote(&file)
+                    ));
+                }
+                RebaseAction::Edit => todo.push_str(&format!("edit {id}\n")),
+                RebaseAction::Squash => todo.push_str(&format!("squash {id}\n")),
+                RebaseAction::Fixup => todo.push_str(&format!("fixup {id}\n")),
+                RebaseAction::Drop => todo.push_str(&format!("drop {id}\n")),
+            }
+        }
+        let todo_file = dir.join("todo");
+        std::fs::write(&todo_file, todo).map_err(Error::internal)?;
+        Ok(format!("cp {}", shell_quote(&todo_file)))
+    }
+
     fn plan(&self, operation: &Operation, cancel: &CancelToken) -> Result<Vec<Invocation>> {
         use Operation as Op;
         fn inv<const N: usize>(args: [&str; N]) -> Invocation {
@@ -588,6 +640,10 @@ impl GitRepo {
                     .arg(plain(rev)?),
             ],
             Op::Rebase { onto } => vec![inv(["rebase", plain(onto)?])],
+            Op::InteractiveRebase { onto, steps } => {
+                let editor = self.write_rebase_todo(steps)?;
+                vec![inv(["rebase", "-i", plain(&onto.0)?]).env("GIT_SEQUENCE_EDITOR", editor)]
+            }
             Op::CherryPick { id } => vec![inv(["cherry-pick", plain(&id.0)?])],
             Op::Revert { id } => vec![inv(["revert", "--no-edit", plain(&id.0)?])],
             Op::Reset { target, mode } => {

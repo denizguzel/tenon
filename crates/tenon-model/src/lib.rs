@@ -19,7 +19,10 @@ pub use history::{
     Blame, BlameHunk, ChangedFile, CommitDetails, CommitId, CommitSummary, FileContent, LogPage,
     LogQuery, Signature, TreeEntry, TreeEntryKind,
 };
-pub use ops::{CredentialRequest, OpId, OpProgress, Operation, PatchTarget, ResetMode};
+pub use ops::{
+    CredentialRequest, OpId, OpProgress, Operation, PatchTarget, RebaseAction, RebaseStep,
+    ResetMode,
+};
 pub use refs::{
     BranchInfo, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState, StashInfo, SubmoduleInfo,
     TagInfo, Upstream,

@@ -868,3 +868,97 @@ fn refs_list_submodules_and_notice_moved_ones() {
             .is_empty()
     );
 }
+
+#[test]
+fn interactive_rebase_rewords_squashes_reorders_and_drops() {
+    use tenon_model::{RebaseAction, RebaseStep};
+    let tmp = init();
+    let dir = tmp.path();
+    for name in ["a", "b", "c", "d", "e"] {
+        write(dir, &format!("{name}.txt"), name);
+        commit_all(dir, name);
+    }
+    let repo = GitRepo::discover(dir).unwrap();
+    let onto = CommitId(git_out(dir, &["rev-parse", "HEAD~4"]).trim().to_owned());
+    let commits = repo.rebase_commits(&onto).unwrap();
+    let subjects: Vec<&str> = commits.iter().map(|c| c.summary.as_str()).collect();
+    assert_eq!(subjects, ["b", "c", "d", "e"]);
+
+    let step = |ix: usize, action: RebaseAction| RebaseStep {
+        id: commits[ix].id.clone(),
+        action,
+    };
+    ok(
+        dir,
+        Op::InteractiveRebase {
+            onto,
+            steps: vec![
+                // e moves first, b gets a new message and c melds into it, d goes away.
+                step(3, RebaseAction::Pick),
+                step(
+                    0,
+                    RebaseAction::Reword {
+                        message: "B, it's renamed\n\nwith a body".into(),
+                    },
+                ),
+                step(1, RebaseAction::Fixup),
+                step(2, RebaseAction::Drop),
+            ],
+        },
+    );
+    let log = git_out(dir, &["log", "--format=%s"]);
+    assert_eq!(
+        log.lines().collect::<Vec<_>>(),
+        ["B, it's renamed", "e", "a"]
+    );
+    assert_eq!(
+        git_out(dir, &["log", "-1", "--format=%b"]).trim(),
+        "with a body"
+    );
+    assert!(!dir.join("d.txt").exists());
+    assert!(dir.join("c.txt").exists());
+    assert_eq!(
+        GitRepo::discover(dir).unwrap().refs().unwrap().state,
+        tenon_model::RepoState::Clean
+    );
+}
+
+#[test]
+fn interactive_rebase_stops_at_edit_and_continues() {
+    use tenon_model::{RebaseAction, RebaseStep};
+    let tmp = init();
+    let dir = tmp.path();
+    for name in ["a", "b", "c"] {
+        write(dir, &format!("{name}.txt"), name);
+        commit_all(dir, name);
+    }
+    let repo = GitRepo::discover(dir).unwrap();
+    let onto = CommitId(git_out(dir, &["rev-parse", "HEAD~2"]).trim().to_owned());
+    let commits = repo.rebase_commits(&onto).unwrap();
+    ok(
+        dir,
+        Op::InteractiveRebase {
+            onto,
+            steps: vec![
+                RebaseStep {
+                    id: commits[0].id.clone(),
+                    action: RebaseAction::Edit,
+                },
+                RebaseStep {
+                    id: commits[1].id.clone(),
+                    action: RebaseAction::Pick,
+                },
+            ],
+        },
+    );
+    assert_eq!(
+        GitRepo::discover(dir).unwrap().refs().unwrap().state,
+        tenon_model::RepoState::Rebasing
+    );
+    ok(dir, Op::Continue);
+    assert_eq!(
+        GitRepo::discover(dir).unwrap().refs().unwrap().state,
+        tenon_model::RepoState::Clean
+    );
+    assert_eq!(git_out(dir, &["log", "--format=%s"]).lines().count(), 3);
+}

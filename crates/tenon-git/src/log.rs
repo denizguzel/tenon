@@ -121,6 +121,28 @@ impl GitRepo {
     }
 
     /// Looks up a commit by its full hex id.
+    /// The commits `git rebase -i <onto>` would list, oldest first: those reachable from
+    /// `HEAD` but not from `onto`, without merges.
+    pub fn rebase_commits(&self, onto: &CommitId) -> Result<Vec<CommitSummary>> {
+        self.find_commit(onto)?;
+        let range = format!("{}..HEAD", onto.0);
+        let out = self.query(
+            &[
+                "rev-list",
+                "--reverse",
+                "--topo-order",
+                "--no-merges",
+                &range,
+            ],
+            &crate::CancelToken::default(),
+        )?;
+        String::from_utf8_lossy(&out)
+            .lines()
+            .filter(|line| !line.is_empty())
+            .map(|line| summary(&self.find_commit(&CommitId(line.to_owned()))?))
+            .collect()
+    }
+
     pub(crate) fn find_commit(&self, id: &CommitId) -> Result<gix::Commit<'_>> {
         let not_found = || {
             Error::new(

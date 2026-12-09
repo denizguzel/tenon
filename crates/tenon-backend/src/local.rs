@@ -7,9 +7,9 @@ use std::time::Instant;
 
 use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
-    Blame, CommitDetails, CommitId, DiffOptions, DiffTarget, Error, ErrorKind, FileContent,
-    FileDiff, LogPage, LogQuery, OpId, OpProgress, Operation, RefreshTiming, RefsSnapshot,
-    RepoEvent, RepoId, RepoInfo, RepoStatus, Result, TreeEntry,
+    Blame, CommitDetails, CommitId, CommitSummary, DiffOptions, DiffTarget, Error, ErrorKind,
+    FileContent, FileDiff, LogPage, LogQuery, OpId, OpProgress, Operation, RefreshTiming,
+    RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoStatus, Result, TreeEntry,
 };
 use tenon_watch::{RepoWatcher, WatchConfig, WatchSignal};
 
@@ -251,6 +251,10 @@ impl Backend for LocalBackend {
 
     fn log(&self, repo: RepoId, query: LogQuery) -> Result<LogPage> {
         self.git(repo)?.log(&query)
+    }
+
+    fn rebase_commits(&self, repo: RepoId, onto: CommitId) -> Result<Vec<CommitSummary>> {
+        self.git(repo)?.rebase_commits(&onto)
     }
 
     fn commit_details(&self, repo: RepoId, id: CommitId) -> Result<CommitDetails> {

@@ -27,9 +27,9 @@ pub use server::serve;
 pub use wsl::{BundledAgent, WslLauncher};
 
 use tenon_model::{
-    Blame, CommitDetails, CommitId, DiffOptions, DiffTarget, FileContent, FileDiff, LogPage,
-    LogQuery, OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoStatus, Result,
-    TreeEntry,
+    Blame, CommitDetails, CommitId, CommitSummary, DiffOptions, DiffTarget, FileContent, FileDiff,
+    LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoStatus,
+    Result, TreeEntry,
 };
 
 /// Access to git repositories, wherever they live.
@@ -53,6 +53,9 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
     fn log(&self, repo: RepoId, query: LogQuery) -> Result<LogPage>;
 
     fn commit_details(&self, repo: RepoId, id: CommitId) -> Result<CommitDetails>;
+
+    /// The commits an interactive rebase onto `onto` would rewrite, oldest first.
+    fn rebase_commits(&self, repo: RepoId, onto: CommitId) -> Result<Vec<CommitSummary>>;
 
     /// Entries of directory `dir` (empty for the root) in the tree of commit `id`.
     fn tree(&self, repo: RepoId, id: CommitId, dir: String) -> Result<Vec<TreeEntry>>;

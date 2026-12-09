@@ -78,6 +78,12 @@ pub enum Operation {
     Rebase {
         onto: String,
     },
+    /// Rewrites the commits after `onto` up to `HEAD` as `steps` say, oldest first. Steps
+    /// come from `Backend::rebase_commits`, possibly reordered.
+    InteractiveRebase {
+        onto: CommitId,
+        steps: Vec<RebaseStep>,
+    },
     CherryPick {
         id: CommitId,
     },
@@ -142,6 +148,29 @@ pub enum ResetMode {
     Soft,
     Mixed,
     Hard,
+}
+
+/// One line of an interactive rebase's todo list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RebaseStep {
+    pub id: CommitId,
+    pub action: RebaseAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RebaseAction {
+    Pick,
+    /// Pick with a new commit message.
+    Reword {
+        message: String,
+    },
+    /// Stop after this commit so it can be amended; continue with `Operation::Continue`.
+    Edit,
+    /// Meld into the previous commit, keeping both messages.
+    Squash,
+    /// Meld into the previous commit, keeping only the previous message.
+    Fixup,
+    Drop,
 }
 
 /// A question git asks while an operation runs: a user name, password or passphrase, or

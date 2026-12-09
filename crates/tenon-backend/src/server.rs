@@ -72,6 +72,9 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
         Call::Status { repo } => backend.status(repo).map(Reply::Status),
         Call::Refs { repo } => backend.refs(repo).map(Reply::Refs),
         Call::Log { repo, query } => backend.log(repo, query).map(Reply::Log),
+        Call::RebaseCommits { repo, onto } => {
+            backend.rebase_commits(repo, onto).map(Reply::Commits)
+        }
         Call::CommitDetails { repo, id } => {
             backend.commit_details(repo, id).map(Reply::CommitDetails)
         }
