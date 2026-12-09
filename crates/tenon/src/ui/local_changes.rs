@@ -2146,19 +2146,42 @@ fn change_menu(
                     _ => None,
                 }),
         );
-        let view = view.clone();
+        let (view, file) = (view.clone(), path.to_owned());
         menu = menu.submenu(fl!("changes-menu-lfs"), window, cx, move |sub, _, _| {
-            patterns.iter().fold(sub, |sub, (label, pattern)| {
-                let (view, pattern) = (view.clone(), pattern.clone());
-                sub.item(
-                    PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
-                        let operation = Operation::Lfs(LfsCommand::Track {
-                            pattern: pattern.clone(),
-                        });
-                        view.read(cx).repo.run(operation, window, cx).detach();
-                    }),
-                )
-            })
+            let run = |label: String, command: LfsCommand| {
+                let view = view.clone();
+                PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    let operation = Operation::Lfs(command.clone());
+                    view.read(cx).repo.run(operation, window, cx).detach();
+                })
+            };
+            let sub = patterns.iter().fold(sub, |sub, (label, pattern)| {
+                sub.item(run(
+                    label.clone(),
+                    LfsCommand::Track {
+                        pattern: pattern.clone(),
+                    },
+                ))
+            });
+            sub.separator()
+                .item(run(
+                    fl!("changes-lfs-lock"),
+                    LfsCommand::Lock { path: file.clone() },
+                ))
+                .item(run(
+                    fl!("changes-lfs-unlock"),
+                    LfsCommand::Unlock {
+                        path: file.clone(),
+                        force: false,
+                    },
+                ))
+                .item(run(
+                    fl!("changes-lfs-unlock-force"),
+                    LfsCommand::Unlock {
+                        path: file.clone(),
+                        force: true,
+                    },
+                ))
         });
     }
     if section == Section::Unstaged {

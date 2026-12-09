@@ -1337,6 +1337,20 @@ fn lfs_install_track_untrack() {
     );
     let attributes = std::fs::read_to_string(dir.join(".gitattributes")).unwrap();
     assert!(!attributes.contains("*.bin"), "{attributes}");
+    // Locks need an LFS server; without a remote git-lfs fails, and that comes back as
+    // an error. Option-like paths never reach git.
+    let lock = |path: &str| {
+        Op::Lfs(LfsCommand::Lock {
+            path: path.to_owned(),
+        })
+    };
+    assert!(run(dir, lock("a.txt")).is_err());
+    assert!(run(dir, lock("--json")).is_err());
+    let unlock = Op::Lfs(LfsCommand::Unlock {
+        path: "a.txt".into(),
+        force: true,
+    });
+    assert!(run(dir, unlock).is_err());
 }
 
 #[test]

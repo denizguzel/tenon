@@ -231,6 +231,15 @@ pub enum LfsCommand {
     },
     /// Deletes old local LFS objects.
     Prune,
+    /// Locks `path` on the LFS server so others cannot push changes to it.
+    Lock {
+        path: String,
+    },
+    /// Releases a lock on `path`; `force` also releases another user's lock.
+    Unlock {
+        path: String,
+        force: bool,
+    },
 }
 
 /// How to resolve a conflicted file.

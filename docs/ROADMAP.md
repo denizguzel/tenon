@@ -51,7 +51,8 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   Preferences also cover syntax highlighting on/off, the code font size and the commit
   order (date or topological). Selected files can be stashed on their own from Local Changes.
   Remotes can be renamed and their URL changed (Edit… in the remote's menu).
-- **Not started:** installer and updates; LFS locks.
+  Git LFS locks: lock, unlock and force unlock a file from its Local Changes menu.
+- **Not started:** installer and updates.
 
 ### M0: Foundations (short)
 

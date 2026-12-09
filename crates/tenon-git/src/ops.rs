@@ -894,6 +894,11 @@ impl GitRepo {
                 LfsCommand::Pull => inv(["lfs", "pull"]),
                 LfsCommand::Push { remote } => inv(["lfs", "push", "--all", plain(remote)?]),
                 LfsCommand::Prune => inv(["lfs", "prune"]),
+                LfsCommand::Lock { path } => inv(["lfs", "lock", plain(path)?]),
+                LfsCommand::Unlock { path, force: false } => inv(["lfs", "unlock", plain(path)?]),
+                LfsCommand::Unlock { path, force: true } => {
+                    inv(["lfs", "unlock", "--force", plain(path)?])
+                }
             }],
             Op::FlowInit { config } => {
                 let mut plan = Vec::new();
