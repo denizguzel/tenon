@@ -471,6 +471,10 @@ impl RepoView {
         );
     }
 
+    pub(super) fn open_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
+        super::repo_settings::open(self.handle.clone(), window, cx);
+    }
+
     fn open_in_explorer(&self) {
         spawn_detached("explorer.exe", &[self.handle.path.as_ref()]);
     }
@@ -630,6 +634,16 @@ impl RepoView {
                             .on_click(
                                 cx.listener(|this, _: &ClickEvent, _, _| this.open_in_explorer()),
                             ),
+                    )
+                    .child(
+                        Button::new("repo-settings")
+                            .ghost()
+                            .small()
+                            .icon(IconName::SlidersHorizontal)
+                            .tooltip(fl!("repo-settings-title"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.open_settings(window, cx)
+                            })),
                     ),
             )
     }

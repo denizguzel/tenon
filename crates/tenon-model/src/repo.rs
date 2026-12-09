@@ -37,3 +37,13 @@ pub enum Head {
     /// Detached at a commit. Holds the full hex object id.
     Detached(String),
 }
+
+/// A git config key as git resolves it, and the repository's own setting of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfigValue {
+    pub key: String,
+    /// The value git uses, from any scope.
+    pub effective: Option<String>,
+    /// The value in the repository's `.git/config`.
+    pub local: Option<String>,
+}

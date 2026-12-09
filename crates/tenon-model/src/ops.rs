@@ -78,6 +78,11 @@ pub enum Operation {
     Rebase {
         onto: String,
     },
+    /// Sets a key in the repository's own config (`.git/config`); `None` removes it.
+    SetConfig {
+        key: String,
+        value: Option<String>,
+    },
     /// Resolves the conflict in `path` and marks it resolved (stages it).
     ResolveConflict {
         path: String,

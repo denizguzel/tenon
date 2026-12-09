@@ -47,7 +47,7 @@ impl Finished {
     }
 
     /// The error for a failed `subcommand`: stderr, or stdout when stderr is empty.
-    fn into_error(self, subcommand: &str) -> Error {
+    pub(crate) fn into_error(self, subcommand: &str) -> Error {
         let mut message = self.stderr.trim().to_owned();
         if message.is_empty() {
             message = String::from_utf8_lossy(&self.stdout).trim().to_owned();
@@ -643,6 +643,15 @@ impl GitRepo {
                     .arg(plain(rev)?),
             ],
             Op::Rebase { onto } => vec![inv(["rebase", plain(onto)?])],
+            Op::SetConfig { key, value } => {
+                let key = plain(key)?;
+                match value {
+                    Some(value) => vec![inv(["config", "--local", "--", key]).arg(value.clone())],
+                    // Unsetting a key that is not set is not an error here.
+                    None if self.config_get(key, true)?.is_none() => vec![],
+                    None => vec![inv(["config", "--local", "--unset-all", "--", key])],
+                }
+            }
             Op::ResolveConflict { path, resolution } => {
                 let stages = self.query(
                     &["--literal-pathspecs", "ls-files", "-u", "-z", "--", path],

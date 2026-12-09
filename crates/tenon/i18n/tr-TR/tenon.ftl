@@ -299,3 +299,10 @@ conflict-missing-description = Dosyanın kalıp kalmayacağını seç.
 diff-ignore-whitespace = Boşlukları yok say
 diff-less-context = Daha az bağlam satırı
 diff-more-context = Daha fazla bağlam satırı
+
+## Repository settings
+
+repo-settings-title = Repo ayarları
+repo-settings-name = Kullanıcı adı
+repo-settings-email = E-posta
+repo-settings-identity-description = Yalnızca bu repodaki commit'lerde kullanılır. Global git kimliğini kullanmak için boş bırakın.

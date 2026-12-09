@@ -7,9 +7,9 @@ use std::time::Instant;
 
 use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
-    Blame, CommitDetails, CommitId, CommitSummary, DiffOptions, DiffTarget, Error, ErrorKind,
-    FileContent, FileDiff, LogPage, LogQuery, OpId, OpProgress, Operation, RefreshTiming,
-    RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoStatus, Result, TreeEntry,
+    Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffTarget, Error,
+    ErrorKind, FileContent, FileDiff, LogPage, LogQuery, OpId, OpProgress, Operation,
+    RefreshTiming, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoStatus, Result, TreeEntry,
 };
 use tenon_watch::{RepoWatcher, WatchConfig, WatchSignal};
 
@@ -263,6 +263,10 @@ impl Backend for LocalBackend {
 
     fn tree(&self, repo: RepoId, id: CommitId, dir: String) -> Result<Vec<TreeEntry>> {
         self.git(repo)?.tree(&id, &dir)
+    }
+
+    fn config(&self, repo: RepoId, keys: Vec<String>) -> Result<Vec<ConfigValue>> {
+        self.git(repo)?.config(&keys)
     }
 
     fn worktree_file(&self, repo: RepoId, path: String) -> Result<FileContent> {

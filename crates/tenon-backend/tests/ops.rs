@@ -160,6 +160,40 @@ fn scenario(backend: &dyn Backend) {
     );
 }
 
+/// Reading and writing the repository's own git config.
+fn config(backend: &dyn Backend) {
+    let dir = repo_with_one_commit();
+    let repo = backend.open_repo(dir.path().to_str().unwrap()).unwrap().id;
+    let keys = vec!["user.name".to_owned(), "tenon.test".to_owned()];
+    let before = backend.config(repo, keys.clone()).unwrap();
+    assert_eq!(before[1].effective, None);
+    assert_eq!(before[1].local, None);
+
+    let set = |key: &str, value: Option<&str>| {
+        backend
+            .run(
+                repo,
+                OpId(20),
+                Operation::SetConfig {
+                    key: key.into(),
+                    value: value.map(str::to_owned),
+                },
+            )
+            .unwrap();
+    };
+    set("user.name", Some("Local Name"));
+    set("tenon.test", Some("a value with spaces"));
+    let after = backend.config(repo, keys.clone()).unwrap();
+    assert_eq!(after[0].local.as_deref(), Some("Local Name"));
+    assert_eq!(after[0].effective.as_deref(), Some("Local Name"));
+    assert_eq!(after[1].local.as_deref(), Some("a value with spaces"));
+
+    set("tenon.test", None);
+    set("tenon.test", None); // Unsetting twice is fine.
+    assert_eq!(backend.config(repo, keys).unwrap()[1].local, None);
+    backend.close_repo(repo).unwrap();
+}
+
 /// Clone and init, which run outside any open repository.
 fn clone_and_init(backend: &dyn Backend) {
     let source = repo_with_one_commit();
@@ -203,6 +237,7 @@ fn clone_and_init(backend: &dyn Backend) {
 fn ops_through_local_backend() {
     scenario(&LocalBackend::new(WatchConfig::default()));
     clone_and_init(&LocalBackend::new(WatchConfig::default()));
+    config(&LocalBackend::new(WatchConfig::default()));
 }
 
 #[test]
@@ -219,6 +254,7 @@ fn ops_through_remote_backend() {
     let remote = RemoteBackend::connect(client_rx, client_tx).unwrap();
     scenario(&remote);
     clone_and_init(&remote);
+    config(&remote);
     drop(remote);
     server.join().unwrap().unwrap();
 }

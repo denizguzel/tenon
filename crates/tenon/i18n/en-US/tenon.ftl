@@ -306,3 +306,10 @@ conflict-missing-description = Choose whether to keep the file or delete it.
 diff-ignore-whitespace = Ignore whitespace
 diff-less-context = Fewer context lines
 diff-more-context = More context lines
+
+## Repository settings
+
+repo-settings-title = Repository settings
+repo-settings-name = User name
+repo-settings-email = Email
+repo-settings-identity-description = Used for commits in this repository only. Leave empty to use your global git identity.

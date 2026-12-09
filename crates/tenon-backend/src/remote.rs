@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use tenon_model::{
-    Blame, CommitDetails, CommitId, CommitSummary, DiffOptions, DiffTarget, Error, ErrorKind,
-    FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent, RepoId,
-    RepoInfo, RepoStatus, Result, TreeEntry,
+    Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffTarget, Error,
+    ErrorKind, FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent,
+    RepoId, RepoInfo, RepoStatus, Result, TreeEntry,
 };
 use tenon_proto::{
     Call, CallId, ClientMessage, DebugCall, FrameReader, FrameWriter, PROTOCOL_VERSION, Reply,
@@ -273,6 +273,13 @@ impl Backend for RemoteBackend {
     fn tree(&self, repo: RepoId, id: CommitId, dir: String) -> Result<Vec<TreeEntry>> {
         match self.call(Call::Tree { repo, id, dir })? {
             Reply::Tree(entries) => Ok(entries),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn config(&self, repo: RepoId, keys: Vec<String>) -> Result<Vec<ConfigValue>> {
+        match self.call(Call::Config { repo, keys })? {
+            Reply::Config(values) => Ok(values),
             other => Err(unexpected(&other)),
         }
     }

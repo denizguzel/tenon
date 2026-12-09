@@ -13,6 +13,7 @@ mod local_changes;
 mod preferences;
 mod quick_launch;
 mod repo;
+mod repo_settings;
 mod repo_view;
 mod theme;
 mod workspace;

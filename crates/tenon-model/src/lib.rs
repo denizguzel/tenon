@@ -27,7 +27,7 @@ pub use refs::{
     BranchInfo, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState, StashInfo, SubmoduleInfo,
     TagInfo, Upstream,
 };
-pub use repo::{Head, RepoId, RepoInfo};
+pub use repo::{ConfigValue, Head, RepoId, RepoInfo};
 pub use status::{ConflictKind, FileChange, RepoStatus, StatusEntry};
 
 /// Result type used across Tenon's library crates.

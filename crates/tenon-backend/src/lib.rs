@@ -27,9 +27,9 @@ pub use server::serve;
 pub use wsl::{BundledAgent, WslLauncher};
 
 use tenon_model::{
-    Blame, CommitDetails, CommitId, CommitSummary, DiffOptions, DiffTarget, FileContent, FileDiff,
-    LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoStatus,
-    Result, TreeEntry,
+    Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffTarget,
+    FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent, RepoId,
+    RepoInfo, RepoStatus, Result, TreeEntry,
 };
 
 /// Access to git repositories, wherever they live.
@@ -59,6 +59,9 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
 
     /// Entries of directory `dir` (empty for the root) in the tree of commit `id`.
     fn tree(&self, repo: RepoId, id: CommitId, dir: String) -> Result<Vec<TreeEntry>>;
+
+    /// The effective and repository-local values of git config `keys`.
+    fn config(&self, repo: RepoId, keys: Vec<String>) -> Result<Vec<ConfigValue>>;
 
     /// Contents of `path` in the worktree.
     fn worktree_file(&self, repo: RepoId, path: String) -> Result<FileContent>;

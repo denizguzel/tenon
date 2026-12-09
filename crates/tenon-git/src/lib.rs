@@ -5,6 +5,7 @@
 //! config, hooks, SSH keys and credential helpers apply unchanged.
 
 mod blame;
+mod config;
 mod diff;
 mod env;
 mod ignore;
