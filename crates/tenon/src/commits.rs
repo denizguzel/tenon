@@ -1,0 +1,253 @@
+#![cfg_attr(not(windows), allow(dead_code))]
+
+//! What the commit list shows next to every commit: ref labels and dates. GPUI-free.
+
+use std::collections::HashMap;
+
+use tenon_model::{CommitId, Head, RefsSnapshot, Signature};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum RefKind {
+    /// The checked-out branch, or `HEAD` itself when detached.
+    Head,
+    Branch,
+    Remote,
+    Tag,
+    Stash,
+}
+
+/// One badge in the message column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RefLabel {
+    pub(crate) kind: RefKind,
+    /// Short name: `main`, `origin/main`, `v1.0`, `stash@{0}`; `HEAD` when detached.
+    pub(crate) name: String,
+    /// The remote-tracking branch pointing at the same commit as this local branch, merged
+    /// into the same badge (`origin/main`).
+    pub(crate) in_sync_remote: Option<String>,
+}
+
+/// Commit id to its labels, in display order (HEAD, branches, remotes, tags, stashes).
+pub(crate) type CommitRefs = HashMap<CommitId, Vec<RefLabel>>;
+
+pub(crate) fn ref_labels(refs: &RefsSnapshot) -> CommitRefs {
+    let mut map = CommitRefs::new();
+    let mut merged_remotes: Vec<String> = Vec::new();
+    let remote_target = |full: &str| {
+        refs.remote_branches
+            .iter()
+            .find(|r| format!("{}/{}", r.remote, r.name) == full)
+            .map(|r| &r.target)
+    };
+
+    if let (Head::Detached(_), Some(id)) = (&refs.head, &refs.head_commit) {
+        map.entry(id.clone()).or_default().push(RefLabel {
+            kind: RefKind::Head,
+            name: "HEAD".to_owned(),
+            in_sync_remote: None,
+        });
+    }
+    for branch in &refs.branches {
+        // The configured upstream first, then any remote branch of the same name.
+        let upstream = branch.upstream.as_ref().map(|u| u.name.clone());
+        let same_name = refs
+            .remote_branches
+            .iter()
+            .filter(|r| r.name == branch.name)
+            .map(|r| format!("{}/{}", r.remote, r.name));
+        let in_sync_remote = upstream
+            .into_iter()
+            .chain(same_name)
+            .find(|full| remote_target(full) == Some(&branch.target));
+        if let Some(remote) = &in_sync_remote {
+            merged_remotes.push(remote.clone());
+        }
+        map.entry(branch.target.clone())
+            .or_default()
+            .push(RefLabel {
+                kind: if branch.is_head {
+                    RefKind::Head
+                } else {
+                    RefKind::Branch
+                },
+                name: branch.name.clone(),
+                in_sync_remote,
+            });
+    }
+    for remote in &refs.remote_branches {
+        let full = format!("{}/{}", remote.remote, remote.name);
+        if merged_remotes.contains(&full) {
+            continue;
+        }
+        map.entry(remote.target.clone())
+            .or_default()
+            .push(RefLabel {
+                kind: RefKind::Remote,
+                name: full,
+                in_sync_remote: None,
+            });
+    }
+    for tag in &refs.tags {
+        map.entry(tag.target.clone()).or_default().push(RefLabel {
+            kind: RefKind::Tag,
+            name: tag.name.clone(),
+            in_sync_remote: None,
+        });
+    }
+    for stash in &refs.stashes {
+        map.entry(stash.id.clone()).or_default().push(RefLabel {
+            kind: RefKind::Stash,
+            name: format!("stash@{{{}}}", stash.index),
+            in_sync_remote: None,
+        });
+    }
+    for labels in map.values_mut() {
+        labels.sort_by_key(|label| label.kind); // stable: names keep their sorted order
+    }
+    map
+}
+
+/// `YYYY-MM-DD HH:MM` in the signer's own time zone; locale-neutral.
+pub(crate) fn format_date(signature: &Signature) -> String {
+    let local = signature.time + i64::from(signature.offset);
+    let days = local.div_euclid(86_400);
+    let seconds = local.rem_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}",
+        seconds / 3600,
+        seconds % 3600 / 60
+    )
+}
+
+/// `+0200` style offset of a signature's time zone.
+pub(crate) fn format_offset(signature: &Signature) -> String {
+    let sign = if signature.offset < 0 { '-' } else { '+' };
+    let minutes = signature.offset.unsigned_abs() / 60;
+    format!("{sign}{:02}{:02}", minutes / 60, minutes % 60)
+}
+
+/// Days since 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's algorithm).
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    (year, month, day)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tenon_model::{BranchInfo, RemoteBranchInfo, RepoState, StashInfo, TagInfo, Upstream};
+
+    fn id(name: &str) -> CommitId {
+        CommitId(name.into())
+    }
+
+    fn snapshot() -> RefsSnapshot {
+        RefsSnapshot {
+            head: Head::Branch("main".into()),
+            head_commit: Some(id("a")),
+            branches: vec![
+                BranchInfo {
+                    name: "feature".into(),
+                    target: id("b"),
+                    is_head: false,
+                    upstream: None,
+                },
+                BranchInfo {
+                    name: "main".into(),
+                    target: id("a"),
+                    is_head: true,
+                    upstream: Some(Upstream {
+                        name: "origin/main".into(),
+                        ahead: Some(0),
+                        behind: Some(0),
+                    }),
+                },
+            ],
+            remote_branches: vec![
+                RemoteBranchInfo {
+                    remote: "origin".into(),
+                    name: "feature".into(),
+                    target: id("c"),
+                },
+                RemoteBranchInfo {
+                    remote: "origin".into(),
+                    name: "main".into(),
+                    target: id("a"),
+                },
+            ],
+            remotes: vec![],
+            tags: vec![TagInfo {
+                name: "v1".into(),
+                target: id("a"),
+                message: None,
+            }],
+            stashes: vec![StashInfo {
+                index: 0,
+                id: id("s"),
+                message: String::new(),
+                time: 0,
+            }],
+            state: RepoState::Clean,
+        }
+    }
+
+    #[test]
+    fn in_sync_remote_merges_into_the_local_label() {
+        let map = ref_labels(&snapshot());
+        let a = &map[&id("a")];
+        assert_eq!(a.len(), 2, "origin/main is merged into main: {a:?}");
+        assert_eq!(a[0].kind, RefKind::Head);
+        assert_eq!(a[0].name, "main");
+        assert_eq!(a[0].in_sync_remote.as_deref(), Some("origin/main"));
+        assert_eq!(a[1].kind, RefKind::Tag);
+    }
+
+    #[test]
+    fn diverged_remote_keeps_its_own_label() {
+        let map = ref_labels(&snapshot());
+        assert_eq!(map[&id("b")][0].in_sync_remote, None);
+        assert_eq!(map[&id("c")][0].kind, RefKind::Remote);
+        assert_eq!(map[&id("c")][0].name, "origin/feature");
+        assert_eq!(map[&id("s")][0].name, "stash@{0}");
+    }
+
+    #[test]
+    fn detached_head_gets_a_head_label() {
+        let mut refs = snapshot();
+        refs.head = Head::Detached("b".into());
+        refs.head_commit = Some(id("b"));
+        refs.branches[1].is_head = false;
+        let map = ref_labels(&refs);
+        assert_eq!(map[&id("b")][0].name, "HEAD");
+        assert_eq!(map[&id("b")][0].kind, RefKind::Head);
+    }
+
+    #[test]
+    fn dates_use_the_signers_offset() {
+        let sig = |time, offset| Signature {
+            name: String::new(),
+            email: String::new(),
+            time,
+            offset,
+        };
+        assert_eq!(format_date(&sig(0, 0)), "1970-01-01 00:00");
+        // 2024-02-29 23:30 UTC is already March 1st at +0300.
+        assert_eq!(format_date(&sig(1_709_249_400, 0)), "2024-02-29 23:30");
+        assert_eq!(
+            format_date(&sig(1_709_249_400, 3 * 3600)),
+            "2024-03-01 02:30"
+        );
+        assert_eq!(format_date(&sig(-1, 0)), "1969-12-31 23:59");
+        assert_eq!(format_offset(&sig(0, -(5 * 3600 + 1800))), "-0530");
+        assert_eq!(format_offset(&sig(0, 3600)), "+0100");
+    }
+}

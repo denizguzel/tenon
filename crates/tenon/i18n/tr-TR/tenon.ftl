@@ -227,6 +227,62 @@ commit-staged-hint = { $count ->
    *[other] { $count } dosya stage'de
 }
 commit-nothing-staged-hint = Stage'de bir şey yok
+## History
+
+history-search-placeholder = Commit ara (mesaj, yazar, SHA)
+history-uncommitted = Commit edilmemiş değişiklikler ({ $count })
+history-empty-title = Henüz commit yok
+history-empty-description = İlk commit'ten sonra geçmiş burada görünür.
+history-no-results-title = Eşleşen commit yok
+history-no-results-description = Başka bir arama terimi deneyin.
+history-failed-title = Geçmiş okunamadı
+history-retry = Yeniden dene
+history-more-refs = +{ $count }
+history-tab-commit = Commit
+history-tab-changes = Değişiklikler
+history-tab-tree = Dosya Ağacı
+history-select-commit = Ayrıntıları görmek için bir commit seçin.
+history-uncommitted-description = { $count ->
+    [one] Bir dosyada commit edilmemiş değişiklik var.
+   *[other] { $count } dosyada commit edilmemiş değişiklik var.
+}
+history-show-local-changes = Yerel Değişiklikleri Göster
+history-new-tag-title = Yeni tag
+history-new-tag-description = Etiketlenecek commit: { $commit }
+history-new-tag-ok = Tag oluştur
+history-reset-hard-title = Hard reset
+history-reset-hard-description = Mevcut branch { $commit } commit'ine sıfırlansın ve commit edilmemiş tüm değişiklikler silinsin mi? Bu işlem geri alınamaz.
+history-reset-hard-ok = Sıfırla ve sil
+commit-detail-author = Yazar
+commit-detail-committer = Commit eden
+commit-detail-sha = SHA
+commit-detail-parents = Ebeveynler
+commit-detail-refs = Ref'ler
+commit-detail-when = { $date } { $offset }
+commit-detail-person = { $name } <{ $email }>
+commit-detail-copy-sha = SHA'yı kopyala
+commit-detail-root = Kök commit, ebeveyni yok.
+commit-detail-files = { $count ->
+    [one] Bir dosya değişti
+   *[other] { $count } dosya değişti
+}
+commit-detail-no-files = Değişen dosya yok.
+commit-detail-select-file = Değişiklikleri görmek için bir dosya seçin.
+commit-detail-select-tree-file = İçeriği görmek için bir dosya seçin.
+commit-detail-binary = Bu bir ikili dosya; önizleme yok.
+commit-detail-too-large = Bu dosya göstermek için çok büyük ({ $size } bayt).
+commit-detail-unchanged = İçerik değişmedi.
+menu-commit-checkout = Bu commit'e checkout yap
+menu-commit-new-branch = Buradan yeni branch…
+menu-commit-new-tag = Buraya yeni tag…
+menu-commit-cherry-pick = Cherry-pick
+menu-commit-revert = Revert
+menu-commit-reset = Mevcut branch'i buraya sıfırla
+menu-commit-reset-soft = Soft (hazırlanan ve yerel değişiklikler kalır)
+menu-commit-reset-mixed = Mixed (yerel değişiklikler kalır)
+menu-commit-reset-hard = Hard (tüm değişiklikler silinir)
+menu-commit-copy-sha = SHA'yı kopyala
+menu-commit-copy-message = Mesajı kopyala
 
 ## Console view (until the window exists)
 

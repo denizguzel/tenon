@@ -172,6 +172,62 @@ preferences-fetch-minutes = { $minutes ->
    *[other] Every { $minutes } minutes
 }
 preferences-save = Save
+## History
+
+history-search-placeholder = Search commits (message, author, SHA)
+history-uncommitted = Uncommitted changes ({ $count })
+history-empty-title = No commits yet
+history-empty-description = The history appears here after the first commit.
+history-no-results-title = No matching commits
+history-no-results-description = Try a different search term.
+history-failed-title = The history could not be read
+history-retry = Retry
+history-more-refs = +{ $count }
+history-tab-commit = Commit
+history-tab-changes = Changes
+history-tab-tree = File Tree
+history-select-commit = Select a commit to see its details.
+history-uncommitted-description = { $count ->
+    [one] One file has uncommitted changes.
+   *[other] { $count } files have uncommitted changes.
+}
+history-show-local-changes = Show Local Changes
+history-new-tag-title = New tag
+history-new-tag-description = Tags the commit { $commit }.
+history-new-tag-ok = Create tag
+history-reset-hard-title = Hard reset
+history-reset-hard-description = Reset the current branch to { $commit } and discard all uncommitted changes? This cannot be undone.
+history-reset-hard-ok = Reset and discard
+commit-detail-author = Author
+commit-detail-committer = Committer
+commit-detail-sha = SHA
+commit-detail-parents = Parents
+commit-detail-refs = Refs
+commit-detail-when = { $date } { $offset }
+commit-detail-person = { $name } <{ $email }>
+commit-detail-copy-sha = Copy SHA
+commit-detail-root = Root commit, no parents.
+commit-detail-files = { $count ->
+    [one] One file changed
+   *[other] { $count } files changed
+}
+commit-detail-no-files = No files changed.
+commit-detail-select-file = Select a file to see its changes.
+commit-detail-select-tree-file = Select a file to see its content.
+commit-detail-binary = This is a binary file; there is no preview.
+commit-detail-too-large = This file is too large to show ({ $size } bytes).
+commit-detail-unchanged = The content did not change.
+menu-commit-checkout = Check out this commit
+menu-commit-new-branch = New branch here…
+menu-commit-new-tag = New tag here…
+menu-commit-cherry-pick = Cherry-pick
+menu-commit-revert = Revert
+menu-commit-reset = Reset current branch to here
+menu-commit-reset-soft = Soft (keep staged and local changes)
+menu-commit-reset-mixed = Mixed (keep local changes)
+menu-commit-reset-hard = Hard (discard all changes)
+menu-commit-copy-sha = Copy SHA
+menu-commit-copy-message = Copy message
 
 ## Console view (until the window exists)
 

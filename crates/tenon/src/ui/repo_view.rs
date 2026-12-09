@@ -27,7 +27,7 @@ use tenon_model::{
 };
 
 use super::dialogs;
-use super::history::HistoryView;
+use super::history::{HistoryView, ShowLocalChanges};
 use super::local_changes::LocalChangesView;
 use super::repo::{RepoHandle, next_op_id};
 use crate::i18n::fl;
@@ -188,6 +188,9 @@ impl RepoView {
             }
             view
         });
+        let show_local = cx.subscribe(&history, |this, _, _: &ShowLocalChanges, cx| {
+            this.set_mode(Mode::LocalChanges, cx);
+        });
         let filter =
             cx.new(|cx| InputState::new(window, cx).placeholder(fl!("sidebar-filter-placeholder")));
         let filter_changed = cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
@@ -201,7 +204,12 @@ impl RepoView {
             info,
             status,
             refs,
-            mode: Mode::LocalChanges,
+            // Development hook: `TENON_START_MODE=history` opens All Commits first.
+            mode: if std::env::var("TENON_START_MODE").is_ok_and(|mode| mode == "history") {
+                Mode::History
+            } else {
+                Mode::LocalChanges
+            },
             local_changes,
             history,
             filter,
@@ -210,7 +218,7 @@ impl RepoView {
             problem: None,
             last_fetch: Some(std::time::Instant::now()),
             _events: events_task,
-            _subscriptions: vec![filter_changed],
+            _subscriptions: vec![filter_changed, show_local],
         }
     }
 

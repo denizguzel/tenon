@@ -8,6 +8,7 @@
 
 mod agent;
 mod changes;
+mod commits;
 mod console;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod custom;

@@ -44,6 +44,7 @@ pub(crate) fn run(
             theme::init(settings.theme, cx);
             diff_settings::init(settings.diff, cx);
             cx.bind_keys(workspace::key_bindings());
+            cx.bind_keys(history::key_bindings());
 
             let bounds = match settings.window {
                 Some(geometry) if geometry.width >= 400. && geometry.height >= 300. => {
