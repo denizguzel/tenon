@@ -464,6 +464,14 @@ impl HistoryView {
         }
     }
 
+    /// Selects a commit in the list, or, when it is not loaded (stashes are not part of the
+    /// log), shows its details with nothing highlighted.
+    pub(super) fn reveal(&mut self, id: CommitId, cx: &mut Context<Self>) {
+        if !self.select_commit(&id, cx) {
+            self.select(Selected::Commit(id), cx);
+        }
+    }
+
     fn page_size(&self) -> isize {
         10
     }

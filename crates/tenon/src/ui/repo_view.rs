@@ -22,8 +22,8 @@ use gpui_kit::{
 };
 use tenon_backend::{Backend, Router};
 use tenon_model::{
-    Error, ErrorKind, Head, OpId, OpProgress, Operation, RefsSnapshot, RemoteInfo, RepoEvent,
-    RepoInfo, RepoState, RepoStatus, Result,
+    CommitId, Error, ErrorKind, Head, OpId, OpProgress, Operation, RefsSnapshot, RemoteInfo,
+    RepoEvent, RepoInfo, RepoState, RepoStatus, Result,
 };
 
 use super::dialogs;
@@ -230,6 +230,14 @@ impl RepoView {
     pub(super) fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
         self.mode = mode;
         cx.notify();
+    }
+
+    /// Switches to History and shows a commit there, like a click on a ref in other clients'
+    /// sidebar. Commits outside the loaded log (stashes, old tags) still get their details.
+    fn reveal(&mut self, id: CommitId, cx: &mut Context<Self>) {
+        self.set_mode(Mode::History, cx);
+        self.history
+            .update(cx, |history, cx| history.reveal(id, cx));
     }
 
     pub(super) fn status_line(&self) -> StatusLine {
@@ -752,6 +760,7 @@ impl RepoView {
                         IconName::GitBranch
                     };
                     let is_head = branch.is_head;
+                    let commit = branch.target.clone();
                     let menu_name = name.clone();
                     let row = self
                         .ref_row(
@@ -764,7 +773,9 @@ impl RepoView {
                             cx,
                         )
                         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                            if event.click_count() >= 2 && !is_head {
+                            if event.click_count() == 1 {
+                                this.reveal(commit.clone(), cx);
+                            } else if !is_head {
                                 this.run(
                                     Operation::Checkout {
                                         target: name.clone(),
@@ -824,6 +835,7 @@ impl RepoView {
                     {
                         let full = format!("{}/{}", branch.remote, branch.name);
                         let target = full.clone();
+                        let commit = branch.target.clone();
                         let menu_remote = branch.remote.clone();
                         let menu_branch = branch.name.clone();
                         let row = self
@@ -837,7 +849,9 @@ impl RepoView {
                                 cx,
                             )
                             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                                if event.click_count() >= 2 {
+                                if event.click_count() == 1 {
+                                    this.reveal(commit.clone(), cx);
+                                } else {
                                     this.run(
                                         Operation::Checkout {
                                             target: target.clone(),
@@ -861,15 +875,20 @@ impl RepoView {
             if !self.collapsed.contains(&Section::Tags) {
                 for tag in tags {
                     let menu_name = tag.name.clone();
-                    let row = self.ref_row(
-                        ElementId::Name(format!("tag-{}", tag.name).into()),
-                        IconName::Tag,
-                        tag.name.clone(),
-                        String::new(),
-                        false,
-                        1,
-                        cx,
-                    );
+                    let commit = tag.target.clone();
+                    let row = self
+                        .ref_row(
+                            ElementId::Name(format!("tag-{}", tag.name).into()),
+                            IconName::Tag,
+                            tag.name.clone(),
+                            String::new(),
+                            false,
+                            1,
+                            cx,
+                        )
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.reveal(commit.clone(), cx);
+                        }));
                     let view = cx.entity();
                     let remotes: Vec<String> =
                         refs.remotes.iter().map(|r| r.name.clone()).collect();
@@ -888,15 +907,20 @@ impl RepoView {
             if !self.collapsed.contains(&Section::Stashes) {
                 for stash in &refs.stashes {
                     let index = stash.index;
-                    let row = self.ref_row(
-                        ElementId::Name(format!("stash-{}", stash.id).into()),
-                        IconName::Archive,
-                        stash.message.clone(),
-                        String::new(),
-                        false,
-                        1,
-                        cx,
-                    );
+                    let commit = stash.id.clone();
+                    let row = self
+                        .ref_row(
+                            ElementId::Name(format!("stash-{}", stash.id).into()),
+                            IconName::Archive,
+                            stash.message.clone(),
+                            String::new(),
+                            false,
+                            1,
+                            cx,
+                        )
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.reveal(commit.clone(), cx);
+                        }));
                     let view = cx.entity();
                     list = list.child(
                         div()
