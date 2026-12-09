@@ -11,6 +11,7 @@ mod env;
 mod ignore;
 mod log;
 mod ops;
+mod process;
 mod refs;
 mod repo;
 mod status;

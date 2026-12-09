@@ -5,7 +5,6 @@
 //! The CLI is only used here for reading, which keeps the process cost to one spawn.
 
 use std::collections::HashMap;
-use std::process::Command;
 
 use gix::bstr::ByteSlice;
 use tenon_model::{Blame, BlameHunk, CommitId, Error, ErrorKind, Result, Signature};
@@ -15,7 +14,7 @@ use crate::GitRepo;
 impl GitRepo {
     /// Blames `path` as of commit `rev`, or of the worktree if `None`.
     pub fn blame(&self, path: &str, rev: Option<&CommitId>) -> Result<Blame> {
-        let mut command = Command::new("git");
+        let mut command = crate::process::command("git");
         crate::env::apply(&mut command);
         command
             .current_dir(self.workdir())

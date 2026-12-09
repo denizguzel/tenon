@@ -625,15 +625,21 @@ impl RepoView {
                              kind: RunningKind,
                              cx: &mut Context<Self>| {
             let busy = running == Some(kind);
+            // Not `loading(busy)`: a loading button ignores clicks, and the click cancels.
             Button::new(id)
                 .ghost()
                 .small()
-                .icon(icon)
+                .map(|button| {
+                    if busy {
+                        button.icon(gpui_kit::component::spinner::Spinner::new())
+                    } else {
+                        button.icon(icon)
+                    }
+                })
                 .label(match count {
                     Some(count) => fl!("toolbar-with-count", label = label, count = count),
                     None => label,
                 })
-                .loading(busy)
                 .disabled(running.is_some() && !busy)
                 .tooltip(if busy {
                     fl!("toolbar-cancel-tooltip")

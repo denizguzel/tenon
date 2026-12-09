@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -180,7 +180,7 @@ pub(crate) fn exec(
     cancel: &CancelToken,
     progress: &mut ProgressFn<'_>,
 ) -> Result<Finished> {
-    let mut command = Command::new("git");
+    let mut command = crate::process::command("git");
     crate::env::apply(&mut command);
     command
         .envs(env.iter().map(|(k, v)| (k, v)))
@@ -269,10 +269,9 @@ pub(crate) fn exec(
     let mut pipes_open = true;
     let status = loop {
         if cancel.is_cancelled() {
-            let _ = child.kill();
-            let _ = child.wait();
-            // Grandchildren (hooks, ssh) may still hold the pipes; the reader threads
-            // end on their own once those are gone.
+            crate::process::kill_tree(&mut child);
+            // Anything that escaped (a daemonized helper) may still hold the pipes; the
+            // reader threads end on their own once it is gone.
             return Err(Error::new(ErrorKind::Cancelled, "cancelled by the user"));
         }
         if pipes_open {

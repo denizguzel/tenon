@@ -807,7 +807,16 @@ fn cancelling_kills_a_slow_push() {
     let remote = with_remote(dir);
     let hook = remote.path().join("hooks/pre-receive");
     std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(&hook, "#!/bin/sh\nsleep 20\n").unwrap();
+    // The hook runs in a grandchild of the git we start; it must die with it.
+    let pid_file = remote.path().join("hook.pid");
+    std::fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\necho $$ > '{}'\nexec sleep 20\n",
+            pid_file.display()
+        ),
+    )
+    .unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -843,6 +852,16 @@ fn cancelling_kills_a_slow_push() {
         "{:?}",
         start.elapsed()
     );
+    #[cfg(unix)]
+    {
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        let pid = pid.trim();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while std::path::Path::new(&format!("/proc/{pid}")).exists() {
+            assert!(Instant::now() < deadline, "the hook (pid {pid}) survived");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 }
 
 #[test]
