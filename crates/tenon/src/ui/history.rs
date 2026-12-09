@@ -677,6 +677,27 @@ fn commit_menu(
             cx.write_to_clipboard(ClipboardItem::new_string(id.0.clone()));
         })
     };
+    // Only `HEAD`'s message can be changed in place; older ones go through a rebase.
+    let reword = (view.read(cx).head_commit.as_ref() == Some(&id)).then(|| {
+        let view = view.clone();
+        let id = id.clone();
+        PopupMenuItem::new(fl!("menu-commit-reword")).on_click(move |_, window, cx| {
+            let history = view.read(cx);
+            let repo = history.repo.clone();
+            let initial = history.message_of(&id).unwrap_or_default();
+            super::dialogs::prompt_message(
+                window,
+                cx,
+                fl!("commit-reword-title"),
+                initial,
+                fl!("commit-reword-ok"),
+                move |message, window, cx| {
+                    repo.run(Operation::RewordHead { message }, window, cx)
+                        .detach();
+                },
+            );
+        })
+    });
     let copy_message = {
         let view = view.clone();
         let id = id.clone();
@@ -694,6 +715,7 @@ fn commit_menu(
     ))
     .item(new_branch)
     .item(new_tag)
+    .when_some(reword, |menu, item| menu.item(item))
     .separator()
     .item(operation_item(
         fl!("menu-commit-merge"),

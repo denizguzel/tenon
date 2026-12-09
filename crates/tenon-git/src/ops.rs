@@ -619,6 +619,10 @@ impl GitRepo {
                     ]
                 }
             }
+            Op::RewordHead { message } => vec![
+                inv(["commit", "--amend", "--only", "--allow-empty", "-F", "-"])
+                    .stdin(message.as_bytes()),
+            ],
             Op::Checkout { target } => {
                 let target = plain(target)?;
                 if self.ref_exists(&format!("refs/heads/{target}"), cancel)? {

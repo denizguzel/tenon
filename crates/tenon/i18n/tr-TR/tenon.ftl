@@ -282,6 +282,9 @@ menu-commit-reset-soft = Soft (hazırlanan ve yerel değişiklikler kalır)
 menu-commit-reset-mixed = Mixed (yerel değişiklikler kalır)
 menu-commit-reset-hard = Hard (tüm değişiklikler silinir)
 menu-commit-copy-sha = SHA'yı kopyala
+menu-commit-reword = Mesajı düzenle…
+commit-reword-title = Commit mesajını düzenle
+commit-reword-ok = Kaydet
 menu-commit-open-in-browser = Tarayıcıda aç
 menu-commit-copy-message = Mesajı kopyala
 

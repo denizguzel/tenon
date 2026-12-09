@@ -56,6 +56,8 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   Gitea), and branch, remote branch and tag menus copy the name. A branch's menu sets or
   removes its upstream (Track remote branch), and a branch that is only behind its
   upstream can be fast-forwarded without checking it out.
+  The HEAD commit's message can be edited from History (Edit message…); staged changes
+  stay out of it.
 - **Not started:** installer and updates.
 
 ### M0: Foundations (short)

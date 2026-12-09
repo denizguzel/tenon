@@ -32,6 +32,10 @@ pub enum Operation {
         message: String,
         amend: bool,
     },
+    /// Replaces the message of the `HEAD` commit; staged changes stay staged.
+    RewordHead {
+        message: String,
+    },
     /// Checks out a local branch, or creates a tracking branch for a remote branch
     /// (`origin/x` → `x`), or detaches at a commit.
     Checkout {

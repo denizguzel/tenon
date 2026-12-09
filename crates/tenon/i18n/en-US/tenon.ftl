@@ -227,6 +227,9 @@ menu-commit-reset-soft = Soft (keep staged and local changes)
 menu-commit-reset-mixed = Mixed (keep local changes)
 menu-commit-reset-hard = Hard (discard all changes)
 menu-commit-copy-sha = Copy SHA
+menu-commit-reword = Edit message…
+commit-reword-title = Edit commit message
+commit-reword-ok = Save
 menu-commit-open-in-browser = Open in browser
 menu-commit-copy-message = Copy message
 

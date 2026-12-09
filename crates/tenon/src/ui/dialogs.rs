@@ -9,7 +9,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariant, ButtonVariants as _},
     dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
-    input::{Input, InputState},
+    input::{Input, InputState, Textarea, TextareaState},
     v_flex,
 };
 use gpui_kit::{
@@ -65,6 +65,56 @@ pub(super) fn prompt(
             .on_ok(move |_, window, cx| {
                 let value = submit_input.read(cx).value().trim().to_owned();
                 if value.is_empty() {
+                    return false;
+                }
+                on_ok(value, window, cx);
+                true
+            })
+    });
+}
+
+/// Asks for a commit message (several lines). `on_ok` gets it without trailing whitespace
+/// and is not called for an empty one.
+pub(super) fn prompt_message(
+    window: &mut Window,
+    cx: &mut App,
+    title: String,
+    initial: String,
+    ok_text: String,
+    on_ok: impl Fn(String, &mut Window, &mut App) + 'static,
+) {
+    let input = cx.new(|cx| {
+        TextareaState::new(window, cx)
+            .auto_grow(4, 12)
+            .default_value(initial)
+    });
+    let initial_focus = Cell::new(true);
+    let on_ok = Rc::new(on_ok);
+    let title = SharedString::from(title);
+    let ok_text = SharedString::from(ok_text);
+    window.open_dialog(cx, move |dialog, window, cx| {
+        if initial_focus.replace(false) {
+            input.focus_handle(cx).focus(window, cx);
+        }
+        let submit_input = input.clone();
+        let on_ok = Rc::clone(&on_ok);
+        dialog
+            .title(title.clone())
+            .w_128()
+            .child(Textarea::new(&input))
+            .footer(
+                DialogFooter::new()
+                    .child(slot(DialogClose::new().child(
+                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
+                    )))
+                    .child(slot(
+                        DialogAction::new()
+                            .child(Button::new("ok").label(ok_text.clone()).primary()),
+                    )),
+            )
+            .on_ok(move |_, window, cx| {
+                let value = submit_input.read(cx).value().trim_end().to_owned();
+                if value.trim().is_empty() {
                     return false;
                 }
                 on_ok(value, window, cx);

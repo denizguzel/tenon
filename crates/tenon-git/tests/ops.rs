@@ -1406,3 +1406,23 @@ fn fast_forward_a_branch_that_is_not_checked_out() {
     assert!(run(dir, fast_forward("topic")).is_err());
     assert_eq!(git_out(dir, &["rev-parse", "topic"]), before);
 }
+
+#[test]
+fn reword_head_keeps_staged_changes_out() {
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    write(dir, "staged.txt", "s\n");
+    git(dir, &["add", "staged.txt"]);
+    ok(
+        dir,
+        Op::RewordHead {
+            message: "New subject\n\nNew body".into(),
+        },
+    );
+    assert_eq!(
+        git_out(dir, &["log", "-1", "--format=%B"]).trim_end(),
+        "New subject\n\nNew body"
+    );
+    assert_eq!(git_out(dir, &["rev-list", "--count", "HEAD"]).trim(), "1");
+    assert_eq!(status(dir), "A  staged.txt\n");
+}
