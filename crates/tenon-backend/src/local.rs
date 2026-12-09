@@ -12,6 +12,7 @@ use tenon_model::{
 use tenon_watch::{RepoWatcher, WatchConfig, WatchSignal};
 
 use crate::Backend;
+use crate::broadcast::Broadcast;
 
 /// Reads repositories in this process and watches them for changes.
 ///
@@ -26,11 +27,11 @@ struct Shared {
     config: WatchConfig,
     next_id: AtomicU32,
     repos: Mutex<HashMap<RepoId, OpenRepo>>,
-    events_tx: flume::Sender<RepoEvent>,
-    events_rx: flume::Receiver<RepoEvent>,
+    events: Arc<Broadcast<RepoEvent>>,
 }
 
 /// One open repository: a watcher feeding a refresher thread that recomputes the status.
+/// Both are absent when the file system cannot be watched.
 #[derive(Debug)]
 struct OpenRepo {
     git: GitRepo,
@@ -50,14 +51,12 @@ impl Drop for OpenRepo {
 
 impl LocalBackend {
     pub fn new(config: WatchConfig) -> Self {
-        let (events_tx, events_rx) = flume::unbounded();
         Self {
             shared: Arc::new(Shared {
                 config,
                 next_id: AtomicU32::new(1),
                 repos: Mutex::new(HashMap::new()),
-                events_tx,
-                events_rx,
+                events: Arc::new(Broadcast::new()),
             }),
         }
     }
@@ -110,28 +109,43 @@ impl Backend for LocalBackend {
         let (signals_tx, signals_rx) = flume::unbounded();
         let watcher = RepoWatcher::start(git.clone(), self.shared.config.clone(), move |s| {
             let _ = signals_tx.send(s);
-        })?;
+        });
         let initial = git.status()?;
 
-        let refresher = {
-            let git = git.clone();
-            let events = self.shared.events_tx.clone();
-            std::thread::Builder::new()
-                .name(format!("tenon-refresh {id}"))
-                .spawn(move || refresh_loop(id, &git, initial, &signals_rx, &events))
-                .map_err(Error::internal)?
+        let (watcher, refresher, watch_error) = match watcher {
+            Ok(watcher) => {
+                let git = git.clone();
+                let events = Arc::clone(&self.shared.events);
+                let refresher = std::thread::Builder::new()
+                    .name(format!("tenon-refresh {id}"))
+                    .spawn(move || refresh_loop(id, &git, initial, &signals_rx, &events))
+                    .map_err(Error::internal)?;
+                (Some(watcher), Some(refresher), None)
+            }
+            Err(err) => {
+                // Still useful without live updates, e.g. on a network share.
+                tracing::warn!("cannot watch {}: {err}", git.workdir().display());
+                (
+                    None,
+                    None,
+                    Some(Error::new(ErrorKind::WatchUnavailable, err.detail)),
+                )
+            }
         };
 
         let info = RepoInfo {
             id,
             workdir: git.workdir().display().to_string(),
+            watch_error,
         };
-        let open = OpenRepo {
-            git,
-            watcher: Some(watcher),
-            refresher: Some(refresher),
-        };
-        self.repos().insert(id, open);
+        self.repos().insert(
+            id,
+            OpenRepo {
+                git,
+                watcher,
+                refresher,
+            },
+        );
         tracing::info!("opened {id} at {}", info.workdir);
         Ok(info)
     }
@@ -156,8 +170,8 @@ impl Backend for LocalBackend {
         self.git(repo)?.status()
     }
 
-    fn events(&self) -> flume::Receiver<RepoEvent> {
-        self.shared.events_rx.clone()
+    fn subscribe(&self) -> flume::Receiver<RepoEvent> {
+        self.shared.events.subscribe()
     }
 }
 
@@ -168,13 +182,13 @@ fn refresh_loop(
     git: &GitRepo,
     mut last: RepoStatus,
     signals: &flume::Receiver<WatchSignal>,
-    events: &flume::Sender<RepoEvent>,
+    events: &Broadcast<RepoEvent>,
 ) {
     while let Ok(signal) = signals.recv() {
         let mut first_event_at = match signal {
             WatchSignal::Changed { first_event_at } => first_event_at,
             WatchSignal::Problem(error) => {
-                let _ = events.send(RepoEvent::Problem { repo: id, error });
+                events.send(&RepoEvent::Problem { repo: id, error });
                 continue;
             }
         };
@@ -185,7 +199,7 @@ fn refresh_loop(
                     first_event_at = first_event_at.min(at);
                 }
                 WatchSignal::Problem(error) => {
-                    let _ = events.send(RepoEvent::Problem { repo: id, error });
+                    events.send(&RepoEvent::Problem { repo: id, error });
                 }
             }
         }
@@ -195,7 +209,7 @@ fn refresh_loop(
             Ok(status) => status,
             Err(error) => {
                 tracing::warn!("{id}: status failed: {error}");
-                let _ = events.send(RepoEvent::Problem { repo: id, error });
+                events.send(&RepoEvent::Problem { repo: id, error });
                 continue;
             }
         };
@@ -208,16 +222,11 @@ fn refresh_loop(
             compute_us: micros(ready - started),
         };
         last = status.clone();
-        if events
-            .send(RepoEvent::StatusChanged {
-                repo: id,
-                status,
-                timing,
-            })
-            .is_err()
-        {
-            return;
-        }
+        events.send(&RepoEvent::StatusChanged {
+            repo: id,
+            status,
+            timing,
+        });
     }
 }
 

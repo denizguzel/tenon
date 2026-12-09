@@ -13,6 +13,7 @@ use tenon_proto::{
 };
 
 use crate::Backend;
+use crate::broadcast::Broadcast;
 
 /// How to start a `tenon-agent` process.
 #[derive(Debug, Clone)]
@@ -33,11 +34,33 @@ impl AgentCommand {
     /// Runs the agent inside a WSL distribution. `agent_path` is a Linux path.
     /// `--exec` skips the login shell, which keeps startup fast and the pipe clean.
     pub fn wsl(distro: &str, agent_path: &str) -> Self {
+        Self::wsl_args(distro, &[agent_path])
+    }
+
+    /// Runs `script` with `/bin/sh` inside a WSL distribution, still without a login shell.
+    pub fn wsl_shell(distro: &str, script: &str) -> Self {
+        Self::wsl_args(distro, &["/bin/sh", "-c", script])
+    }
+
+    /// A `Command` for this agent that opens no console window on Windows.
+    pub(crate) fn to_command(&self) -> Command {
+        let mut cmd = Command::new(&self.program);
+        cmd.args(&self.args);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        cmd
+    }
+
+    fn wsl_args(distro: &str, command: &[&str]) -> Self {
+        let mut args: Vec<OsString> = ["-d", distro, "--exec"].map(OsString::from).to_vec();
+        args.extend(command.iter().map(OsString::from));
         Self {
             program: "wsl.exe".into(),
-            args: ["-d", distro, "--exec", agent_path]
-                .map(OsString::from)
-                .to_vec(),
+            args,
         }
     }
 }
@@ -51,7 +74,7 @@ pub struct RemoteBackend {
     /// `None` once the connection is gone; no new calls can be registered after that.
     pending: Arc<Mutex<Option<PendingCalls>>>,
     next_call: AtomicU64,
-    events: flume::Receiver<RepoEvent>,
+    events: Arc<Broadcast<RepoEvent>>,
     agent_version: String,
     reader: Option<JoinHandle<()>>,
     child: Option<Child>,
@@ -69,23 +92,18 @@ impl std::fmt::Debug for RemoteBackend {
 impl RemoteBackend {
     /// Starts the agent process and connects to it. Its stderr is inherited for logging.
     pub fn spawn(command: &AgentCommand) -> Result<Self> {
-        let mut cmd = Command::new(&command.program);
-        cmd.args(&command.args)
+        let mut child = command
+            .to_command()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
-        let mut child = cmd.spawn().map_err(|err| {
-            Error::new(
-                ErrorKind::AgentDisconnected,
-                format!("cannot start {:?}: {err}", command.program),
-            )
-        })?;
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(|err| {
+                Error::new(
+                    ErrorKind::AgentDisconnected,
+                    format!("cannot start {:?}: {err}", command.program),
+                )
+            })?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             return Err(Error::internal("agent stdio was not piped"));
         };
@@ -124,12 +142,13 @@ impl RemoteBackend {
         };
 
         let pending = Arc::new(Mutex::new(Some(PendingCalls::new())));
-        let (events_tx, events) = flume::unbounded();
+        let events = Arc::new(Broadcast::new());
         let reader = {
             let pending = Arc::clone(&pending);
+            let events = Arc::clone(&events);
             std::thread::Builder::new()
                 .name("tenon-remote-reader".into())
-                .spawn(move || read_loop(reader, &pending, &events_tx))
+                .spawn(move || read_loop(reader, &pending, &events))
                 .map_err(Error::internal)?
         };
         let output: Box<dyn Write + Send> = Box::new(output);
@@ -146,6 +165,11 @@ impl RemoteBackend {
 
     pub fn agent_version(&self) -> &str {
         &self.agent_version
+    }
+
+    /// `false` once the agent has gone away; every call fails from then on.
+    pub fn is_connected(&self) -> bool {
+        lock(&self.pending).is_some()
     }
 
     /// See [`crate::LocalBackend::debug_write_file`].
@@ -214,8 +238,8 @@ impl Backend for RemoteBackend {
         }
     }
 
-    fn events(&self) -> flume::Receiver<RepoEvent> {
-        self.events.clone()
+    fn subscribe(&self) -> flume::Receiver<RepoEvent> {
+        self.events.subscribe()
     }
 }
 
@@ -236,7 +260,7 @@ impl Drop for RemoteBackend {
 fn read_loop(
     mut reader: FrameReader<impl Read>,
     pending: &Mutex<Option<PendingCalls>>,
-    events: &flume::Sender<RepoEvent>,
+    events: &Broadcast<RepoEvent>,
 ) {
     loop {
         match reader.recv::<ServerMessage>() {
@@ -251,9 +275,7 @@ fn read_loop(
                     None => tracing::warn!("reply for unknown call {id:?}"),
                 }
             }
-            Ok(Some(ServerMessage::Event(event))) => {
-                let _ = events.send(event);
-            }
+            Ok(Some(ServerMessage::Event(event))) => events.send(&event),
             Ok(Some(ServerMessage::Hello { .. })) => tracing::warn!("unexpected second Hello"),
             Ok(None) => {
                 tracing::info!("agent closed the connection");
@@ -265,9 +287,9 @@ fn read_loop(
             }
         }
     }
-    // Fail all waiting calls and refuse new ones. Returning drops the event sender, which
-    // ends the event stream.
+    // Fail all waiting calls, refuse new ones and end every event stream.
     lock(pending).take();
+    events.close();
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

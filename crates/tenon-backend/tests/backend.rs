@@ -56,7 +56,7 @@ fn next_status(events: &flume::Receiver<RepoEvent>, repo: RepoId) -> RepoStatus 
 
 fn scenario(backend: &dyn Backend) {
     let dir = repo_with_one_commit();
-    let events = backend.events();
+    let events = backend.subscribe();
 
     let info = backend.open_repo(dir.path().to_str().unwrap()).unwrap();
     let status = backend.status(info.id).unwrap();
@@ -107,7 +107,7 @@ fn remote_backend_over_pipes() {
     scenario(&remote);
 
     // Dropping the client closes the pipe, which must shut the server down cleanly.
-    let events = remote.events();
+    let events = remote.subscribe();
     drop(remote);
     server.join().unwrap().unwrap();
     assert!(
@@ -155,4 +155,92 @@ fn debug_write_file_rejects_escaping_paths() {
         .debug_write_file(info.id, "probe.txt", None)
         .unwrap();
     assert!(!dir.path().join("probe.txt").exists());
+}
+
+/// Serves a fresh `LocalBackend` over in-memory pipes, standing in for `wsl.exe`.
+#[derive(Debug, Default)]
+struct PipeLauncher {
+    launches: std::sync::atomic::AtomicUsize,
+    /// When set, the agent hangs up right after saying hello.
+    hang_up: bool,
+}
+
+impl tenon_backend::AgentLauncher for PipeLauncher {
+    fn launch(&self, _distro: &str) -> tenon_model::Result<RemoteBackend> {
+        self.launches
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let (client_rx, server_tx) = std::io::pipe().unwrap();
+        let (server_rx, client_tx) = std::io::pipe().unwrap();
+        let hang_up = self.hang_up;
+        std::thread::spawn(move || {
+            let backend = LocalBackend::new(WatchConfig::default());
+            if hang_up {
+                let _ = serve(&backend, std::io::empty(), server_tx);
+            } else {
+                let _ = serve(&backend, server_rx, server_tx);
+            }
+        });
+        RemoteBackend::connect(client_rx, client_tx)
+    }
+}
+
+#[test]
+fn router_sends_wsl_paths_to_the_agent() {
+    use tenon_backend::Router;
+
+    let dir = repo_with_one_commit();
+    let linux_path = dir.path().to_str().unwrap();
+    let unc_path = format!(r"\\wsl.localhost\Test{}", linux_path.replace('/', r"\"));
+    let router = Router::new(
+        LocalBackend::new(WatchConfig::default()),
+        PipeLauncher::default(),
+    );
+
+    let local = router.resolve(linux_path).unwrap();
+    assert_eq!(
+        (local.distro.as_deref(), local.path.as_str()),
+        (None, linux_path)
+    );
+
+    let remote = router.resolve(&unc_path).unwrap();
+    assert_eq!(
+        (remote.distro.as_deref(), remote.path.as_str()),
+        (Some("Test"), linux_path)
+    );
+    scenario(remote.backend.as_ref());
+
+    // The same agent serves later requests for that distribution.
+    let again = router.resolve(&unc_path).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&remote.backend, &again.backend));
+}
+
+#[test]
+fn router_restarts_an_agent_that_exited() {
+    use std::sync::atomic::Ordering;
+    use tenon_backend::Router;
+
+    let launcher = std::sync::Arc::new(PipeLauncher {
+        hang_up: true,
+        ..Default::default()
+    });
+    #[derive(Debug)]
+    struct Shared(std::sync::Arc<PipeLauncher>);
+    impl tenon_backend::AgentLauncher for Shared {
+        fn launch(&self, distro: &str) -> tenon_model::Result<RemoteBackend> {
+            self.0.launch(distro)
+        }
+    }
+    let router = Router::new(
+        LocalBackend::new(WatchConfig::default()),
+        Shared(launcher.clone()),
+    );
+
+    let first = router.resolve(r"\\wsl$\Test\tmp").unwrap();
+    let events = first.backend.subscribe();
+    assert!(
+        events.recv_timeout(EVENT_TIMEOUT).is_err(),
+        "stream ends when the agent exits"
+    );
+    router.resolve(r"\\wsl$\Test\tmp").unwrap();
+    assert_eq!(launcher.launches.load(Ordering::SeqCst), 2);
 }

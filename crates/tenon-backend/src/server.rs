@@ -29,7 +29,7 @@ pub fn serve(
 
     let (stop_tx, stop_rx) = flume::bounded::<()>(0);
     std::thread::scope(|scope| {
-        let events = backend.events();
+        let events = backend.subscribe();
         let event_writer = Arc::clone(&writer);
         scope.spawn(move || {
             loop {

@@ -26,6 +26,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 notify = "9"
 gix = { version = "0.91", default-features = false, features = ["status", "sha1", "parallel", "max-performance"] }
+gpui-kit = "0.13"
 i18n-embed = { version = "0.16", features = ["fluent-system", "desktop-requester"] }
 i18n-embed-fl = "0.10"
 rust-embed = "8"

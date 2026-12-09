@@ -37,6 +37,14 @@ pub(crate) fn change(change: &FileChange) -> String {
     }
 }
 
+pub(crate) fn staged_title() -> String {
+    fl!("status-staged")
+}
+
+pub(crate) fn unstaged_title() -> String {
+    fl!("status-unstaged")
+}
+
 pub(crate) fn status_summary(changed_files: usize) -> String {
     if changed_files == 0 {
         fl!("status-clean")
@@ -58,6 +66,10 @@ pub(crate) fn error(error: &Error) -> String {
         ErrorKind::WatchLimitReached { limit: None } => fl!("error-watch-limit-unknown"),
         &ErrorKind::ProtocolMismatch { ours, theirs } => {
             fl!("error-protocol-mismatch", ours = ours, theirs = theirs)
+        }
+        ErrorKind::WatchUnavailable => fl!("error-watch-unavailable"),
+        ErrorKind::AgentStartFailed { distro } => {
+            fl!("error-agent-start-failed", distro = distro.as_str())
         }
         ErrorKind::AgentDisconnected => fl!("error-agent-disconnected"),
         ErrorKind::Internal => fl!("error-internal"),

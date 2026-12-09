@@ -56,11 +56,11 @@ Cargo workspace under `crates/`, listed bottom-up:
 - `tenon-model`: domain types (`RepoStatus`, `FileChange`, `Head`, `RepoEvent`, `Error`/`ErrorKind`). Serde only, no text for users.
 - `tenon-git`: read-only git with gix: `GitRepo::discover`, `status()`, `head()`, `ignore_matcher()`. Write operations will go through the git CLI.
 - `tenon-watch`: git-aware watcher (`RepoWatcher`) emitting a debounced `Changed` signal (10 ms quiet, 50 ms max). Two strategies: `PerDirectory` (Linux/inotify: one watch per non-ignored directory, new directories added as they appear) and `Recursive` (Windows/macOS: one recursive watch, events filtered). Inside `.git` it only reacts to `index`, `HEAD`, `refs/`, `packed-refs` and merge/rebase state.
-- `tenon-proto`: wire protocol. Frames are a u32 LE length plus a postcard body. Server says `Hello` first; client `Call`s get exactly one `Reply` with the same `CallId`; `Event`s are unsolicited. Bump `PROTOCOL_VERSION` on any incompatible change.
-- `tenon-backend`: the `Backend` trait the UI uses for every repository, with `LocalBackend` (in-process git + watch; one refresher thread per repo; only emits when the status actually changed), `RemoteBackend` (spawns or connects to an agent; the event stream ending means the agent is gone) and `serve` (exposes a `LocalBackend` over a byte stream).
+- `tenon-proto`: wire protocol. Frames are a u32 LE length plus a postcard body. Server says `Hello` first; client `Call`s get exactly one `Reply` with the same `CallId`; `Event`s are unsolicited. `PROTOCOL_VERSION` stays at 1 until the first release (no compatibility promises during development); bump it on incompatible changes after that.
+- `tenon-backend`: the `Backend` trait the UI uses for every repository, with `LocalBackend` (in-process git + watch; one refresher thread per repo; only emits when the status actually changed), `RemoteBackend` (spawns or connects to an agent; the event stream ending means the agent is gone) and `serve` (exposes a `LocalBackend` over a byte stream). `Backend::subscribe()` returns an independent event stream per call. `Router` picks the backend per path: `locate()` turns `\\wsl.localhost\<distro>\...`, `\\wsl$\...` and `\\?\UNC\...` into `(distro, linux path)`, and the distro's agent is started on first use and restarted if it exited. `WslLauncher::Bundled` runs `~/.local/share/tenon/tenon-agent-<version>-<fnv64>` and installs it through stdin (atomic `mv`, older versions removed) when it is missing. If a repository cannot be watched it still opens, with `RepoInfo::watch_error` set.
 - `tenon-agent`: thin binary, `serve` over stdin/stdout. Logs to stderr, level via `TENON_LOG`.
 - `tenon-probe`: dev tool measuring change-to-event latency through a real agent process.
-- `tenon`: the UI. Holds i18n (`src/i18n.rs`, `i18n/<locale>/tenon.ftl`) and `src/text.rs`, which turns model types into localized text. Until GPUI is added, `main.rs` is a console view that prints the live status of one repo.
+- `tenon`: the UI. `src/i18n.rs` + `i18n/<locale>/tenon.ftl` (localization), `src/text.rs` (model types to localized text), `src/changes.rs` (status to list rows; GPUI-free and tested), `src/agent.rs` + `build.rs` (the embedded Linux agent, from `TENON_AGENT_LINUX`; `TENON_WSL_AGENT=<linux path>` overrides it in development), `src/console.rs` (`tenon --console <path>`), and `src/ui/` (the gpui-kit window: `Workspace` with the path bar, `RepoView` per open repository). gpui-kit is a `cfg(windows)` dependency for now because building GPUI on Linux needs wayland/xkbcommon dev packages; on Linux `tenon` is console-only. gpui-kit ships a guide for agents in its repo under `skills/gpui-kit/` (coding guides, component catalog); read the relevant part before writing UI code and check real signatures in the source, since GPUI's API moves fast.
 
 ## Commands
 
@@ -68,16 +68,15 @@ Cargo workspace under `crates/`, listed bottom-up:
 cargo test --workspace                          # all tests (need the git CLI)
 cargo clippy --workspace --all-targets
 cargo build --release && target/release/tenon-probe --iterations 40 <repo>
-TENON_LANG=tr-TR cargo run -p tenon -- <repo>   # console view in Turkish
-# From Windows, against WSL (once built there):
+TENON_LANG=tr-TR cargo run -p tenon -- --console <repo>   # console view in Turkish
+scripts/build-windows.sh                        # Windows tenon.exe (agent embedded) + tenon-probe.exe
+# From Windows, against WSL:
 tenon-probe --wsl Ubuntu --agent /path/to/tenon-agent <linux repo path>
 ```
 
 ## Roadmap
 
-1. **Prototype:** The agent watches a WSL repo and streams status changes; a minimal gpui-kit window on Windows shows the change list live. What to measure: how many milliseconds it takes the window to update after a file is saved in WSL.
-2. **MVP** (estimated 2–3 months of evenings and weekends): repo tabs, commit graph, staging and hunk staging, commit, diff, branch and checkout, fetch/pull/push.
-3. Later: interactive rebase, merge conflict editor, blame, stash, submodules. Reaching feature parity with other clients is not the goal; the gaps in the user's daily workflow come first.
+The prototype (agent in WSL, live status in a gpui-kit window) is done. The plan from here is in [`docs/ROADMAP.md`](docs/ROADMAP.md): milestones M0 (foundations) to M5 (stash, preferences, polish), modeled on the user's other clients workflow. Keep it up to date as milestones land.
 
 ## Workarounds in the meantime
 
@@ -87,4 +86,15 @@ Zed (the Windows version opens WSL folders with an agent model), VS Code Remote-
 
 - 2026-12-09: Repository created, default branch `master`. Private GitHub repo: `denizguzel/tenon`.
 - 2026-12-09: Workspace set up as above, with i18n (en-US, tr-TR). Agent side of the prototype works on Linux: in this repo a file change reaches the client as an event in ~16 ms (release; 10 ms of that is debounce, ~5.6 ms status).
-- Next: install a Rust toolchain on Windows (MSVC) to build `tenon` and `tenon-probe` there and measure the real Windows-to-WSL latency; then add gpui-kit and replace the console view with a window. Agent installation into `~/.local/share/tenon/` is not done yet.
+- 2026-12-09: Rust 1.100 (MSVC) installed on Windows via winget/rustup; VS Build Tools 2026 was already there. Measured from Windows (release builds, this repo):
+  - Windows `tenon-probe` → `wsl.exe --exec` → Linux agent: change-to-event p50 16.8 ms, p95 18.5 ms. The pipe and `wsl.exe` add ~0.5 ms; agent startup is ~80 ms.
+  - The other clients approach does not work at all: `ReadDirectoryChangesW` on a `\\wsl.localhost\...` path fails with "Incorrect function (os error 1)". And `git status` over 9P takes ~255 ms vs ~5 ms for Linux git on ext4 (both include process startup).
+- 2026-12-09: WSL path routing, tolerant opening without watching, agent embedding/installation and the first gpui-kit window all work on Windows. Opening `\\wsl.localhost\Ubuntu\...` from `tenon.exe`: ~530 ms the first time (installs the agent), ~175 ms afterwards; opening the same repo through 9P directly takes ~465 ms and cannot be watched. Changes made in WSL show up in the window live.
+- The static (musl) agent computes status ~1.75x slower than a glibc build (10.2 vs 5.8 ms here) because of musl's allocator. Fix: mimalloc as the agent's global allocator, which needs `musl-tools` (`sudo apt install musl-tools`) to compile.
+- Next: MVP features (see Roadmap). Also: hide the console window of `tenon.exe` (`windows_subsystem = "windows"`) once logging goes to a file; an app icon and manifest.
+
+## Building on Windows
+
+The source stays in WSL; `scripts/build-windows.sh` builds the static Linux agent, then calls the Windows toolchain through interop with the target dir on the Windows disk (`%USERPROFILE%\.cache\tenon\target`), so only the workspace sources cross 9P. Extra arguments go to the Windows cargo (default `-p tenon -p tenon-probe`). A running `tenon.exe` locks its file; close it before rebuilding.
+
+Environment variables reach Windows processes only through `WSLENV` (e.g. `WSLENV=TENON_LANG`).

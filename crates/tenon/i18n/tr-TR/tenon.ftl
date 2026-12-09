@@ -41,12 +41,21 @@ error-bare-repository = Bu bir bare repo, çalışma dizini yok: { $path }
 error-unknown-repo = Bu repo artık açık değil.
 error-watch-limit = Sistemin dosya izleme sınırına ({ $limit }) ulaşıldı, bu yüzden bazı değişiklikler kendiliğinden görünmeyebilir. Düzeltmek için fs.inotify.max_user_watches değerini artırın.
 error-watch-limit-unknown = Sistemin dosya izleme sınırına ulaşıldı, bu yüzden bazı değişiklikler kendiliğinden görünmeyebilir.
+error-watch-unavailable = Bu repodaki değişiklikler izlenemiyor, bu yüzden kendiliğinden görünmeyecek.
+error-agent-start-failed = Tenon ajanı şu WSL dağıtımında başlatılamadı: { $distro }
 error-protocol-mismatch = WSL ajanı { $theirs } numaralı protokol sürümünü kullanıyor, Tenon'un bu sürümü ise { $ours } numaralı sürümü bekliyor. Ajanı güncellemek için Tenon'u yeniden başlatın.
 error-agent-disconnected = WSL ajanıyla bağlantı koptu.
 error-internal = Bir şeyler ters gitti. Aşağıdaki ayrıntılar yardımcı olabilir.
 error-details = Ayrıntılar: { $detail }
 
+## Window
+
+open-placeholder = Repo yolu, ör. C:\src\proje veya \\wsl.localhost\Ubuntu\home\ben\proje
+open-button = Aç
+open-empty = Değişikliklerini görmek için bir repo açın.
+open-in-progress = Repo açılıyor…
+
 ## Console view (until the window exists)
 
 console-watching = İzlenen konum: { $path }. Çıkmak için Ctrl+C'ye basın.
-console-usage = Kullanım: tenon [--wsl DAĞITIM --agent YOL] REPO_YOLU
+console-usage = Kullanım: tenon --console REPO_YOLU

@@ -38,6 +38,11 @@ pub enum ErrorKind {
     /// The kernel refused to add more file watches (`fs.inotify.max_user_watches`).
     /// Changes in some directories will not be noticed until the limit is raised.
     WatchLimitReached { limit: Option<u64> },
+    /// The file system does not deliver change notifications for this repository, so it is
+    /// not updated live.
+    WatchUnavailable,
+    /// The agent for a WSL distribution could not be installed or started.
+    AgentStartFailed { distro: String },
     /// The agent speaks a different protocol version than the UI.
     ProtocolMismatch { ours: u32, theirs: u32 },
     /// The agent process exited or its pipe broke.

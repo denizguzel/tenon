@@ -16,6 +16,9 @@ pub struct RepoInfo {
     pub id: RepoId,
     /// Worktree root, in the backend's own path syntax (a Linux path for WSL repositories).
     pub workdir: String,
+    /// Why changes in this repository will not be noticed automatically; `None` when live
+    /// updates work. The repository is usable either way.
+    pub watch_error: Option<crate::Error>,
 }
 
 /// Where `HEAD` points.

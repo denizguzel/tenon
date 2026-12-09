@@ -107,8 +107,12 @@ fn main() -> Result<()> {
         status.head,
         status.entries.len()
     );
+    if let Some(err) = &info.watch_error {
+        println!("not watched: {err}");
+        return Ok(());
+    }
 
-    let events = backend.events();
+    let events = backend.subscribe();
     let probe_file = format!(".tenon-probe-{}", std::process::id());
     let mut samples = Vec::with_capacity(args.iterations);
     let result = (|| -> Result<()> {

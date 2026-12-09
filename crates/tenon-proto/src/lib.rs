@@ -11,7 +11,8 @@ pub use frame::{FrameReader, FrameWriter, MAX_FRAME_LEN};
 use serde::{Deserialize, Serialize};
 use tenon_model::{Error, RepoEvent, RepoId, RepoInfo, RepoStatus};
 
-/// Bump on every incompatible change to the types in this crate or in `tenon-model`.
+/// Stays at 1 until the first release; from then on, bump it on every incompatible change
+/// to the types in this crate or in `tenon-model`.
 pub const PROTOCOL_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

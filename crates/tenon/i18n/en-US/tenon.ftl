@@ -48,12 +48,21 @@ error-bare-repository = This is a bare repository, which has no working tree: { 
 error-unknown-repo = This repository is no longer open.
 error-watch-limit = The system's file watch limit ({ $limit }) was reached, so some changes may not show up on their own. Raise fs.inotify.max_user_watches to fix this.
 error-watch-limit-unknown = The system's file watch limit was reached, so some changes may not show up on their own.
+error-watch-unavailable = Changes in this repository cannot be watched, so they will not show up on their own.
+error-agent-start-failed = Could not start the Tenon agent in the WSL distribution { $distro }.
 error-protocol-mismatch = The WSL agent speaks protocol version { $theirs }, but this version of Tenon needs { $ours }. Restart Tenon to update the agent.
 error-agent-disconnected = Lost the connection to the WSL agent.
 error-internal = Something went wrong. The details below may help.
 error-details = Details: { $detail }
 
+## Window
+
+open-placeholder = Repository path, e.g. C:\src\project or \\wsl.localhost\Ubuntu\home\me\project
+open-button = Open
+open-empty = Open a repository to see its changes.
+open-in-progress = Opening the repository…
+
 ## Console view (until the window exists)
 
 console-watching = Watching { $path }. Press Ctrl+C to quit.
-console-usage = Usage: tenon [--wsl DISTRO --agent PATH] REPO_PATH
+console-usage = Usage: tenon --console REPO_PATH
