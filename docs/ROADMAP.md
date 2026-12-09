@@ -1,9 +1,9 @@
 # Tenon roadmap
 
-Goal: everything the user does in other clients every day, in Tenon, without pressing F5 on WSL
-repositories. Feature parity with other clients is not the goal; the daily workflow is. This plan is
-based on the user's other clients setup (screenshots, 2026-12-09); the prototype that proves the
-architecture is done (see "Status" in `CLAUDE.md`).
+Goal: Tenon replaces other clients completely, with WSL repositories as fast and live as Windows
+ones. Everything other clients does is in scope; there is no separate MVP. This plan is based on the
+user's other clients setup (screenshots, 2026-12-09); the prototype that proves the architecture is
+done (see "Status" in `CLAUDE.md`).
 
 The user's other clients source folder is `\\wsl.localhost\Ubuntu\home\deniz\development\`: almost
 every repository goes through WSL, so the agent path is the main path, not an edge case.
@@ -73,7 +73,8 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
 
 ### M4: Branches and remotes
 
-- Checkout; new branch and tag; rename; delete. Context menus, with disabled
+- Checkout; new branch and tag; rename; delete; merge; rebase; cherry-pick; revert; reset
+  (soft, mixed, hard). Context menus, with disabled
   items where an action does not apply. Spaces in new branch names become `-`.
 - Fetch, pull and push with progress and cancellation; ahead/behind indicators.
 - Automatic fetch, run by the agent.
@@ -84,25 +85,40 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
     answer back. SSH agents and credential helpers configured in WSL keep working as they
     are.
 
-### M5: Stash, preferences, polish
+### M5: History tools
 
 - Stash: save (with message, including untracked), apply, pop, drop, show.
-- Preferences window: source folders, diff font size, syntax highlighting on/off, commit
-  sort order, automatic fetch, language.
+- Blame and file history.
+- Commit search (message, author, SHA, path).
+
+### M6: Advanced operations
+
+- Merge conflict editor (ours/theirs/result, per-hunk picks).
+- Interactive rebase (reorder, squash, fixup, reword, drop, edit) with a Tenon-run editor
+  instead of a separate editor program.
+- Submodules: list, update, open as a repository.
+- Custom commands (user-defined git/shell commands with placeholders).
+
+### M7: Preferences, polish, distribution
+
+- Themes: Tenon Light, Tenon Dark and System (follows the OS live). All colors come from
+  theme tokens; the theme file is embedded.
+- Preferences window: theme, language, source folders, diff font size, syntax highlighting
+  on/off, commit sort order, automatic fetch.
 - Keyboard navigation and focus across all panes; accessibility labels.
 - Distribution: an installer and automatic updates.
-- With this milestone the user can stop using other clients for daily work.
 
-### After the MVP
-
-Interactive rebase, merge conflict editor, blame, submodules, custom commands, Linux and
-macOS windows.
+The theme system itself lands early (with M1) so every screen is built on tokens from the
+start; M7 only adds the preferences UI around it.
 
 ## Cross-cutting rules
 
 - **Same path for both worlds:** every feature goes through the `Backend` trait, so Windows
   and WSL repositories behave the same. New backend features get a test that runs against
   both `LocalBackend` and `RemoteBackend` over pipes.
+- **Design:** the design system lives in `docs/DESIGN.md` and the theme file in
+  `crates/tenon/themes/tenon.json`. Screens follow gpui-kit's design and coding guides: no
+  raw colors or pixel values in UI code, stable domain ids for list rows.
 - **Tests:** backend features against real repositories created with the git CLI; pure
   logic (graph lanes, list rows) with unit tests; UI flows with gpui-kit's UI integration
   tests on Windows.
@@ -111,9 +127,15 @@ macOS windows.
   the UI; first log page < 100 ms.
 - **i18n:** every new string in both `en-US` and `tr-TR` from the start.
 
+## Decisions
+
+- 2026-12-09: no MVP cut; all other clients features are in scope. Themes: Light, Dark, System.
+
+## Blocked
+
+- mimalloc for the musl agent needs `musl-tools` (`sudo apt install musl-tools`), which
+  needs the user.
+
 ## Open questions
 
-- Which other clients features does the user use daily beyond the above (e.g. interactive rebase,
-  blame)? That decides what moves into the MVP.
-- Dark theme only at first, or follow the system theme?
 - Are Linux or macOS windows needed at all?
