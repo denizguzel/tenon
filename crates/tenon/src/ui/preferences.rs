@@ -1,19 +1,18 @@
-//! The preferences dialog: theme, language, source folders and automatic fetch.
+//! The preferences dialog: theme, language, source folders, automatic fetch and custom
+//! commands.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::component::{
-    ActiveTheme as _, WindowExt as _,
+    Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
-    input::{Input, InputState},
+    input::{Input, InputState, Textarea, TextareaState},
     radio::RadioGroup,
 };
-use gpui_kit::{
-    App, AppContext as _, Axis, ParentElement as _, Styled as _, WeakEntity, Window, div,
-};
+use gpui_kit::{App, AppContext as _, Axis, ParentElement as _, Styled as _, WeakEntity, Window};
 
 use super::workspace::Workspace;
 use crate::i18n::{self, fl};
@@ -63,6 +62,12 @@ pub(super) fn open(
             .placeholder(fl!("preferences-folders-placeholder"))
             .default_value(settings.source_folders.join("; "))
     });
+    let commands = cx.new(|cx| {
+        TextareaState::new(window, cx)
+            .auto_grow(3, 8)
+            .placeholder(fl!("preferences-commands-placeholder"))
+            .default_value(crate::custom::to_lines(&settings.custom_commands))
+    });
     let original_theme = settings.theme;
     let confirmed = Rc::new(Cell::new(false));
     window.open_dialog(cx, move |dialog, _, cx| {
@@ -78,7 +83,6 @@ pub(super) fn open(
                 Some(locale) => language_name(locale),
             })
             .collect();
-        let muted = cx.theme().muted_foreground;
 
         let on_theme = {
             let draft = draft.clone();
@@ -118,6 +122,7 @@ pub(super) fn open(
 
         let ok_draft = draft.clone();
         let ok_folders = folders.clone();
+        let ok_commands = commands.clone();
         let ok_workspace = workspace.clone();
         let ok_confirmed = Rc::clone(&confirmed);
         let cancel_workspace = workspace.clone();
@@ -164,9 +169,14 @@ pub(super) fn open(
                                 .selected_index(Some(fetch_ix))
                                 .on_change(on_fetch),
                         ),
+                    )
+                    .child(
+                        Field::new()
+                            .label(fl!("preferences-commands"))
+                            .child(Textarea::new(&commands).small())
+                            .description(fl!("preferences-commands-description")),
                     ),
             )
-            .child(div().text_xs().text_color(muted))
             .footer(
                 DialogFooter::new()
                     .child(
@@ -192,8 +202,9 @@ pub(super) fn open(
                     .filter(|folder| !folder.is_empty())
                     .map(str::to_owned)
                     .collect();
+                let commands = crate::custom::parse_lines(&ok_commands.read(cx).value());
                 let _ = ok_workspace.update(cx, |workspace, cx| {
-                    workspace.apply_preferences(theme, language, folders, fetch, cx);
+                    workspace.apply_preferences(theme, language, folders, fetch, commands, cx);
                 });
                 true
             })

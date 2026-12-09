@@ -95,6 +95,11 @@ pub enum Call {
         op: OpId,
         operation: Operation,
     },
+    RunGit {
+        repo: RepoId,
+        op: OpId,
+        args: Vec<String>,
+    },
     Cancel {
         op: OpId,
     },
@@ -138,6 +143,8 @@ pub enum Reply {
     Log(LogPage),
     Commits(Vec<CommitSummary>),
     Config(Vec<ConfigValue>),
+    /// What a command printed.
+    Output(String),
     CommitDetails(CommitDetails),
     Tree(Vec<TreeEntry>),
     File(FileContent),

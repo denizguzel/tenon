@@ -313,3 +313,13 @@ repo-settings-title = Repository settings
 repo-settings-name = User name
 repo-settings-email = Email
 repo-settings-identity-description = Used for commits in this repository only. Leave empty to use your global git identity.
+
+## Custom commands
+
+quick-launch-custom = Custom commands
+preferences-commands = Custom commands
+preferences-commands-placeholder = Last week = log --oneline --since="1 week ago"
+preferences-commands-description = One per line: a name, "=", then git's arguments. ${"{"}branch{"}"} is the current branch, ${"{"}head{"}"} the current commit. Run them from Quick Launch (Ctrl+P).
+custom-command-invalid = The command has an unclosed quote.
+custom-command-no-output = The command printed nothing.
+dialog-close = Close

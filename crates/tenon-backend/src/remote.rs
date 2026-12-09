@@ -327,6 +327,13 @@ impl Backend for RemoteBackend {
         }
     }
 
+    fn run_git(&self, repo: RepoId, op: OpId, args: Vec<String>) -> Result<String> {
+        match self.call(Call::RunGit { repo, op, args })? {
+            Reply::Output(output) => Ok(output),
+            other => Err(unexpected(&other)),
+        }
+    }
+
     fn cancel(&self, op: OpId) -> Result<()> {
         match self.call(Call::Cancel { op })? {
             Reply::Done => Ok(()),

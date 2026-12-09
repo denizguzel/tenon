@@ -1,10 +1,11 @@
-//! Small reusable dialogs: ask for one line of text, or confirm an action.
+//! Small reusable dialogs: ask for text, confirm an action, answer git's questions, show a
+//! command's output.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::component::{
-    WindowExt as _,
+    ActiveTheme as _, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
     dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
@@ -12,8 +13,8 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    App, AppContext as _, Axis, Focusable as _, ParentElement as _, SharedString, Styled as _,
-    Window, div,
+    App, AppContext as _, Axis, Focusable as _, InteractiveElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 
 use tenon_model::CredentialRequest;
@@ -263,5 +264,60 @@ pub(super) fn credential(
                     close_answer(None, cx);
                 }
             })
+    });
+}
+
+/// Shows what a command printed, in the monospace font, scrollable.
+pub(super) fn output(
+    window: &mut Window,
+    cx: &mut App,
+    title: String,
+    command: String,
+    output: String,
+) {
+    let title = SharedString::from(title);
+    let command = SharedString::from(command);
+    let output = SharedString::from(if output.trim().is_empty() {
+        fl!("custom-command-no-output")
+    } else {
+        output
+    });
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let theme = cx.theme().clone();
+        dialog
+            .title(title.clone())
+            .w(gpui_kit::px(720.))
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_family(theme.mono_font_family.clone())
+                            .text_color(theme.muted_foreground)
+                            .child(command.clone()),
+                    )
+                    .child(
+                        div()
+                            .id("command-output")
+                            .max_h(gpui_kit::px(420.))
+                            .overflow_y_scroll()
+                            .p_2()
+                            .rounded(theme.radius)
+                            .bg(theme.muted)
+                            .text_xs()
+                            .font_family(theme.mono_font_family.clone())
+                            .whitespace_normal()
+                            .children(
+                                output
+                                    .lines()
+                                    .map(|line| div().child(SharedString::from(line.to_owned())))
+                                    .collect::<Vec<_>>(),
+                            ),
+                    ),
+            )
+            .footer(DialogFooter::new().child(
+                DialogClose::new().child(Button::new("close").label(fl!("dialog-close")).primary()),
+            ))
     });
 }

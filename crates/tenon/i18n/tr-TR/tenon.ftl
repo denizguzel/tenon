@@ -306,3 +306,13 @@ repo-settings-title = Repo ayarları
 repo-settings-name = Kullanıcı adı
 repo-settings-email = E-posta
 repo-settings-identity-description = Yalnızca bu repodaki commit'lerde kullanılır. Global git kimliğini kullanmak için boş bırakın.
+
+## Custom commands
+
+quick-launch-custom = Özel komutlar
+preferences-commands = Özel komutlar
+preferences-commands-placeholder = Geçen hafta = log --oneline --since="1 week ago"
+preferences-commands-description = Her satıra bir tane: bir ad, "=", ardından git argümanları. ${"{"}branch{"}"} geçerli branch, ${"{"}head{"}"} geçerli commit'tir. Hızlı Başlat'tan (Ctrl+P) çalıştırılır.
+custom-command-invalid = Komutta kapanmamış bir tırnak var.
+custom-command-no-output = Komut hiçbir şey yazdırmadı.
+dialog-close = Kapat

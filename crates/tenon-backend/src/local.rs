@@ -304,6 +304,25 @@ impl Backend for LocalBackend {
         result
     }
 
+    fn run_git(&self, repo: RepoId, op: OpId, args: Vec<String>) -> Result<String> {
+        let git = self.git(repo)?;
+        let cancel = CancelToken::default();
+        lock(&self.shared.ops).insert(op, (repo, cancel.clone()));
+        let env = self.askpass_env(op);
+        let events = &self.shared.events;
+        let mut progress = |phase: &str, percent: Option<u8>| {
+            events.send(&RepoEvent::Progress(OpProgress {
+                repo,
+                op,
+                phase: phase.to_owned(),
+                percent,
+            }));
+        };
+        let result = git.run_args(&args, &env, &cancel, &mut progress);
+        self.finish_op(op);
+        result
+    }
+
     fn cancel(&self, op: OpId) -> Result<()> {
         if let Some((_, cancel)) = lock(&self.shared.ops).get(&op) {
             cancel.cancel();

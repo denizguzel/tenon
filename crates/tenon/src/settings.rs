@@ -36,6 +36,8 @@ pub(crate) struct Settings {
     /// The folder the last clone went into, offered for the next one.
     pub(crate) clone_folder: Option<String>,
     pub(crate) diff: DiffPreferences,
+    /// Run from Quick Launch in the active repository.
+    pub(crate) custom_commands: Vec<crate::custom::CustomCommand>,
     pub(crate) window: Option<WindowGeometry>,
 }
 
@@ -51,6 +53,7 @@ impl Default for Settings {
             auto_fetch_minutes: 10,
             clone_folder: None,
             diff: DiffPreferences::default(),
+            custom_commands: Vec::new(),
             window: None,
         }
     }

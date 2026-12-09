@@ -188,6 +188,23 @@ fn config(backend: &dyn Backend) {
     assert_eq!(after[0].effective.as_deref(), Some("Local Name"));
     assert_eq!(after[1].local.as_deref(), Some("a value with spaces"));
 
+    // A custom command sees the value and returns git's output.
+    let output = backend
+        .run_git(
+            repo,
+            OpId(21),
+            vec!["config".into(), "--get".into(), "tenon.test".into()],
+        )
+        .unwrap();
+    assert_eq!(output, "a value with spaces\n");
+    let err = backend
+        .run_git(repo, OpId(22), vec!["no-such-command".into()])
+        .unwrap_err();
+    assert!(
+        matches!(err.kind, tenon_model::ErrorKind::GitFailed { .. }),
+        "{err:?}"
+    );
+
     set("tenon.test", None);
     set("tenon.test", None); // Unsetting twice is fine.
     assert_eq!(backend.config(repo, keys).unwrap()[1].local, None);

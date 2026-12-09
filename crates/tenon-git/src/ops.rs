@@ -407,6 +407,37 @@ impl GitRepo {
         Ok(())
     }
 
+    /// Runs `git <args>` as the user typed them (a custom command) and returns what it
+    /// printed, stdout then stderr. Fails like [`Self::run`] on a non-zero exit.
+    pub fn run_args(
+        &self,
+        args: &[String],
+        env: &[(String, String)],
+        cancel: &CancelToken,
+        progress: &mut ProgressFn<'_>,
+    ) -> Result<String> {
+        crate::env::wait_until_resolved();
+        let Some(first) = args.first() else {
+            return Err(Error::internal("no git arguments"));
+        };
+        let finished = exec(self.workdir(), args, None, env, cancel, progress)?;
+        if cancel.is_cancelled() {
+            return Err(Error::new(ErrorKind::Cancelled, "cancelled by the user"));
+        }
+        if !finished.success() {
+            let subcommand = first.clone();
+            return Err(finished.into_error(&subcommand));
+        }
+        let mut output = String::from_utf8_lossy(&finished.stdout).into_owned();
+        if !finished.stderr.trim().is_empty() {
+            if !output.is_empty() && !output.ends_with('\n') {
+                output.push('\n');
+            }
+            output.push_str(&finished.stderr);
+        }
+        Ok(output)
+    }
+
     /// Runs git and returns stdout, failing like [`Self::run`] on a non-zero exit.
     pub(crate) fn query(&self, args: &[&str], cancel: &CancelToken) -> Result<Vec<u8>> {
         let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();

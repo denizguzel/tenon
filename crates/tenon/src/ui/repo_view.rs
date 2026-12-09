@@ -6,11 +6,12 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{Input, InputEvent, InputState},
     menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    notification::Notification,
     tooltip::Tooltip,
     v_flex,
 };
@@ -469,6 +470,50 @@ impl RepoView {
                 handle.run(operation, window, cx).detach();
             },
         );
+    }
+
+    /// Runs a custom command in this repository and shows what it printed.
+    pub(super) fn run_custom(
+        &mut self,
+        command: &crate::custom::CustomCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let branch = match self.refs.as_ref().map(|refs| &refs.head) {
+            Some(Head::Branch(name)) => Some(name.clone()),
+            _ => None,
+        };
+        let head = self
+            .refs
+            .as_ref()
+            .and_then(|refs| refs.head_commit.as_ref())
+            .map(|id| id.0.clone());
+        let Some(args) =
+            crate::custom::arguments(&command.command, branch.as_deref(), head.as_deref())
+                .filter(|args| !args.is_empty())
+        else {
+            window.push_notification(
+                Notification::error(fl!("custom-command-invalid")).title(command.name.clone()),
+                cx,
+            );
+            return;
+        };
+        let name = command.name.clone();
+        let title = format!("git {}", command.command);
+        let op = next_op_id();
+        let task = self
+            .handle
+            .call(cx, move |backend, id| backend.run_git(id, op, args));
+        cx.spawn_in(window, async move |_, cx| {
+            let result = task.await;
+            let _ = cx.update(|window, cx| match result {
+                Ok(output) => dialogs::output(window, cx, name, title, output),
+                Err(error) if error.kind == ErrorKind::Cancelled => {}
+                Err(error) => window
+                    .push_notification(Notification::error(text::error(&error)).title(name), cx),
+            });
+        })
+        .detach();
     }
 
     pub(super) fn open_settings(&self, window: &mut Window, cx: &mut Context<Self>) {

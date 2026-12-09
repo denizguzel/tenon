@@ -12,11 +12,12 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     App, AppContext as _, Focusable as _, ParentElement as _, SharedString, Styled as _,
-    WeakEntity, Window,
+    WeakEntity, Window, prelude::FluentBuilder as _,
 };
 
 use super::repo_view::repo_title;
 use super::workspace::Workspace;
+use crate::custom::CustomCommand;
 use crate::i18n::fl;
 
 /// What a Quick Launch entry does.
@@ -24,6 +25,7 @@ use crate::i18n::fl;
 pub(super) enum Entry {
     Open(String),
     Command(QuickCommand),
+    Custom(CustomCommand),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +47,7 @@ pub(super) fn open(
     workspace: WeakEntity<Workspace>,
     recent: &[String],
     found: &[String],
+    custom: Vec<CustomCommand>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -106,12 +109,14 @@ pub(super) fn open(
     let focus_on_mount = Rc::new(Cell::new(true));
     let repos = Rc::new(repos);
     let commands = Rc::new(commands);
+    let custom = Rc::new(custom);
     window.open_dialog(cx, move |dialog, _, _| {
         let state = state.clone();
         let workspace = workspace.clone();
         let focus_on_mount = Rc::clone(&focus_on_mount);
         let repos = Rc::clone(&repos);
         let commands = Rc::clone(&commands);
+        let custom = Rc::clone(&custom);
         dialog
             .close_button(false)
             .p_0()
@@ -131,6 +136,15 @@ pub(super) fn open(
                 let command_items = commands
                     .iter()
                     .map(|(_, label, icon)| CommandItem::new().label(label.clone()).icon(*icon));
+                let custom_items: Vec<CommandItem> = custom
+                    .iter()
+                    .map(|command| {
+                        CommandItem::new()
+                            .label(SharedString::from(command.name.clone()))
+                            .icon(IconName::SquareTerminal)
+                            .keywords([command.command.clone()])
+                    })
+                    .collect();
                 let entries: Vec<Entry> = repos
                     .iter()
                     .map(|path| Entry::Open(path.clone()))
@@ -139,9 +153,11 @@ pub(super) fn open(
                             .iter()
                             .map(|(command, _, _)| Entry::Command(*command)),
                     )
+                    .chain(custom.iter().cloned().map(Entry::Custom))
                     .collect();
                 let workspace = workspace.clone();
                 let repo_count = repos.len();
+                let command_count = commands.len();
                 content.child(
                     Command::new(&state)
                         .large()
@@ -158,10 +174,18 @@ pub(super) fn open(
                                 .label(fl!("quick-launch-commands"))
                                 .items(command_items),
                         )
+                        .when(!custom_items.is_empty(), |palette| {
+                            palette.group(
+                                CommandGroup::new()
+                                    .label(fl!("quick-launch-custom"))
+                                    .items(custom_items),
+                            )
+                        })
                         .on_confirm(move |index, window, cx| {
                             let position = match index.section {
                                 0 => index.row,
-                                _ => repo_count + index.row,
+                                1 => repo_count + index.row,
+                                _ => repo_count + command_count + index.row,
                             };
                             let Some(entry) = entries.get(position).cloned() else {
                                 return;

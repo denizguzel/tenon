@@ -78,6 +78,10 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
     /// `op`; [`Backend::cancel`] with the same id stops it.
     fn run(&self, repo: RepoId, op: OpId, operation: Operation) -> Result<()>;
 
+    /// Runs `git <args>` (a user-defined command) and returns its output. Progress, cancel
+    /// and credential prompts work as for [`Backend::run`].
+    fn run_git(&self, repo: RepoId, op: OpId, args: Vec<String>) -> Result<String>;
+
     /// Cancels a running operation. Succeeds if it is no longer running.
     fn cancel(&self, op: OpId) -> Result<()>;
 

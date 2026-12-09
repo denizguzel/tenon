@@ -93,6 +93,7 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
             op,
             operation,
         } => backend.run(repo, op, operation).map(|()| Reply::Done),
+        Call::RunGit { repo, op, args } => backend.run_git(repo, op, args).map(Reply::Output),
         Call::Cancel { op } => backend.cancel(op).map(|()| Reply::Done),
         Call::CloneRepo {
             op,

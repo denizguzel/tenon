@@ -558,10 +558,16 @@ impl Workspace {
     }
 
     fn open_quick_launch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let commands = if self.active_repo().is_some() {
+            self.settings.custom_commands.clone()
+        } else {
+            Vec::new()
+        };
         quick_launch::open(
             cx.weak_entity(),
             &self.settings.recent,
             &self.found,
+            commands,
             window,
             cx,
         );
@@ -591,6 +597,11 @@ impl Workspace {
         let repo = self.active_repo().cloned();
         match entry {
             Entry::Open(path) => self.open(path, true, cx),
+            Entry::Custom(command) => {
+                if let Some(repo) = repo {
+                    repo.update(cx, |repo, cx| repo.run_custom(&command, window, cx));
+                }
+            }
             Entry::Command(QuickCommand::OpenRepository) => self.ask_for_repository(window, cx),
             Entry::Command(QuickCommand::Preferences) => self.open_preferences(window, cx),
             Entry::Command(QuickCommand::CloneRepository) => self.ask_to_clone(window, cx),
@@ -623,8 +634,10 @@ impl Workspace {
         language: Option<String>,
         source_folders: Vec<String>,
         auto_fetch_minutes: u32,
+        custom_commands: Vec<crate::custom::CustomCommand>,
         cx: &mut Context<Self>,
     ) {
+        self.settings.custom_commands = custom_commands;
         self.settings.theme = theme;
         self.settings.language = language;
         self.settings.source_folders = source_folders;
