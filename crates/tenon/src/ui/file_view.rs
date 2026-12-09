@@ -103,7 +103,7 @@ pub(super) fn open(
     let view = cx.new(|cx| FileView::new(repo, path.clone(), rev, tab, cx));
     let viewport = window.viewport_size();
     let width = viewport.width * 0.9;
-    let height = (viewport.height - px(176.)).max(px(320.));
+    let height = (viewport.height - px(128.)).max(px(320.));
     let title = SharedString::from(path);
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
