@@ -1165,13 +1165,18 @@ impl LocalChangesView {
                         })
                         .collect();
                     let view = cx.entity();
+                    let patch = Rc::clone(patch);
                     diff =
                         diff.gutter_markers(markers)
                             .render_gutter_marker(move |marker, _, _| {
-                                let ElementId::NamedInteger(_, hunk) = marker.id().clone() else {
+                                let side = match marker.position().side() {
+                                    DiffSide::Original => Side::Old,
+                                    DiffSide::Modified => Side::New,
+                                };
+                                let Some(hunk) = patch.hunk_of(side, marker.position().line())
+                                else {
                                     return div().into_any_element();
                                 };
-                                let hunk = hunk as usize;
                                 let button = Button::new(marker.id().clone())
                                     .ghost()
                                     .xsmall()
@@ -1190,6 +1195,10 @@ impl LocalChangesView {
                                     });
                                 let menu_view = view.clone();
                                 div()
+                                    .size_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
                                     .child(button)
                                     .context_menu(move |menu, _, _| {
                                         hunk_menu(menu, &menu_view, section, hunk)

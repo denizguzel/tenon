@@ -159,6 +159,7 @@ preferences-fetch-minutes = { $minutes ->
    *[other] { $minutes } dakikada bir
 }
 preferences-save = Kaydet
+
 ## Local Changes
 
 changes-unstaged = Stage'lenmemiş

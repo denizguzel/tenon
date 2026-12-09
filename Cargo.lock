@@ -7917,7 +7917,11 @@ dependencies = [
 name = "tenon-agent"
 version = "0.1.0"
 dependencies = [
+ "flume",
+ "tempfile",
  "tenon-backend",
+ "tenon-git",
+ "tenon-model",
  "tenon-watch",
  "tracing",
  "tracing-subscriber",
@@ -7943,6 +7947,7 @@ dependencies = [
  "gix",
  "tempfile",
  "tenon-model",
+ "tracing",
 ]
 
 [[package]]
