@@ -195,6 +195,8 @@ impl tenon_backend::AgentLauncher for PipeLauncher {
     }
 }
 
+// The fake agent serves the temp repository under a WSL path built from its Linux path.
+#[cfg(unix)]
 #[test]
 fn router_sends_wsl_paths_to_the_agent() {
     use tenon_backend::Router;

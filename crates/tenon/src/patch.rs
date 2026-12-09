@@ -634,6 +634,9 @@ index 0000000..1111111
         git(path, &["init", "-q", "-b", "main"]);
         git(path, &["config", "user.email", "t@example.com"]);
         git(path, &["config", "user.name", "T"]);
+        // Git for Windows may set `core.autocrlf` in a system file that
+        // `GIT_CONFIG_SYSTEM` does not cover; these tests compare exact bytes.
+        git(path, &["config", "core.autocrlf", "false"]);
         std::fs::write(path.join("f.txt"), original).expect("write");
         git(path, &["add", "."]);
         git(path, &["commit", "-q", "-m", "init"]);
@@ -744,7 +747,10 @@ index 0000000..1111111
         let out = patch.select_hunk(hunk, true).expect("patch");
         apply(dir.path(), &out, &["--reverse"]);
         let text = std::fs::read_to_string(dir.path().join("f.txt")).expect("read");
-        assert!(text.contains("line 20\n") && !text.contains("changed 20"));
+        assert!(
+            text.contains("line 20\n") && !text.contains("changed 20"),
+            "{text:?}"
+        );
         assert!(text.contains("inserted"));
         // Discard only the "extra after 3" line.
         let patch = parse(&unstaged_patch(dir.path()));

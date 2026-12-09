@@ -294,9 +294,12 @@ fn clone_and_init(backend: &dyn Backend) {
             false,
         )
         .unwrap();
+    // `trim_end`: Git for Windows may check out with CRLF.
     assert_eq!(
-        std::fs::read_to_string(dest.join("a.txt")).unwrap(),
-        "hello\n"
+        std::fs::read_to_string(dest.join("a.txt"))
+            .unwrap()
+            .trim_end(),
+        "hello"
     );
     let info = backend.open_repo(dest.to_str().unwrap()).unwrap();
     backend.close_repo(info.id).unwrap();

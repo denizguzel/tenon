@@ -44,5 +44,7 @@ jobs:
           git config --global user.name "Tenon CI"
           git config --global user.email "ci@tenon.invalid"
           git config --global init.defaultBranch master
+          # The runner's system config turns on CRLF conversion; the tests compare bytes.
+          git config --global core.autocrlf false
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
