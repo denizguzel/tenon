@@ -407,12 +407,14 @@ impl HistoryView {
                 .items_start()
                 .gap_3()
                 .child(
-                    div()
+                    // A box as tall as one line of the value (and as the badges and the
+                    // copy button), with the label centered in it.
+                    h_flex()
                         .w_20()
+                        .h_5()
                         .flex_none()
-                        .text_right()
+                        .justify_end()
                         .text_xs()
-                        .pt_0p5()
                         .text_color(theme.muted_foreground)
                         .child(label),
                 )
