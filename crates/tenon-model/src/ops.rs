@@ -149,6 +149,12 @@ pub enum Operation {
     RemoveRemote {
         name: String,
     },
+    /// Renames the remote (when `new_name` differs) and sets its URL.
+    EditRemote {
+        name: String,
+        new_name: String,
+        url: String,
+    },
     SubmoduleUpdate {
         init: bool,
         recursive: bool,

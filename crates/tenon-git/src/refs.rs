@@ -14,6 +14,14 @@ const AHEAD_BEHIND_CAP: u32 = 10_000;
 impl GitRepo {
     /// Branches, remote branches, remotes, tags, stashes and the operation in progress.
     pub fn refs(&self) -> Result<RefsSnapshot> {
+        // Remotes and upstreams live in the configuration, which git commands change.
+        match self.with_current_config() {
+            Some(current) => current.refs_with_this_config(),
+            None => self.refs_with_this_config(),
+        }
+    }
+
+    fn refs_with_this_config(&self) -> Result<RefsSnapshot> {
         let repo = &self.inner;
         let head = self.head()?;
         let head_ref = repo.head().map_err(Error::internal)?;

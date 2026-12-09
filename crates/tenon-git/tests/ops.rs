@@ -399,11 +399,23 @@ fn checkout_remote_branch_and_remote_operations() {
     assert!(git_out(dir, &["remote"]).contains("second"));
     ok(
         dir,
-        Op::RemoveRemote {
+        Op::EditRemote {
             name: "second".into(),
+            new_name: "renamed".into(),
+            url: "https://example.com/other.git".into(),
         },
     );
-    assert!(!git_out(dir, &["remote"]).contains("second"));
+    assert_eq!(
+        git_out(dir, &["remote", "get-url", "renamed"]),
+        "https://example.com/other.git\n"
+    );
+    ok(
+        dir,
+        Op::RemoveRemote {
+            name: "renamed".into(),
+        },
+    );
+    assert!(!git_out(dir, &["remote"]).contains("renamed"));
 }
 
 #[test]
@@ -1325,4 +1337,28 @@ fn lfs_install_track_untrack() {
     );
     let attributes = std::fs::read_to_string(dir.join(".gitattributes")).unwrap();
     assert!(!attributes.contains("*.bin"), "{attributes}");
+}
+
+#[test]
+fn refs_see_config_changes_made_after_opening() {
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    let remote = with_remote(dir);
+    let git_repo = GitRepo::discover(dir).unwrap();
+    let refs = git_repo.refs().unwrap();
+    assert_eq!(refs.remotes.len(), 1);
+    assert_eq!(refs.remote_branches[0].remote, "origin");
+
+    // Renamed behind the open repository's back, as an operation would.
+    git(dir, &["remote", "rename", "origin", "upstream"]);
+    let refs = git_repo.refs().unwrap();
+    let names: Vec<&str> = refs.remotes.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["upstream"]);
+    assert_eq!(refs.remote_branches[0].remote, "upstream");
+    let master = refs.branches.iter().find(|b| b.name == "master").unwrap();
+    assert_eq!(
+        master.upstream.as_ref().map(|u| u.name.as_str()),
+        Some("upstream/master")
+    );
+    drop(remote);
 }

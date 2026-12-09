@@ -1745,6 +1745,35 @@ fn remote_menu(menu: PopupMenu, view: &Entity<RepoView>, remote: &RemoteInfo) ->
     let remove_view = view.clone();
     let remove_name = remote.name.clone();
     let url = remote.fetch_url.clone();
+    let edit = {
+        let view = view.clone();
+        let name = remote.name.clone();
+        let url = remote.fetch_url.clone().unwrap_or_default();
+        PopupMenuItem::new(fl!("menu-remote-edit")).on_click(move |_, window, cx| {
+            let view = view.clone();
+            let old_name = name.clone();
+            dialogs::prompt_fields(
+                window,
+                cx,
+                fl!("remote-edit-title"),
+                vec![
+                    (fl!("remote-name"), name.clone()),
+                    (fl!("remote-url"), url.clone()),
+                ],
+                fl!("remote-edit-ok"),
+                move |values, window, cx| {
+                    if let [new_name, url] = values.as_slice() {
+                        let operation = Operation::EditRemote {
+                            name: old_name.clone(),
+                            new_name: new_name.clone(),
+                            url: url.clone(),
+                        };
+                        view.update(cx, |this, cx| this.run(operation, window, cx));
+                    }
+                },
+            );
+        })
+    };
     menu.item(
         PopupMenuItem::new(fl!("menu-remote-fetch", remote = remote.name.clone())).on_click(
             move |_, window, cx| {
@@ -1763,6 +1792,7 @@ fn remote_menu(menu: PopupMenu, view: &Entity<RepoView>, remote: &RemoteInfo) ->
             }),
         )
     })
+    .item(edit)
     .separator()
     .item(
         PopupMenuItem::new(fl!("menu-remote-remove"))

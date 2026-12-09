@@ -538,3 +538,6 @@ preferences-history = History
 preferences-topological = Keep the commits of a branch together
 preferences-code-font-size = Code font size
 changes-menu-stash = Stash…
+menu-remote-edit = Edit…
+remote-edit-title = Edit remote
+remote-edit-ok = Save

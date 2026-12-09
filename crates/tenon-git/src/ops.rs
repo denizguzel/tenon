@@ -847,6 +847,18 @@ impl GitRepo {
                 vec![inv(["remote", "add", plain(name)?, plain(url)?])]
             }
             Op::RemoveRemote { name } => vec![inv(["remote", "remove", plain(name)?])],
+            Op::EditRemote {
+                name,
+                new_name,
+                url,
+            } => {
+                let mut plan = Vec::new();
+                if name != new_name {
+                    plan.push(inv(["remote", "rename", plain(name)?, plain(new_name)?]));
+                }
+                plan.push(inv(["remote", "set-url", plain(new_name)?, plain(url)?]));
+                plan
+            }
             Op::SubmoduleUpdate { init, recursive } => vec![
                 inv(["submodule", "update"])
                     .flag(*init, "--init")

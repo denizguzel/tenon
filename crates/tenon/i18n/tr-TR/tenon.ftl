@@ -531,3 +531,6 @@ preferences-history = Geçmiş
 preferences-topological = Bir dalın commit'lerini bir arada tut
 preferences-code-font-size = Kod yazı boyutu
 changes-menu-stash = Stash'le…
+menu-remote-edit = Düzenle…
+remote-edit-title = Remote'u düzenle
+remote-edit-ok = Kaydet

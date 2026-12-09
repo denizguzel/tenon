@@ -50,6 +50,7 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   or with the commit selected before the right click (all files in one diff).
   Preferences also cover syntax highlighting on/off, the code font size and the commit
   order (date or topological). Selected files can be stashed on their own from Local Changes.
+  Remotes can be renamed and their URL changed (Edit… in the remote's menu).
 - **Not started:** installer and updates; LFS locks.
 
 ### M0: Foundations (short)
@@ -206,3 +207,6 @@ start; M7 only adds the preferences UI around it.
 ## Open questions
 
 - Are Linux or macOS windows needed at all?
+- 2026-12-09: gix reads a repository's config once, when it is opened. Remotes and
+  upstreams changed later by git commands would stay stale, so reading refs checks the
+  mtime of `.git/config` and reopens the repository when it changed.
