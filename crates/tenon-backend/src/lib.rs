@@ -10,6 +10,7 @@
 //! - [`Router`] picks the right backend for a path, starting (and if needed installing)
 //!   the agent of a WSL distribution on first use.
 
+pub mod askpass;
 mod broadcast;
 mod local;
 mod location;
@@ -70,6 +71,10 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
 
     /// Cancels a running operation. Succeeds if it is no longer running.
     fn cancel(&self, op: OpId) -> Result<()>;
+
+    /// Answers a [`RepoEvent::CredentialRequested`]; `None` declines, which makes the
+    /// operation fail. Succeeds if the request is no longer pending.
+    fn answer_credential(&self, id: u64, answer: Option<String>) -> Result<()>;
 
     /// A new, independent stream of the events of every repository opened through this
     /// backend, starting now. The stream ends when the backend can no longer deliver events,

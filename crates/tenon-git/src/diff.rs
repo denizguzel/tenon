@@ -111,6 +111,7 @@ impl GitRepo {
             self.workdir(),
             &args,
             None,
+            &[],
             &CancelToken::default(),
             &mut |_, _| {},
         )?;
@@ -166,6 +167,7 @@ impl GitRepo {
             self.workdir(),
             &args,
             None,
+            &[],
             &CancelToken::default(),
             &mut |_, _| {},
         )?;

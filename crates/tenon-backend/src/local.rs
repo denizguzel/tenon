@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -13,8 +13,8 @@ use tenon_model::{
 };
 use tenon_watch::{RepoWatcher, WatchConfig, WatchSignal};
 
-use crate::Backend;
 use crate::broadcast::Broadcast;
+use crate::{Backend, askpass};
 
 /// Reads repositories in this process and watches them for changes.
 ///
@@ -29,8 +29,10 @@ struct Shared {
     config: WatchConfig,
     next_id: AtomicU32,
     repos: Mutex<HashMap<RepoId, OpenRepo>>,
-    /// Running operations, for [`Backend::cancel`].
-    ops: Mutex<HashMap<OpId, CancelToken>>,
+    /// Running operations, for [`Backend::cancel`] and to place credential requests.
+    ops: Arc<Mutex<HashMap<OpId, (RepoId, CancelToken)>>>,
+    /// Relays git's credential prompts, if enabled with [`LocalBackend::with_askpass`].
+    askpass: Option<askpass::Server>,
     events: Arc<Broadcast<RepoEvent>>,
 }
 
@@ -60,8 +62,45 @@ impl LocalBackend {
                 config,
                 next_id: AtomicU32::new(1),
                 repos: Mutex::new(HashMap::new()),
-                ops: Mutex::new(HashMap::new()),
+                ops: Arc::new(Mutex::new(HashMap::new())),
+                askpass: None,
                 events: Arc::new(Broadcast::new()),
+            }),
+        }
+    }
+
+    /// A backend that relays git's credential prompts (`GIT_ASKPASS`, `SSH_ASKPASS`) as
+    /// [`RepoEvent::CredentialRequested`] events. `executable` is run by git to ask; it must
+    /// call [`askpass::run_if_requested`] at startup. Without this, git fails where it would
+    /// have to ask.
+    pub fn with_askpass(config: WatchConfig, executable: PathBuf) -> Self {
+        let ops: Arc<Mutex<HashMap<OpId, (RepoId, CancelToken)>>> = Arc::default();
+        let events = Arc::new(Broadcast::new());
+        let server = {
+            let ops = Arc::clone(&ops);
+            let events = Arc::clone(&events);
+            askpass::Server::start(executable, move |draft| {
+                let repo = lock(&ops).get(&draft.op).map(|(repo, _)| *repo);
+                let Some(repo) = repo else { return false };
+                events.send(&RepoEvent::CredentialRequested(draft.complete(repo)));
+                true
+            })
+        };
+        let askpass = match server {
+            Ok(server) => Some(server),
+            Err(err) => {
+                tracing::warn!("cannot relay credential prompts: {err}");
+                None
+            }
+        };
+        Self {
+            shared: Arc::new(Shared {
+                config,
+                next_id: AtomicU32::new(1),
+                repos: Mutex::new(HashMap::new()),
+                ops,
+                askpass,
+                events,
             }),
         }
     }
@@ -220,7 +259,13 @@ impl Backend for LocalBackend {
     fn run(&self, repo: RepoId, op: OpId, operation: Operation) -> Result<()> {
         let git = self.git(repo)?;
         let cancel = CancelToken::default();
-        lock(&self.shared.ops).insert(op, cancel.clone());
+        lock(&self.shared.ops).insert(op, (repo, cancel.clone()));
+        let env = self
+            .shared
+            .askpass
+            .as_ref()
+            .map(|askpass| askpass.env(op))
+            .unwrap_or_default();
         let events = &self.shared.events;
         let mut progress = |phase: &str, percent: Option<u8>| {
             events.send(&RepoEvent::Progress(OpProgress {
@@ -230,14 +275,27 @@ impl Backend for LocalBackend {
                 percent,
             }));
         };
-        let result = git.run(&operation, &cancel, &mut progress);
+        let result = git.run_with_env(&operation, &env, &cancel, &mut progress);
         lock(&self.shared.ops).remove(&op);
+        if let Some(askpass) = &self.shared.askpass {
+            askpass.decline_all(op);
+        }
         result
     }
 
     fn cancel(&self, op: OpId) -> Result<()> {
-        if let Some(cancel) = lock(&self.shared.ops).get(&op) {
+        if let Some((_, cancel)) = lock(&self.shared.ops).get(&op) {
             cancel.cancel();
+        }
+        if let Some(askpass) = &self.shared.askpass {
+            askpass.decline_all(op);
+        }
+        Ok(())
+    }
+
+    fn answer_credential(&self, id: u64, answer: Option<String>) -> Result<()> {
+        if let Some(askpass) = &self.shared.askpass {
+            askpass.answer(id, answer);
         }
         Ok(())
     }

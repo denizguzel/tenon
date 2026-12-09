@@ -144,6 +144,22 @@ pub enum ResetMode {
     Hard,
 }
 
+/// A question git asks while an operation runs: a user name, password or passphrase, or
+/// whether to trust an SSH host key. Answered with [`crate::RepoEvent`]'s backend through
+/// `Backend::answer_credential`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CredentialRequest {
+    /// Identifies the request when answering it.
+    pub id: u64,
+    pub repo: RepoId,
+    pub op: OpId,
+    /// git's or ssh's prompt, e.g. `Password for 'https://user@example.com': `; not
+    /// localized.
+    pub prompt: String,
+    /// The answer should not be shown while typing (passwords, passphrases).
+    pub secret: bool,
+}
+
 /// Progress of a long operation such as fetch or push, as reported by git.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpProgress {

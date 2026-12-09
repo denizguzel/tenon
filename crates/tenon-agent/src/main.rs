@@ -7,11 +7,15 @@
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
-use tenon_backend::{LocalBackend, serve};
+use tenon_backend::{LocalBackend, askpass, serve};
 use tenon_watch::WatchConfig;
 use tracing_subscriber::EnvFilter;
 
 fn main() -> ExitCode {
+    // git runs the agent to ask for passwords; see `tenon_backend::askpass`.
+    if let Some(code) = askpass::run_if_requested() {
+        return code;
+    }
     if std::env::args()
         .nth(1)
         .is_some_and(|arg| arg == "--version")
@@ -38,7 +42,10 @@ fn main() -> ExitCode {
     // (`SSH_AUTH_SOCK`, `PATH`, ...) for push, fetch and hooks.
     tenon_git::resolve_login_environment();
 
-    let backend = LocalBackend::new(WatchConfig::default());
+    let backend = match askpass::current_executable() {
+        Some(exe) => LocalBackend::with_askpass(WatchConfig::default(), exe),
+        None => LocalBackend::new(WatchConfig::default()),
+    };
     match serve(&backend, std::io::stdin().lock(), std::io::stdout()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, OpProgress, RefsSnapshot, RepoId, RepoStatus};
+use crate::{CredentialRequest, Error, OpProgress, RefsSnapshot, RepoId, RepoStatus};
 
 /// Something that happened in an open repository without being asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,6 +15,8 @@ pub enum RepoEvent {
     RefsChanged { repo: RepoId, refs: RefsSnapshot },
     /// Progress of a running operation.
     Progress(OpProgress),
+    /// A running operation waits for an answer to git's question.
+    CredentialRequested(CredentialRequest),
     /// A problem that does not close the repository, such as hitting the watch limit.
     Problem { repo: RepoId, error: Error },
 }

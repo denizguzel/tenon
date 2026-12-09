@@ -101,6 +101,7 @@ impl GitRepo {
             self.workdir(),
             &args,
             None,
+            &[],
             &CancelToken::default(),
             &mut |_, _| {},
         )?;
@@ -118,12 +119,14 @@ pub(crate) fn exec(
     workdir: &Path,
     args: &[String],
     stdin: Option<&[u8]>,
+    env: &[(String, String)],
     cancel: &CancelToken,
     progress: &mut ProgressFn<'_>,
 ) -> Result<Finished> {
     let mut command = Command::new("git");
     crate::env::apply(&mut command);
     command
+        .envs(env.iter().map(|(k, v)| (k, v)))
         .args(["-c", "color.ui=false", "-c", "core.quotepath=false"])
         .args(args)
         .current_dir(workdir)
@@ -301,6 +304,17 @@ impl GitRepo {
         cancel: &CancelToken,
         progress: &mut ProgressFn<'_>,
     ) -> Result<()> {
+        self.run_with_env(operation, &[], cancel, progress)
+    }
+
+    /// [`Self::run`] with extra environment variables for git, such as `GIT_ASKPASS`.
+    pub fn run_with_env(
+        &self,
+        operation: &Operation,
+        env: &[(String, String)],
+        cancel: &CancelToken,
+        progress: &mut ProgressFn<'_>,
+    ) -> Result<()> {
         for invocation in self.plan(operation, cancel)? {
             if cancel.is_cancelled() {
                 return Err(Error::new(ErrorKind::Cancelled, "cancelled by the user"));
@@ -309,6 +323,7 @@ impl GitRepo {
                 self.workdir(),
                 &invocation.args,
                 invocation.stdin.as_deref(),
+                env,
                 cancel,
                 progress,
             )?;
@@ -322,7 +337,7 @@ impl GitRepo {
     /// Runs git and returns stdout, failing like [`Self::run`] on a non-zero exit.
     fn query(&self, args: &[&str], cancel: &CancelToken) -> Result<Vec<u8>> {
         let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
-        let finished = exec(self.workdir(), &args, None, cancel, &mut |_, _| {})?;
+        let finished = exec(self.workdir(), &args, None, &[], cancel, &mut |_, _| {})?;
         if finished.success() {
             Ok(finished.stdout)
         } else {
@@ -336,7 +351,7 @@ impl GitRepo {
 
     fn ref_exists(&self, name: &str, cancel: &CancelToken) -> Result<bool> {
         let args = ["show-ref", "--verify", "--quiet", name].map(str::to_owned);
-        let finished = exec(self.workdir(), &args, None, cancel, &mut |_, _| {})?;
+        let finished = exec(self.workdir(), &args, None, &[], cancel, &mut |_, _| {})?;
         Ok(finished.success())
     }
 

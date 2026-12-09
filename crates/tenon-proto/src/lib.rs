@@ -89,6 +89,10 @@ pub enum Call {
     Cancel {
         op: OpId,
     },
+    AnswerCredential {
+        id: u64,
+        answer: Option<String>,
+    },
     Debug(DebugCall),
 }
 

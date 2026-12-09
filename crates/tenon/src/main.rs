@@ -22,10 +22,14 @@ mod ui;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use tenon_backend::{LocalBackend, Router};
+use tenon_backend::{LocalBackend, Router, askpass};
 use tenon_watch::WatchConfig;
 
 fn main() -> ExitCode {
+    // git runs this executable to ask for passwords; see `tenon_backend::askpass`.
+    if let Some(code) = askpass::run_if_requested() {
+        return code;
+    }
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let console = args.first().is_some_and(|arg| arg == "--console");
     if console {
@@ -40,7 +44,7 @@ fn main() -> ExitCode {
     i18n::init(settings.language.as_deref());
 
     let router = Arc::new(Router::with_boxed_launcher(
-        LocalBackend::new(WatchConfig::default()),
+        local_backend(),
         agent::launcher(),
     ));
 
@@ -50,4 +54,11 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     console::run(&router, &args)
+}
+
+fn local_backend() -> LocalBackend {
+    match askpass::current_executable() {
+        Some(exe) => LocalBackend::with_askpass(WatchConfig::default(), exe),
+        None => LocalBackend::new(WatchConfig::default()),
+    }
 }

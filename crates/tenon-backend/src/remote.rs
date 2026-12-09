@@ -313,6 +313,13 @@ impl Backend for RemoteBackend {
         }
     }
 
+    fn answer_credential(&self, id: u64, answer: Option<String>) -> Result<()> {
+        match self.call(Call::AnswerCredential { id, answer })? {
+            Reply::Done => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
     fn subscribe(&self) -> flume::Receiver<RepoEvent> {
         self.events.subscribe()
     }
