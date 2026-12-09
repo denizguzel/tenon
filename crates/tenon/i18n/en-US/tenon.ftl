@@ -536,3 +536,4 @@ preferences-diff = Diffs
 preferences-syntax-highlight = Syntax highlighting
 preferences-history = History
 preferences-topological = Keep the commits of a branch together
+preferences-code-font-size = Code font size

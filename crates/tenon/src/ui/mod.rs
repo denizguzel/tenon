@@ -50,6 +50,7 @@ pub(crate) fn run(
             gpui_kit::init(cx);
             theme::init(settings.theme, cx);
             diff_settings::init(settings.diff, cx);
+            theme::apply_code_font_size(cx);
             sync_dialogs::init(settings.pull, cx);
             cx.bind_keys(workspace::key_bindings());
             cx.bind_keys(history::key_bindings());

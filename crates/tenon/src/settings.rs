@@ -74,6 +74,8 @@ pub(crate) struct DiffPreferences {
     pub(crate) syntax_highlight: bool,
     /// History keeps the commits of a branch together instead of sorting by date.
     pub(crate) topological: bool,
+    /// Size of monospaced text (diffs, SHAs), in pixels.
+    pub(crate) code_font_size: u32,
 }
 
 impl Default for DiffPreferences {
@@ -86,6 +88,7 @@ impl Default for DiffPreferences {
             changes_tree: false,
             syntax_highlight: true,
             topological: false,
+            code_font_size: 13,
         }
     }
 }

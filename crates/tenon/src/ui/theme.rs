@@ -59,6 +59,15 @@ pub(crate) fn set_preference(
         }
     };
     Theme::change(mode, None, cx);
+    apply_code_font_size(cx);
+}
+
+/// Sets the monospaced font size from the preferences; switching the theme resets it.
+pub(crate) fn apply_code_font_size(cx: &mut App) {
+    let size = gpui_kit::px(super::diff_settings::get(cx).code_font_size.clamp(9, 24) as f32);
+    if cx.theme().mono_font_size != size {
+        Theme::update(cx, |theme| theme.mono_font_size = size);
+    }
 }
 
 /// Call when the window's appearance changes; follows it if the preference is "System".
@@ -67,6 +76,7 @@ pub(crate) fn appearance_changed(window: &mut Window, cx: &mut App) {
         let mode = mode_for(window.appearance());
         if cx.theme().mode != mode {
             Theme::change(mode, None, cx);
+            apply_code_font_size(cx);
         }
     }
 }

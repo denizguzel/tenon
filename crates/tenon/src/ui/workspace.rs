@@ -173,6 +173,7 @@ impl Workspace {
             _subscriptions: vec![
                 appearance,
                 cx.observe_global::<diff_settings::DiffSettings>(|this, cx| {
+                    super::theme::apply_code_font_size(cx);
                     this.settings.diff = diff_settings::get(cx);
                     this.save(cx);
                 }),

@@ -25,6 +25,7 @@ const THEMES: [ThemePreference; 3] = [
     ThemePreference::Dark,
 ];
 const FETCH_MINUTES: [u32; 4] = [0, 5, 10, 30];
+const CODE_FONT_SIZES: [u32; 5] = [11, 12, 13, 14, 16];
 
 /// The choices being edited; applied when the dialog is confirmed (the theme applies at
 /// once so it can be previewed).
@@ -34,6 +35,7 @@ struct Draft {
     fetch: usize,
     syntax_highlight: bool,
     topological: bool,
+    font_size: usize,
     languages: Vec<Option<String>>,
 }
 
@@ -60,6 +62,10 @@ pub(super) fn open(
             .unwrap_or(2),
         syntax_highlight: settings.diff.syntax_highlight,
         topological: settings.diff.topological,
+        font_size: CODE_FONT_SIZES
+            .iter()
+            .position(|s| *s == settings.diff.code_font_size)
+            .unwrap_or(2),
         languages,
     });
     let folders = cx.new(|cx| {
@@ -82,6 +88,16 @@ pub(super) fn open(
         let fetch_ix = draft_view.fetch;
         let syntax_highlight = draft_view.syntax_highlight;
         let topological = draft_view.topological;
+        let font_size_ix = draft_view.font_size;
+        let on_font_size = {
+            let draft = draft.clone();
+            move |ix: &usize, _: &mut Window, cx: &mut App| {
+                draft.update(cx, |draft, cx| {
+                    draft.font_size = *ix;
+                    cx.notify();
+                });
+            }
+        };
         let language_labels: Vec<String> = draft_view
             .languages
             .iter()
@@ -189,6 +205,14 @@ pub(super) fn open(
                                 });
                             })
                     }))
+                    .child(
+                        Field::new().label(fl!("preferences-code-font-size")).child(
+                            RadioGroup::horizontal("pref-font-size")
+                                .children(CODE_FONT_SIZES.map(|size| size.to_string()))
+                                .selected_index(Some(font_size_ix))
+                                .on_change(on_font_size),
+                        ),
+                    )
                     .child(Field::new().label(fl!("preferences-history")).child({
                         let draft = draft.clone();
                         Checkbox::new("pref-topological")
@@ -225,6 +249,7 @@ pub(super) fn open(
                 let fetch = FETCH_MINUTES[draft.fetch];
                 let syntax_highlight = draft.syntax_highlight;
                 let topological = draft.topological;
+                let code_font_size = CODE_FONT_SIZES[draft.font_size];
                 let folders: Vec<String> = ok_folders
                     .read(cx)
                     .value()
@@ -237,6 +262,7 @@ pub(super) fn open(
                 super::diff_settings::update(cx, |p| {
                     p.syntax_highlight = syntax_highlight;
                     p.topological = topological;
+                    p.code_font_size = code_font_size;
                 });
                 let _ = ok_workspace.update(cx, |workspace, cx| {
                     workspace.apply_preferences(theme, language, folders, fetch, commands, cx);
