@@ -48,6 +48,8 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   folder tree (toggle in the Unstaged header, remembered), recent commit messages to reuse
   (clock button in the subject field), comparing a commit with HEAD or the working tree
   or with the commit selected before the right click (all files in one diff).
+  Preferences also cover syntax highlighting on/off and the commit order (date or
+  topological).
 - **Not started:** installer and updates; LFS locks.
 
 ### M0: Foundations (short)

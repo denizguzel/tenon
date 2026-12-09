@@ -18,8 +18,8 @@ pub use error::{Error, ErrorKind};
 pub use event::{RefreshTiming, RepoEvent};
 pub use flow::{FlowConfig, FlowKind};
 pub use history::{
-    Blame, BlameHunk, ChangedFile, CommitDetails, CommitId, CommitSummary, FileContent, LogPage,
-    LogQuery, Signature, TreeEntry, TreeEntryKind,
+    Blame, BlameHunk, ChangedFile, CommitDetails, CommitId, CommitSummary, FileContent, LogOrder,
+    LogPage, LogQuery, Signature, TreeEntry, TreeEntryKind,
 };
 pub use ops::{
     ConflictResolution, CredentialRequest, LfsCommand, OpId, OpProgress, Operation, PatchTarget,

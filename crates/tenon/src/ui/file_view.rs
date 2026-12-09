@@ -165,6 +165,7 @@ impl FileView {
             limit: PAGE,
             path: Some(self.path.clone()),
             search: None,
+            ..Default::default()
         }
     }
 

@@ -534,3 +534,5 @@ menu-commit-compare-selected = Compare with { $commit }
 compare-commits-title = { $commit } → { $other }
 preferences-diff = Diffs
 preferences-syntax-highlight = Syntax highlighting
+preferences-history = History
+preferences-topological = Keep the commits of a branch together

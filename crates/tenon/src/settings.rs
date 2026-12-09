@@ -61,7 +61,7 @@ impl Default for Settings {
     }
 }
 
-/// How diffs are shown.
+/// How diffs and commit lists are shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct DiffPreferences {
@@ -72,6 +72,8 @@ pub(crate) struct DiffPreferences {
     /// Local Changes lists files in a folder tree instead of a flat list.
     pub(crate) changes_tree: bool,
     pub(crate) syntax_highlight: bool,
+    /// History keeps the commits of a branch together instead of sorting by date.
+    pub(crate) topological: bool,
 }
 
 impl Default for DiffPreferences {
@@ -83,6 +85,7 @@ impl Default for DiffPreferences {
             wrap_lines: false,
             changes_tree: false,
             syntax_highlight: true,
+            topological: false,
         }
     }
 }

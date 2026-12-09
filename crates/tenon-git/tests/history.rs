@@ -262,6 +262,7 @@ fn log_filters_by_path_and_search() {
             limit: 1,
             path: Some("src".into()),
             search: None,
+            ..Default::default()
         })
         .unwrap();
     assert_eq!(page.commits[0].summary, "change lib");
@@ -737,4 +738,43 @@ fn blame_attributes_lines_to_commits_and_the_worktree() {
 
     let err = repo.blame("missing.txt", Some(&second)).unwrap_err();
     assert!(matches!(err.kind, ErrorKind::NotFound { .. }), "{err}");
+}
+
+#[test]
+fn topological_order_keeps_a_branch_together() {
+    let dir = init();
+    let p = dir.path();
+    write(p, "a", "1\n");
+    git(p, &["add", "."]);
+    commit_at(p, "base", 1000);
+    git(p, &["branch", "side"]);
+    commit_at(p, "main 1", 2000);
+    git(p, &["checkout", "-q", "side"]);
+    commit_at(p, "side 1", 3000);
+    commit_at(p, "side 2", 4000);
+    git(p, &["checkout", "-q", "-"]);
+    commit_at(p, "main 2", 5000);
+    let repo = GitRepo::discover(p).unwrap();
+    let messages = |order| -> Vec<String> {
+        repo.log(&LogQuery {
+            limit: 100,
+            order,
+            ..Default::default()
+        })
+        .unwrap()
+        .commits
+        .into_iter()
+        .map(|c| c.summary)
+        .collect()
+    };
+    assert_eq!(
+        messages(tenon_model::LogOrder::Date),
+        ["main 2", "side 2", "side 1", "main 1", "base"]
+    );
+    let topo = messages(tenon_model::LogOrder::Topological);
+    let side = topo.iter().position(|m| m == "side 2").unwrap();
+    assert_eq!(topo[side + 1], "side 1", "{topo:?}");
+    let main = topo.iter().position(|m| m == "main 2").unwrap();
+    assert_eq!(topo[main + 1], "main 1", "{topo:?}");
+    assert_eq!(topo.last().map(String::as_str), Some("base"));
 }

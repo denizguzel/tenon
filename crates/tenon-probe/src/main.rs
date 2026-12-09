@@ -163,6 +163,7 @@ fn time_reads(backend: &RemoteBackend, repo: RepoId) -> Result<()> {
                 limit: 200,
                 path: None,
                 search: None,
+                ..Default::default()
             },
         )
     })?;
@@ -198,6 +199,7 @@ fn time_reads(backend: &RemoteBackend, repo: RepoId) -> Result<()> {
                 limit: 200,
                 path: None,
                 search: Some("fix".into()),
+                ..Default::default()
             },
         )
     })?;

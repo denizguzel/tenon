@@ -527,3 +527,5 @@ menu-commit-compare-selected = { $commit } ile karşılaştır
 compare-commits-title = { $commit } → { $other }
 preferences-diff = Farklar
 preferences-syntax-highlight = Sözdizimi renklendirme
+preferences-history = Geçmiş
+preferences-topological = Bir dalın commit'lerini bir arada tut

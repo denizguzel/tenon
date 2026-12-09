@@ -33,6 +33,7 @@ struct Draft {
     language: usize,
     fetch: usize,
     syntax_highlight: bool,
+    topological: bool,
     languages: Vec<Option<String>>,
 }
 
@@ -58,6 +59,7 @@ pub(super) fn open(
             .position(|m| *m == settings.auto_fetch_minutes)
             .unwrap_or(2),
         syntax_highlight: settings.diff.syntax_highlight,
+        topological: settings.diff.topological,
         languages,
     });
     let folders = cx.new(|cx| {
@@ -79,6 +81,7 @@ pub(super) fn open(
         let language_ix = draft_view.language;
         let fetch_ix = draft_view.fetch;
         let syntax_highlight = draft_view.syntax_highlight;
+        let topological = draft_view.topological;
         let language_labels: Vec<String> = draft_view
             .languages
             .iter()
@@ -186,6 +189,18 @@ pub(super) fn open(
                                 });
                             })
                     }))
+                    .child(Field::new().label(fl!("preferences-history")).child({
+                        let draft = draft.clone();
+                        Checkbox::new("pref-topological")
+                            .label(fl!("preferences-topological"))
+                            .checked(topological)
+                            .on_click(move |checked, _, cx| {
+                                draft.update(cx, |draft, cx| {
+                                    draft.topological = *checked;
+                                    cx.notify();
+                                });
+                            })
+                    }))
                     .child(
                         Field::new()
                             .label(fl!("preferences-commands"))
@@ -209,6 +224,7 @@ pub(super) fn open(
                 let language = draft.languages[draft.language].clone();
                 let fetch = FETCH_MINUTES[draft.fetch];
                 let syntax_highlight = draft.syntax_highlight;
+                let topological = draft.topological;
                 let folders: Vec<String> = ok_folders
                     .read(cx)
                     .value()
@@ -218,7 +234,10 @@ pub(super) fn open(
                     .map(str::to_owned)
                     .collect();
                 let commands = crate::custom::parse_lines(&ok_commands.read(cx).value());
-                super::diff_settings::update(cx, |p| p.syntax_highlight = syntax_highlight);
+                super::diff_settings::update(cx, |p| {
+                    p.syntax_highlight = syntax_highlight;
+                    p.topological = topological;
+                });
                 let _ = ok_workspace.update(cx, |workspace, cx| {
                     workspace.apply_preferences(theme, language, folders, fetch, commands, cx);
                 });

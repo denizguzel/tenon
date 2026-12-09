@@ -74,6 +74,17 @@ pub struct LogQuery {
     /// Only commits whose message, author name/email or id prefix contains this text
     /// (case-insensitive).
     pub search: Option<String>,
+    pub order: LogOrder,
+}
+
+/// How the log is sorted. Either way a commit comes before its parents.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LogOrder {
+    /// Newer commits first (`git log --date-order`).
+    #[default]
+    Date,
+    /// Commits of a branch kept together (`git log --topo-order`).
+    Topological,
 }
 
 /// A page of the log of all refs (branches, remote branches, tags, `HEAD`, stashes

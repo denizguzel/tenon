@@ -42,7 +42,10 @@ impl GitRepo {
         let walk = self
             .inner
             .rev_walk(tips)
-            .sorting(Sorting::DateOrder)
+            .sorting(match query.order {
+                tenon_model::LogOrder::Date => Sorting::DateOrder,
+                tenon_model::LogOrder::Topological => Sorting::TopoOrder,
+            })
             .all()
             .map_err(Error::internal)?;
 

@@ -27,8 +27,8 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px, rems, uniform_list,
 };
 use tenon_model::{
-    CommitId, CommitSummary, Error, LogPage, LogQuery, Operation, RefsSnapshot, RepoStatus,
-    ResetMode, Result,
+    CommitId, CommitSummary, Error, LogOrder, LogPage, LogQuery, Operation, RefsSnapshot,
+    RepoStatus, ResetMode, Result,
 };
 
 use super::dialogs;
@@ -147,6 +147,8 @@ pub(super) struct HistoryView {
     tab: DetailTab,
     details: Option<details::Details>,
     diff: Entity<gpui_kit::component::diff::DiffState>,
+    /// The order the rows were loaded in.
+    order: LogOrder,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -196,10 +198,18 @@ impl HistoryView {
             search_task: None,
             selected: None,
             previous: None,
+            order: log_order(cx),
             tab: DetailTab::Commit,
             details: None,
             diff,
-            _subscriptions: vec![search_events],
+            _subscriptions: vec![
+                search_events,
+                cx.observe_global::<super::diff_settings::DiffSettings>(|this, cx| {
+                    if this.order != log_order(cx) {
+                        this.reload(cx);
+                    }
+                }),
+            ],
         };
         this.reload(cx);
         this
@@ -268,6 +278,7 @@ impl HistoryView {
     /// Reads the log from the start, keeping the old rows on screen until the new ones
     /// arrive.
     fn reload(&mut self, cx: &mut Context<Self>) {
+        self.order = log_order(cx);
         self.revision += 1;
         let revision = self.revision;
         self.loading_more = false;
@@ -279,6 +290,7 @@ impl HistoryView {
             limit,
             path: None,
             search: search.clone(),
+            order: log_order(cx),
         };
         if self.rows.is_empty() && !self.show_skeleton {
             self.skeleton_task = Some(cx.spawn(async move |this, cx| {
@@ -364,6 +376,7 @@ impl HistoryView {
             limit: PAGE,
             path: None,
             search: self.query.clone(),
+            order: log_order(cx),
         };
         let task = self
             .repo
@@ -500,6 +513,15 @@ impl HistoryView {
                 .find(|row| &row.summary.id == id)
                 .map(|row| row.summary.summary.clone())
         })
+    }
+}
+
+/// The commit order chosen in the preferences.
+fn log_order(cx: &App) -> LogOrder {
+    if super::diff_settings::get(cx).topological {
+        LogOrder::Topological
+    } else {
+        LogOrder::Date
     }
 }
 
