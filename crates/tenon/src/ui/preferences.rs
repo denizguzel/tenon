@@ -73,6 +73,11 @@ pub(super) fn open(
             .placeholder(fl!("preferences-folders-placeholder"))
             .default_value(settings.source_folders.join("; "))
     });
+    let update_folder = cx.new(|cx| {
+        InputState::new(window, cx)
+            .placeholder(fl!("preferences-updates-placeholder"))
+            .default_value(settings.update_folder.clone().unwrap_or_default())
+    });
     let commands = cx.new(|cx| {
         TextareaState::new(window, cx)
             .auto_grow(3, 8)
@@ -146,6 +151,7 @@ pub(super) fn open(
         let ok_draft = draft.clone();
         let ok_folders = folders.clone();
         let ok_commands = commands.clone();
+        let ok_update_folder = update_folder.clone();
         let ok_workspace = workspace.clone();
         let ok_confirmed = Rc::clone(&confirmed);
         let cancel_workspace = workspace.clone();
@@ -184,6 +190,12 @@ pub(super) fn open(
                             .label(fl!("preferences-folders"))
                             .child(Input::new(&folders))
                             .description(fl!("preferences-folders-description")),
+                    )
+                    .child(
+                        Field::new()
+                            .label(fl!("preferences-updates"))
+                            .child(Input::new(&update_folder))
+                            .description(fl!("preferences-updates-description")),
                     )
                     .child(
                         Field::new().label(fl!("preferences-fetch")).child(
@@ -259,12 +271,15 @@ pub(super) fn open(
                     .map(str::to_owned)
                     .collect();
                 let commands = crate::custom::parse_lines(&ok_commands.read(cx).value());
+                let update_folder = Some(ok_update_folder.read(cx).value().trim().to_owned())
+                    .filter(|folder| !folder.is_empty());
                 super::diff_settings::update(cx, |p| {
                     p.syntax_highlight = syntax_highlight;
                     p.topological = topological;
                     p.code_font_size = code_font_size;
                 });
                 let _ = ok_workspace.update(cx, |workspace, cx| {
+                    workspace.set_update_folder(update_folder, cx);
                     workspace.apply_preferences(theme, language, folders, fetch, commands, cx);
                 });
                 true

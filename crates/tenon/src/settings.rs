@@ -40,6 +40,8 @@ pub(crate) struct Settings {
     /// Run from Quick Launch in the active repository.
     pub(crate) custom_commands: Vec<crate::custom::CustomCommand>,
     pub(crate) window: Option<WindowGeometry>,
+    /// A release folder (see `crate::update`) checked for a newer Tenon at start.
+    pub(crate) update_folder: Option<String>,
 }
 
 impl Default for Settings {
@@ -57,6 +59,7 @@ impl Default for Settings {
             pull: PullPreferences::default(),
             custom_commands: Vec::new(),
             window: None,
+            update_folder: None,
         }
     }
 }

@@ -194,7 +194,67 @@ impl Workspace {
             this.open(path, true, cx);
         }
         this.save(cx);
+        this.check_for_update(false, window, cx);
         this
+    }
+
+    /// Installs a newer release from the update folder, if there is one; it runs after a
+    /// restart. `manual` (from Quick Launch) also reports "no update" and missing setup;
+    /// the check at start stays quiet unless it installed something or failed.
+    pub(super) fn check_for_update(
+        &mut self,
+        manual: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(folder) = self.settings.update_folder.clone() else {
+            if manual {
+                window.push_notification(fl!("update-no-folder"), cx);
+            }
+            return;
+        };
+        cx.spawn_in(window, async move |_, cx| {
+            let result: std::io::Result<Option<crate::update::Manifest>> = cx
+                .background_spawn(async move {
+                    let folder = std::path::Path::new(&folder);
+                    let build = crate::update::current_build();
+                    match crate::update::available(folder, build)? {
+                        Some(manifest) => {
+                            crate::update::apply(folder, &std::env::current_exe()?)?;
+                            Ok(Some(manifest))
+                        }
+                        None => Ok(None),
+                    }
+                })
+                .await;
+            let _ = cx.update(|window, cx| match result {
+                Ok(Some(manifest)) => window.push_notification(
+                    fl!(
+                        "update-installed",
+                        version = manifest.version.as_str(),
+                        build = manifest.build
+                    ),
+                    cx,
+                ),
+                Ok(None) if manual => window.push_notification(fl!("update-none"), cx),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!("update check failed: {error}");
+                    window.push_notification(
+                        gpui_kit::component::notification::Notification::error(fl!(
+                            "update-failed"
+                        )),
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn set_update_folder(&mut self, folder: Option<String>, cx: &mut Context<Self>) {
+        self.settings.update_folder = folder;
+        self.save(cx);
     }
 
     /// Opens `path` in a new tab (or switches to it if it is already open). Opening runs
@@ -609,6 +669,9 @@ impl Workspace {
             }
             Entry::Command(QuickCommand::OpenRepository) => self.ask_for_repository(window, cx),
             Entry::Command(QuickCommand::Preferences) => self.open_preferences(window, cx),
+            Entry::Command(QuickCommand::CheckForUpdates) => {
+                self.check_for_update(true, window, cx)
+            }
             Entry::Command(QuickCommand::CloneRepository) => self.ask_to_clone(window, cx),
             Entry::Command(QuickCommand::InitRepository) => self.ask_to_init(window, cx),
             Entry::Command(command) => {
@@ -636,7 +699,8 @@ impl Workspace {
                         QuickCommand::OpenRepository
                         | QuickCommand::CloneRepository
                         | QuickCommand::InitRepository
-                        | QuickCommand::Preferences => {}
+                        | QuickCommand::Preferences
+                        | QuickCommand::CheckForUpdates => {}
                     });
                 }
             }

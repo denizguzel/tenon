@@ -45,6 +45,7 @@ pub(super) enum QuickCommand {
     LocalChanges,
     History,
     Preferences,
+    CheckForUpdates,
 }
 
 /// Opens the palette. `recent` and `found` are repository paths; `found` comes from the
@@ -134,6 +135,11 @@ pub(super) fn open(
             QuickCommand::Preferences,
             fl!("preferences-title"),
             IconName::Settings,
+        ),
+        (
+            QuickCommand::CheckForUpdates,
+            fl!("update-check"),
+            IconName::Download,
         ),
     ];
 

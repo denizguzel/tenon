@@ -30,6 +30,8 @@ mod sync;
 mod text;
 #[cfg(windows)]
 mod ui;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod update;
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -48,6 +50,13 @@ fn main() -> ExitCode {
         args.remove(0);
     }
     logging::init(console);
+    #[cfg(windows)]
+    if let Some(code) = install_command(args.first().map(String::as_str)) {
+        return code;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        update::clean_up(&exe);
+    }
     let settings_path = settings::Settings::default_path();
     let settings = settings_path
         .as_deref()
@@ -66,6 +75,27 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     console::run(&router, &args)
+}
+
+/// `--install` (copy this executable to the per-user folder, register it, start it) and
+/// `--uninstall` (what "Installed apps" runs).
+#[cfg(windows)]
+fn install_command(arg: Option<&str>) -> Option<ExitCode> {
+    let result = match arg? {
+        "--install" => std::env::current_exe().and_then(|exe| {
+            let installed = update::install::install(&exe)?;
+            std::process::Command::new(installed).spawn().map(drop)
+        }),
+        "--uninstall" => update::install::uninstall(),
+        _ => return None,
+    };
+    Some(match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            tracing::error!("{arg:?} failed: {err}");
+            ExitCode::FAILURE
+        }
+    })
 }
 
 fn local_backend() -> LocalBackend {
