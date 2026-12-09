@@ -46,7 +46,8 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   finish features, releases and hotfixes), Git LFS (track a file or extension from Local
   Changes; fetch, pull, push, prune and install from Quick Launch), Local Changes as a
   folder tree (toggle in the Unstaged header, remembered), recent commit messages to reuse
-  (clock button in the subject field).
+  (clock button in the subject field), comparing a commit with HEAD or the working tree
+  (all files in one diff).
 - **Not started:** installer and updates; LFS locks.
 
 ### M0: Foundations (short)

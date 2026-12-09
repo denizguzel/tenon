@@ -601,6 +601,22 @@ fn commit_menu(
             super::patch::save_commit(repo, id.clone(), window, cx);
         })
     };
+    let compare_item = |label: String, with: super::compare::CompareWith| {
+        let view = view.clone();
+        let id = id.clone();
+        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            let repo = view.read(cx).repo.clone();
+            super::compare::open(repo, id.clone(), with, window, cx);
+        })
+    };
+    let compare_head = compare_item(
+        fl!("menu-commit-compare-head"),
+        super::compare::CompareWith::Head,
+    );
+    let compare_worktree = compare_item(
+        fl!("menu-commit-compare-worktree"),
+        super::compare::CompareWith::WorkingTree,
+    );
     let copy_sha = {
         let id = id.clone();
         PopupMenuItem::new(fl!("menu-commit-copy-sha")).on_click(move |_, _, cx| {
@@ -654,6 +670,8 @@ fn commit_menu(
             .item(reset_item(fl!("menu-commit-reset-hard"), ResetMode::Hard).danger())
     })
     .separator()
+    .item(compare_head)
+    .item(compare_worktree)
     .item(save_patch)
     .separator()
     .item(copy_sha)

@@ -522,3 +522,11 @@ lfs-install = Git LFS: Install in this repository
 changes-view-tree = Show as a folder tree
 changes-view-list = Show as a list
 commit-recent-messages = Recent commit messages
+
+## Comparing
+
+menu-commit-compare-head = Compare with HEAD
+menu-commit-compare-worktree = Compare with the working tree
+compare-head-title = { $commit } → HEAD
+compare-worktree-title = { $commit } → working tree
+compare-same = No differences.

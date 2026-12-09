@@ -515,3 +515,11 @@ lfs-install = Git LFS: Bu depoya kur
 changes-view-tree = Klasör ağacı olarak göster
 changes-view-list = Liste olarak göster
 commit-recent-messages = Son commit mesajları
+
+## Comparing
+
+menu-commit-compare-head = HEAD ile karşılaştır
+menu-commit-compare-worktree = Çalışma ağacıyla karşılaştır
+compare-head-title = { $commit } → HEAD
+compare-worktree-title = { $commit } → çalışma ağacı
+compare-same = Fark yok.

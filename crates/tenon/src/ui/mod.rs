@@ -6,6 +6,7 @@
 //! `docs/DESIGN.md` for the rules).
 
 mod clone;
+mod compare;
 mod dialogs;
 mod diff_settings;
 mod file_view;
