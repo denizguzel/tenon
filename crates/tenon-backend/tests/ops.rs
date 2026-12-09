@@ -360,6 +360,34 @@ fn flow(backend: &dyn Backend) {
     backend.close_repo(repo).unwrap();
 }
 
+fn fast_forward(backend: &dyn Backend) {
+    let dir = repo_with_one_commit();
+    let remote = tempfile::tempdir().unwrap();
+    git(remote.path(), &["init", "-q", "--bare"]);
+    let path = dir.path();
+    git(
+        path,
+        &["remote", "add", "origin", remote.path().to_str().unwrap()],
+    );
+    git(path, &["push", "-q", "-u", "origin", "master"]);
+    git(path, &["branch", "--track", "topic", "origin/master"]);
+    std::fs::write(path.join("b.txt"), "b\n").unwrap();
+    git(path, &["add", "."]);
+    git(path, &["commit", "-q", "-m", "second"]);
+    git(path, &["push", "-q", "origin", "master"]);
+    let repo = backend.open_repo(path.to_str().unwrap()).unwrap().id;
+    let operation = Operation::FastForward {
+        branch: "topic".into(),
+        upstream: "origin/master".into(),
+    };
+    backend.run(repo, OpId(50), operation).unwrap();
+    assert_eq!(
+        git_stdout(path, &["rev-parse", "topic"]),
+        git_stdout(path, &["rev-parse", "master"])
+    );
+    backend.close_repo(repo).unwrap();
+}
+
 #[test]
 fn ops_through_local_backend() {
     scenario(&LocalBackend::new(WatchConfig::default()));
@@ -367,6 +395,7 @@ fn ops_through_local_backend() {
     config(&LocalBackend::new(WatchConfig::default()));
     worktrees(&LocalBackend::new(WatchConfig::default()));
     flow(&LocalBackend::new(WatchConfig::default()));
+    fast_forward(&LocalBackend::new(WatchConfig::default()));
 }
 
 #[test]
@@ -386,6 +415,7 @@ fn ops_through_remote_backend() {
     config(&remote);
     worktrees(&remote);
     flow(&remote);
+    fast_forward(&remote);
     drop(remote);
     server.join().unwrap().unwrap();
 }
