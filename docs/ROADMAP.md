@@ -58,7 +58,12 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   upstream can be fast-forwarded without checking it out.
   The HEAD commit's message can be edited from History (Edit message…); staged changes
   stay out of it.
-- **Not started:** installer and updates.
+  Installation and updates: `tenon.exe --install` installs for the current user (no
+  administrator rights) with a Start menu shortcut and an "Installed apps" entry
+  (`--uninstall`); `scripts/release.sh FOLDER` publishes a numbered build, and Tenon
+  installs newer builds from the update folder set in Preferences when it starts (or
+  from Quick Launch, "Check for updates"); the new version runs after a restart.
+- **Not started:** nothing from other clients' feature set is left; see "Open questions".
 
 ### M0: Foundations (short)
 
@@ -208,6 +213,13 @@ start; M7 only adds the preferences UI around it.
 - 2026-12-09: gix reads a repository's config once, when it is opened. Remotes and
   upstreams changed later by git commands would stay stale, so reading refs checks the
   mtime of `.git/config` and reopens the repository when it changed.
+- 2026-12-09: installation and updates without an installer framework: `--install` copies
+  the executable to `%LOCALAPPDATA%\Programs\Tenon` and registers it under HKCU, so no
+  administrator rights are needed. Updates come from a release folder (`latest.json` plus
+  `tenon.exe`) because the private GitHub repository cannot serve releases without a
+  token in the app. Builds are numbered by commit count; development builds (0) never
+  update. The running executable is renamed to `tenon.exe.old` (Windows allows renaming a
+  running executable) and removed at the next start.
 
 ## Blocked
 
@@ -216,7 +228,6 @@ start; M7 only adds the preferences UI around it.
 ## Open questions
 
 - Are Linux or macOS windows needed at all?
-- Installer and updates (the last part of M7, not started): other clients uses Velopack, which
-  would fit here too (per-user install, delta updates). It needs a place to publish
-  releases; GitHub Releases on the private repository would need a token in the app, so
-  the host has to be decided first.
+- Where releases live: for now a folder (network share or synced folder) set in
+  Preferences. A web host (e.g. GitHub Releases once the repository is public, or with
+  Velopack for delta updates) can replace it later; the manifest and swap stay the same.
