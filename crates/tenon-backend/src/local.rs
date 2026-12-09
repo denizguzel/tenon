@@ -155,6 +155,17 @@ impl Backend for LocalBackend {
             },
         );
         tracing::info!("opened {id} at {}", info.workdir);
+        let graph_repo = self.git(id)?;
+        let spawned = std::thread::Builder::new()
+            .name(format!("tenon-commit-graph {id}"))
+            .spawn(move || {
+                if let Err(error) = graph_repo.ensure_commit_graph() {
+                    tracing::warn!("cannot write a commit-graph: {error}");
+                }
+            });
+        if let Err(err) = spawned {
+            tracing::warn!("cannot start the commit-graph thread: {err}");
+        }
         Ok(info)
     }
 

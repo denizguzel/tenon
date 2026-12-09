@@ -86,6 +86,32 @@ fn spawn_error(err: std::io::Error) -> Error {
     }
 }
 
+impl GitRepo {
+    /// Writes a commit-graph file if the repository has none. Walking the history in date
+    /// order without one has to read every commit before returning the first (hundreds of
+    /// milliseconds on large repositories); with one it takes a few milliseconds. Meant to
+    /// run in the background after opening a repository.
+    pub fn ensure_commit_graph(&self) -> Result<()> {
+        let info = self.common_dir().join("objects").join("info");
+        if info.join("commit-graph").exists() || info.join("commit-graphs").exists() {
+            return Ok(());
+        }
+        let args = ["commit-graph", "write", "--reachable"].map(String::from);
+        let finished = exec(
+            self.workdir(),
+            &args,
+            None,
+            &CancelToken::default(),
+            &mut |_, _| {},
+        )?;
+        if finished.success() {
+            Ok(())
+        } else {
+            Err(finished.into_error("commit-graph"))
+        }
+    }
+}
+
 /// Runs `git <args>` in `workdir`, feeding `stdin`, reporting progress and honoring
 /// `cancel`. Does not interpret the exit code.
 pub(crate) fn exec(
