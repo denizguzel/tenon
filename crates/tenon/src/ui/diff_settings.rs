@@ -1,0 +1,43 @@
+//! How diffs are shown, shared by every diff in the window and saved in the settings:
+//! whitespace, context lines, side by side, line wrapping.
+
+use gpui_kit::{App, Global};
+use tenon_model::DiffOptions;
+
+use crate::settings::DiffPreferences;
+
+/// The fewest and most unchanged lines shown around a change.
+const CONTEXT_RANGE: (u32, u32) = (0, 50);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DiffSettings(pub(crate) DiffPreferences);
+
+impl Global for DiffSettings {}
+
+pub(crate) fn init(preferences: DiffPreferences, cx: &mut App) {
+    cx.set_global(DiffSettings(preferences));
+}
+
+pub(crate) fn get(cx: &App) -> DiffPreferences {
+    cx.try_global::<DiffSettings>()
+        .map(|settings| settings.0)
+        .unwrap_or_default()
+}
+
+/// Changes the settings; views observing [`DiffSettings`] reload their diffs.
+pub(crate) fn update(cx: &mut App, change: impl FnOnce(&mut DiffPreferences)) {
+    let mut preferences = get(cx);
+    change(&mut preferences);
+    preferences.context_lines = preferences
+        .context_lines
+        .clamp(CONTEXT_RANGE.0, CONTEXT_RANGE.1);
+    cx.set_global(DiffSettings(preferences));
+}
+
+pub(crate) fn options(cx: &App) -> DiffOptions {
+    let preferences = get(cx);
+    DiffOptions {
+        context_lines: preferences.context_lines,
+        ignore_whitespace: preferences.ignore_whitespace,
+    }
+}

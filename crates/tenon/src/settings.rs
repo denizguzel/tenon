@@ -35,6 +35,7 @@ pub(crate) struct Settings {
     pub(crate) auto_fetch_minutes: u32,
     /// The folder the last clone went into, offered for the next one.
     pub(crate) clone_folder: Option<String>,
+    pub(crate) diff: DiffPreferences,
     pub(crate) window: Option<WindowGeometry>,
 }
 
@@ -49,7 +50,29 @@ impl Default for Settings {
             source_folders: Vec::new(),
             auto_fetch_minutes: 10,
             clone_folder: None,
+            diff: DiffPreferences::default(),
             window: None,
+        }
+    }
+}
+
+/// How diffs are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct DiffPreferences {
+    pub(crate) ignore_whitespace: bool,
+    pub(crate) context_lines: u32,
+    pub(crate) side_by_side: bool,
+    pub(crate) wrap_lines: bool,
+}
+
+impl Default for DiffPreferences {
+    fn default() -> Self {
+        Self {
+            ignore_whitespace: false,
+            context_lines: 3,
+            side_by_side: false,
+            wrap_lines: false,
         }
     }
 }

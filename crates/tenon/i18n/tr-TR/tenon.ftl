@@ -293,3 +293,9 @@ conflict-too-large-title = Çakışan dosya çok büyük
 conflict-opaque-description = Hangi sürümün kalacağını seç.
 conflict-missing-title = Bir tarafta silinmiş
 conflict-missing-description = Dosyanın kalıp kalmayacağını seç.
+
+## Diff options
+
+diff-ignore-whitespace = Boşlukları yok say
+diff-less-context = Daha az bağlam satırı
+diff-more-context = Daha fazla bağlam satırı

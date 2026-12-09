@@ -27,7 +27,7 @@ use super::clone::CloneRequest;
 use super::repo::next_op_id;
 use super::repo_view::{Mode, OpenedRepo, RepoView, RepoViewEvent, repo_title};
 use super::theme;
-use super::{clone, dialogs, preferences, quick_launch};
+use super::{clone, dialogs, diff_settings, preferences, quick_launch};
 use crate::i18n::fl;
 use crate::settings::{Settings, ThemePreference, WindowGeometry};
 use crate::text;
@@ -170,7 +170,13 @@ impl Workspace {
             focus_handle,
             found: Vec::new(),
             _auto_fetch: auto_fetch,
-            _subscriptions: vec![appearance],
+            _subscriptions: vec![
+                appearance,
+                cx.observe_global::<diff_settings::DiffSettings>(|this, cx| {
+                    this.settings.diff = diff_settings::get(cx);
+                    this.save(cx);
+                }),
+            ],
             settings,
         };
         let restored = std::mem::take(&mut this.settings.open_tabs);

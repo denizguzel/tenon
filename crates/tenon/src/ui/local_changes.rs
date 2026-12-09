@@ -32,11 +32,12 @@ use gpui_kit::{
     div, prelude::FluentBuilder as _, px, uniform_list,
 };
 use tenon_model::{
-    CommitId, ConflictResolution, DiffContent, DiffOptions, DiffTarget, FileContent, Operation,
-    PatchTarget, RefsSnapshot, RepoStatus,
+    CommitId, ConflictResolution, DiffContent, DiffTarget, FileContent, Operation, PatchTarget,
+    RefsSnapshot, RepoStatus,
 };
 
 use super::dialogs;
+use super::diff_settings;
 use super::repo::RepoHandle;
 use super::theme::TenonColors;
 use crate::changes::{self, ChangeRow, Section};
@@ -179,6 +180,7 @@ impl LocalChangesView {
                 .placeholder(fl!("commit-description-placeholder"))
         });
         let subscriptions = vec![
+            cx.observe_global::<diff_settings::DiffSettings>(|this, cx| this.load_diff(cx)),
             cx.subscribe(&diff_state, |this, _, event: &DiffEvent, cx| match event {
                 DiffEvent::SelectionChanged(range) => {
                     this.selected_lines = range.clone();
@@ -225,8 +227,8 @@ impl LocalChangesView {
             diff_state,
             diff_revision: 0,
             selected_lines: None,
-            wrap: false,
-            split: false,
+            wrap: diff_settings::get(cx).wrap_lines,
+            split: diff_settings::get(cx).side_by_side,
             subject,
             description,
             amend: false,
@@ -559,9 +561,10 @@ impl LocalChangesView {
             Section::Unstaged => DiffTarget::Unstaged { path: path.clone() },
             Section::Staged => DiffTarget::Staged { path: path.clone() },
         };
-        let task = self.repo.call(cx, move |backend, id| {
-            backend.diff(id, target, DiffOptions::default())
-        });
+        let options = diff_settings::options(cx);
+        let task = self
+            .repo
+            .call(cx, move |backend, id| backend.diff(id, target, options));
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -1542,6 +1545,41 @@ impl LocalChangesView {
                             })),
                     )
                     .child(
+                        Button::new("whitespace")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Space)
+                            .toggled(diff_settings::get(cx).ignore_whitespace)
+                            .tooltip(fl!("diff-ignore-whitespace"))
+                            .on_click(|_, _, cx| {
+                                diff_settings::update(cx, |diff| {
+                                    diff.ignore_whitespace = !diff.ignore_whitespace;
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("less-context")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::FoldVertical)
+                            .tooltip(fl!("diff-less-context"))
+                            .on_click(|_, _, cx| {
+                                diff_settings::update(cx, |diff| {
+                                    diff.context_lines = diff.context_lines.saturating_sub(1);
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("more-context")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::UnfoldVertical)
+                            .tooltip(fl!("diff-more-context"))
+                            .on_click(|_, _, cx| {
+                                diff_settings::update(cx, |diff| diff.context_lines += 1);
+                            }),
+                    )
+                    .child(
                         Button::new("wrap")
                             .ghost()
                             .xsmall()
@@ -1550,6 +1588,8 @@ impl LocalChangesView {
                             .tooltip(fl!("diff-wrap-lines"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.wrap = !this.wrap;
+                                let wrap = this.wrap;
+                                diff_settings::update(cx, |diff| diff.wrap_lines = wrap);
                                 cx.notify();
                             })),
                     )
@@ -1562,6 +1602,8 @@ impl LocalChangesView {
                             .tooltip(fl!("diff-side-by-side"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.split = !this.split;
+                                let split = this.split;
+                                diff_settings::update(cx, |diff| diff.side_by_side = split);
                                 let mode = if this.split {
                                     DiffMode::Split
                                 } else {

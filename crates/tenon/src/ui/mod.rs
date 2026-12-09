@@ -7,6 +7,7 @@
 
 mod clone;
 mod dialogs;
+mod diff_settings;
 mod history;
 mod local_changes;
 mod preferences;
@@ -40,6 +41,7 @@ pub(crate) fn run(
         .run(move |cx| {
             gpui_kit::init(cx);
             theme::init(settings.theme, cx);
+            diff_settings::init(settings.diff, cx);
             cx.bind_keys(workspace::key_bindings());
 
             let bounds = match settings.window {

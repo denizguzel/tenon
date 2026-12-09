@@ -300,3 +300,9 @@ conflict-too-large-title = File in conflict is too large
 conflict-opaque-description = Choose which version to keep.
 conflict-missing-title = Deleted on one side
 conflict-missing-description = Choose whether to keep the file or delete it.
+
+## Diff options
+
+diff-ignore-whitespace = Ignore whitespace
+diff-less-context = Fewer context lines
+diff-more-context = More context lines
