@@ -505,3 +505,14 @@ flow-finish-tagged-description = Merges { $branch } into { $main }, tags it as {
 flow-tag-message = Tag message
 flow-keep-branch = Keep the branch
 flow-finish-ok = Finish
+
+## Git LFS
+
+changes-menu-lfs = Git LFS
+changes-lfs-file = Track this file
+changes-lfs-extension = Track all { $pattern } files
+lfs-fetch = Git LFS: Fetch
+lfs-pull = Git LFS: Pull
+lfs-push = Git LFS: Push
+lfs-prune = Git LFS: Prune old objects
+lfs-install = Git LFS: Install in this repository

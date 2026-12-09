@@ -23,8 +23,8 @@ use gpui_kit::{
 };
 use tenon_backend::{Backend, Router};
 use tenon_model::{
-    CommitId, Error, ErrorKind, Head, OpId, OpProgress, Operation, RefsSnapshot, RemoteInfo,
-    RepoEvent, RepoInfo, RepoState, RepoStatus, Result, WorktreeInfo,
+    CommitId, Error, ErrorKind, Head, LfsCommand, OpId, OpProgress, Operation, RefsSnapshot,
+    RemoteInfo, RepoEvent, RepoInfo, RepoState, RepoStatus, Result, WorktreeInfo,
 };
 
 use super::dialogs;
@@ -411,6 +411,63 @@ impl RepoView {
             RunningKind::Pull => sync_dialogs::open_pull(view, &refs, window, cx),
             RunningKind::Push => sync_dialogs::open_push(view, &refs, window, cx),
         }
+    }
+
+    /// Runs a Git LFS command; downloads and uploads show progress on the Fetch, Pull and
+    /// Push buttons. An empty push remote means the current branch's, else `origin` or the
+    /// first one.
+    pub(super) fn run_lfs(
+        &mut self,
+        command: LfsCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let command = match command {
+            LfsCommand::Push { remote } if remote.is_empty() => {
+                let Some(remote) = self.default_remote() else {
+                    return;
+                };
+                LfsCommand::Push { remote }
+            }
+            command => command,
+        };
+        let kind = match command {
+            LfsCommand::Fetch => Some(RunningKind::Fetch),
+            LfsCommand::Pull => Some(RunningKind::Pull),
+            LfsCommand::Push { .. } => Some(RunningKind::Push),
+            _ => None,
+        };
+        let operation = Operation::Lfs(command);
+        match kind {
+            Some(kind) => self.start_remote(kind, operation, window, cx),
+            None => self.handle.run(operation, window, cx).detach(),
+        }
+    }
+
+    /// The remote of the current branch's upstream, else `origin`, else the first remote.
+    fn default_remote(&self) -> Option<String> {
+        let refs = self.refs.as_ref()?;
+        let upstream = refs
+            .branches
+            .iter()
+            .find(|branch| branch.is_head)
+            .and_then(|branch| branch.upstream.as_ref())
+            .and_then(|upstream| {
+                refs.remotes
+                    .iter()
+                    .map(|remote| remote.name.as_str())
+                    .filter(|remote| upstream.name.starts_with(&format!("{remote}/")))
+                    .max_by_key(|remote| remote.len())
+            });
+        upstream
+            .or_else(|| {
+                refs.remotes
+                    .iter()
+                    .map(|r| r.name.as_str())
+                    .find(|r| *r == "origin")
+            })
+            .or_else(|| refs.remotes.first().map(|r| r.name.as_str()))
+            .map(str::to_owned)
     }
 
     /// Runs fetch, pull or push with progress on its toolbar button.

@@ -1274,3 +1274,36 @@ fn git_flow_start_and_finish() {
         git_out(dir, &["rev-parse", "master"])
     );
 }
+
+#[test]
+fn lfs_install_track_untrack() {
+    use tenon_model::LfsCommand;
+    if std::process::Command::new("git")
+        .args(["lfs", "version"])
+        .output()
+        .map_or(true, |out| !out.status.success())
+    {
+        eprintln!("git-lfs is not installed; skipping");
+        return;
+    }
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    ok(dir, Op::Lfs(LfsCommand::Install));
+    assert!(git_out(dir, &["config", "--local", "filter.lfs.clean"]).contains("git-lfs"));
+    ok(
+        dir,
+        Op::Lfs(LfsCommand::Track {
+            pattern: "*.bin".into(),
+        }),
+    );
+    let attributes = std::fs::read_to_string(dir.join(".gitattributes")).unwrap();
+    assert!(attributes.contains("*.bin filter=lfs"), "{attributes}");
+    ok(
+        dir,
+        Op::Lfs(LfsCommand::Untrack {
+            pattern: "*.bin".into(),
+        }),
+    );
+    let attributes = std::fs::read_to_string(dir.join(".gitattributes")).unwrap();
+    assert!(!attributes.contains("*.bin"), "{attributes}");
+}

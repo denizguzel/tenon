@@ -498,3 +498,14 @@ flow-finish-tagged-description = { $branch } dalı { $main } dalıyla birleştir
 flow-tag-message = Etiket mesajı
 flow-keep-branch = Dalı koru
 flow-finish-ok = Bitir
+
+## Git LFS
+
+changes-menu-lfs = Git LFS
+changes-lfs-file = Bu dosyayı izle
+changes-lfs-extension = Tüm { $pattern } dosyalarını izle
+lfs-fetch = Git LFS: Fetch
+lfs-pull = Git LFS: Pull
+lfs-push = Git LFS: Push
+lfs-prune = Git LFS: Eski nesneleri temizle
+lfs-install = Git LFS: Bu depoya kur

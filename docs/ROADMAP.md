@@ -43,8 +43,9 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   branch, open in a tab, remove), patches (save a commit as a patch, apply a patch file),
   Pull and Push dialogs (remote branch, rebase, autostash, tracking, tags, force with
   lease), new tag dialog (annotated tags, push right away), git-flow (set up, start and
-  finish features, releases and hotfixes).
-- **Not started:** installer and updates, LFS.
+  finish features, releases and hotfixes), Git LFS (track a file or extension from Local
+  Changes; fetch, pull, push, prune and install from Quick Launch).
+- **Not started:** installer and updates; LFS locks.
 
 ### M0: Foundations (short)
 

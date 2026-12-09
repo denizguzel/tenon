@@ -32,8 +32,8 @@ use gpui_kit::{
     div, prelude::FluentBuilder as _, px, uniform_list,
 };
 use tenon_model::{
-    CommitId, ConflictResolution, DiffContent, DiffTarget, FileContent, Operation, PatchTarget,
-    RefsSnapshot, RepoStatus,
+    CommitId, ConflictResolution, DiffContent, DiffTarget, FileContent, LfsCommand, Operation,
+    PatchTarget, RefsSnapshot, RepoStatus,
 };
 
 use super::dialogs;
@@ -1879,6 +1879,35 @@ fn change_menu(
                     };
                     view.read(cx).repo.run(operation, window, cx).detach();
                 }))
+            })
+        });
+    }
+    {
+        // Git LFS: this file, or every file with its extension.
+        let mut patterns = vec![(fl!("changes-lfs-file"), path.to_owned())];
+        patterns.extend(
+            changes::ignore_rules(path)
+                .into_iter()
+                .find_map(|rule| match rule {
+                    IgnoreRule::Extension(pattern) => Some((
+                        fl!("changes-lfs-extension", pattern = pattern.as_str()),
+                        pattern,
+                    )),
+                    _ => None,
+                }),
+        );
+        let view = view.clone();
+        menu = menu.submenu(fl!("changes-menu-lfs"), window, cx, move |sub, _, _| {
+            patterns.iter().fold(sub, |sub, (label, pattern)| {
+                let (view, pattern) = (view.clone(), pattern.clone());
+                sub.item(
+                    PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
+                        let operation = Operation::Lfs(LfsCommand::Track {
+                            pattern: pattern.clone(),
+                        });
+                        view.read(cx).repo.run(operation, window, cx).detach();
+                    }),
+                )
             })
         });
     }

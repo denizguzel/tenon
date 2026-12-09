@@ -21,7 +21,7 @@ use gpui_kit::{
     WindowBounds, actions, div, prelude::FluentBuilder as _,
 };
 use tenon_backend::{Backend, Router};
-use tenon_model::{Error, ErrorKind, OpId, OpProgress, RepoEvent, RepoId};
+use tenon_model::{Error, ErrorKind, LfsCommand, OpId, OpProgress, RepoEvent, RepoId};
 
 use super::clone::CloneRequest;
 use super::repo::next_op_id;
@@ -619,6 +619,17 @@ impl Workspace {
                         QuickCommand::ApplyPatch => {
                             super::patch::apply(repo.handle(), window, cx);
                         }
+                        QuickCommand::LfsFetch => repo.run_lfs(LfsCommand::Fetch, window, cx),
+                        QuickCommand::LfsPull => repo.run_lfs(LfsCommand::Pull, window, cx),
+                        QuickCommand::LfsPush => repo.run_lfs(
+                            LfsCommand::Push {
+                                remote: String::new(),
+                            },
+                            window,
+                            cx,
+                        ),
+                        QuickCommand::LfsPrune => repo.run_lfs(LfsCommand::Prune, window, cx),
+                        QuickCommand::LfsInstall => repo.run_lfs(LfsCommand::Install, window, cx),
                         QuickCommand::LocalChanges => repo.set_mode(Mode::LocalChanges, cx),
                         QuickCommand::History => repo.set_mode(Mode::History, cx),
                         QuickCommand::OpenRepository

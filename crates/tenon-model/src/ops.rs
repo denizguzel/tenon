@@ -162,6 +162,8 @@ pub enum Operation {
         path: String,
         force: bool,
     },
+    /// A Git LFS command; needs `git-lfs` where git runs.
+    Lfs(LfsCommand),
     /// Writes the git-flow settings and creates the develop branch from main if needed.
     FlowInit {
         config: FlowConfig,
@@ -198,6 +200,29 @@ pub enum ResetMode {
     Soft,
     Mixed,
     Hard,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LfsCommand {
+    /// Installs the LFS hooks and filters for this repository.
+    Install,
+    /// Stores files matching `pattern` in LFS (adds it to `.gitattributes`).
+    Track {
+        pattern: String,
+    },
+    Untrack {
+        pattern: String,
+    },
+    /// Downloads the LFS objects of the current branch.
+    Fetch,
+    /// Fetch, then check the LFS files out.
+    Pull,
+    /// Uploads the LFS objects of all local refs to `remote`.
+    Push {
+        remote: String,
+    },
+    /// Deletes old local LFS objects.
+    Prune,
 }
 
 /// How to resolve a conflicted file.

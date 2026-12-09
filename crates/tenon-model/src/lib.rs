@@ -22,8 +22,8 @@ pub use history::{
     LogQuery, Signature, TreeEntry, TreeEntryKind,
 };
 pub use ops::{
-    ConflictResolution, CredentialRequest, OpId, OpProgress, Operation, PatchTarget, RebaseAction,
-    RebaseStep, ResetMode,
+    ConflictResolution, CredentialRequest, LfsCommand, OpId, OpProgress, Operation, PatchTarget,
+    RebaseAction, RebaseStep, ResetMode,
 };
 pub use refs::{
     BranchInfo, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState, StashInfo, SubmoduleInfo,

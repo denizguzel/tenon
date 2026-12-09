@@ -7,8 +7,8 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use tenon_model::{
-    ConflictResolution, Error, ErrorKind, Head, Operation, PatchTarget, RebaseAction, RebaseStep,
-    ResetMode, Result,
+    ConflictResolution, Error, ErrorKind, Head, LfsCommand, Operation, PatchTarget, RebaseAction,
+    RebaseStep, ResetMode, Result,
 };
 
 use crate::GitRepo;
@@ -866,6 +866,15 @@ impl GitRepo {
                     .arg("--")
                     .arg(path),
             ],
+            Op::Lfs(command) => vec![match command {
+                LfsCommand::Install => inv(["lfs", "install", "--local"]),
+                LfsCommand::Track { pattern } => inv(["lfs", "track", plain(pattern)?]),
+                LfsCommand::Untrack { pattern } => inv(["lfs", "untrack", plain(pattern)?]),
+                LfsCommand::Fetch => inv(["lfs", "fetch"]),
+                LfsCommand::Pull => inv(["lfs", "pull"]),
+                LfsCommand::Push { remote } => inv(["lfs", "push", "--all", plain(remote)?]),
+                LfsCommand::Prune => inv(["lfs", "prune"]),
+            }],
             Op::FlowInit { config } => {
                 let mut plan = Vec::new();
                 for (key, value) in tenon_model::FlowConfig::KEYS.iter().zip(config.values()) {
