@@ -654,6 +654,7 @@ impl RepoView {
                     message: Some(message),
                     include_untracked: true,
                     staged_only: false,
+                    paths: Vec::new(),
                 };
                 handle.run(operation, window, cx).detach();
             },

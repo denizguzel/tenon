@@ -49,7 +49,7 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   (clock button in the subject field), comparing a commit with HEAD or the working tree
   or with the commit selected before the right click (all files in one diff).
   Preferences also cover syntax highlighting on/off, the code font size and the commit
-  order (date or topological).
+  order (date or topological). Selected files can be stashed on their own from Local Changes.
 - **Not started:** installer and updates; LFS locks.
 
 ### M0: Foundations (short)

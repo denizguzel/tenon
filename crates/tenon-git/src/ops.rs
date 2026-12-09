@@ -770,12 +770,20 @@ impl GitRepo {
                 message,
                 include_untracked,
                 staged_only,
+                paths,
             } => {
                 let mut cmd = inv(["stash", "push"])
                     .flag(*include_untracked, "--include-untracked")
                     .flag(*staged_only, "--staged");
                 if let Some(message) = message {
                     cmd = cmd.arg("-m").arg(message);
+                }
+                if !paths.is_empty() {
+                    // Not `paths()`: `stash` breaks with `--literal-pathspecs`.
+                    cmd = cmd.arg("--");
+                    for path in paths {
+                        cmd = cmd.arg(format!(":(literal){path}"));
+                    }
                 }
                 vec![cmd]
             }

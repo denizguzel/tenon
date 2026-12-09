@@ -112,6 +112,8 @@ pub enum Operation {
         message: Option<String>,
         include_untracked: bool,
         staged_only: bool,
+        /// Only these files; all changes when empty.
+        paths: Vec<String>,
     },
     StashApply {
         index: u32,

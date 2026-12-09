@@ -2074,7 +2074,31 @@ fn change_menu(
             file_view::open(repo, path.clone(), tab, None, window, cx);
         })
     };
-    let mut menu = menu.item(stage).separator();
+    let stash = {
+        let (view, path) = (view.clone(), path.to_owned());
+        PopupMenuItem::new(fl!("changes-menu-stash")).on_click(move |_, window, cx| {
+            let paths = view.read(cx).targets(section, &path);
+            let repo = view.read(cx).repo.clone();
+            dialogs::prompt(
+                window,
+                cx,
+                fl!("stash-title"),
+                None,
+                String::new(),
+                fl!("stash-ok"),
+                move |message, window, cx| {
+                    let operation = Operation::StashSave {
+                        message: Some(message),
+                        include_untracked: true,
+                        staged_only: false,
+                        paths: paths.clone(),
+                    };
+                    repo.run(operation, window, cx).detach();
+                },
+            );
+        })
+    };
+    let mut menu = menu.item(stage).item(stash).separator();
     // An untracked file has no history to show.
     if !untracked {
         menu = menu

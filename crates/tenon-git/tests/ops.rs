@@ -669,6 +669,7 @@ fn stash_push_apply_pop_drop() {
             message: Some("wip".into()),
             include_untracked: true,
             staged_only: false,
+            paths: Vec::new(),
         },
     );
     assert_eq!(status(dir), "");
@@ -703,10 +704,28 @@ fn stash_push_apply_pop_drop() {
             message: None,
             include_untracked: false,
             staged_only: false,
+            paths: Vec::new(),
         },
     );
     ok(dir, Op::StashDrop { index: 0 });
     assert_eq!(git_out(dir, &["stash", "list"]), "");
+
+    // Only some files: the others keep their changes.
+    write(dir, "a.txt", "keep\n");
+    write(dir, "b [1].txt", "stash me\n");
+    git(dir, &["add", "b [1].txt"]);
+    ok(
+        dir,
+        Op::StashSave {
+            message: Some("one file".into()),
+            include_untracked: false,
+            staged_only: false,
+            paths: paths(&["b [1].txt"]),
+        },
+    );
+    assert_eq!(read(dir, "a.txt"), "keep\n");
+    assert!(!dir.join("b [1].txt").exists());
+    assert!(git_out(dir, &["stash", "list"]).contains("one file"));
 }
 
 #[test]
