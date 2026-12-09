@@ -585,6 +585,14 @@ fn commit_menu(
             })
         }
     };
+    let interactive_rebase = {
+        let view = view.clone();
+        let id = id.clone();
+        PopupMenuItem::new(fl!("menu-commit-interactive-rebase")).on_click(move |_, window, cx| {
+            let repo = view.read(cx).repo.clone();
+            super::rebase::open(repo, id.clone(), window, cx);
+        })
+    };
     let copy_sha = {
         let id = id.clone();
         PopupMenuItem::new(fl!("menu-commit-copy-sha")).on_click(move |_, _, cx| {
@@ -608,6 +616,20 @@ fn commit_menu(
     ))
     .item(new_branch)
     .item(new_tag)
+    .separator()
+    .item(operation_item(
+        fl!("menu-commit-merge"),
+        Operation::Merge {
+            rev: id.0.clone(),
+            no_ff: false,
+            squash: false,
+        },
+    ))
+    .item(operation_item(
+        fl!("menu-commit-rebase"),
+        Operation::Rebase { onto: id.0.clone() },
+    ))
+    .item(interactive_rebase)
     .separator()
     .item(operation_item(
         fl!("menu-commit-cherry-pick"),

@@ -373,3 +373,26 @@ preferences-commands-description = Her satıra bir tane: bir ad, "=", ardından 
 custom-command-invalid = Komutta kapanmamış bir tırnak var.
 custom-command-no-output = Komut hiçbir şey yazdırmadı.
 dialog-close = Kapat
+
+## Interactive rebase
+
+menu-commit-merge = Geçerli branch'e merge et
+menu-commit-rebase = Geçerli branch'i bu commit'in üzerine rebase et
+menu-commit-interactive-rebase = Buradan interactive rebase…
+rebase-title = Interactive rebase
+rebase-description = { $count ->
+    [one] Seçilenden sonraki { $count } commit, en eskisi önce. Ne olacağını seçin.
+   *[other] Seçilenden sonraki { $count } commit, en eskisi önce. Her birine ne olacağını seçin ve sıralarını değiştirin.
+}
+rebase-start = Rebase
+rebase-pick = Pick
+rebase-reword = Reword
+rebase-edit = Edit
+rebase-squash = Squash
+rebase-fixup = Fixup
+rebase-drop = Drop
+rebase-move-up = Yukarı taşı
+rebase-move-down = Aşağı taşı
+rebase-nothing = Geçerli branch'te bu commit'ten sonra rebase edilecek commit yok.
+rebase-problem-all-dropped = Tüm commit'ler drop ediliyor; en az birini tutun.
+rebase-problem-first-melds = Tutulan ilk commit squash ya da fixup olamaz: öncesinde birleşeceği bir commit yok.

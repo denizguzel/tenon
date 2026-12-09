@@ -380,3 +380,26 @@ preferences-commands-description = One per line: a name, "=", then git's argumen
 custom-command-invalid = The command has an unclosed quote.
 custom-command-no-output = The command printed nothing.
 dialog-close = Close
+
+## Interactive rebase
+
+menu-commit-merge = Merge into the current branch
+menu-commit-rebase = Rebase the current branch onto this commit
+menu-commit-interactive-rebase = Interactive rebase from here…
+rebase-title = Interactive rebase
+rebase-description = { $count ->
+    [one] { $count } commit after the selected one, oldest first. Pick what happens to it.
+   *[other] { $count } commits after the selected one, oldest first. Pick what happens to each and reorder them.
+}
+rebase-start = Rebase
+rebase-pick = Pick
+rebase-reword = Reword
+rebase-edit = Edit
+rebase-squash = Squash
+rebase-fixup = Fixup
+rebase-drop = Drop
+rebase-move-up = Move up
+rebase-move-down = Move down
+rebase-nothing = There are no commits to rebase after this one on the current branch.
+rebase-problem-all-dropped = Every commit is dropped; keep at least one.
+rebase-problem-first-melds = The first kept commit cannot be squashed or fixed up: there is nothing before it to meld into.

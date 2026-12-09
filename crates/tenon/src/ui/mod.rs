@@ -12,6 +12,7 @@ mod history;
 mod local_changes;
 mod preferences;
 mod quick_launch;
+mod rebase;
 mod repo;
 mod repo_settings;
 mod repo_view;
