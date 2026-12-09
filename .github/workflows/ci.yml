@@ -17,6 +17,11 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+      - name: Git identity for the tests' commits
+        run: |
+          git config --global user.name "Tenon CI"
+          git config --global user.email "ci@tenon.invalid"
+          git config --global init.defaultBranch master
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
@@ -29,5 +34,10 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Git identity for the tests' commits
+        run: |
+          git config --global user.name "Tenon CI"
+          git config --global user.email "ci@tenon.invalid"
+          git config --global init.defaultBranch master
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
