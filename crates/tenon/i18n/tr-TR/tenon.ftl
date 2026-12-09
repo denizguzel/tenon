@@ -525,3 +525,5 @@ compare-worktree-title = { $commit } → çalışma ağacı
 compare-same = Fark yok.
 menu-commit-compare-selected = { $commit } ile karşılaştır
 compare-commits-title = { $commit } → { $other }
+preferences-diff = Farklar
+preferences-syntax-highlight = Sözdizimi renklendirme

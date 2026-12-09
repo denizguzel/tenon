@@ -428,6 +428,7 @@ impl FileView {
             DiffShown::Idle => centered_text(fl!("file-history-select"), theme),
             DiffShown::Loading => div().into_any_element(),
             DiffShown::Text => Diff::new(&self.diff)
+                .syntax_highlight(diff_settings::get(cx).syntax_highlight)
                 .header_visible(false)
                 .soft_wrap(diff_settings::get(cx).wrap_lines)
                 .size_full()

@@ -7,6 +7,7 @@ use std::rc::Rc;
 use gpui_kit::component::{
     Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
+    checkbox::Checkbox,
     dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
     input::{Input, InputState, Textarea, TextareaState},
@@ -31,6 +32,7 @@ struct Draft {
     theme: usize,
     language: usize,
     fetch: usize,
+    syntax_highlight: bool,
     languages: Vec<Option<String>>,
 }
 
@@ -55,6 +57,7 @@ pub(super) fn open(
             .iter()
             .position(|m| *m == settings.auto_fetch_minutes)
             .unwrap_or(2),
+        syntax_highlight: settings.diff.syntax_highlight,
         languages,
     });
     let folders = cx.new(|cx| {
@@ -75,6 +78,7 @@ pub(super) fn open(
         let theme_ix = draft_view.theme;
         let language_ix = draft_view.language;
         let fetch_ix = draft_view.fetch;
+        let syntax_highlight = draft_view.syntax_highlight;
         let language_labels: Vec<String> = draft_view
             .languages
             .iter()
@@ -170,6 +174,18 @@ pub(super) fn open(
                                 .on_change(on_fetch),
                         ),
                     )
+                    .child(Field::new().label(fl!("preferences-diff")).child({
+                        let draft = draft.clone();
+                        Checkbox::new("pref-syntax")
+                            .label(fl!("preferences-syntax-highlight"))
+                            .checked(syntax_highlight)
+                            .on_click(move |checked, _, cx| {
+                                draft.update(cx, |draft, cx| {
+                                    draft.syntax_highlight = *checked;
+                                    cx.notify();
+                                });
+                            })
+                    }))
                     .child(
                         Field::new()
                             .label(fl!("preferences-commands"))
@@ -192,6 +208,7 @@ pub(super) fn open(
                 let theme = THEMES[draft.theme];
                 let language = draft.languages[draft.language].clone();
                 let fetch = FETCH_MINUTES[draft.fetch];
+                let syntax_highlight = draft.syntax_highlight;
                 let folders: Vec<String> = ok_folders
                     .read(cx)
                     .value()
@@ -201,6 +218,7 @@ pub(super) fn open(
                     .map(str::to_owned)
                     .collect();
                 let commands = crate::custom::parse_lines(&ok_commands.read(cx).value());
+                super::diff_settings::update(cx, |p| p.syntax_highlight = syntax_highlight);
                 let _ = ok_workspace.update(cx, |workspace, cx| {
                     workspace.apply_preferences(theme, language, folders, fetch, commands, cx);
                 });

@@ -134,6 +134,7 @@ impl Render for CompareView {
         match &self.shown {
             Shown::Loading => div().into_any_element(),
             Shown::Text => Diff::new(&self.diff)
+                .syntax_highlight(diff_settings::get(cx).syntax_highlight)
                 .soft_wrap(diff_settings::get(cx).wrap_lines)
                 .size_full()
                 .into_any_element(),

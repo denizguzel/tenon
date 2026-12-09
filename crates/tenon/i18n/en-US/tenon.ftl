@@ -532,3 +532,5 @@ compare-worktree-title = { $commit } → working tree
 compare-same = No differences.
 menu-commit-compare-selected = Compare with { $commit }
 compare-commits-title = { $commit } → { $other }
+preferences-diff = Diffs
+preferences-syntax-highlight = Syntax highlighting

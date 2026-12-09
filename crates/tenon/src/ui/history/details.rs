@@ -577,6 +577,7 @@ impl HistoryView {
             DiffShown::Idle => centered_text(fl!("commit-detail-select-file"), &theme),
             DiffShown::Loading => div().into_any_element(),
             DiffShown::Text => Diff::new(&self.diff)
+                .syntax_highlight(crate::ui::diff_settings::get(cx).syntax_highlight)
                 .header_visible(false)
                 .size_full()
                 .into_any_element(),

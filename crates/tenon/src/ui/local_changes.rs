@@ -1501,6 +1501,7 @@ impl LocalChangesView {
             ),
             DiffPane::Conflict(_) => {
                 let diff = Diff::new(&self.diff_state)
+                    .syntax_highlight(diff_settings::get(cx).syntax_highlight)
                     .header_visible(false)
                     .soft_wrap(self.wrap)
                     .size_full();
@@ -1551,6 +1552,7 @@ impl LocalChangesView {
                     Section::Staged => PatchAction::Unstage,
                 };
                 let mut diff = Diff::new(&self.diff_state)
+                    .syntax_highlight(diff_settings::get(cx).syntax_highlight)
                     .header_visible(false)
                     .soft_wrap(self.wrap)
                     .size_full();
