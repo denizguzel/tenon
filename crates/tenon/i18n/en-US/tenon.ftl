@@ -194,7 +194,6 @@ history-uncommitted-description = { $count ->
 }
 history-show-local-changes = Show Local Changes
 history-new-tag-title = New tag
-history-new-tag-description = Tags the commit { $commit }.
 history-new-tag-ok = Create tag
 history-reset-hard-title = Hard reset
 history-reset-hard-description = Reset the current branch to { $commit } and discard all uncommitted changes? This cannot be undone.
@@ -466,3 +465,11 @@ changes-menu-ignore = Ignore
 changes-ignore-file = Ignore this file
 changes-ignore-extension = Ignore all { $pattern } files
 changes-ignore-folder = Ignore folder { $folder }
+
+## New tag dialog
+
+tag-commit = Commit
+tag-name = Name
+tag-message = Message
+tag-message-description = Optional; with a message the tag is annotated.
+tag-push = Push to { $remote }

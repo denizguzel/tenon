@@ -19,6 +19,7 @@ mod repo;
 mod repo_settings;
 mod repo_view;
 mod sync_dialogs;
+mod tag_dialog;
 mod theme;
 mod workspace;
 

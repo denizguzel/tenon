@@ -249,7 +249,6 @@ history-uncommitted-description = { $count ->
 }
 history-show-local-changes = Yerel Değişiklikleri Göster
 history-new-tag-title = Yeni tag
-history-new-tag-description = Etiketlenecek commit: { $commit }
 history-new-tag-ok = Tag oluştur
 history-reset-hard-title = Hard reset
 history-reset-hard-description = Mevcut branch { $commit } commit'ine sıfırlansın ve commit edilmemiş tüm değişiklikler silinsin mi? Bu işlem geri alınamaz.
@@ -459,3 +458,11 @@ changes-menu-ignore = Yoksay
 changes-ignore-file = Bu dosyayı yoksay
 changes-ignore-extension = Tüm { $pattern } dosyalarını yoksay
 changes-ignore-folder = { $folder } klasörünü yoksay
+
+## New tag dialog
+
+tag-commit = Commit
+tag-name = Ad
+tag-message = Mesaj
+tag-message-description = İsteğe bağlı; mesaj yazılırsa tag annotated olur.
+tag-push = { $remote } remote'una push'la

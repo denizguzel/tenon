@@ -544,24 +544,16 @@ fn commit_menu(
         let id = id.clone();
         let short = short.clone();
         PopupMenuItem::new(fl!("menu-commit-new-tag")).on_click(move |_, window, cx| {
-            let repo = view.read(cx).repo.clone();
-            let target = id.0.clone();
-            dialogs::prompt(
-                window,
-                cx,
-                fl!("history-new-tag-title"),
-                Some(fl!("history-new-tag-description", commit = short.as_str())),
-                String::new(),
-                fl!("history-new-tag-ok"),
-                move |name, window, cx| {
-                    let operation = Operation::CreateTag {
-                        name: name.split_whitespace().collect::<Vec<_>>().join("-"),
-                        target: Some(target.clone()),
-                        message: None,
-                    };
-                    repo.run(operation, window, cx).detach();
-                },
-            );
+            let history = view.read(cx);
+            let repo = history.repo.clone();
+            let remote = history.refs.as_ref().and_then(|refs| {
+                refs.remotes
+                    .iter()
+                    .find(|remote| remote.name == "origin")
+                    .or_else(|| refs.remotes.first())
+                    .map(|remote| remote.name.clone())
+            });
+            super::tag_dialog::open(repo, id.0.clone(), short.clone(), remote, window, cx);
         })
     };
     let reset_item = {
