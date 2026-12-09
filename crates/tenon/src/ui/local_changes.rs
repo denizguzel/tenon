@@ -1289,10 +1289,6 @@ impl LocalChangesView {
             .when(!selected, |this| {
                 this.hover(|style| style.bg(theme.list_hover))
             })
-            .tooltip({
-                let label: SharedString = row.label.clone().into();
-                move |window, cx| Tooltip::new(label.clone()).build(window, cx)
-            })
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.row_clicked(section, &click_path, event, window, cx);
             }))
@@ -1306,12 +1302,18 @@ impl LocalChangesView {
                 this.child(div().flex_none().w(px(16. * depth as f32)))
             })
             .child(
+                // The status letter explains itself on hover ("Renamed (was old.rs)").
                 div()
+                    .id(ElementId::Name(format!("{prefix}-code:{path}").into()))
                     .flex_none()
                     .w_4()
                     .text_xs()
                     .font_semibold()
                     .text_color(letter_color)
+                    .tooltip({
+                        let label: SharedString = row.label.clone().into();
+                        move |window, cx| Tooltip::new(label.clone()).build(window, cx)
+                    })
                     .child(letter),
             )
             .child(
