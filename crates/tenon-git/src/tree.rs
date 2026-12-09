@@ -80,15 +80,42 @@ impl GitRepo {
             return Ok(FileContent::TooLarge { size });
         }
         let blob = entry.object().map_err(Error::internal)?;
-        let data = &blob.data;
-        let sniff = &data[..data.len().min(BINARY_SNIFF_LEN)];
-        if sniff.contains(&0) {
-            return Ok(FileContent::Binary { size });
+        Ok(classify(blob.data.clone(), size))
+    }
+
+    /// Contents of `path` in the worktree, e.g. a file with conflict markers.
+    pub fn worktree_file(&self, path: &str) -> Result<FileContent> {
+        let path = path.trim_matches('/');
+        let relative = std::path::Path::new(path);
+        if path.is_empty()
+            || relative
+                .components()
+                .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            return Err(not_found(path));
         }
-        match String::from_utf8(data.clone()) {
-            Ok(text) => Ok(FileContent::Text(text)),
-            Err(_) => Ok(FileContent::Binary { size }),
+        let full = self.workdir().join(relative);
+        let metadata = std::fs::metadata(&full).map_err(|_| not_found(path))?;
+        if !metadata.is_file() {
+            return Err(not_found(path));
         }
+        let size = metadata.len();
+        if size > MAX_TEXT_SIZE {
+            return Ok(FileContent::TooLarge { size });
+        }
+        let data = std::fs::read(&full).map_err(Error::internal)?;
+        Ok(classify(data, size))
+    }
+}
+
+/// Text if it has no NUL bytes near the start and is UTF-8, like git decides.
+fn classify(data: Vec<u8>, size: u64) -> FileContent {
+    if data[..data.len().min(BINARY_SNIFF_LEN)].contains(&0) {
+        return FileContent::Binary { size };
+    }
+    match String::from_utf8(data) {
+        Ok(text) => FileContent::Text(text),
+        Err(_) => FileContent::Binary { size },
     }
 }
 

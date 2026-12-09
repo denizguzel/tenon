@@ -60,6 +60,9 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
     /// Entries of directory `dir` (empty for the root) in the tree of commit `id`.
     fn tree(&self, repo: RepoId, id: CommitId, dir: String) -> Result<Vec<TreeEntry>>;
 
+    /// Contents of `path` in the worktree.
+    fn worktree_file(&self, repo: RepoId, path: String) -> Result<FileContent>;
+
     /// Contents of `path` in commit `id`.
     fn file_at(&self, repo: RepoId, id: CommitId, path: String) -> Result<FileContent>;
 

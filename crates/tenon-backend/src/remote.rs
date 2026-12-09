@@ -277,6 +277,13 @@ impl Backend for RemoteBackend {
         }
     }
 
+    fn worktree_file(&self, repo: RepoId, path: String) -> Result<FileContent> {
+        match self.call(Call::WorktreeFile { repo, path })? {
+            Reply::File(file) => Ok(file),
+            other => Err(unexpected(&other)),
+        }
+    }
+
     fn file_at(&self, repo: RepoId, id: CommitId, path: String) -> Result<FileContent> {
         match self.call(Call::FileAt { repo, id, path })? {
             Reply::File(content) => Ok(content),

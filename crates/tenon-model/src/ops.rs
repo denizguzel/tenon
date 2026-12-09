@@ -78,6 +78,11 @@ pub enum Operation {
     Rebase {
         onto: String,
     },
+    /// Resolves the conflict in `path` and marks it resolved (stages it).
+    ResolveConflict {
+        path: String,
+        resolution: ConflictResolution,
+    },
     /// Rewrites the commits after `onto` up to `HEAD` as `steps` say, oldest first. Steps
     /// come from `Backend::rebase_commits`, possibly reordered.
     InteractiveRebase {
@@ -148,6 +153,17 @@ pub enum ResetMode {
     Soft,
     Mixed,
     Hard,
+}
+
+/// How to resolve a conflicted file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConflictResolution {
+    /// Take our version (`HEAD`'s); deletes the file if we deleted it.
+    Ours,
+    /// Take their version (the one being merged in); deletes the file if they deleted it.
+    Theirs,
+    /// Write this text, e.g. merged in the conflict editor.
+    Content(String),
 }
 
 /// One line of an interactive rebase's todo list.

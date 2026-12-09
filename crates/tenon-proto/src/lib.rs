@@ -67,6 +67,10 @@ pub enum Call {
         id: CommitId,
         dir: String,
     },
+    WorktreeFile {
+        repo: RepoId,
+        path: String,
+    },
     FileAt {
         repo: RepoId,
         id: CommitId,

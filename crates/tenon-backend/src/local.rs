@@ -265,6 +265,10 @@ impl Backend for LocalBackend {
         self.git(repo)?.tree(&id, &dir)
     }
 
+    fn worktree_file(&self, repo: RepoId, path: String) -> Result<FileContent> {
+        self.git(repo)?.worktree_file(&path)
+    }
+
     fn file_at(&self, repo: RepoId, id: CommitId, path: String) -> Result<FileContent> {
         self.git(repo)?.file_at(&id, &path)
     }

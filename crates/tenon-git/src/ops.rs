@@ -7,7 +7,8 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use tenon_model::{
-    Error, ErrorKind, Head, Operation, PatchTarget, RebaseAction, RebaseStep, ResetMode, Result,
+    ConflictResolution, Error, ErrorKind, Head, Operation, PatchTarget, RebaseAction, RebaseStep,
+    ResetMode, Result,
 };
 
 use crate::GitRepo;
@@ -640,6 +641,43 @@ impl GitRepo {
                     .arg(plain(rev)?),
             ],
             Op::Rebase { onto } => vec![inv(["rebase", plain(onto)?])],
+            Op::ResolveConflict { path, resolution } => {
+                let stages = self.query(
+                    &["--literal-pathspecs", "ls-files", "-u", "-z", "--", path],
+                    cancel,
+                )?;
+                // Entries read `<mode> <id> <stage>\t<path>`.
+                let has_stage = |stage: u8| {
+                    stages
+                        .split(|&b| b == 0)
+                        .filter_map(|entry| entry.split(|&b| b == b'\t').next())
+                        .any(|meta| meta.ends_with(&[b' ', b'0' + stage]))
+                };
+                let paths = [path.clone()];
+                match resolution {
+                    ConflictResolution::Ours | ConflictResolution::Theirs => {
+                        let (stage, flag) = match resolution {
+                            ConflictResolution::Ours => (2, "--ours"),
+                            _ => (3, "--theirs"),
+                        };
+                        if has_stage(stage) {
+                            vec![
+                                inv(["checkout", flag]).paths(&paths),
+                                inv(["add"]).paths(&paths),
+                            ]
+                        } else {
+                            vec![inv(["rm", "-q"]).paths(&paths)]
+                        }
+                    }
+                    ConflictResolution::Content(text) => {
+                        if path.split('/').any(|part| part == ".." || part.is_empty()) {
+                            return Err(Error::internal(format!("invalid path {path:?}")));
+                        }
+                        std::fs::write(self.workdir().join(path), text).map_err(Error::internal)?;
+                        vec![inv(["add"]).paths(&paths)]
+                    }
+                }
+            }
             Op::InteractiveRebase { onto, steps } => {
                 let editor = self.write_rebase_todo(steps)?;
                 vec![inv(["rebase", "-i", plain(&onto.0)?]).env("GIT_SEQUENCE_EDITOR", editor)]

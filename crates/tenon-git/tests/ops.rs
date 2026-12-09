@@ -962,3 +962,103 @@ fn interactive_rebase_stops_at_edit_and_continues() {
     );
     assert_eq!(git_out(dir, &["log", "--format=%s"]).lines().count(), 3);
 }
+
+/// A repository in the middle of a merge with conflicts in `a.txt` (both changed) and
+/// `gone.txt` (deleted on the incoming branch, changed on ours).
+fn conflicted_merge() -> tempfile::TempDir {
+    let tmp = init();
+    let dir = tmp.path();
+    write(dir, "a.txt", "base\n");
+    write(dir, "gone.txt", "base\n");
+    commit_all(dir, "base");
+    git(dir, &["checkout", "-q", "-b", "other"]);
+    write(dir, "a.txt", "theirs\n");
+    std::fs::remove_file(dir.join("gone.txt")).unwrap();
+    commit_all(dir, "theirs");
+    git(dir, &["checkout", "-q", "master"]);
+    write(dir, "a.txt", "ours\n");
+    write(dir, "gone.txt", "ours\n");
+    commit_all(dir, "ours");
+    let merge = std::process::Command::new("git")
+        .args(["merge", "other"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(!merge.status.success(), "the merge must conflict");
+    tmp
+}
+
+#[test]
+fn resolving_conflicts_with_ours_theirs_or_content() {
+    use tenon_model::{ConflictResolution, FileContent};
+
+    // Ours keeps our text; theirs for a file they deleted removes it.
+    let tmp = conflicted_merge();
+    let dir = tmp.path();
+    let repo = GitRepo::discover(dir).unwrap();
+    let FileContent::Text(text) = repo.worktree_file("a.txt").unwrap() else {
+        panic!("a.txt is text");
+    };
+    assert!(
+        text.contains("<<<<<<<") && text.contains(">>>>>>>"),
+        "{text}"
+    );
+    ok(
+        dir,
+        Op::ResolveConflict {
+            path: "a.txt".into(),
+            resolution: ConflictResolution::Ours,
+        },
+    );
+    assert_eq!(read(dir, "a.txt"), "ours\n");
+    ok(
+        dir,
+        Op::ResolveConflict {
+            path: "gone.txt".into(),
+            resolution: ConflictResolution::Theirs,
+        },
+    );
+    assert!(!dir.join("gone.txt").exists());
+    assert_eq!(git_out(dir, &["ls-files", "-u"]), "");
+
+    // Theirs, and merged content.
+    let tmp = conflicted_merge();
+    let dir = tmp.path();
+    ok(
+        dir,
+        Op::ResolveConflict {
+            path: "a.txt".into(),
+            resolution: ConflictResolution::Theirs,
+        },
+    );
+    assert_eq!(read(dir, "a.txt"), "theirs\n");
+    ok(
+        dir,
+        Op::ResolveConflict {
+            path: "gone.txt".into(),
+            resolution: ConflictResolution::Content("merged\n".into()),
+        },
+    );
+    assert_eq!(read(dir, "gone.txt"), "merged\n");
+    assert_eq!(git_out(dir, &["ls-files", "-u"]), "");
+    assert_eq!(
+        git_out(dir, &["diff", "--cached", "--name-only"])
+            .lines()
+            .count(),
+        2
+    );
+
+    // Paths outside the worktree are refused.
+    let repo = GitRepo::discover(dir).unwrap();
+    assert!(repo.worktree_file("../outside").is_err());
+    assert!(
+        run(
+            dir,
+            Op::ResolveConflict {
+                path: "../outside".into(),
+                resolution: ConflictResolution::Content(String::new()),
+            }
+        )
+        .is_err()
+    );
+}
