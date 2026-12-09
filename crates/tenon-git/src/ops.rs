@@ -122,6 +122,7 @@ pub(crate) fn exec(
     progress: &mut ProgressFn<'_>,
 ) -> Result<Finished> {
     let mut command = Command::new("git");
+    crate::env::apply(&mut command);
     command
         .args(["-c", "color.ui=false", "-c", "core.quotepath=false"])
         .args(args)

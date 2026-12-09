@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 tenon-model.workspace = true
 gix.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

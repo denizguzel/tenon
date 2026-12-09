@@ -9,6 +9,8 @@
 mod agent;
 mod changes;
 mod console;
+// Only the window (Windows for now) draws the graph.
+#[cfg_attr(not(windows), allow(dead_code))]
 mod graph;
 mod i18n;
 mod logging;

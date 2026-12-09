@@ -6,6 +6,7 @@
 
 mod blame;
 mod diff;
+mod env;
 mod ignore;
 mod log;
 mod ops;
@@ -14,6 +15,7 @@ mod repo;
 mod status;
 mod tree;
 
+pub use env::{login_environment, resolve_login_environment};
 pub use ignore::IgnoreMatcher;
 pub use ops::{CancelToken, ProgressFn};
 pub use repo::GitRepo;

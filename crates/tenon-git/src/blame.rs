@@ -16,6 +16,7 @@ impl GitRepo {
     /// Blames `path` as of commit `rev`, or of the worktree if `None`.
     pub fn blame(&self, path: &str, rev: Option<&CommitId>) -> Result<Blame> {
         let mut command = Command::new("git");
+        crate::env::apply(&mut command);
         command
             .current_dir(self.workdir())
             .env("LC_ALL", "C")

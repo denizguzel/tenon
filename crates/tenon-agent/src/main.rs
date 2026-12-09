@@ -34,6 +34,10 @@ fn main() -> ExitCode {
         .with_writer(std::io::stderr)
         .init();
 
+    // `wsl.exe --exec` skips the login shell; git needs what the profile sets
+    // (`SSH_AUTH_SOCK`, `PATH`, ...) for push, fetch and hooks.
+    tenon_git::resolve_login_environment();
+
     let backend = LocalBackend::new(WatchConfig::default());
     match serve(&backend, std::io::stdin().lock(), std::io::stdout()) {
         Ok(()) => ExitCode::SUCCESS,
