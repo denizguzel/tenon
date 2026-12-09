@@ -1,7 +1,12 @@
+use std::io::{Read, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
 
-use tenon_model::{Error, Operation, Result};
+use tenon_model::{Error, ErrorKind, Head, Operation, PatchTarget, ResetMode, Result};
 
 use crate::GitRepo;
 
@@ -22,6 +27,244 @@ impl CancelToken {
 /// Progress reported by git: its phase label and, if known, a percentage.
 pub type ProgressFn<'a> = dyn FnMut(&str, Option<u8>) + 'a;
 
+/// How often the supervising loop looks at the cancel token and the child.
+const POLL: Duration = Duration::from_millis(10);
+
+/// What a finished git process left behind.
+pub(crate) struct Finished {
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
+    /// stderr without progress lines.
+    pub stderr: String,
+}
+
+impl Finished {
+    pub(crate) fn success(&self) -> bool {
+        self.code == Some(0)
+    }
+
+    /// The error for a failed `subcommand`: stderr, or stdout when stderr is empty.
+    fn into_error(self, subcommand: &str) -> Error {
+        let mut message = self.stderr.trim().to_owned();
+        if message.is_empty() {
+            message = String::from_utf8_lossy(&self.stdout).trim().to_owned();
+        }
+        Error::new(
+            ErrorKind::GitFailed {
+                command: subcommand.to_owned(),
+                message,
+            },
+            format!("git {subcommand} exited with {:?}", self.code),
+        )
+    }
+}
+
+enum Chunk {
+    Out(Vec<u8>),
+    Err(String),
+}
+
+/// Parses git's progress lines, e.g. `remote: Receiving objects:  45% (450/1000)`.
+pub(crate) fn parse_progress(line: &str) -> Option<(&str, u8)> {
+    let line = line.trim();
+    let line = line.strip_prefix("remote:").unwrap_or(line).trim_start();
+    let (label, rest) = line.split_once(':')?;
+    let rest = rest.trim_start();
+    let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    if digits == 0 || !rest[digits..].starts_with('%') || label.is_empty() {
+        return None;
+    }
+    let percent = rest[..digits].parse::<u32>().ok()?.min(100) as u8;
+    Some((label.trim(), percent))
+}
+
+fn spawn_error(err: std::io::Error) -> Error {
+    if err.kind() == std::io::ErrorKind::NotFound {
+        Error::new(ErrorKind::GitNotFound, err.to_string())
+    } else {
+        Error::internal(err)
+    }
+}
+
+/// Runs `git <args>` in `workdir`, feeding `stdin`, reporting progress and honoring
+/// `cancel`. Does not interpret the exit code.
+pub(crate) fn exec(
+    workdir: &Path,
+    args: &[String],
+    stdin: Option<&[u8]>,
+    cancel: &CancelToken,
+    progress: &mut ProgressFn<'_>,
+) -> Result<Finished> {
+    let mut command = Command::new("git");
+    command
+        .args(["-c", "color.ui=false", "-c", "core.quotepath=false"])
+        .args(args)
+        .current_dir(workdir)
+        // Never wait for a credential prompt nobody can see.
+        .env("GIT_TERMINAL_PROMPT", "0")
+        // Parseable, English output.
+        .env("LC_ALL", "C")
+        // Never open an editor (merge messages, rebase --continue).
+        .env("GIT_EDITOR", "true")
+        .env("GIT_MERGE_AUTOEDIT", "no")
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(spawn_error)?;
+
+    let (tx, rx) = mpsc::channel::<Chunk>();
+    if let (Some(data), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        let data = data.to_vec();
+        std::thread::spawn(move || {
+            // A broken pipe means git stopped reading; its exit status tells the story.
+            let _ = pipe.write_all(&data);
+        });
+    }
+    if let Some(mut out) = child.stdout.take() {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 16 * 1024];
+            while let Ok(n) = out.read(&mut buf) {
+                if n == 0 || tx.send(Chunk::Out(buf[..n].to_vec())).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    if let Some(mut err) = child.stderr.take() {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            // Progress lines end in `\r`, everything else in `\n`.
+            let mut buf = [0u8; 4096];
+            let mut line = Vec::new();
+            while let Ok(n) = err.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                for &byte in &buf[..n] {
+                    if byte == b'\r' || byte == b'\n' {
+                        if !line.is_empty() {
+                            let text = String::from_utf8_lossy(&line).into_owned();
+                            line.clear();
+                            if tx.send(Chunk::Err(text)).is_err() {
+                                return;
+                            }
+                        }
+                    } else {
+                        line.push(byte);
+                    }
+                }
+            }
+            if !line.is_empty() {
+                let _ = tx.send(Chunk::Err(String::from_utf8_lossy(&line).into_owned()));
+            }
+        });
+    }
+    drop(tx);
+
+    let mut stdout = Vec::new();
+    let mut stderr = String::new();
+    let mut absorb = |chunk: Chunk, progress: &mut ProgressFn<'_>| match chunk {
+        Chunk::Out(bytes) => stdout.extend_from_slice(&bytes),
+        Chunk::Err(line) => match parse_progress(&line) {
+            Some((label, percent)) => progress(label, Some(percent)),
+            None => {
+                stderr.push_str(&line);
+                stderr.push('\n');
+            }
+        },
+    };
+
+    let mut pipes_open = true;
+    let status = loop {
+        if cancel.is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            // Grandchildren (hooks, ssh) may still hold the pipes; the reader threads
+            // end on their own once those are gone.
+            return Err(Error::new(ErrorKind::Cancelled, "cancelled by the user"));
+        }
+        if pipes_open {
+            match rx.recv_timeout(POLL) {
+                Ok(chunk) => absorb(chunk, progress),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => pipes_open = false,
+            }
+        } else {
+            std::thread::sleep(POLL);
+        }
+        if let Some(status) = child.try_wait().map_err(Error::internal)? {
+            break status;
+        }
+    };
+    // Collect what is still in flight, but do not wait for background grandchildren.
+    while let Ok(chunk) = rx.recv_timeout(Duration::from_millis(100)) {
+        absorb(chunk, progress);
+    }
+    Ok(Finished {
+        code: status.code(),
+        stdout,
+        stderr,
+    })
+}
+
+/// One git command line plus what it needs on stdin.
+struct Invocation {
+    args: Vec<String>,
+    stdin: Option<Vec<u8>>,
+}
+
+impl Invocation {
+    fn new<const N: usize>(args: [&str; N]) -> Self {
+        Self {
+            args: args.map(str::to_owned).into(),
+            stdin: None,
+        }
+    }
+
+    fn arg(mut self, arg: impl Into<String>) -> Self {
+        self.args.push(arg.into());
+        self
+    }
+
+    fn flag(self, enabled: bool, flag: &str) -> Self {
+        if enabled { self.arg(flag) } else { self }
+    }
+
+    fn paths(mut self, paths: &[String]) -> Self {
+        // Paths from the UI are names, never glob patterns. (Only for commands that take
+        // paths: some, like `stash -u`, break with the global option.)
+        self.args.insert(0, "--literal-pathspecs".into());
+        self.args.push("--".into());
+        self.args.extend(paths.iter().cloned());
+        self
+    }
+
+    fn stdin(mut self, data: impl Into<Vec<u8>>) -> Self {
+        self.stdin = Some(data.into());
+        self
+    }
+
+    fn subcommand(&self) -> &str {
+        self.args
+            .iter()
+            .find(|arg| !arg.starts_with('-'))
+            .map_or("git", String::as_str)
+    }
+}
+
+/// Rejects values that git would read as options.
+fn plain(value: &str) -> Result<&str> {
+    if value.starts_with('-') || value.is_empty() {
+        return Err(Error::internal(format!("invalid argument {value:?}")));
+    }
+    Ok(value)
+}
+
 impl GitRepo {
     /// Runs `operation` with the git CLI in the worktree. Blocks until git exits;
     /// `cancel` kills it.
@@ -31,7 +274,323 @@ impl GitRepo {
         cancel: &CancelToken,
         progress: &mut ProgressFn<'_>,
     ) -> Result<()> {
-        let _ = (operation, cancel, progress);
-        Err(Error::internal("run: not implemented yet"))
+        for invocation in self.plan(operation, cancel)? {
+            if cancel.is_cancelled() {
+                return Err(Error::new(ErrorKind::Cancelled, "cancelled by the user"));
+            }
+            let finished = exec(
+                self.workdir(),
+                &invocation.args,
+                invocation.stdin.as_deref(),
+                cancel,
+                progress,
+            )?;
+            if !finished.success() {
+                return Err(finished.into_error(invocation.subcommand()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Runs git and returns stdout, failing like [`Self::run`] on a non-zero exit.
+    fn query(&self, args: &[&str], cancel: &CancelToken) -> Result<Vec<u8>> {
+        let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+        let finished = exec(self.workdir(), &args, None, cancel, &mut |_, _| {})?;
+        if finished.success() {
+            Ok(finished.stdout)
+        } else {
+            Err(finished.into_error(
+                args.iter()
+                    .find(|a| !a.starts_with('-'))
+                    .map_or("git", String::as_str),
+            ))
+        }
+    }
+
+    fn ref_exists(&self, name: &str, cancel: &CancelToken) -> Result<bool> {
+        let args = ["show-ref", "--verify", "--quiet", name].map(str::to_owned);
+        let finished = exec(self.workdir(), &args, None, cancel, &mut |_, _| {})?;
+        Ok(finished.success())
+    }
+
+    /// The merge, rebase, cherry-pick or revert in progress, as its git subcommand.
+    fn sequencer_command(&self) -> Result<&'static str> {
+        let dir = self.git_dir();
+        let state = if dir.join("rebase-merge").exists() || dir.join("rebase-apply").exists() {
+            "rebase"
+        } else if dir.join("MERGE_HEAD").exists() {
+            "merge"
+        } else if dir.join("CHERRY_PICK_HEAD").exists() {
+            "cherry-pick"
+        } else if dir.join("REVERT_HEAD").exists() {
+            "revert"
+        } else {
+            return Err(Error::new(
+                ErrorKind::NotFound {
+                    what: "operation in progress".into(),
+                },
+                "no merge, rebase, cherry-pick or revert is in progress",
+            ));
+        };
+        Ok(state)
+    }
+
+    /// Translates an operation into git command lines. Some need to look at the repository
+    /// first (unborn branch, local vs remote branch, tracked vs untracked paths).
+    fn plan(&self, operation: &Operation, cancel: &CancelToken) -> Result<Vec<Invocation>> {
+        use Operation as Op;
+        fn inv<const N: usize>(args: [&str; N]) -> Invocation {
+            Invocation::new(args)
+        }
+        Ok(match operation {
+            Op::Stage { paths } if paths.is_empty() => vec![],
+            Op::Stage { paths } => vec![inv(["add", "-A"]).paths(paths)],
+            Op::Unstage { paths } if paths.is_empty() => vec![],
+            Op::Unstage { paths } => {
+                if matches!(self.head()?, Head::Unborn(_)) {
+                    vec![inv(["rm", "--cached", "-r", "-q"]).paths(paths)]
+                } else {
+                    vec![inv(["restore", "--staged"]).paths(paths)]
+                }
+            }
+            Op::Discard { paths } if paths.is_empty() => vec![],
+            Op::Discard { paths } => {
+                let listing = self.query(
+                    &["--literal-pathspecs", "ls-files", "-z", "--"]
+                        .into_iter()
+                        .chain(paths.iter().map(String::as_str))
+                        .collect::<Vec<_>>(),
+                    cancel,
+                )?;
+                let tracked: Vec<&str> = listing
+                    .split(|&b| b == 0)
+                    .filter_map(|f| std::str::from_utf8(f).ok())
+                    .filter(|f| !f.is_empty())
+                    .collect();
+                let has_tracked = |p: &str| {
+                    let dir = format!("{}/", p.trim_end_matches('/'));
+                    tracked.iter().any(|t| *t == p || t.starts_with(&dir))
+                };
+                let restorable: Vec<String> =
+                    paths.iter().filter(|p| has_tracked(p)).cloned().collect();
+                let mut plan = Vec::new();
+                if !restorable.is_empty() {
+                    plan.push(inv(["restore", "--worktree"]).paths(&restorable));
+                }
+                // Deletes untracked files (and only those) under the paths.
+                plan.push(inv(["clean", "-f", "-q", "-d"]).paths(paths));
+                plan
+            }
+            Op::ApplyPatch {
+                patch,
+                target,
+                reverse,
+            } => vec![
+                inv([
+                    "apply",
+                    "--recount",
+                    "--unidiff-zero",
+                    "--whitespace=nowarn",
+                ])
+                .flag(*target == PatchTarget::Index, "--cached")
+                .flag(*reverse, "--reverse")
+                .arg("-")
+                .stdin(patch.as_bytes()),
+            ],
+            Op::Commit { message, amend } => {
+                if *amend && message.trim().is_empty() {
+                    vec![inv(["commit", "--amend", "--no-edit"])]
+                } else {
+                    vec![
+                        inv(["commit", "-F", "-"])
+                            .flag(*amend, "--amend")
+                            .stdin(message.as_bytes()),
+                    ]
+                }
+            }
+            Op::Checkout { target } => {
+                let target = plain(target)?;
+                if self.ref_exists(&format!("refs/heads/{target}"), cancel)? {
+                    vec![inv(["switch", target])]
+                } else if self.ref_exists(&format!("refs/remotes/{target}"), cancel)? {
+                    let local = target.split_once('/').map_or(target, |(_, name)| name);
+                    if self.ref_exists(&format!("refs/heads/{local}"), cancel)? {
+                        vec![inv(["switch", local])]
+                    } else {
+                        vec![inv(["switch", "-c", local, "--track", target])]
+                    }
+                } else {
+                    vec![inv(["switch", "--detach", target])]
+                }
+            }
+            Op::CreateBranch {
+                name,
+                start,
+                checkout,
+            } => {
+                let mut cmd = if *checkout {
+                    inv(["switch", "-c"])
+                } else {
+                    inv(["branch"])
+                };
+                cmd = cmd.arg(plain(name)?);
+                if let Some(start) = start {
+                    cmd = cmd.arg(plain(start)?);
+                }
+                vec![cmd]
+            }
+            Op::RenameBranch { from, to } => {
+                vec![inv(["branch", "-m", plain(from)?, plain(to)?])]
+            }
+            Op::DeleteBranch { name, force } => {
+                vec![inv([
+                    "branch",
+                    if *force { "-D" } else { "-d" },
+                    plain(name)?,
+                ])]
+            }
+            Op::DeleteRemoteBranch { remote, name } => vec![inv([
+                "push",
+                "--progress",
+                plain(remote)?,
+                "--delete",
+                plain(name)?,
+            ])],
+            Op::SetUpstream { branch, upstream } => match upstream {
+                Some(upstream) => vec![inv([
+                    "branch",
+                    &format!("--set-upstream-to={}", plain(upstream)?),
+                    plain(branch)?,
+                ])],
+                None => vec![inv(["branch", "--unset-upstream", plain(branch)?])],
+            },
+            Op::CreateTag {
+                name,
+                target,
+                message,
+            } => {
+                let mut cmd = inv(["tag"]);
+                if let Some(message) = message {
+                    cmd = cmd.arg("-a").arg("-m").arg(message);
+                }
+                cmd = cmd.arg(plain(name)?);
+                if let Some(target) = target {
+                    cmd = cmd.arg(plain(target)?);
+                }
+                vec![cmd]
+            }
+            Op::DeleteTag { name } => vec![inv(["tag", "-d", plain(name)?])],
+            Op::PushTag { remote, name } => vec![inv([
+                "push",
+                "--progress",
+                plain(remote)?,
+                &format!("refs/tags/{}", plain(name)?),
+            ])],
+            Op::Merge { rev, no_ff, squash } => vec![
+                inv(["merge", "--no-edit"])
+                    .flag(*no_ff, "--no-ff")
+                    .flag(*squash, "--squash")
+                    .arg(plain(rev)?),
+            ],
+            Op::Rebase { onto } => vec![inv(["rebase", plain(onto)?])],
+            Op::CherryPick { id } => vec![inv(["cherry-pick", plain(&id.0)?])],
+            Op::Revert { id } => vec![inv(["revert", "--no-edit", plain(&id.0)?])],
+            Op::Reset { target, mode } => {
+                let mode = match mode {
+                    ResetMode::Soft => "--soft",
+                    ResetMode::Mixed => "--mixed",
+                    ResetMode::Hard => "--hard",
+                };
+                vec![inv(["reset", mode, plain(target)?])]
+            }
+            Op::Continue => vec![inv([self.sequencer_command()?, "--continue"])],
+            Op::Abort => vec![inv([self.sequencer_command()?, "--abort"])],
+            Op::StashSave {
+                message,
+                include_untracked,
+                staged_only,
+            } => {
+                let mut cmd = inv(["stash", "push"])
+                    .flag(*include_untracked, "--include-untracked")
+                    .flag(*staged_only, "--staged");
+                if let Some(message) = message {
+                    cmd = cmd.arg("-m").arg(message);
+                }
+                vec![cmd]
+            }
+            Op::StashApply { index, pop } => vec![inv([
+                "stash",
+                if *pop { "pop" } else { "apply" },
+                &format!("stash@{{{index}}}"),
+            ])],
+            Op::StashDrop { index } => {
+                vec![inv(["stash", "drop", &format!("stash@{{{index}}}")])]
+            }
+            Op::Fetch { remote, prune } => {
+                let cmd = inv(["fetch", "--progress"]).flag(*prune, "--prune");
+                vec![match remote {
+                    Some(remote) => cmd.arg(plain(remote)?),
+                    None => cmd.arg("--all"),
+                }]
+            }
+            Op::Pull { rebase } => vec![inv([
+                "pull",
+                "--progress",
+                if *rebase { "--rebase" } else { "--no-rebase" },
+            ])],
+            Op::Push {
+                remote,
+                branch,
+                set_upstream,
+                force_with_lease,
+                tags,
+            } => {
+                let mut cmd = inv(["push", "--progress"])
+                    .flag(*set_upstream, "-u")
+                    .flag(*force_with_lease, "--force-with-lease")
+                    .flag(*tags, "--tags");
+                match (remote, branch) {
+                    (Some(remote), Some(branch)) => {
+                        cmd = cmd.arg(plain(remote)?).arg(plain(branch)?);
+                    }
+                    (Some(remote), None) => cmd = cmd.arg(plain(remote)?),
+                    (None, Some(branch)) => cmd = cmd.arg("origin").arg(plain(branch)?),
+                    (None, None) => {}
+                }
+                vec![cmd]
+            }
+            Op::AddRemote { name, url } => {
+                vec![inv(["remote", "add", plain(name)?, plain(url)?])]
+            }
+            Op::RemoveRemote { name } => vec![inv(["remote", "remove", plain(name)?])],
+            Op::SubmoduleUpdate { init, recursive } => vec![
+                inv(["submodule", "update"])
+                    .flag(*init, "--init")
+                    .flag(*recursive, "--recursive"),
+            ],
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_progress;
+
+    #[test]
+    fn parses_progress_lines() {
+        assert_eq!(
+            parse_progress("Receiving objects:  45% (450/1000)"),
+            Some(("Receiving objects", 45))
+        );
+        assert_eq!(
+            parse_progress("remote: Counting objects: 100% (3/3), done."),
+            Some(("Counting objects", 100))
+        );
+        assert_eq!(
+            parse_progress("Resolving deltas:   7% (1/14)"),
+            Some(("Resolving deltas", 7))
+        );
+        assert_eq!(parse_progress("fatal: repository not found"), None);
+        assert_eq!(parse_progress("From /tmp/x"), None);
     }
 }

@@ -1,0 +1,822 @@
+#![allow(clippy::unwrap_used)] // Test helpers may panic; that is how tests fail.
+
+mod common;
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use common::*;
+use tenon_git::{CancelToken, GitRepo};
+use tenon_model::{CommitId, ErrorKind, Operation as Op, ResetMode, Result};
+
+fn run(dir: &Path, op: Op) -> Result<()> {
+    GitRepo::discover(dir)
+        .unwrap()
+        .run(&op, &CancelToken::default(), &mut |_, _| {})
+}
+
+fn ok(dir: &Path, op: Op) {
+    run(dir, op).unwrap();
+}
+
+fn paths(list: &[&str]) -> Vec<String> {
+    list.iter().map(|p| (*p).to_owned()).collect()
+}
+
+fn status(dir: &Path) -> String {
+    git_out(dir, &["status", "--porcelain"])
+}
+
+fn repo_with_commit() -> tempfile::TempDir {
+    let repo = init();
+    write(repo.path(), "a.txt", "one\n");
+    commit_all(repo.path(), "init");
+    repo
+}
+
+/// A bare remote with the repo's history pushed to it as `origin`.
+fn with_remote(repo: &Path) -> tempfile::TempDir {
+    let remote = tempfile::tempdir().unwrap();
+    git(remote.path(), &["init", "-q", "--bare"]);
+    git(
+        repo,
+        &["remote", "add", "origin", remote.path().to_str().unwrap()],
+    );
+    git(repo, &["push", "-q", "-u", "origin", "master"]);
+    remote
+}
+
+#[test]
+fn stage_unstage_discard() {
+    let repo = repo_with_commit();
+    let dir = repo.path();
+
+    // Unstage on an unborn branch uses `rm --cached`.
+    let fresh = init();
+    write(fresh.path(), "x.txt", "x\n");
+    ok(
+        fresh.path(),
+        Op::Stage {
+            paths: paths(&["x.txt"]),
+        },
+    );
+    assert_eq!(status(fresh.path()), "A  x.txt\n");
+    ok(
+        fresh.path(),
+        Op::Unstage {
+            paths: paths(&["x.txt"]),
+        },
+    );
+    assert_eq!(status(fresh.path()), "?? x.txt\n");
+
+    write(dir, "a.txt", "changed\n");
+    write(dir, "new.txt", "new\n");
+    std::fs::remove_file(dir.join("a.txt")).unwrap();
+    ok(
+        dir,
+        Op::Stage {
+            paths: paths(&["a.txt", "new.txt"]),
+        },
+    );
+    assert_eq!(status(dir), "D  a.txt\nA  new.txt\n");
+    ok(
+        dir,
+        Op::Unstage {
+            paths: paths(&["a.txt", "new.txt"]),
+        },
+    );
+    assert_eq!(status(dir), " D a.txt\n?? new.txt\n");
+
+    write(dir, "sub/untracked.txt", "u\n");
+    ok(
+        dir,
+        Op::Discard {
+            paths: paths(&["a.txt", "new.txt", "sub"]),
+        },
+    );
+    assert_eq!(status(dir), "");
+    assert_eq!(read(dir, "a.txt"), "one\n");
+    assert!(!dir.join("new.txt").exists());
+    assert!(!dir.join("sub").exists());
+}
+
+#[test]
+fn commit_and_amend() {
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    write(dir, "b.txt", "b\n");
+    ok(
+        dir,
+        Op::Stage {
+            paths: paths(&["b.txt"]),
+        },
+    );
+    ok(
+        dir,
+        Op::Commit {
+            message: "add b\n\nbody line".into(),
+            amend: false,
+        },
+    );
+    assert_eq!(
+        git_out(dir, &["log", "-1", "--format=%B"]).trim(),
+        "add b\n\nbody line"
+    );
+
+    write(dir, "c.txt", "c\n");
+    ok(
+        dir,
+        Op::Stage {
+            paths: paths(&["c.txt"]),
+        },
+    );
+    ok(
+        dir,
+        Op::Commit {
+            message: String::new(),
+            amend: true,
+        },
+    );
+    assert_eq!(git_out(dir, &["log", "-1", "--format=%s"]).trim(), "add b");
+    assert_eq!(git_out(dir, &["rev-list", "--count", "HEAD"]).trim(), "2");
+    ok(
+        dir,
+        Op::Commit {
+            message: "renamed".into(),
+            amend: true,
+        },
+    );
+    assert_eq!(
+        git_out(dir, &["log", "-1", "--format=%s"]).trim(),
+        "renamed"
+    );
+
+    // Nothing to commit is a structured failure carrying git's text.
+    let err = run(
+        dir,
+        Op::Commit {
+            message: "x".into(),
+            amend: false,
+        },
+    )
+    .unwrap_err();
+    match err.kind {
+        ErrorKind::GitFailed { command, message } => {
+            assert_eq!(command, "commit");
+            assert!(message.contains("nothing to commit"), "{message}");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn branch_and_tag_operations() {
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    ok(
+        dir,
+        Op::CreateBranch {
+            name: "feature".into(),
+            start: None,
+            checkout: false,
+        },
+    );
+    ok(
+        dir,
+        Op::RenameBranch {
+            from: "feature".into(),
+            to: "topic".into(),
+        },
+    );
+    ok(
+        dir,
+        Op::Checkout {
+            target: "topic".into(),
+        },
+    );
+    assert_eq!(git_out(dir, &["branch", "--show-current"]).trim(), "topic");
+    ok(
+        dir,
+        Op::CreateBranch {
+            name: "other".into(),
+            start: Some("master".into()),
+            checkout: true,
+        },
+    );
+    assert_eq!(git_out(dir, &["branch", "--show-current"]).trim(), "other");
+    ok(
+        dir,
+        Op::Checkout {
+            target: "master".into(),
+        },
+    );
+    ok(
+        dir,
+        Op::DeleteBranch {
+            name: "other".into(),
+            force: false,
+        },
+    );
+    write(dir, "t.txt", "t\n");
+    ok(
+        dir,
+        Op::Checkout {
+            target: "topic".into(),
+        },
+    );
+    ok(
+        dir,
+        Op::Stage {
+            paths: paths(&["t.txt"]),
+        },
+    );
+    ok(
+        dir,
+        Op::Commit {
+            message: "unmerged".into(),
+            amend: false,
+        },
+    );
+    ok(
+        dir,
+        Op::Checkout {
+            target: "master".into(),
+        },
+    );
+    assert!(
+        run(
+            dir,
+            Op::DeleteBranch {
+                name: "topic".into(),
+                force: false
+            }
+        )
+        .is_err()
+    );
+    ok(
+        dir,
+        Op::DeleteBranch {
+            name: "topic".into(),
+            force: true,
+        },
+    );
+
+    ok(
+        dir,
+        Op::CreateTag {
+            name: "v1".into(),
+            target: None,
+            message: None,
+        },
+    );
+    ok(
+        dir,
+        Op::CreateTag {
+            name: "v2".into(),
+            target: Some("HEAD".into()),
+            message: Some("release".into()),
+        },
+    );
+    assert_eq!(git_out(dir, &["cat-file", "-t", "v2"]).trim(), "tag");
+    assert_eq!(git_out(dir, &["cat-file", "-t", "v1"]).trim(), "commit");
+    ok(dir, Op::DeleteTag { name: "v1".into() });
+    assert_eq!(git_out(dir, &["tag"]).trim(), "v2");
+
+    let sha = git_out(dir, &["rev-parse", "HEAD"]).trim().to_owned();
+    ok(
+        dir,
+        Op::Checkout {
+            target: sha.clone(),
+        },
+    );
+    assert_eq!(git_out(dir, &["rev-parse", "HEAD"]).trim(), sha);
+    assert_eq!(git_out(dir, &["branch", "--show-current"]).trim(), "");
+}
+
+#[test]
+fn checkout_remote_branch_and_remote_operations() {
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    let remote = with_remote(dir);
+    git(dir, &["branch", "feature"]);
+    git(dir, &["push", "-q", "origin", "feature"]);
+    git(dir, &["branch", "-D", "feature"]);
+    git(dir, &["fetch", "-q"]);
+
+    // Remote branch: a tracking branch is created.
+    ok(
+        dir,
+        Op::Checkout {
+            target: "origin/feature".into(),
+        },
+    );
+    assert_eq!(
+        git_out(dir, &["branch", "--show-current"]).trim(),
+        "feature"
+    );
+    assert_eq!(
+        git_out(dir, &["rev-parse", "--abbrev-ref", "feature@{upstream}"]).trim(),
+        "origin/feature"
+    );
+    // The local branch now exists: checking out the remote ref just switches to it.
+    ok(
+        dir,
+        Op::Checkout {
+            target: "master".into(),
+        },
+    );
+    ok(
+        dir,
+        Op::Checkout {
+            target: "origin/feature".into(),
+        },
+    );
+    assert_eq!(
+        git_out(dir, &["branch", "--show-current"]).trim(),
+        "feature"
+    );
+    ok(
+        dir,
+        Op::Checkout {
+            target: "master".into(),
+        },
+    );
+
+    ok(
+        dir,
+        Op::SetUpstream {
+            branch: "feature".into(),
+            upstream: None,
+        },
+    );
+    let upstream = ["for-each-ref", "--format=%(upstream)", "refs/heads/feature"];
+    assert!(git_out(dir, &upstream).trim().is_empty());
+    ok(
+        dir,
+        Op::SetUpstream {
+            branch: "feature".into(),
+            upstream: Some("origin/feature".into()),
+        },
+    );
+    assert_eq!(
+        git_out(dir, &upstream).trim(),
+        "refs/remotes/origin/feature"
+    );
+
+    ok(
+        dir,
+        Op::DeleteRemoteBranch {
+            remote: "origin".into(),
+            name: "feature".into(),
+        },
+    );
+    assert!(!git_out(remote.path(), &["branch", "--list", "feature"]).contains("feature"));
+
+    ok(
+        dir,
+        Op::CreateTag {
+            name: "v1".into(),
+            target: None,
+            message: None,
+        },
+    );
+    ok(
+        dir,
+        Op::PushTag {
+            remote: "origin".into(),
+            name: "v1".into(),
+        },
+    );
+    assert_eq!(git_out(remote.path(), &["tag"]).trim(), "v1");
+
+    ok(
+        dir,
+        Op::AddRemote {
+            name: "second".into(),
+            url: remote.path().to_str().unwrap().into(),
+        },
+    );
+    assert!(git_out(dir, &["remote"]).contains("second"));
+    ok(
+        dir,
+        Op::RemoveRemote {
+            name: "second".into(),
+        },
+    );
+    assert!(!git_out(dir, &["remote"]).contains("second"));
+}
+
+#[test]
+fn fetch_pull_push_against_a_local_remote() {
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    let remote = with_remote(dir);
+
+    // A second clone pushes a commit; fetch brings it in.
+    let other = tempfile::tempdir().unwrap();
+    git(
+        other.path(),
+        &["clone", "-q", remote.path().to_str().unwrap(), "."],
+    );
+    write(other.path(), "other.txt", "o\n");
+    commit_all(other.path(), "from other");
+    git(other.path(), &["push", "-q"]);
+
+    ok(
+        dir,
+        Op::Fetch {
+            remote: Some("origin".into()),
+            prune: true,
+        },
+    );
+    assert_eq!(
+        git_out(dir, &["rev-list", "--count", "origin/master"]).trim(),
+        "2"
+    );
+    assert_eq!(git_out(dir, &["rev-list", "--count", "HEAD"]).trim(), "1");
+    ok(
+        dir,
+        Op::Fetch {
+            remote: None,
+            prune: false,
+        },
+    );
+    ok(dir, Op::Pull { rebase: true });
+    assert_eq!(git_out(dir, &["rev-list", "--count", "HEAD"]).trim(), "2");
+
+    write(dir, "mine.txt", "m\n");
+    commit_all(dir, "mine");
+    ok(
+        dir,
+        Op::Push {
+            remote: None,
+            branch: None,
+            set_upstream: false,
+            force_with_lease: false,
+            tags: false,
+        },
+    );
+    assert_eq!(
+        git_out(remote.path(), &["rev-list", "--count", "master"]).trim(),
+        "3"
+    );
+
+    ok(
+        dir,
+        Op::Push {
+            remote: Some("origin".into()),
+            branch: Some("master".into()),
+            set_upstream: true,
+            force_with_lease: true,
+            tags: true,
+        },
+    );
+
+    // Non-fast-forward push is a GitFailed with git's text.
+    git(dir, &["reset", "-q", "--hard", "HEAD~1"]);
+    write(dir, "diverged.txt", "d\n");
+    commit_all(dir, "diverged");
+    let err = run(
+        dir,
+        Op::Push {
+            remote: None,
+            branch: None,
+            set_upstream: false,
+            force_with_lease: false,
+            tags: false,
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err.kind, ErrorKind::GitFailed { ref command, .. } if command == "push"),
+        "{err}"
+    );
+    ok(
+        dir,
+        Op::Push {
+            remote: None,
+            branch: None,
+            set_upstream: false,
+            force_with_lease: true,
+            tags: false,
+        },
+    );
+}
+
+#[test]
+fn merge_conflict_then_abort_and_continue() {
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    git(dir, &["checkout", "-q", "-b", "side"]);
+    write(dir, "a.txt", "side\n");
+    commit_all(dir, "side");
+    git(dir, &["checkout", "-q", "master"]);
+    write(dir, "a.txt", "master\n");
+    commit_all(dir, "master");
+
+    let err = run(
+        dir,
+        Op::Merge {
+            rev: "side".into(),
+            no_ff: false,
+            squash: false,
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err.kind, ErrorKind::GitFailed { ref command, .. } if command == "merge"),
+        "{err}"
+    );
+    assert!(dir.join(".git/MERGE_HEAD").exists());
+    ok(dir, Op::Abort);
+    assert!(!dir.join(".git/MERGE_HEAD").exists());
+    assert_eq!(status(dir), "");
+
+    // Resolve and continue.
+    run(
+        dir,
+        Op::Merge {
+            rev: "side".into(),
+            no_ff: false,
+            squash: false,
+        },
+    )
+    .unwrap_err();
+    write(dir, "a.txt", "resolved\n");
+    ok(
+        dir,
+        Op::Stage {
+            paths: paths(&["a.txt"]),
+        },
+    );
+    ok(dir, Op::Continue);
+    assert_eq!(
+        git_out(dir, &["rev-list", "--parents", "-1", "HEAD"])
+            .split(' ')
+            .count(),
+        3
+    );
+
+    // Without anything in progress, Continue/Abort say so.
+    let err = run(dir, Op::Abort).unwrap_err();
+    assert!(matches!(err.kind, ErrorKind::NotFound { .. }));
+}
+
+#[test]
+fn rebase_cherry_pick_revert_reset() {
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    git(dir, &["checkout", "-q", "-b", "side"]);
+    write(dir, "s.txt", "s\n");
+    commit_all(dir, "side commit");
+    let side = CommitId(git_out(dir, &["rev-parse", "HEAD"]).trim().to_owned());
+    git(dir, &["checkout", "-q", "master"]);
+    write(dir, "m.txt", "m\n");
+    commit_all(dir, "master commit");
+
+    ok(dir, Op::CherryPick { id: side.clone() });
+    assert!(dir.join("s.txt").exists());
+    ok(
+        dir,
+        Op::Revert {
+            id: CommitId(git_out(dir, &["rev-parse", "HEAD"]).trim().to_owned()),
+        },
+    );
+    assert!(!dir.join("s.txt").exists());
+    ok(
+        dir,
+        Op::Reset {
+            target: "HEAD~2".into(),
+            mode: ResetMode::Soft,
+        },
+    );
+    assert_eq!(
+        git_out(dir, &["log", "-1", "--format=%s"]).trim(),
+        "master commit"
+    );
+    ok(
+        dir,
+        Op::Reset {
+            target: "HEAD~1".into(),
+            mode: ResetMode::Hard,
+        },
+    );
+    assert_eq!(git_out(dir, &["log", "-1", "--format=%s"]).trim(), "init");
+
+    git(dir, &["checkout", "-q", "side"]);
+    ok(
+        dir,
+        Op::Rebase {
+            onto: "master".into(),
+        },
+    );
+    assert_eq!(git_out(dir, &["rev-list", "--count", "HEAD"]).trim(), "2");
+
+    // A conflicting rebase stops, and Continue finishes it.
+    git(dir, &["checkout", "-q", "-b", "c1", "master"]);
+    write(dir, "f.txt", "c1\n");
+    commit_all(dir, "c1");
+    git(dir, &["checkout", "-q", "-b", "c2", "master"]);
+    write(dir, "f.txt", "c2\n");
+    commit_all(dir, "c2");
+    run(dir, Op::Rebase { onto: "c1".into() }).unwrap_err();
+    ok(dir, Op::Abort);
+    run(dir, Op::Rebase { onto: "c1".into() }).unwrap_err();
+    write(dir, "f.txt", "both\n");
+    ok(
+        dir,
+        Op::Stage {
+            paths: paths(&["f.txt"]),
+        },
+    );
+    ok(dir, Op::Continue);
+    assert_eq!(git_out(dir, &["log", "-1", "--format=%s"]).trim(), "c2");
+}
+
+#[test]
+fn stash_push_apply_pop_drop() {
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    write(dir, "a.txt", "changed\n");
+    write(dir, "u.txt", "untracked\n");
+    ok(
+        dir,
+        Op::StashSave {
+            message: Some("wip".into()),
+            include_untracked: true,
+            staged_only: false,
+        },
+    );
+    assert_eq!(status(dir), "");
+    assert!(git_out(dir, &["stash", "list"]).contains("wip"));
+    ok(
+        dir,
+        Op::StashApply {
+            index: 0,
+            pop: false,
+        },
+    );
+    assert_eq!(read(dir, "a.txt"), "changed\n");
+    assert!(dir.join("u.txt").exists());
+    git(dir, &["reset", "-q", "--hard"]);
+    git(dir, &["clean", "-fdq"]);
+    ok(
+        dir,
+        Op::StashApply {
+            index: 0,
+            pop: true,
+        },
+    );
+    assert_eq!(read(dir, "a.txt"), "changed\n");
+    assert_eq!(git_out(dir, &["stash", "list"]), "");
+
+    git(dir, &["reset", "-q", "--hard"]);
+    git(dir, &["clean", "-fdq"]);
+    write(dir, "a.txt", "again\n");
+    ok(
+        dir,
+        Op::StashSave {
+            message: None,
+            include_untracked: false,
+            staged_only: false,
+        },
+    );
+    ok(dir, Op::StashDrop { index: 0 });
+    assert_eq!(git_out(dir, &["stash", "list"]), "");
+}
+
+#[test]
+fn submodule_update_init() {
+    let sub = repo_with_commit();
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    git(
+        dir,
+        &[
+            "submodule",
+            "add",
+            "-q",
+            sub.path().to_str().unwrap(),
+            "vendor",
+        ],
+    );
+    commit_all(dir, "add submodule");
+    // Deinitialized, but its git directory stays: update re-checks it out without cloning
+    // (cloning over the `file` transport is refused by default).
+    git(dir, &["submodule", "deinit", "-q", "-f", "vendor"]);
+    assert!(!dir.join("vendor/a.txt").exists());
+    ok(
+        dir,
+        Op::SubmoduleUpdate {
+            init: true,
+            recursive: true,
+        },
+    );
+    assert!(dir.join("vendor/a.txt").exists());
+}
+
+#[test]
+fn missing_git_is_reported() {
+    // Exercised through a failing command instead of removing git from PATH.
+    let repo = repo_with_commit();
+    let err = run(
+        repo.path(),
+        Op::Checkout {
+            target: "does-not-exist".into(),
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err.kind, ErrorKind::GitFailed { ref command, .. } if command == "switch"),
+        "{err}"
+    );
+    let err = run(
+        repo.path(),
+        Op::Checkout {
+            target: "--evil".into(),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Internal);
+}
+
+#[test]
+fn progress_is_reported_for_fetch() {
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    let remote = with_remote(dir);
+    let other = tempfile::tempdir().unwrap();
+    git(
+        other.path(),
+        &["clone", "-q", remote.path().to_str().unwrap(), "."],
+    );
+    for i in 0..30 {
+        write(other.path(), &format!("f{i}.txt"), &format!("{i}\n"));
+    }
+    commit_all(other.path(), "many");
+    git(other.path(), &["push", "-q"]);
+
+    let mut seen = Vec::new();
+    GitRepo::discover(dir)
+        .unwrap()
+        .run(
+            &Op::Fetch {
+                remote: None,
+                prune: false,
+            },
+            &CancelToken::default(),
+            &mut |phase, percent| seen.push((phase.to_owned(), percent)),
+        )
+        .unwrap();
+    eprintln!("progress: {seen:?}");
+    assert!(
+        !seen.is_empty(),
+        "git printed no progress for a local fetch"
+    );
+    assert!(seen.iter().all(|(_, p)| p.is_some_and(|p| p <= 100)));
+}
+
+#[test]
+fn cancelling_kills_a_slow_push() {
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    let remote = with_remote(dir);
+    let hook = remote.path().join("hooks/pre-receive");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\nsleep 20\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    write(dir, "p.txt", "p\n");
+    commit_all(dir, "to push");
+
+    let cancel = CancelToken::default();
+    let canceller = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        canceller.cancel();
+    });
+    let start = Instant::now();
+    let err = GitRepo::discover(dir)
+        .unwrap()
+        .run(
+            &Op::Push {
+                remote: None,
+                branch: None,
+                set_upstream: false,
+                force_with_lease: false,
+                tags: false,
+            },
+            &cancel,
+            &mut |_, _| {},
+        )
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Cancelled);
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        start.elapsed()
+    );
+}
