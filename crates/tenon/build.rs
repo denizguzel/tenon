@@ -1,9 +1,17 @@
 //! Embeds the Linux `tenon-agent` named by `TENON_AGENT_LINUX`, if set, so the UI can
-//! install it into WSL distributions. `scripts/build-windows.sh` sets it.
+//! install it into WSL distributions. `scripts/build-windows.sh` sets it. On Windows it also
+//! links the icon (`assets/tenon.rc`); GPUI brings the application manifest.
 
 use std::path::PathBuf;
 
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        println!("cargo:rerun-if-changed=assets/tenon.rc");
+        println!("cargo:rerun-if-changed=assets/tenon.ico");
+        embed_resource::compile("assets/tenon.rc", embed_resource::NONE)
+            .manifest_optional()
+            .expect("the Windows resources compile");
+    }
     println!("cargo:rerun-if-env-changed=TENON_AGENT_LINUX");
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
 

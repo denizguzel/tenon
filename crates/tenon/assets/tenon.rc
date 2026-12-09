@@ -1,0 +1,3 @@
+// Windows resources of tenon.exe. GPUI loads the window icon from resource id 1 and
+// brings its own application manifest (DPI awareness, common controls).
+1 ICON "tenon.ico"

@@ -7897,6 +7897,7 @@ dependencies = [
 name = "tenon"
 version = "0.1.0"
 dependencies = [
+ "embed-resource",
  "fluent-syntax",
  "flume",
  "gpui-kit",
