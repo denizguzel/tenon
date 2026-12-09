@@ -516,3 +516,8 @@ lfs-pull = Git LFS: Pull
 lfs-push = Git LFS: Push
 lfs-prune = Git LFS: Prune old objects
 lfs-install = Git LFS: Install in this repository
+
+## Local Changes view
+
+changes-view-tree = Show as a folder tree
+changes-view-list = Show as a list

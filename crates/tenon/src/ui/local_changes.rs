@@ -44,6 +44,7 @@ use super::theme::TenonColors;
 use crate::changes::{self, ChangeRow, IgnoreRule, Section};
 use crate::i18n::fl;
 use crate::patch::{LineId, Patch, Side};
+use crate::ref_tree::TreeRow;
 use crate::text;
 
 /// What a partial patch does to the repository.
@@ -72,9 +73,21 @@ enum OpaqueReason {
     Missing,
 }
 
+/// A line of a file list: a folder (tree view only) or a file, by its index in `rows`.
+#[derive(Debug, Clone)]
+enum Line {
+    Folder { name: String, depth: usize },
+    File { ix: usize, depth: usize },
+}
+
 /// One file list (unstaged or staged).
 struct FileList {
+    /// The files, in the order shown.
     rows: Vec<ChangeRow>,
+    /// What the list draws: `rows` with their folders in between in the tree view.
+    lines: Vec<Line>,
+    /// Whether `lines` is laid out as a tree.
+    tree: bool,
     selected: BTreeSet<String>,
     /// Index of the row the last plain or Ctrl click landed on; Shift extends from here.
     anchor: Option<usize>,
@@ -86,6 +99,8 @@ impl FileList {
     fn new(cx: &mut App) -> Self {
         Self {
             rows: Vec::new(),
+            lines: Vec::new(),
+            tree: false,
             selected: BTreeSet::new(),
             anchor: None,
             scroll: UniformListScrollHandle::new(),
@@ -95,6 +110,47 @@ impl FileList {
 
     fn index_of(&self, path: &str) -> Option<usize> {
         self.rows.iter().position(|row| row.path == path)
+    }
+
+    /// Orders `rows` for the flat or the tree view and lays out `lines`.
+    fn arrange(&mut self, tree: bool) {
+        self.tree = tree;
+        if !tree {
+            // The status lists paths in this order.
+            self.rows.sort_by(|a, b| a.path.cmp(&b.path));
+            self.lines = (0..self.rows.len())
+                .map(|ix| Line::File { ix, depth: 0 })
+                .collect();
+            return;
+        }
+        let rows = std::mem::take(&mut self.rows);
+        let refs: Vec<&ChangeRow> = rows.iter().collect();
+        let mut lines = Vec::new();
+        for tree_row in crate::ref_tree::rows(&refs, |row| row.path.as_str(), "", 0, true, |_| true)
+        {
+            match tree_row {
+                TreeRow::Folder { name, depth, .. } => lines.push(Line::Folder {
+                    name: name.to_owned(),
+                    depth,
+                }),
+                TreeRow::Item { item, depth, .. } => {
+                    lines.push(Line::File {
+                        ix: self.rows.len(),
+                        depth,
+                    });
+                    self.rows.push((*item).clone());
+                }
+            }
+        }
+        self.lines = lines;
+    }
+
+    /// The line showing file `ix`.
+    fn line_of(&self, ix: usize) -> usize {
+        self.lines
+            .iter()
+            .position(|line| matches!(line, Line::File { ix: i, .. } if *i == ix))
+            .unwrap_or(ix)
     }
 }
 
@@ -181,7 +237,10 @@ impl LocalChangesView {
                 .placeholder(fl!("commit-description-placeholder"))
         });
         let subscriptions = vec![
-            cx.observe_global::<diff_settings::DiffSettings>(|this, cx| this.load_diff(cx)),
+            cx.observe_global::<diff_settings::DiffSettings>(|this, cx| {
+                this.rearrange(cx);
+                this.load_diff(cx);
+            }),
             cx.subscribe(&diff_state, |this, _, event: &DiffEvent, cx| match event {
                 DiffEvent::SelectionChanged(range) => {
                     this.selected_lines = range.clone();
@@ -245,7 +304,9 @@ impl LocalChangesView {
     pub(super) fn set_status(&mut self, status: &RepoStatus, cx: &mut Context<Self>) {
         self.unstaged.rows = changes::section_rows(status, Section::Unstaged);
         self.staged.rows = changes::section_rows(status, Section::Staged);
+        let tree = diff_settings::get(cx).changes_tree;
         for list in [&mut self.unstaged, &mut self.staged] {
+            list.arrange(tree);
             let present: BTreeSet<String> = list.rows.iter().map(|row| row.path.clone()).collect();
             list.selected.retain(|path| present.contains(path));
             list.anchor = list.anchor.filter(|&ix| ix < list.rows.len());
@@ -287,6 +348,24 @@ impl LocalChangesView {
         cx.notify();
     }
 
+    /// Switches between the flat list and the tree when the setting changed.
+    fn rearrange(&mut self, cx: &mut Context<Self>) {
+        let tree = diff_settings::get(cx).changes_tree;
+        if self.unstaged.tree == tree && self.staged.tree == tree {
+            return;
+        }
+        self.unstaged.arrange(tree);
+        self.staged.arrange(tree);
+        self.unstaged.anchor = None;
+        self.staged.anchor = None;
+        if let Some((section, path, _)) = self.cursor.clone()
+            && let Some(ix) = self.list(section).index_of(&path)
+        {
+            self.cursor = Some((section, path, ix));
+        }
+        cx.notify();
+    }
+
     /// Files changed without changing the status: the open diff may be stale.
     pub(super) fn files_changed(&mut self, cx: &mut Context<Self>) {
         self.load_diff(cx);
@@ -325,7 +404,8 @@ impl LocalChangesView {
         list.selected.insert(path.to_owned());
         list.anchor = ix;
         if let Some(ix) = ix {
-            list.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+            list.scroll
+                .scroll_to_item(list.line_of(ix), ScrollStrategy::Nearest);
             self.cursor = Some((section, path.to_owned(), ix));
         }
     }
@@ -431,7 +511,8 @@ impl LocalChangesView {
                         .iter()
                         .map(|row| row.path.clone())
                         .collect();
-                    list.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+                    list.scroll
+                        .scroll_to_item(list.line_of(ix), ScrollStrategy::Nearest);
                     self.cursor = Some((section, path, ix));
                 } else {
                     self.select_only(section, &path);
@@ -1025,6 +1106,27 @@ impl LocalChangesView {
             .child(div().child(title))
             .child(div().child(count.to_string()))
             .child(div().flex_1())
+            .when(section == Section::Unstaged, |this| {
+                let tree = diff_settings::get(cx).changes_tree;
+                this.child(
+                    Button::new("changes-tree")
+                        .ghost()
+                        .xsmall()
+                        .icon(if tree {
+                            IconName::FolderTree
+                        } else {
+                            IconName::List
+                        })
+                        .tooltip(if tree {
+                            fl!("changes-view-list")
+                        } else {
+                            fl!("changes-view-tree")
+                        })
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                            diff_settings::update(cx, |p| p.changes_tree = !tree);
+                        })),
+                )
+            })
             .child(
                 Button::new(id)
                     .ghost()
@@ -1073,11 +1175,11 @@ impl LocalChangesView {
                     .child(
                         uniform_list(
                             id,
-                            list.rows.len(),
+                            list.lines.len(),
                             cx.processor(
                                 move |this, range: Range<usize>, window, cx| -> Vec<AnyElement> {
                                     range
-                                        .map(|ix| this.render_row(section, ix, window, cx))
+                                        .map(|line| this.render_line(section, line, window, cx))
                                         .collect()
                                 },
                             ),
@@ -1090,10 +1192,51 @@ impl LocalChangesView {
             .into_any_element()
     }
 
+    fn render_line(
+        &self,
+        section: Section,
+        line: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        match self.list(section).lines.get(line) {
+            Some(Line::File { ix, depth }) => {
+                let (ix, depth) = (*ix, *depth);
+                self.render_row(section, ix, depth, window, cx)
+            }
+            Some(Line::Folder { name, depth }) => {
+                let theme = cx.theme();
+                h_flex()
+                    .h_6()
+                    .w_full()
+                    .px_2()
+                    .gap_1p5()
+                    .text_sm()
+                    .child(div().flex_none().w(px(16. * *depth as f32)))
+                    .child(div().flex_none().w_4())
+                    .child(
+                        Icon::new(IconName::FolderOpen)
+                            .size_3p5()
+                            .text_color(theme.muted_foreground),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(theme.muted_foreground)
+                            .child(name.clone()),
+                    )
+                    .into_any_element()
+            }
+            None => div().into_any_element(),
+        }
+    }
+
     fn render_row(
         &self,
         section: Section,
         ix: usize,
+        depth: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1115,6 +1258,7 @@ impl LocalChangesView {
         let conflicted = row.code == "U";
         let untracked = row.code == "?";
         let letter = if conflicted { "!" } else { row.code };
+        let tree = diff_settings::get(cx).changes_tree;
         let (button_icon, tooltip) = match section {
             Section::Unstaged => (IconName::Plus, fl!("changes-stage-tooltip")),
             Section::Staged => (IconName::Minus, fl!("changes-unstage-tooltip")),
@@ -1158,6 +1302,9 @@ impl LocalChangesView {
                     this.row_right_clicked(section, &right_path, cx);
                 }),
             )
+            .when(depth > 0, |this| {
+                this.child(div().flex_none().w(px(16. * depth as f32)))
+            })
             .child(
                 div()
                     .flex_none()
@@ -1188,7 +1335,7 @@ impl LocalChangesView {
                             .when(conflicted, |this| this.text_color(colors.conflict))
                             .child(row.file_name.clone()),
                     )
-                    .when(!row.directory.is_empty(), |this| {
+                    .when(!tree && !row.directory.is_empty(), |this| {
                         this.child(
                             div()
                                 .min_w_0()

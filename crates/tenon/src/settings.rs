@@ -69,6 +69,8 @@ pub(crate) struct DiffPreferences {
     pub(crate) context_lines: u32,
     pub(crate) side_by_side: bool,
     pub(crate) wrap_lines: bool,
+    /// Local Changes lists files in a folder tree instead of a flat list.
+    pub(crate) changes_tree: bool,
 }
 
 impl Default for DiffPreferences {
@@ -78,6 +80,7 @@ impl Default for DiffPreferences {
             context_lines: 3,
             side_by_side: false,
             wrap_lines: false,
+            changes_tree: false,
         }
     }
 }

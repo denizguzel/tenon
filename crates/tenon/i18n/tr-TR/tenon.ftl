@@ -509,3 +509,8 @@ lfs-pull = Git LFS: Pull
 lfs-push = Git LFS: Push
 lfs-prune = Git LFS: Eski nesneleri temizle
 lfs-install = Git LFS: Bu depoya kur
+
+## Local Changes view
+
+changes-view-tree = Klasör ağacı olarak göster
+changes-view-list = Liste olarak göster
