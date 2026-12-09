@@ -1,10 +1,241 @@
-use tenon_model::{Error, RefsSnapshot, Result};
+use gix::remote::Direction;
+use gix::state::InProgress;
+use tenon_model::{
+    BranchInfo, CommitId, Error, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState, Result,
+    StashInfo, TagInfo, Upstream,
+};
 
 use crate::GitRepo;
+
+/// Ahead/behind counts stop here; a branch that far away from its upstream shows this
+/// number instead of walking the whole history on every file change.
+const AHEAD_BEHIND_CAP: u32 = 10_000;
 
 impl GitRepo {
     /// Branches, remote branches, remotes, tags, stashes and the operation in progress.
     pub fn refs(&self) -> Result<RefsSnapshot> {
-        Err(Error::internal("refs: not implemented yet"))
+        let repo = &self.inner;
+        let head = self.head()?;
+        let head_ref = repo.head().map_err(Error::internal)?;
+        let head_commit = head_ref.id().map(|id| CommitId(id.to_string()));
+        let head_branch = match &head {
+            tenon_model::Head::Branch(name) => Some(name.clone()),
+            _ => None,
+        };
+
+        let platform = repo.references().map_err(Error::internal)?;
+
+        let mut remote_names: Vec<String> = repo
+            .remote_names()
+            .into_iter()
+            .map(|n| n.to_string())
+            .collect();
+        remote_names.sort();
+
+        let mut branches = Vec::new();
+        for reference in platform.local_branches().map_err(Error::internal)? {
+            let mut reference = reference.map_err(Error::internal)?;
+            let name = reference.name().shorten().to_string();
+            let full_name = reference.name().to_owned();
+            let Ok(target) = reference.peel_to_id() else {
+                continue;
+            };
+            let target_oid = target.detach();
+            let upstream = self.upstream_of(&full_name, target_oid);
+            branches.push(BranchInfo {
+                is_head: head_branch.as_deref() == Some(name.as_str()),
+                name,
+                target: CommitId(target_oid.to_string()),
+                upstream,
+            });
+        }
+        branches.sort_by(|a, b| a.name.cmp(&b.name));
+
+        let mut remote_branches = Vec::new();
+        for reference in platform.remote_branches().map_err(Error::internal)? {
+            let mut reference = reference.map_err(Error::internal)?;
+            let short = reference.name().shorten().to_string();
+            let Some((remote, name)) = split_remote(&remote_names, &short) else {
+                continue;
+            };
+            if name == "HEAD" {
+                continue;
+            }
+            let Ok(target) = reference.peel_to_id() else {
+                continue;
+            };
+            remote_branches.push(RemoteBranchInfo {
+                remote,
+                name,
+                target: CommitId(target.to_string()),
+            });
+        }
+        remote_branches.sort_by(|a, b| (&a.remote, &a.name).cmp(&(&b.remote, &b.name)));
+
+        let mut remotes = Vec::new();
+        for name in &remote_names {
+            let Ok(remote) = repo.find_remote(name.as_str()) else {
+                continue;
+            };
+            let url = |dir| remote.url(dir).map(|u| u.to_bstring().to_string());
+            remotes.push(RemoteInfo {
+                name: name.clone(),
+                fetch_url: url(Direction::Fetch),
+                push_url: url(Direction::Push),
+            });
+        }
+
+        let mut tags = Vec::new();
+        for reference in platform.tags().map_err(Error::internal)? {
+            let reference = reference.map_err(Error::internal)?;
+            let name = reference.name().shorten().to_string();
+            if let Some(tag) = self.tag_info(name, reference.id().detach()) {
+                tags.push(tag);
+            }
+        }
+        tags.sort_by(|a, b| a.name.cmp(&b.name));
+
+        Ok(RefsSnapshot {
+            head,
+            head_commit,
+            branches,
+            remote_branches,
+            remotes,
+            tags,
+            stashes: self.stashes()?,
+            state: self.repo_state(),
+        })
+    }
+
+    fn upstream_of(&self, branch: &gix::refs::FullName, local: gix::ObjectId) -> Option<Upstream> {
+        let tracking = self
+            .inner
+            .branch_remote_tracking_ref_name(branch.as_ref(), Direction::Fetch)?
+            .ok()?;
+        let name = tracking.as_ref().shorten().to_string();
+        let remote = self
+            .inner
+            .try_find_reference(tracking.as_ref())
+            .ok()
+            .flatten()
+            .and_then(|mut r| r.peel_to_id().ok().map(|id| id.detach()));
+        let (ahead, behind) = match remote {
+            Some(remote) if remote == local => (Some(0), Some(0)),
+            Some(remote) => match (
+                self.count_exclusive(local, remote),
+                self.count_exclusive(remote, local),
+            ) {
+                (Some(a), Some(b)) => (Some(a), Some(b)),
+                _ => (None, None),
+            },
+            None => (None, None),
+        };
+        Some(Upstream {
+            name,
+            ahead,
+            behind,
+        })
+    }
+
+    /// Commits reachable from `tip` but not from `hidden`, capped at [`AHEAD_BEHIND_CAP`].
+    fn count_exclusive(&self, tip: gix::ObjectId, hidden: gix::ObjectId) -> Option<u32> {
+        let walk = self
+            .inner
+            .rev_walk([tip])
+            .with_hidden([hidden])
+            .all()
+            .ok()?;
+        let mut count = 0u32;
+        for info in walk {
+            info.ok()?;
+            count += 1;
+            if count >= AHEAD_BEHIND_CAP {
+                break;
+            }
+        }
+        Some(count)
+    }
+
+    fn tag_info(&self, name: String, id: gix::ObjectId) -> Option<TagInfo> {
+        let mut object = self.inner.find_object(id).ok()?;
+        let mut message = None;
+        // Peel through (possibly nested) annotated tags, keeping the outermost message.
+        while object.kind == gix::object::Kind::Tag {
+            let tag = object.try_into_tag().ok()?;
+            let decoded = tag.decode().ok()?;
+            if message.is_none() {
+                let text = decoded.message.to_string();
+                let text = text.trim_end().to_string();
+                message = (!text.is_empty()).then_some(text);
+            }
+            let target = decoded.target();
+            object = self.inner.find_object(target).ok()?;
+        }
+        (object.kind == gix::object::Kind::Commit).then(|| TagInfo {
+            name,
+            target: CommitId(object.id.to_string()),
+            message,
+        })
+    }
+
+    fn stashes(&self) -> Result<Vec<StashInfo>> {
+        let Some(reference) = self
+            .inner
+            .try_find_reference("refs/stash")
+            .map_err(Error::internal)?
+        else {
+            return Ok(Vec::new());
+        };
+        let mut platform = reference.log_iter();
+        let Some(lines) = platform.rev().map_err(Error::internal)? else {
+            return Ok(Vec::new());
+        };
+        let mut stashes = Vec::new();
+        // The reverse iterator yields the newest entry first, which is `stash@{0}`.
+        for (index, line) in lines.enumerate() {
+            let line = line.map_err(Error::internal)?;
+            let time = line.signature.time.seconds;
+            stashes.push(StashInfo {
+                index: index as u32,
+                id: CommitId(line.new_oid.to_string()),
+                message: line.message.to_string(),
+                time,
+            });
+        }
+        Ok(stashes)
+    }
+
+    fn repo_state(&self) -> RepoState {
+        match self.inner.state() {
+            None => RepoState::Clean,
+            Some(InProgress::Merge) => RepoState::Merging,
+            Some(InProgress::Rebase | InProgress::RebaseInteractive) => RepoState::Rebasing,
+            Some(InProgress::CherryPick | InProgress::CherryPickSequence) => {
+                RepoState::CherryPicking
+            }
+            Some(InProgress::Revert | InProgress::RevertSequence) => RepoState::Reverting,
+            Some(InProgress::Bisect) => RepoState::Bisecting,
+            Some(InProgress::ApplyMailbox | InProgress::ApplyMailboxRebase) => {
+                RepoState::ApplyingPatches
+            }
+        }
+    }
+}
+
+/// Splits `origin/feature/x` into the longest configured remote name and the rest.
+fn split_remote(remotes: &[String], short: &str) -> Option<(String, String)> {
+    let best = remotes
+        .iter()
+        .filter(|r| {
+            short
+                .strip_prefix(r.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+        })
+        .max_by_key(|r| r.len());
+    match best {
+        Some(remote) => Some((remote.clone(), short[remote.len() + 1..].to_string())),
+        None => short
+            .split_once('/')
+            .map(|(r, n)| (r.to_string(), n.to_string())),
     }
 }

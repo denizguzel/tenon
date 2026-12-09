@@ -1,18 +1,102 @@
-use tenon_model::{CommitId, Error, FileContent, Result, TreeEntry};
+use gix::bstr::ByteSlice;
+use gix::object::tree::EntryKind;
+use tenon_model::{CommitId, Error, ErrorKind, FileContent, Result, TreeEntry, TreeEntryKind};
 
 use crate::GitRepo;
+
+/// Files larger than this are reported as [`FileContent::TooLarge`].
+const MAX_TEXT_SIZE: u64 = 10 * 1024 * 1024;
+/// Like git, only the start of a file is checked for NUL bytes to detect binary data.
+const BINARY_SNIFF_LEN: usize = 8000;
 
 impl GitRepo {
     /// The entries of directory `dir` (empty for the root) in the tree of commit `id`:
     /// directories first, then files, each sorted by name.
     pub fn tree(&self, id: &CommitId, dir: &str) -> Result<Vec<TreeEntry>> {
-        let _ = (id, dir);
-        Err(Error::internal("tree: not implemented yet"))
+        let dir = dir.trim_matches('/');
+        let root = self.find_commit(id)?.tree().map_err(Error::internal)?;
+        let tree = if dir.is_empty() {
+            root
+        } else {
+            let entry = root
+                .lookup_entry_by_path(dir)
+                .map_err(Error::internal)?
+                .filter(|e| e.mode().is_tree())
+                .ok_or_else(|| not_found(dir))?;
+            entry
+                .object()
+                .map_err(Error::internal)?
+                .try_into_tree()
+                .map_err(Error::internal)?
+        };
+
+        let mut entries = Vec::new();
+        for entry in tree.iter() {
+            let entry = entry.map_err(Error::internal)?;
+            let kind = match entry.mode().kind() {
+                EntryKind::Tree => TreeEntryKind::Directory,
+                EntryKind::Blob => TreeEntryKind::File,
+                EntryKind::BlobExecutable => TreeEntryKind::Executable,
+                EntryKind::Link => TreeEntryKind::Symlink,
+                EntryKind::Commit => TreeEntryKind::Submodule,
+            };
+            let name = entry.filename().to_str_lossy().into_owned();
+            let path = if dir.is_empty() {
+                name.clone()
+            } else {
+                format!("{dir}/{name}")
+            };
+            entries.push(TreeEntry { name, path, kind });
+        }
+        entries.sort_by(|a, b| {
+            let a_file = a.kind != TreeEntryKind::Directory;
+            let b_file = b.kind != TreeEntryKind::Directory;
+            (a_file, &a.name).cmp(&(b_file, &b.name))
+        });
+        Ok(entries)
     }
 
     /// The contents of `path` in commit `id`.
     pub fn file_at(&self, id: &CommitId, path: &str) -> Result<FileContent> {
-        let _ = (id, path);
-        Err(Error::internal("file_at: not implemented yet"))
+        let path = path.trim_matches('/');
+        let tree = self.find_commit(id)?.tree().map_err(Error::internal)?;
+        let entry = tree
+            .lookup_entry_by_path(path)
+            .map_err(Error::internal)?
+            .filter(|e| {
+                matches!(
+                    e.mode().kind(),
+                    EntryKind::Blob | EntryKind::BlobExecutable | EntryKind::Link
+                )
+            })
+            .ok_or_else(|| not_found(path))?;
+
+        let size = self
+            .inner
+            .find_header(entry.object_id())
+            .map_err(Error::internal)?
+            .size();
+        if size > MAX_TEXT_SIZE {
+            return Ok(FileContent::TooLarge { size });
+        }
+        let blob = entry.object().map_err(Error::internal)?;
+        let data = &blob.data;
+        let sniff = &data[..data.len().min(BINARY_SNIFF_LEN)];
+        if sniff.contains(&0) {
+            return Ok(FileContent::Binary { size });
+        }
+        match String::from_utf8(data.clone()) {
+            Ok(text) => Ok(FileContent::Text(text)),
+            Err(_) => Ok(FileContent::Binary { size }),
+        }
     }
+}
+
+fn not_found(path: &str) -> Error {
+    Error::new(
+        ErrorKind::NotFound {
+            what: path.to_string(),
+        },
+        format!("no such path in the tree: {path}"),
+    )
 }
