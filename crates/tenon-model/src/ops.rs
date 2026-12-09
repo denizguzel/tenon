@@ -124,8 +124,14 @@ pub enum Operation {
         remote: Option<String>,
         prune: bool,
     },
+    /// `git pull`; without a remote, from the upstream of the current branch.
     Pull {
+        remote: Option<String>,
+        /// Only used with `remote`.
+        branch: Option<String>,
         rebase: bool,
+        /// Stash local changes first and reapply them afterwards.
+        autostash: bool,
     },
     Push {
         remote: Option<String>,

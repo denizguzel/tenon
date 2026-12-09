@@ -176,6 +176,10 @@ impl Workspace {
                     this.settings.diff = diff_settings::get(cx);
                     this.save(cx);
                 }),
+                cx.observe_global::<super::sync_dialogs::PullSettings>(|this, cx| {
+                    this.settings.pull = super::sync_dialogs::pull_preferences(cx);
+                    this.save(cx);
+                }),
             ],
             settings,
         };

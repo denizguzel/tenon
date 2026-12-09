@@ -30,6 +30,7 @@ use super::dialogs;
 use super::history::{HistoryView, ShowLocalChanges};
 use super::local_changes::LocalChangesView;
 use super::repo::{RepoHandle, next_op_id};
+use super::sync_dialogs;
 use crate::i18n::fl;
 use crate::text;
 
@@ -140,7 +141,7 @@ struct Running {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RunningKind {
+pub(super) enum RunningKind {
     Fetch,
     Pull,
     Push,
@@ -323,7 +324,8 @@ impl RepoView {
         }
     }
 
-    /// Runs fetch, pull or push, showing progress; clicking the button again cancels.
+    /// Fetches, or asks how to pull or push; clicking the button again while it runs
+    /// cancels.
     fn run_remote(&mut self, kind: RunningKind, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(running) = &self.running {
             if running.kind == kind {
@@ -331,23 +333,34 @@ impl RepoView {
             }
             return;
         }
-        let operation = match kind {
-            RunningKind::Fetch => Operation::Fetch {
-                remote: None,
-                prune: true,
-            },
-            RunningKind::Pull => Operation::Pull { rebase: false },
-            RunningKind::Push => {
-                let set_upstream = self.current_branch_has_no_upstream();
-                Operation::Push {
-                    remote: None,
-                    branch: None,
-                    set_upstream,
-                    force_with_lease: false,
-                    tags: false,
-                }
-            }
+        let Some(refs) = self.refs.clone() else {
+            return;
         };
+        let view = cx.entity();
+        match kind {
+            RunningKind::Fetch => {
+                let operation = Operation::Fetch {
+                    remote: None,
+                    prune: true,
+                };
+                self.start_remote(kind, operation, window, cx);
+            }
+            RunningKind::Pull => sync_dialogs::open_pull(view, &refs, window, cx),
+            RunningKind::Push => sync_dialogs::open_push(view, &refs, window, cx),
+        }
+    }
+
+    /// Runs fetch, pull or push with progress on its toolbar button.
+    pub(super) fn start_remote(
+        &mut self,
+        kind: RunningKind,
+        operation: Operation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.running.is_some() {
+            return;
+        }
         let op = next_op_id();
         if kind != RunningKind::Push {
             self.last_fetch = Some(std::time::Instant::now());
@@ -410,14 +423,6 @@ impl RepoView {
             }
         })
         .detach();
-    }
-
-    fn current_branch_has_no_upstream(&self) -> bool {
-        self.refs.as_ref().is_some_and(|refs| {
-            refs.branches
-                .iter()
-                .any(|branch| branch.is_head && branch.upstream.is_none())
-        })
     }
 
     fn run(&self, operation: Operation, window: &mut Window, cx: &mut Context<Self>) {

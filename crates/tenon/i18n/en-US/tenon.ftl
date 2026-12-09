@@ -429,3 +429,23 @@ worktree-path = Path
 worktree-remove-title = Remove worktree
 worktree-remove-description = Remove the worktree at { $path }? Its folder is deleted; the branch stays.
 worktree-remove-ok = Remove
+
+## Pull and push dialogs
+
+pull-title = Pull
+pull-ok = Pull
+pull-remote-branch = Remote branch
+pull-choose-branch = Choose a branch
+pull-rebase = Rebase instead of merge
+pull-autostash = Stash and reapply local changes
+pull-no-remote-branches = There are no remote branches to pull from. Fetch first.
+push-title = Push
+push-ok = Push
+push-branch = Branch
+push-to = To
+push-set-upstream = Track this remote branch
+push-tags = Push all tags
+push-force = Force push
+push-force-description = Overwrites the remote branch, unless someone else pushed to it since your last fetch (--force-with-lease).
+push-no-remote = This repository has no remotes.
+push-detached = Check out a branch to push.

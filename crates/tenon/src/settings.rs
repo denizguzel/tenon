@@ -36,6 +36,7 @@ pub(crate) struct Settings {
     /// The folder the last clone went into, offered for the next one.
     pub(crate) clone_folder: Option<String>,
     pub(crate) diff: DiffPreferences,
+    pub(crate) pull: PullPreferences,
     /// Run from Quick Launch in the active repository.
     pub(crate) custom_commands: Vec<crate::custom::CustomCommand>,
     pub(crate) window: Option<WindowGeometry>,
@@ -53,6 +54,7 @@ impl Default for Settings {
             auto_fetch_minutes: 10,
             clone_folder: None,
             diff: DiffPreferences::default(),
+            pull: PullPreferences::default(),
             custom_commands: Vec::new(),
             window: None,
         }
@@ -78,6 +80,14 @@ impl Default for DiffPreferences {
             wrap_lines: false,
         }
     }
+}
+
+/// The Pull dialog's options, remembered between pulls.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct PullPreferences {
+    pub(crate) rebase: bool,
+    pub(crate) autostash: bool,
 }
 
 /// Window position and size in logical pixels.

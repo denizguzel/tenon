@@ -764,11 +764,26 @@ impl GitRepo {
                     None => cmd.arg("--all"),
                 }]
             }
-            Op::Pull { rebase } => vec![inv([
-                "pull",
-                "--progress",
-                if *rebase { "--rebase" } else { "--no-rebase" },
-            ])],
+            Op::Pull {
+                remote,
+                branch,
+                rebase,
+                autostash,
+            } => {
+                let mut cmd = inv([
+                    "pull",
+                    "--progress",
+                    if *rebase { "--rebase" } else { "--no-rebase" },
+                ])
+                .flag(*autostash, "--autostash");
+                if let Some(remote) = remote {
+                    cmd = cmd.arg(plain(remote)?);
+                    if let Some(branch) = branch {
+                        cmd = cmd.arg(plain(branch)?);
+                    }
+                }
+                vec![cmd]
+            }
             Op::Push {
                 remote,
                 branch,

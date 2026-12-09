@@ -422,3 +422,23 @@ worktree-path = Konum
 worktree-remove-title = Worktree'yi kaldır
 worktree-remove-description = { $path } konumundaki worktree kaldırılsın mı? Klasörü silinir; branch kalır.
 worktree-remove-ok = Kaldır
+
+## Pull and push dialogs
+
+pull-title = Pull
+pull-ok = Pull
+pull-remote-branch = Remote branch
+pull-choose-branch = Bir branch seçin
+pull-rebase = Merge yerine rebase yap
+pull-autostash = Yerel değişiklikleri stash'le ve geri uygula
+pull-no-remote-branches = Pull yapılacak remote branch yok. Önce fetch yapın.
+push-title = Push
+push-ok = Push
+push-branch = Branch
+push-to = Hedef
+push-set-upstream = Bu remote branch'i takip et
+push-tags = Tüm tag'leri push'la
+push-force = Force push
+push-force-description = Remote branch'in üzerine yazar; son fetch'inizden bu yana başkası push yaptıysa yazmaz (--force-with-lease).
+push-no-remote = Bu repoda remote yok.
+push-detached = Push için bir branch'e checkout yapın.

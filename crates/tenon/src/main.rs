@@ -21,6 +21,7 @@ mod patch;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod paths;
 mod settings;
+mod sync;
 mod text;
 #[cfg(windows)]
 mod ui;

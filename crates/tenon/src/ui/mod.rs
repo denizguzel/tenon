@@ -17,6 +17,7 @@ mod rebase;
 mod repo;
 mod repo_settings;
 mod repo_view;
+mod sync_dialogs;
 mod theme;
 mod workspace;
 
@@ -45,6 +46,7 @@ pub(crate) fn run(
             gpui_kit::init(cx);
             theme::init(settings.theme, cx);
             diff_settings::init(settings.diff, cx);
+            sync_dialogs::init(settings.pull, cx);
             cx.bind_keys(workspace::key_bindings());
             cx.bind_keys(history::key_bindings());
 

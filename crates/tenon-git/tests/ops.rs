@@ -441,8 +441,32 @@ fn fetch_pull_push_against_a_local_remote() {
             prune: false,
         },
     );
-    ok(dir, Op::Pull { rebase: true });
+    // Local changes survive a rebasing pull with autostash.
+    write(dir, "a.txt", "dirty\n");
+    ok(
+        dir,
+        Op::Pull {
+            remote: Some("origin".into()),
+            branch: Some("master".into()),
+            rebase: true,
+            autostash: true,
+        },
+    );
     assert_eq!(git_out(dir, &["rev-list", "--count", "HEAD"]).trim(), "2");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a.txt")).unwrap(),
+        "dirty\n"
+    );
+    git(dir, &["checkout", "--", "a.txt"]);
+    ok(
+        dir,
+        Op::Pull {
+            remote: None,
+            branch: None,
+            rebase: false,
+            autostash: false,
+        },
+    );
 
     write(dir, "mine.txt", "m\n");
     commit_all(dir, "mine");
