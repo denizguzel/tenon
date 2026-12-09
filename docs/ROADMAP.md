@@ -53,7 +53,8 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   Remotes can be renamed and their URL changed (Edit… in the remote's menu).
   Git LFS locks: lock, unlock and force unlock a file from its Local Changes menu.
   Commits open on their hosting service (GitHub, GitLab, Bitbucket and Bitbucket Server,
-  Gitea), and branch, remote branch and tag menus copy the name.
+  Gitea), and branch, remote branch and tag menus copy the name. A branch's menu sets or
+  removes its upstream (Track remote branch).
 - **Not started:** installer and updates.
 
 ### M0: Foundations (short)

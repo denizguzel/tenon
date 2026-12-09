@@ -1006,8 +1006,8 @@ impl RepoView {
                             }
                         }));
                     let view = cx.entity();
-                    list = list.child(div().child(row).context_menu(move |menu, _, _| {
-                        branch_menu(menu, &view, &menu_name, is_head)
+                    list = list.child(div().child(row).context_menu(move |menu, window, cx| {
+                        branch_menu(menu, &view, &menu_name, is_head, window, cx)
                     }));
                 }
             }
@@ -1522,7 +1522,14 @@ impl RepoView {
     }
 }
 
-fn branch_menu(menu: PopupMenu, view: &Entity<RepoView>, name: &str, is_head: bool) -> PopupMenu {
+fn branch_menu(
+    menu: PopupMenu,
+    view: &Entity<RepoView>,
+    name: &str,
+    is_head: bool,
+    window: &mut Window,
+    cx: &mut gpui_kit::Context<PopupMenu>,
+) -> PopupMenu {
     let item = |label: String, operation: Operation| {
         let view = view.clone();
         PopupMenuItem::new(label).on_click(move |_, window, cx| {
@@ -1599,10 +1606,52 @@ fn branch_menu(menu: PopupMenu, view: &Entity<RepoView>, name: &str, is_head: bo
                 });
             })
     };
+    // Upstream: the remote branches to pick from, and the current one.
+    let (upstream, remote_branches) = {
+        let refs = view.read(cx).refs.as_ref();
+        let upstream = refs
+            .and_then(|refs| refs.branches.iter().find(|branch| branch.name == name))
+            .and_then(|branch| branch.upstream.as_ref())
+            .map(|upstream| upstream.name.clone());
+        let remote_branches: Vec<String> = refs
+            .map(|refs| {
+                refs.remote_branches
+                    .iter()
+                    .filter(|branch| branch.name != "HEAD")
+                    .map(|branch| format!("{}/{}", branch.remote, branch.name))
+                    .collect()
+            })
+            .unwrap_or_default();
+        (upstream, remote_branches)
+    };
+    let tracking = {
+        let (view, branch) = (view.clone(), name.to_owned());
+        move |sub: PopupMenu, _: &mut Window, _: &mut gpui_kit::Context<PopupMenu>| {
+            let set = |label: String, target: Option<String>| {
+                let view = view.clone();
+                let operation = Operation::SetUpstream {
+                    branch: branch.clone(),
+                    upstream: target,
+                };
+                PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    view.update(cx, |this, cx| this.run(operation.clone(), window, cx));
+                })
+            };
+            let sub = remote_branches.iter().fold(sub, |sub, remote| {
+                sub.item(
+                    set(remote.clone(), Some(remote.clone()))
+                        .checked(upstream.as_deref() == Some(remote.as_str())),
+                )
+            });
+            sub.separator()
+                .item(set(fl!("menu-branch-untrack"), None).disabled(upstream.is_none()))
+        }
+    };
     menu = menu
         .item(new_from)
         .item(rename)
         .item(new_worktree)
+        .submenu(fl!("menu-branch-track"), window, cx, tracking)
         .item(copy_name(name));
     if !is_head {
         let view = view.clone();
