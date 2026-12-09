@@ -4,8 +4,6 @@ use std::ops::Range;
 
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, Theme, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    dialog::{DialogClose, DialogFooter},
     diff::{Diff, DiffFile, DiffState},
     h_flex,
     tab::{Tab, TabBar},
@@ -84,6 +82,8 @@ pub(super) struct FileView {
     history: Load<HistoryList>,
     history_scroll: UniformListScrollHandle,
     selected: Option<CommitId>,
+    /// A commit to scroll to once the history has loaded far enough to contain it.
+    reveal: Option<CommitId>,
     diff: Entity<DiffState>,
     diff_shown: DiffShown,
 
@@ -112,9 +112,6 @@ pub(super) fn open(
             .max_w(width)
             .margin_top(px(24.))
             .child(div().h(height).child(view.clone()))
-            .footer(DialogFooter::new().child(
-                DialogClose::new().child(Button::new("close").label(fl!("dialog-close")).primary()),
-            ))
     });
 }
 
@@ -135,6 +132,7 @@ impl FileView {
             history: Load::Idle,
             history_scroll: UniformListScrollHandle::new(),
             selected: None,
+            reveal: None,
             diff,
             diff_shown: DiffShown::Idle,
             blamed: Load::Idle,
@@ -197,6 +195,7 @@ impl FileView {
                         {
                             this.select(first, cx);
                         }
+                        this.try_reveal(cx);
                     }
                     Err(error) => {
                         tracing::warn!("reading the file history failed: {error}");
@@ -241,6 +240,7 @@ impl FileView {
                         list.has_more = false;
                     }
                 }
+                this.try_reveal(cx);
                 cx.notify();
             });
         })
@@ -295,13 +295,28 @@ impl FileView {
         self.tab = FileTab::History;
         self.select(id.clone(), cx);
         self.prepare(cx);
-        if let Load::Ready(list) = &self.history
-            && let Some(ix) = list.rows.iter().position(|row| row.summary.id == id)
-        {
+        self.reveal = Some(id);
+        self.try_reveal(cx);
+        cx.notify();
+    }
+
+    /// Scrolls to the commit to reveal, loading further pages while it is not there yet.
+    fn try_reveal(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.reveal.clone() else {
+            return;
+        };
+        let Load::Ready(list) = &self.history else {
+            return;
+        };
+        if let Some(ix) = list.rows.iter().position(|row| row.summary.id == id) {
             self.history_scroll
                 .scroll_to_item(ix, ScrollStrategy::Center);
+            self.reveal = None;
+        } else if list.has_more {
+            self.load_more(cx);
+        } else {
+            self.reveal = None;
         }
-        cx.notify();
     }
 
     fn load_blame(&mut self, cx: &mut Context<Self>) {
@@ -462,6 +477,7 @@ impl FileView {
                         )
                         .child(
                             h_flex()
+                                .w_full()
                                 .gap_2()
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
