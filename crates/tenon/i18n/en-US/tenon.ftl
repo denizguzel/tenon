@@ -411,3 +411,21 @@ patch-saved = Patch saved to { $path }
 patch-save-failed = Could not save the patch
 patch-apply-title = Apply patch…
 patch-apply-failed = Could not read the patch
+
+## Worktrees
+
+sidebar-worktrees = Worktrees
+menu-new-branch = New branch…
+menu-new-worktree = New worktree…
+menu-branch-worktree = Check out in new worktree…
+menu-worktree-open = Open in new tab
+menu-worktree-remove = Remove worktree…
+worktree-add-title = New worktree
+worktree-add-description = Check out { $branch } in a new worktree at:
+worktree-add-ok = Create worktree
+worktree-new-title = New worktree with a new branch
+worktree-branch = Branch
+worktree-path = Path
+worktree-remove-title = Remove worktree
+worktree-remove-description = Remove the worktree at { $path }? Its folder is deleted; the branch stays.
+worktree-remove-ok = Remove

@@ -197,6 +197,7 @@ mod tests {
                 time: 0,
             }],
             submodules: Vec::new(),
+            worktrees: Vec::new(),
             state: RepoState::Clean,
         }
     }

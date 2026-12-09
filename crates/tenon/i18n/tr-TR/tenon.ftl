@@ -404,3 +404,21 @@ patch-saved = Patch kaydedildi: { $path }
 patch-save-failed = Patch kaydedilemedi
 patch-apply-title = Patch uygula…
 patch-apply-failed = Patch okunamadı
+
+## Worktrees
+
+sidebar-worktrees = Worktree'ler
+menu-new-branch = Yeni branch…
+menu-new-worktree = Yeni worktree…
+menu-branch-worktree = Yeni worktree'de checkout yap…
+menu-worktree-open = Yeni sekmede aç
+menu-worktree-remove = Worktree'yi kaldır…
+worktree-add-title = Yeni worktree
+worktree-add-description = { $branch } şu konumda yeni bir worktree'ye checkout edilecek:
+worktree-add-ok = Worktree oluştur
+worktree-new-title = Yeni branch ile yeni worktree
+worktree-branch = Branch
+worktree-path = Konum
+worktree-remove-title = Worktree'yi kaldır
+worktree-remove-description = { $path } konumundaki worktree kaldırılsın mı? Klasörü silinir; branch kalır.
+worktree-remove-ok = Kaldır

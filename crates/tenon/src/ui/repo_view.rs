@@ -23,7 +23,7 @@ use gpui_kit::{
 use tenon_backend::{Backend, Router};
 use tenon_model::{
     CommitId, Error, ErrorKind, Head, OpId, OpProgress, Operation, RefsSnapshot, RemoteInfo,
-    RepoEvent, RepoInfo, RepoState, RepoStatus, Result,
+    RepoEvent, RepoInfo, RepoState, RepoStatus, Result, WorktreeInfo,
 };
 
 use super::dialogs;
@@ -95,11 +95,12 @@ enum Section {
     Tags,
     Stashes,
     Submodules,
+    Worktrees,
 }
 
 /// What a repository view asks of the workspace.
 pub(super) enum RepoViewEvent {
-    /// Open this path (a submodule) in a tab.
+    /// Open this path (a submodule or worktree) in a tab.
     Open(String),
 }
 
@@ -446,6 +447,52 @@ impl RepoView {
         );
     }
 
+    /// Asks where to check `branch` out in a new worktree; without a branch, also asks for
+    /// the name of a new one, started at `HEAD`.
+    fn add_worktree(&self, branch: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity();
+        let workdir = self.info.workdir.trim_end_matches(['/', '\\']).to_owned();
+        let beside = move |name: &str| format!("{workdir}-{}", name.replace(['/', '\\'], "-"));
+        let run = move |path: String,
+                        branch: String,
+                        create: bool,
+                        window: &mut Window,
+                        cx: &mut gpui_kit::App| {
+            let operation = Operation::AddWorktree {
+                path,
+                branch,
+                create,
+            };
+            view.update(cx, |this, cx| this.run(operation, window, cx));
+        };
+        match branch {
+            Some(branch) => dialogs::prompt(
+                window,
+                cx,
+                fl!("worktree-add-title"),
+                Some(fl!("worktree-add-description", branch = branch.as_str())),
+                beside(&branch),
+                fl!("worktree-add-ok"),
+                move |path, window, cx| run(path, branch.clone(), false, window, cx),
+            ),
+            None => dialogs::prompt_fields(
+                window,
+                cx,
+                fl!("worktree-new-title"),
+                vec![
+                    (fl!("worktree-branch"), String::new()),
+                    (fl!("worktree-path"), beside("worktree")),
+                ],
+                fl!("worktree-add-ok"),
+                move |values, window, cx| {
+                    if let [branch, path] = values.as_slice() {
+                        run(path.clone(), branch_name(branch), true, window, cx);
+                    }
+                },
+            ),
+        }
+    }
+
     fn new_branch(&self, start: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let handle = self.handle.clone();
         dialogs::prompt(
@@ -740,12 +787,17 @@ impl RepoView {
             }
 
             let branches: Vec<_> = refs.branches.iter().filter(|b| matches(&b.name)).collect();
-            list = list.child(self.section_header(
-                Section::Branches,
-                fl!("sidebar-branches"),
-                branches.len(),
-                cx,
-            ));
+            let header_view = cx.entity();
+            list = list.child(
+                div()
+                    .child(self.section_header(
+                        Section::Branches,
+                        fl!("sidebar-branches"),
+                        branches.len(),
+                        cx,
+                    ))
+                    .context_menu(move |menu, _, _| branches_header_menu(menu, &header_view)),
+            );
             if !self.collapsed.contains(&Section::Branches) {
                 for branch in branches {
                     let name = branch.name.clone();
@@ -980,6 +1032,72 @@ impl RepoView {
                             .child(row)
                             .context_menu(move |menu, _, _| submodule_menu(menu, &view, &path)),
                     );
+                }
+            }
+
+            // Only once there is more than the main worktree, so most repositories never
+            // see the section; "New worktree…" lives in the branch menus too.
+            if refs.worktrees.len() > 1 {
+                let worktrees: Vec<_> = refs
+                    .worktrees
+                    .iter()
+                    .filter(|w| matches(&w.path) || w.branch.as_deref().is_some_and(matches))
+                    .collect();
+                let header_view = cx.entity();
+                list = list.child(
+                    div()
+                        .child(self.section_header(
+                            Section::Worktrees,
+                            fl!("sidebar-worktrees"),
+                            worktrees.len(),
+                            cx,
+                        ))
+                        .context_menu(move |menu, _, _| branches_header_menu(menu, &header_view)),
+                );
+                if !self.collapsed.contains(&Section::Worktrees) {
+                    for worktree in worktrees {
+                        let name = worktree
+                            .path
+                            .rsplit(['/', '\\'])
+                            .find(|part| !part.is_empty())
+                            .unwrap_or(&worktree.path)
+                            .to_owned();
+                        let suffix = match (&worktree.branch, &worktree.head) {
+                            (Some(branch), _) => branch.clone(),
+                            (None, Some(head)) => head.short(7).to_owned(),
+                            (None, None) => String::new(),
+                        };
+                        let ui_path = crate::paths::from_backend(
+                            self.handle.distro.as_deref(),
+                            &worktree.path,
+                        );
+                        let open_path = ui_path.clone();
+                        let is_current = worktree.is_current;
+                        let row = self
+                            .ref_row(
+                                ElementId::Name(format!("worktree-{}", worktree.path).into()),
+                                if worktree.locked {
+                                    IconName::FolderLock
+                                } else {
+                                    IconName::FolderGit2
+                                },
+                                name,
+                                suffix,
+                                is_current,
+                                1,
+                                cx,
+                            )
+                            .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
+                                if event.click_count() == 2 && !is_current {
+                                    cx.emit(RepoViewEvent::Open(open_path.clone()));
+                                }
+                            }));
+                        let view = cx.entity();
+                        let menu_worktree = (*worktree).clone();
+                        list = list.child(div().child(row).context_menu(move |menu, _, _| {
+                            worktree_menu(menu, &view, &menu_worktree, &ui_path)
+                        }));
+                    }
                 }
             }
         }
@@ -1246,7 +1364,18 @@ fn branch_menu(menu: PopupMenu, view: &Entity<RepoView>, name: &str, is_head: bo
             );
         })
     };
-    menu = menu.item(new_from).item(rename);
+    let new_worktree = {
+        let view = view.clone();
+        let branch = name.to_owned();
+        PopupMenuItem::new(fl!("menu-branch-worktree"))
+            .disabled(is_head)
+            .on_click(move |_, window, cx| {
+                view.update(cx, |this, cx| {
+                    this.add_worktree(Some(branch.clone()), window, cx)
+                });
+            })
+    };
+    menu = menu.item(new_from).item(rename).item(new_worktree);
     if !is_head {
         let view = view.clone();
         let name = name.to_owned();
@@ -1455,6 +1584,65 @@ fn submodule_menu(menu: PopupMenu, view: &Entity<RepoView>, path: &str) -> Popup
                 );
             });
         }),
+    )
+}
+
+fn branches_header_menu(menu: PopupMenu, view: &Entity<RepoView>) -> PopupMenu {
+    let new_branch = view.clone();
+    let new_worktree = view.clone();
+    menu.item(
+        PopupMenuItem::new(fl!("menu-new-branch")).on_click(move |_, window, cx| {
+            new_branch.update(cx, |this, cx| this.new_branch(None, window, cx));
+        }),
+    )
+    .item(
+        PopupMenuItem::new(fl!("menu-new-worktree")).on_click(move |_, window, cx| {
+            new_worktree.update(cx, |this, cx| this.add_worktree(None, window, cx));
+        }),
+    )
+}
+
+fn worktree_menu(
+    menu: PopupMenu,
+    view: &Entity<RepoView>,
+    worktree: &WorktreeInfo,
+    ui_path: &str,
+) -> PopupMenu {
+    let open_view = view.clone();
+    let open_path = ui_path.to_owned();
+    let remove_view = view.clone();
+    let remove_path = worktree.path.clone();
+    menu.item(
+        PopupMenuItem::new(fl!("menu-worktree-open"))
+            .disabled(worktree.is_current)
+            .on_click(move |_, _, cx| {
+                open_view.update(cx, |_, cx| cx.emit(RepoViewEvent::Open(open_path.clone())));
+            }),
+    )
+    .separator()
+    .item(
+        PopupMenuItem::new(fl!("menu-worktree-remove"))
+            .danger()
+            .disabled(worktree.is_main || worktree.is_current)
+            .on_click(move |_, window, cx| {
+                let handle = remove_view.read(cx).handle.clone();
+                let path = remove_path.clone();
+                dialogs::confirm(
+                    window,
+                    cx,
+                    fl!("worktree-remove-title"),
+                    fl!("worktree-remove-description", path = path.as_str()),
+                    fl!("worktree-remove-ok"),
+                    true,
+                    move |window, cx| {
+                        let operation = Operation::RemoveWorktree {
+                            path: path.clone(),
+                            force: false,
+                        };
+                        handle.run(operation, window, cx).detach();
+                    },
+                );
+            }),
     )
 }
 

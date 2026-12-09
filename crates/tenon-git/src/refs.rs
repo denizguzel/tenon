@@ -2,7 +2,7 @@ use gix::remote::Direction;
 use gix::state::InProgress;
 use tenon_model::{
     BranchInfo, CommitId, Error, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState, Result,
-    StashInfo, SubmoduleInfo, TagInfo, Upstream,
+    StashInfo, SubmoduleInfo, TagInfo, Upstream, WorktreeInfo,
 };
 
 use crate::GitRepo;
@@ -104,8 +104,47 @@ impl GitRepo {
             tags,
             stashes: self.stashes()?,
             submodules: self.submodules(),
+            worktrees: self.worktrees(),
             state: self.repo_state(),
         })
+    }
+
+    /// The main and linked worktrees. Unreadable ones are left out; they should not hide
+    /// the branches.
+    fn worktrees(&self) -> Vec<WorktreeInfo> {
+        let repo = &self.inner;
+        let Ok(all) = repo.worktrees_including_main() else {
+            return Vec::new();
+        };
+        let current = std::fs::canonicalize(repo.git_dir()).ok();
+        let mut list = Vec::new();
+        for (ix, worktree) in all.enumerate() {
+            let worktree = match worktree {
+                Ok(worktree) => worktree,
+                Err(err) => {
+                    tracing::debug!("cannot open a worktree: {err}");
+                    continue;
+                }
+            };
+            let Some(path) = worktree.workdir() else {
+                continue; // a bare main repository
+            };
+            let is_main = ix == 0;
+            list.push(WorktreeInfo {
+                path: path.display().to_string(),
+                branch: worktree
+                    .head_name()
+                    .ok()
+                    .flatten()
+                    .map(|name| name.shorten().to_string()),
+                head: worktree.head_id().ok().map(|id| CommitId(id.to_string())),
+                is_main,
+                is_current: current.is_some()
+                    && std::fs::canonicalize(worktree.git_dir()).ok() == current,
+                locked: !is_main && worktree.git_dir().join("locked").exists(),
+            });
+        }
+        list
     }
 
     /// The submodules listed in `.gitmodules`; empty if there are none or the file is

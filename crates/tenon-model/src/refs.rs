@@ -20,6 +20,8 @@ pub struct RefsSnapshot {
     pub stashes: Vec<StashInfo>,
     /// Sorted by path.
     pub submodules: Vec<SubmoduleInfo>,
+    /// The main worktree first (absent when bare), then the linked ones.
+    pub worktrees: Vec<WorktreeInfo>,
     pub state: RepoState,
 }
 
@@ -93,6 +95,19 @@ impl SubmoduleInfo {
     pub fn is_modified(&self) -> bool {
         self.checked_out.is_some() && self.checked_out != self.recorded
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeInfo {
+    /// Absolute path, in the backend's syntax.
+    pub path: String,
+    /// The checked-out branch; `None` when detached or unreadable.
+    pub branch: Option<String>,
+    pub head: Option<CommitId>,
+    pub is_main: bool,
+    /// The worktree this snapshot was read from.
+    pub is_current: bool,
+    pub locked: bool,
 }
 
 /// An operation in progress that needs the user to continue or abort it.

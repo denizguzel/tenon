@@ -145,6 +145,17 @@ pub enum Operation {
         init: bool,
         recursive: bool,
     },
+    /// `git worktree add`: checks out `branch` at `path` (backend syntax), creating the
+    /// branch from `HEAD` first if `create` is set.
+    AddWorktree {
+        path: String,
+        branch: String,
+        create: bool,
+    },
+    RemoveWorktree {
+        path: String,
+        force: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -799,6 +799,24 @@ impl GitRepo {
                     .flag(*init, "--init")
                     .flag(*recursive, "--recursive"),
             ],
+            Op::AddWorktree {
+                path,
+                branch,
+                create,
+            } => vec![if *create {
+                inv(["worktree", "add", "-b"])
+                    .arg(branch)
+                    .arg("--")
+                    .arg(path)
+            } else {
+                inv(["worktree", "add", "--"]).arg(path).arg(branch)
+            }],
+            Op::RemoveWorktree { path, force } => vec![
+                inv(["worktree", "remove"])
+                    .flag(*force, "--force")
+                    .arg("--")
+                    .arg(path),
+            ],
         })
     }
 }

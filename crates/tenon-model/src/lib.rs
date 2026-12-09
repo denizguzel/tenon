@@ -25,7 +25,7 @@ pub use ops::{
 };
 pub use refs::{
     BranchInfo, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState, StashInfo, SubmoduleInfo,
-    TagInfo, Upstream,
+    TagInfo, Upstream, WorktreeInfo,
 };
 pub use repo::{ConfigValue, Head, RepoId, RepoInfo};
 pub use status::{ConflictKind, FileChange, RepoStatus, StatusEntry};

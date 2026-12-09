@@ -211,6 +211,76 @@ fn config(backend: &dyn Backend) {
     backend.close_repo(repo).unwrap();
 }
 
+/// Adding and removing a linked worktree; the refs snapshot lists it and the backend
+/// reports the change even though the watcher ignores `.git/worktrees`.
+fn worktrees(backend: &dyn Backend) {
+    let dir = repo_with_one_commit();
+    let events = backend.subscribe();
+    let repo = backend.open_repo(dir.path().to_str().unwrap()).unwrap().id;
+    let alone = backend.refs(repo).unwrap().worktrees;
+    assert!(
+        alone.len() == 1 && alone[0].is_main && alone[0].is_current,
+        "{alone:?}"
+    );
+
+    let parent = tempfile::tempdir().unwrap();
+    let linked = parent.path().join("feature tree");
+    let linked_path = linked.to_str().unwrap().to_owned();
+    backend
+        .run(
+            repo,
+            OpId(30),
+            Operation::AddWorktree {
+                path: linked_path.clone(),
+                branch: "feature".into(),
+                create: true,
+            },
+        )
+        .unwrap();
+    assert!(linked.join("a.txt").exists());
+    let refs = backend.refs(repo).unwrap();
+    assert_eq!(refs.worktrees.len(), 2, "{:?}", refs.worktrees);
+    let main = &refs.worktrees[0];
+    assert!(main.is_main && main.is_current);
+    assert_eq!(main.branch.as_deref(), Some("master"));
+    let feature = &refs.worktrees[1];
+    assert!(!feature.is_main && !feature.is_current && !feature.locked);
+    assert_eq!(feature.branch.as_deref(), Some("feature"));
+    assert_eq!(
+        std::fs::canonicalize(&feature.path).unwrap(),
+        std::fs::canonicalize(&linked).unwrap()
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        match events.recv_timeout(remaining) {
+            Ok(RepoEvent::RefsChanged { refs, .. }) if refs.worktrees.len() == 2 => break,
+            Ok(_) => {}
+            Err(err) => panic!("no RefsChanged with the new worktree: {err}"),
+        }
+    }
+
+    // Opened from the linked worktree, the same list marks that one as current.
+    let other = backend.open_repo(&linked_path).unwrap().id;
+    let seen = backend.refs(other).unwrap().worktrees;
+    assert!(seen[1].is_current && !seen[0].is_current, "{seen:?}");
+    backend.close_repo(other).unwrap();
+
+    backend
+        .run(
+            repo,
+            OpId(31),
+            Operation::RemoveWorktree {
+                path: linked_path,
+                force: false,
+            },
+        )
+        .unwrap();
+    assert!(!linked.exists());
+    assert_eq!(backend.refs(repo).unwrap().worktrees.len(), 1);
+    backend.close_repo(repo).unwrap();
+}
+
 /// Clone and init, which run outside any open repository.
 fn clone_and_init(backend: &dyn Backend) {
     let source = repo_with_one_commit();
@@ -255,6 +325,7 @@ fn ops_through_local_backend() {
     scenario(&LocalBackend::new(WatchConfig::default()));
     clone_and_init(&LocalBackend::new(WatchConfig::default()));
     config(&LocalBackend::new(WatchConfig::default()));
+    worktrees(&LocalBackend::new(WatchConfig::default()));
 }
 
 #[test]
@@ -272,6 +343,7 @@ fn ops_through_remote_backend() {
     scenario(&remote);
     clone_and_init(&remote);
     config(&remote);
+    worktrees(&remote);
     drop(remote);
     server.join().unwrap().unwrap();
 }

@@ -43,11 +43,16 @@ struct OpenRepo {
     git: GitRepo,
     watcher: Option<RepoWatcher>,
     refresher: Option<JoinHandle<()>>,
+    /// Asks the refresher for a refresh, after operations whose effects the watcher does
+    /// not see (e.g. `.git/worktrees`).
+    poke: Option<flume::Sender<WatchSignal>>,
 }
 
 impl Drop for OpenRepo {
     fn drop(&mut self) {
-        // Dropping the watcher closes the signal channel, which ends the refresher.
+        // Dropping the watcher and the poke sender closes the signal channel, which ends
+        // the refresher.
+        drop(self.poke.take());
         drop(self.watcher.take());
         if let Some(refresher) = self.refresher.take() {
             let _ = refresher.join();
@@ -149,6 +154,15 @@ impl LocalBackend {
     }
 
     /// A handle for this thread; computing a status must not hold the lock.
+    /// Refreshes the repository's status and refs as if a file had changed.
+    fn poke(&self, repo: RepoId) {
+        if let Some(poke) = self.repos().get(&repo).and_then(|open| open.poke.clone()) {
+            let _ = poke.send(WatchSignal::Changed {
+                first_event_at: Instant::now(),
+            });
+        }
+    }
+
     fn git(&self, repo: RepoId) -> Result<GitRepo> {
         self.repos()
             .get(&repo)
@@ -164,13 +178,14 @@ impl Backend for LocalBackend {
 
         // Watch first, then read: a change between the two is caught either way.
         let (signals_tx, signals_rx) = flume::unbounded();
+        let poke = signals_tx.clone();
         let watcher = RepoWatcher::start(git.clone(), self.shared.config.clone(), move |s| {
             let _ = signals_tx.send(s);
         });
         let initial = git.status()?;
         let initial_refs = git.refs().ok();
 
-        let (watcher, refresher, watch_error) = match watcher {
+        let (watcher, refresher, poke, watch_error) = match watcher {
             Ok(watcher) => {
                 let git = git.clone();
                 let events = Arc::clone(&self.shared.events);
@@ -184,12 +199,13 @@ impl Backend for LocalBackend {
                         refresh_loop(id, &git, last, &signals_rx, &events);
                     })
                     .map_err(Error::internal)?;
-                (Some(watcher), Some(refresher), None)
+                (Some(watcher), Some(refresher), Some(poke), None)
             }
             Err(err) => {
                 // Still useful without live updates, e.g. on a network share.
                 tracing::warn!("cannot watch {}: {err}", git.workdir().display());
                 (
+                    None,
                     None,
                     None,
                     Some(Error::new(ErrorKind::WatchUnavailable, err.detail)),
@@ -208,6 +224,7 @@ impl Backend for LocalBackend {
                 git,
                 watcher,
                 refresher,
+                poke,
             },
         );
         tracing::info!("opened {id} at {}", info.workdir);
@@ -301,6 +318,7 @@ impl Backend for LocalBackend {
         };
         let result = git.run_with_env(&operation, &env, &cancel, &mut progress);
         self.finish_op(op);
+        self.poke(repo);
         result
     }
 
@@ -320,6 +338,7 @@ impl Backend for LocalBackend {
         };
         let result = git.run_args(&args, &env, &cancel, &mut progress);
         self.finish_op(op);
+        self.poke(repo);
         result
     }
 
