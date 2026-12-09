@@ -18,7 +18,7 @@ use gpui_kit::component::{
     },
     h_flex,
     input::{Input, InputEvent, InputState, Textarea, TextareaState},
-    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
     resizable::{ResizableState, h_resizable, resizable_panel, v_resizable},
     scroll::Scrollbar,
     tooltip::Tooltip,
@@ -220,6 +220,8 @@ pub(super) struct LocalChangesView {
     /// The message put into the inputs by "Amend", to take it out again.
     amend_prefill: Option<(String, String)>,
     committing: bool,
+    /// Messages of the latest commits on HEAD, newest first, to reuse one.
+    recent_messages: Vec<String>,
 
     columns: Entity<ResizableState>,
     lists: Entity<ResizableState>,
@@ -283,6 +285,7 @@ impl LocalChangesView {
             cursor: None,
             initialized: false,
             head_commit: None,
+            recent_messages: Vec::new(),
             diff: DiffPane::None,
             diff_state,
             diff_revision: 0,
@@ -373,7 +376,10 @@ impl LocalChangesView {
 
     /// Called whenever branches, tags, stashes or HEAD change.
     pub(super) fn set_refs(&mut self, refs: &RefsSnapshot, cx: &mut Context<Self>) {
-        self.head_commit = refs.head_commit.clone();
+        if self.head_commit != refs.head_commit {
+            self.head_commit = refs.head_commit.clone();
+            self.load_recent_messages(cx);
+        }
         cx.notify();
     }
 
@@ -1009,6 +1015,44 @@ impl LocalChangesView {
             });
         })
         .detach();
+    }
+
+    fn load_recent_messages(&mut self, cx: &mut Context<Self>) {
+        if self.head_commit.is_none() {
+            self.recent_messages.clear();
+            return;
+        }
+        let args = ["log", "-n", "20", "--format=%B%x1e", "HEAD"]
+            .map(str::to_owned)
+            .to_vec();
+        let op = super::repo::next_op_id();
+        let task = self
+            .repo
+            .call(cx, move |backend, repo| backend.run_git(repo, op, args));
+        cx.spawn(async move |this, cx| {
+            let Ok(log) = task.await else { return };
+            let mut messages: Vec<String> = Vec::new();
+            for message in log.split('\u{1e}').map(str::trim) {
+                if !message.is_empty() && !messages.iter().any(|m| m == message) {
+                    messages.push(message.to_owned());
+                }
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.recent_messages = messages;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Puts a recent message into the subject and description.
+    fn use_message(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (subject, body) = message.split_once('\n').unwrap_or((message, ""));
+        self.subject
+            .update(cx, |input, cx| input.set_value(subject.trim(), window, cx));
+        self.description
+            .update(cx, |input, cx| input.set_value(body.trim(), window, cx));
+        cx.notify();
     }
 
     fn set_amend(&mut self, amend: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -1895,7 +1939,38 @@ impl LocalChangesView {
             .border_t_1()
             .border_color(theme.border)
             .bg(theme.background)
-            .child(Input::new(&self.subject).small())
+            .child(Input::new(&self.subject).small().when(
+                !self.recent_messages.is_empty(),
+                |input| {
+                    let view = cx.entity();
+                    let messages = self.recent_messages.clone();
+                    input.suffix(
+                        Button::new("recent-messages")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Clock)
+                            .tooltip(fl!("commit-recent-messages"))
+                            .dropdown_menu(move |menu, _, _| {
+                                messages.iter().fold(menu, |menu, message| {
+                                    let subject = message.lines().next().unwrap_or_default();
+                                    let label: String = if subject.chars().count() > 72 {
+                                        subject.chars().take(71).chain(['…']).collect()
+                                    } else {
+                                        subject.to_owned()
+                                    };
+                                    let (view, message) = (view.clone(), message.clone());
+                                    menu.item(PopupMenuItem::new(label).on_click(
+                                        move |_, window, cx| {
+                                            view.update(cx, |this, cx| {
+                                                this.use_message(&message, window, cx)
+                                            });
+                                        },
+                                    ))
+                                })
+                            }),
+                    )
+                },
+            ))
             .child(Textarea::new(&self.description).small())
             .child(
                 h_flex()

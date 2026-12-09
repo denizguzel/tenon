@@ -514,3 +514,4 @@ lfs-install = Git LFS: Bu depoya kur
 
 changes-view-tree = Klasör ağacı olarak göster
 changes-view-list = Liste olarak göster
+commit-recent-messages = Son commit mesajları

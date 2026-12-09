@@ -521,3 +521,4 @@ lfs-install = Git LFS: Install in this repository
 
 changes-view-tree = Show as a folder tree
 changes-view-list = Show as a list
+commit-recent-messages = Recent commit messages
