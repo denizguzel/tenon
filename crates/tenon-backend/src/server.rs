@@ -70,6 +70,25 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
         Call::OpenRepo { path } => backend.open_repo(&path).map(Reply::RepoOpened),
         Call::CloseRepo { repo } => backend.close_repo(repo).map(|()| Reply::Done),
         Call::Status { repo } => backend.status(repo).map(Reply::Status),
+        Call::Refs { repo } => backend.refs(repo).map(Reply::Refs),
+        Call::Log { repo, query } => backend.log(repo, query).map(Reply::Log),
+        Call::CommitDetails { repo, id } => {
+            backend.commit_details(repo, id).map(Reply::CommitDetails)
+        }
+        Call::Tree { repo, id, dir } => backend.tree(repo, id, dir).map(Reply::Tree),
+        Call::FileAt { repo, id, path } => backend.file_at(repo, id, path).map(Reply::File),
+        Call::Blame { repo, path, rev } => backend.blame(repo, path, rev).map(Reply::Blame),
+        Call::Diff {
+            repo,
+            target,
+            options,
+        } => backend.diff(repo, target, options).map(Reply::Diff),
+        Call::Run {
+            repo,
+            op,
+            operation,
+        } => backend.run(repo, op, operation).map(|()| Reply::Done),
+        Call::Cancel { op } => backend.cancel(op).map(|()| Reply::Done),
         Call::Debug(DebugCall::WriteFile {
             repo,
             rel_path,

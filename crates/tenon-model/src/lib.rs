@@ -3,13 +3,26 @@
 //! These types carry data, never user-facing text. Turning them into localized strings is
 //! the UI's job, so nothing here should contain prose meant for the user.
 
+mod diff;
 mod error;
 mod event;
+mod history;
+mod ops;
+mod refs;
 mod repo;
 mod status;
 
+pub use diff::{DiffContent, DiffOptions, DiffTarget, FileDiff};
 pub use error::{Error, ErrorKind};
 pub use event::{RefreshTiming, RepoEvent};
+pub use history::{
+    Blame, BlameHunk, ChangedFile, CommitDetails, CommitId, CommitSummary, FileContent, LogPage,
+    LogQuery, Signature, TreeEntry, TreeEntryKind,
+};
+pub use ops::{OpId, OpProgress, Operation, PatchTarget, ResetMode};
+pub use refs::{
+    BranchInfo, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState, StashInfo, TagInfo, Upstream,
+};
 pub use repo::{Head, RepoId, RepoInfo};
 pub use status::{FileChange, RepoStatus, StatusEntry};
 

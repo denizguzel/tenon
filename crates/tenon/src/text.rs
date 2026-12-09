@@ -72,6 +72,14 @@ pub(crate) fn error(error: &Error) -> String {
             fl!("error-agent-start-failed", distro = distro.as_str())
         }
         ErrorKind::AgentDisconnected => fl!("error-agent-disconnected"),
+        ErrorKind::GitFailed { command, message } => fl!(
+            "error-git-failed",
+            command = command.as_str(),
+            message = message.as_str()
+        ),
+        ErrorKind::GitNotFound => fl!("error-git-not-found"),
+        ErrorKind::Cancelled => fl!("error-cancelled"),
+        ErrorKind::NotFound { what } => fl!("error-not-found", what = what.as_str()),
         ErrorKind::Internal => fl!("error-internal"),
     }
 }

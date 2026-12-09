@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, RepoId, RepoStatus};
+use crate::{Error, OpProgress, RefsSnapshot, RepoId, RepoStatus};
 
 /// Something that happened in an open repository without being asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -11,6 +11,10 @@ pub enum RepoEvent {
         status: RepoStatus,
         timing: RefreshTiming,
     },
+    /// Branches, tags, stashes, `HEAD` or the operation in progress changed.
+    RefsChanged { repo: RepoId, refs: RefsSnapshot },
+    /// Progress of a running operation.
+    Progress(OpProgress),
     /// A problem that does not close the repository, such as hitting the watch limit.
     Problem { repo: RepoId, error: Error },
 }

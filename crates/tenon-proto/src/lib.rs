@@ -9,7 +9,10 @@ mod frame;
 pub use frame::{FrameReader, FrameWriter, MAX_FRAME_LEN};
 
 use serde::{Deserialize, Serialize};
-use tenon_model::{Error, RepoEvent, RepoId, RepoInfo, RepoStatus};
+use tenon_model::{
+    Blame, CommitDetails, CommitId, DiffOptions, DiffTarget, Error, FileContent, FileDiff, LogPage,
+    LogQuery, OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoStatus, TreeEntry,
+};
 
 /// Stays at 1 until the first release; from then on, bump it on every incompatible change
 /// to the types in this crate or in `tenon-model`.
@@ -38,9 +41,54 @@ pub enum ServerMessage {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Call {
-    OpenRepo { path: String },
-    CloseRepo { repo: RepoId },
-    Status { repo: RepoId },
+    OpenRepo {
+        path: String,
+    },
+    CloseRepo {
+        repo: RepoId,
+    },
+    Status {
+        repo: RepoId,
+    },
+    Refs {
+        repo: RepoId,
+    },
+    Log {
+        repo: RepoId,
+        query: LogQuery,
+    },
+    CommitDetails {
+        repo: RepoId,
+        id: CommitId,
+    },
+    Tree {
+        repo: RepoId,
+        id: CommitId,
+        dir: String,
+    },
+    FileAt {
+        repo: RepoId,
+        id: CommitId,
+        path: String,
+    },
+    Blame {
+        repo: RepoId,
+        path: String,
+        rev: Option<CommitId>,
+    },
+    Diff {
+        repo: RepoId,
+        target: DiffTarget,
+        options: DiffOptions,
+    },
+    Run {
+        repo: RepoId,
+        op: OpId,
+        operation: Operation,
+    },
+    Cancel {
+        op: OpId,
+    },
     Debug(DebugCall),
 }
 
@@ -60,5 +108,12 @@ pub enum DebugCall {
 pub enum Reply {
     RepoOpened(RepoInfo),
     Status(RepoStatus),
+    Refs(RefsSnapshot),
+    Log(LogPage),
+    CommitDetails(CommitDetails),
+    Tree(Vec<TreeEntry>),
+    File(FileContent),
+    Blame(Blame),
+    Diff(FileDiff),
     Done,
 }

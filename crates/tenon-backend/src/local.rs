@@ -5,9 +5,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use tenon_git::GitRepo;
+use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
-    Error, ErrorKind, RefreshTiming, RepoEvent, RepoId, RepoInfo, RepoStatus, Result,
+    Blame, CommitDetails, CommitId, DiffOptions, DiffTarget, Error, ErrorKind, FileContent,
+    FileDiff, LogPage, LogQuery, OpId, OpProgress, Operation, RefreshTiming, RefsSnapshot,
+    RepoEvent, RepoId, RepoInfo, RepoStatus, Result, TreeEntry,
 };
 use tenon_watch::{RepoWatcher, WatchConfig, WatchSignal};
 
@@ -27,6 +29,8 @@ struct Shared {
     config: WatchConfig,
     next_id: AtomicU32,
     repos: Mutex<HashMap<RepoId, OpenRepo>>,
+    /// Running operations, for [`Backend::cancel`].
+    ops: Mutex<HashMap<OpId, CancelToken>>,
     events: Arc<Broadcast<RepoEvent>>,
 }
 
@@ -56,6 +60,7 @@ impl LocalBackend {
                 config,
                 next_id: AtomicU32::new(1),
                 repos: Mutex::new(HashMap::new()),
+                ops: Mutex::new(HashMap::new()),
                 events: Arc::new(Broadcast::new()),
             }),
         }
@@ -84,11 +89,7 @@ impl LocalBackend {
     }
 
     fn repos(&self) -> MutexGuard<'_, HashMap<RepoId, OpenRepo>> {
-        // A panic while holding the lock cannot leave the map half-updated.
-        self.shared
-            .repos
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        lock(&self.shared.repos)
     }
 
     /// A handle for this thread; computing a status must not hold the lock.
@@ -111,6 +112,7 @@ impl Backend for LocalBackend {
             let _ = signals_tx.send(s);
         });
         let initial = git.status()?;
+        let initial_refs = git.refs().ok();
 
         let (watcher, refresher, watch_error) = match watcher {
             Ok(watcher) => {
@@ -118,7 +120,13 @@ impl Backend for LocalBackend {
                 let events = Arc::clone(&self.shared.events);
                 let refresher = std::thread::Builder::new()
                     .name(format!("tenon-refresh {id}"))
-                    .spawn(move || refresh_loop(id, &git, initial, &signals_rx, &events))
+                    .spawn(move || {
+                        let last = Last {
+                            status: initial,
+                            refs: initial_refs,
+                        };
+                        refresh_loop(id, &git, last, &signals_rx, &events);
+                    })
                     .map_err(Error::internal)?;
                 (Some(watcher), Some(refresher), None)
             }
@@ -170,17 +178,76 @@ impl Backend for LocalBackend {
         self.git(repo)?.status()
     }
 
+    fn refs(&self, repo: RepoId) -> Result<RefsSnapshot> {
+        self.git(repo)?.refs()
+    }
+
+    fn log(&self, repo: RepoId, query: LogQuery) -> Result<LogPage> {
+        self.git(repo)?.log(&query)
+    }
+
+    fn commit_details(&self, repo: RepoId, id: CommitId) -> Result<CommitDetails> {
+        self.git(repo)?.commit_details(&id)
+    }
+
+    fn tree(&self, repo: RepoId, id: CommitId, dir: String) -> Result<Vec<TreeEntry>> {
+        self.git(repo)?.tree(&id, &dir)
+    }
+
+    fn file_at(&self, repo: RepoId, id: CommitId, path: String) -> Result<FileContent> {
+        self.git(repo)?.file_at(&id, &path)
+    }
+
+    fn blame(&self, repo: RepoId, path: String, rev: Option<CommitId>) -> Result<Blame> {
+        self.git(repo)?.blame(&path, rev.as_ref())
+    }
+
+    fn diff(&self, repo: RepoId, target: DiffTarget, options: DiffOptions) -> Result<FileDiff> {
+        self.git(repo)?.diff(&target, &options)
+    }
+
+    fn run(&self, repo: RepoId, op: OpId, operation: Operation) -> Result<()> {
+        let git = self.git(repo)?;
+        let cancel = CancelToken::default();
+        lock(&self.shared.ops).insert(op, cancel.clone());
+        let events = &self.shared.events;
+        let mut progress = |phase: &str, percent: Option<u8>| {
+            events.send(&RepoEvent::Progress(OpProgress {
+                repo,
+                op,
+                phase: phase.to_owned(),
+                percent,
+            }));
+        };
+        let result = git.run(&operation, &cancel, &mut progress);
+        lock(&self.shared.ops).remove(&op);
+        result
+    }
+
+    fn cancel(&self, op: OpId) -> Result<()> {
+        if let Some(cancel) = lock(&self.shared.ops).get(&op) {
+            cancel.cancel();
+        }
+        Ok(())
+    }
+
     fn subscribe(&self) -> flume::Receiver<RepoEvent> {
         self.shared.events.subscribe()
     }
 }
 
-/// Recomputes the status whenever the watcher signals a change, and reports it if it
-/// differs from the last one. Runs until the watcher is dropped.
+/// What a refresher last reported, to send only real changes.
+struct Last {
+    status: RepoStatus,
+    refs: Option<RefsSnapshot>,
+}
+
+/// Recomputes the status and refs whenever the watcher signals a change, and reports what
+/// differs from the last report. Runs until the watcher is dropped.
 fn refresh_loop(
     id: RepoId,
     git: &GitRepo,
-    mut last: RepoStatus,
+    mut last: Last,
     signals: &flume::Receiver<WatchSignal>,
     events: &Broadcast<RepoEvent>,
 ) {
@@ -205,29 +272,43 @@ fn refresh_loop(
         }
 
         let started = Instant::now();
-        let status = match git.status() {
-            Ok(status) => status,
+        match git.status() {
+            Ok(status) if status != last.status => {
+                let ready = Instant::now();
+                let timing = RefreshTiming {
+                    since_first_event_us: micros(ready - first_event_at),
+                    compute_us: micros(ready - started),
+                };
+                last.status = status.clone();
+                events.send(&RepoEvent::StatusChanged {
+                    repo: id,
+                    status,
+                    timing,
+                });
+            }
+            Ok(_) => {}
             Err(error) => {
                 tracing::warn!("{id}: status failed: {error}");
                 events.send(&RepoEvent::Problem { repo: id, error });
-                continue;
             }
-        };
-        let ready = Instant::now();
-        if status == last {
-            continue;
         }
-        let timing = RefreshTiming {
-            since_first_event_us: micros(ready - first_event_at),
-            compute_us: micros(ready - started),
-        };
-        last = status.clone();
-        events.send(&RepoEvent::StatusChanged {
-            repo: id,
-            status,
-            timing,
-        });
+
+        match git.refs() {
+            Ok(refs) if last.refs.as_ref() != Some(&refs) => {
+                last.refs = Some(refs.clone());
+                events.send(&RepoEvent::RefsChanged { repo: id, refs });
+            }
+            Ok(_) => {}
+            Err(error) => tracing::debug!("{id}: refs failed: {error}"),
+        }
     }
+}
+
+/// A panic while holding one of our locks cannot leave the map half-updated.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn micros(duration: std::time::Duration) -> u64 {

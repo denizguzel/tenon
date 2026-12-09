@@ -47,6 +47,14 @@ pub enum ErrorKind {
     ProtocolMismatch { ours: u32, theirs: u32 },
     /// The agent process exited or its pipe broke.
     AgentDisconnected,
+    /// A git command failed. `message` is git's own error output (not localized by us).
+    GitFailed { command: String, message: String },
+    /// The git executable was not found.
+    GitNotFound,
+    /// The operation was cancelled by the user.
+    Cancelled,
+    /// The commit, ref or path does not exist.
+    NotFound { what: String },
     /// Anything without a more specific kind. See `Error::detail`.
     Internal,
 }

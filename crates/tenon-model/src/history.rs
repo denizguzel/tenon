@@ -1,0 +1,131 @@
+use serde::{Deserialize, Serialize};
+
+use crate::FileChange;
+
+/// A full object id in lowercase hex.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct CommitId(pub String);
+
+impl CommitId {
+    /// The first `len` hex digits, for display.
+    pub fn short(&self, len: usize) -> &str {
+        &self.0[..self.0.len().min(len)]
+    }
+}
+
+impl std::fmt::Display for CommitId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Author or committer of a commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Signature {
+    pub name: String,
+    pub email: String,
+    /// Seconds since the Unix epoch.
+    pub time: i64,
+    /// Offset from UTC of the signer's time zone, in seconds.
+    pub offset: i32,
+}
+
+/// One row of the commit list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommitSummary {
+    pub id: CommitId,
+    /// In order: the first parent first.
+    pub parents: Vec<CommitId>,
+    pub author: Signature,
+    /// The first line of the message.
+    pub summary: String,
+}
+
+/// Everything the commit details pane shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommitDetails {
+    pub id: CommitId,
+    pub parents: Vec<CommitId>,
+    pub author: Signature,
+    pub committer: Signature,
+    /// The full message, without trailing newlines.
+    pub message: String,
+    /// Files changed compared to the first parent (or to the empty tree for a root
+    /// commit), sorted by path.
+    pub files: Vec<ChangedFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangedFile {
+    /// Path after the change, relative to the repository root, separated by `/`.
+    pub path: String,
+    pub change: FileChange,
+}
+
+/// Which commits the log lists.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogQuery {
+    /// Number of commits to skip from the start of the log.
+    pub offset: u32,
+    /// Maximum number of commits to return.
+    pub limit: u32,
+    /// Only commits that changed this path (file or directory), relative to the root.
+    pub path: Option<String>,
+    /// Only commits whose message, author name/email or id prefix contains this text
+    /// (case-insensitive).
+    pub search: Option<String>,
+}
+
+/// A page of the log of all refs (branches, remote branches, tags, `HEAD`, stashes
+/// excluded), newest first, in topological order: a commit always comes before its
+/// parents, and otherwise by committer date (like `git log --all --date-order`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogPage {
+    pub commits: Vec<CommitSummary>,
+    /// Whether more commits follow this page.
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TreeEntryKind {
+    Directory,
+    File,
+    Executable,
+    Symlink,
+    Submodule,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TreeEntry {
+    /// File name only.
+    pub name: String,
+    /// Path relative to the repository root, separated by `/`.
+    pub path: String,
+    pub kind: TreeEntryKind,
+}
+
+/// The contents of a file, as far as the UI can show them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FileContent {
+    Text(String),
+    Binary { size: u64 },
+    TooLarge { size: u64 },
+}
+
+/// `git blame` of one file: every line of the file belongs to exactly one hunk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Blame {
+    pub lines: Vec<String>,
+    /// Sorted by `start`, covering every line exactly once.
+    pub hunks: Vec<BlameHunk>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlameHunk {
+    /// First line of the hunk in the blamed file, 0-based.
+    pub start: u32,
+    pub len: u32,
+    pub commit: CommitId,
+    pub author: Signature,
+    pub summary: String,
+}

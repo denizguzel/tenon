@@ -52,6 +52,11 @@ error-watch-unavailable = Changes in this repository cannot be watched, so they 
 error-agent-start-failed = Could not start the Tenon agent in the WSL distribution { $distro }.
 error-protocol-mismatch = The WSL agent speaks protocol version { $theirs }, but this version of Tenon needs { $ours }. Restart Tenon to update the agent.
 error-agent-disconnected = Lost the connection to the WSL agent.
+error-git-failed = git { $command } failed:
+    { $message }
+error-git-not-found = git was not found. Install git and make sure it is on the PATH.
+error-cancelled = Cancelled.
+error-not-found = Not found: { $what }
 error-internal = Something went wrong. The details below may help.
 error-details = Details: { $detail }
 

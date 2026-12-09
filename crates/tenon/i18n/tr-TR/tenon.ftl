@@ -45,6 +45,11 @@ error-watch-unavailable = Bu repodaki değişiklikler izlenemiyor, bu yüzden ke
 error-agent-start-failed = Tenon ajanı şu WSL dağıtımında başlatılamadı: { $distro }
 error-protocol-mismatch = WSL ajanı { $theirs } numaralı protokol sürümünü kullanıyor, Tenon'un bu sürümü ise { $ours } numaralı sürümü bekliyor. Ajanı güncellemek için Tenon'u yeniden başlatın.
 error-agent-disconnected = WSL ajanıyla bağlantı koptu.
+error-git-failed = git { $command } başarısız oldu:
+    { $message }
+error-git-not-found = git bulunamadı. git'i kurun ve PATH üzerinde olduğundan emin olun.
+error-cancelled = İptal edildi.
+error-not-found = Bulunamadı: { $what }
 error-internal = Bir şeyler ters gitti. Aşağıdaki ayrıntılar yardımcı olabilir.
 error-details = Ayrıntılar: { $detail }
 

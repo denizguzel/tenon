@@ -6,7 +6,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use tenon_model::{Error, ErrorKind, RepoEvent, RepoId, RepoInfo, RepoStatus, Result};
+use tenon_model::{
+    Blame, CommitDetails, CommitId, DiffOptions, DiffTarget, Error, ErrorKind, FileContent,
+    FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo,
+    RepoStatus, Result, TreeEntry,
+};
 use tenon_proto::{
     Call, CallId, ClientMessage, DebugCall, FrameReader, FrameWriter, PROTOCOL_VERSION, Reply,
     ServerMessage,
@@ -234,6 +238,77 @@ impl Backend for RemoteBackend {
     fn status(&self, repo: RepoId) -> Result<RepoStatus> {
         match self.call(Call::Status { repo })? {
             Reply::Status(status) => Ok(status),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn refs(&self, repo: RepoId) -> Result<RefsSnapshot> {
+        match self.call(Call::Refs { repo })? {
+            Reply::Refs(refs) => Ok(refs),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn log(&self, repo: RepoId, query: LogQuery) -> Result<LogPage> {
+        match self.call(Call::Log { repo, query })? {
+            Reply::Log(page) => Ok(page),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn commit_details(&self, repo: RepoId, id: CommitId) -> Result<CommitDetails> {
+        match self.call(Call::CommitDetails { repo, id })? {
+            Reply::CommitDetails(details) => Ok(details),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn tree(&self, repo: RepoId, id: CommitId, dir: String) -> Result<Vec<TreeEntry>> {
+        match self.call(Call::Tree { repo, id, dir })? {
+            Reply::Tree(entries) => Ok(entries),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn file_at(&self, repo: RepoId, id: CommitId, path: String) -> Result<FileContent> {
+        match self.call(Call::FileAt { repo, id, path })? {
+            Reply::File(content) => Ok(content),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn blame(&self, repo: RepoId, path: String, rev: Option<CommitId>) -> Result<Blame> {
+        match self.call(Call::Blame { repo, path, rev })? {
+            Reply::Blame(blame) => Ok(blame),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn diff(&self, repo: RepoId, target: DiffTarget, options: DiffOptions) -> Result<FileDiff> {
+        match self.call(Call::Diff {
+            repo,
+            target,
+            options,
+        })? {
+            Reply::Diff(diff) => Ok(diff),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn run(&self, repo: RepoId, op: OpId, operation: Operation) -> Result<()> {
+        match self.call(Call::Run {
+            repo,
+            op,
+            operation,
+        })? {
+            Reply::Done => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn cancel(&self, op: OpId) -> Result<()> {
+        match self.call(Call::Cancel { op })? {
+            Reply::Done => Ok(()),
             other => Err(unexpected(&other)),
         }
     }

@@ -25,7 +25,11 @@ pub use router::{AgentLauncher, Resolved, Router};
 pub use server::serve;
 pub use wsl::{BundledAgent, WslLauncher};
 
-use tenon_model::{RepoEvent, RepoId, RepoInfo, RepoStatus, Result};
+use tenon_model::{
+    Blame, CommitDetails, CommitId, DiffOptions, DiffTarget, FileContent, FileDiff, LogPage,
+    LogQuery, OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoStatus, Result,
+    TreeEntry,
+};
 
 /// Access to git repositories, wherever they live.
 ///
@@ -40,6 +44,32 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
 
     /// Computes the current status.
     fn status(&self, repo: RepoId) -> Result<RepoStatus>;
+
+    /// Branches, remotes, tags, stashes and the operation in progress.
+    fn refs(&self, repo: RepoId) -> Result<RefsSnapshot>;
+
+    /// A page of the commit log; see [`LogPage`].
+    fn log(&self, repo: RepoId, query: LogQuery) -> Result<LogPage>;
+
+    fn commit_details(&self, repo: RepoId, id: CommitId) -> Result<CommitDetails>;
+
+    /// Entries of directory `dir` (empty for the root) in the tree of commit `id`.
+    fn tree(&self, repo: RepoId, id: CommitId, dir: String) -> Result<Vec<TreeEntry>>;
+
+    /// Contents of `path` in commit `id`.
+    fn file_at(&self, repo: RepoId, id: CommitId, path: String) -> Result<FileContent>;
+
+    /// Blame of `path` at commit `rev`, or in the worktree if `None`.
+    fn blame(&self, repo: RepoId, path: String, rev: Option<CommitId>) -> Result<Blame>;
+
+    fn diff(&self, repo: RepoId, target: DiffTarget, options: DiffOptions) -> Result<FileDiff>;
+
+    /// Runs a write operation. Progress arrives as [`RepoEvent::Progress`] events carrying
+    /// `op`; [`Backend::cancel`] with the same id stops it.
+    fn run(&self, repo: RepoId, op: OpId, operation: Operation) -> Result<()>;
+
+    /// Cancels a running operation. Succeeds if it is no longer running.
+    fn cancel(&self, op: OpId) -> Result<()>;
 
     /// A new, independent stream of the events of every repository opened through this
     /// backend, starting now. The stream ends when the backend can no longer deliver events,

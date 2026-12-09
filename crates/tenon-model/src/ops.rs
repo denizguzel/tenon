@@ -1,0 +1,155 @@
+use serde::{Deserialize, Serialize};
+
+use crate::{CommitId, RepoId};
+
+/// Identifies a running [`Operation`] so it can be cancelled and its progress matched.
+/// Chosen by the caller; unique per backend connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct OpId(pub u64);
+
+/// A change to a repository. Runs through the git CLI, so the user's config, hooks,
+/// credential helpers and SSH setup apply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Operation {
+    Stage {
+        paths: Vec<String>,
+    },
+    Unstage {
+        paths: Vec<String>,
+    },
+    /// Throws away worktree changes; untracked files are deleted.
+    Discard {
+        paths: Vec<String>,
+    },
+    /// Applies a patch (from [`crate::DiffContent::Text`], possibly trimmed to some hunks
+    /// or lines) to the index, or reverse-applies it to the index or worktree.
+    ApplyPatch {
+        patch: String,
+        target: PatchTarget,
+        reverse: bool,
+    },
+    Commit {
+        message: String,
+        amend: bool,
+    },
+    /// Checks out a local branch, or creates a tracking branch for a remote branch
+    /// (`origin/x` → `x`), or detaches at a commit.
+    Checkout {
+        target: String,
+    },
+    CreateBranch {
+        name: String,
+        start: Option<String>,
+        checkout: bool,
+    },
+    RenameBranch {
+        from: String,
+        to: String,
+    },
+    DeleteBranch {
+        name: String,
+        force: bool,
+    },
+    DeleteRemoteBranch {
+        remote: String,
+        name: String,
+    },
+    SetUpstream {
+        branch: String,
+        upstream: Option<String>,
+    },
+    CreateTag {
+        name: String,
+        target: Option<String>,
+        message: Option<String>,
+    },
+    DeleteTag {
+        name: String,
+    },
+    PushTag {
+        remote: String,
+        name: String,
+    },
+    Merge {
+        rev: String,
+        no_ff: bool,
+        squash: bool,
+    },
+    Rebase {
+        onto: String,
+    },
+    CherryPick {
+        id: CommitId,
+    },
+    Revert {
+        id: CommitId,
+    },
+    Reset {
+        target: String,
+        mode: ResetMode,
+    },
+    /// Continues the merge, rebase, cherry-pick or revert in progress.
+    Continue,
+    /// Aborts the merge, rebase, cherry-pick or revert in progress.
+    Abort,
+    StashSave {
+        message: Option<String>,
+        include_untracked: bool,
+        staged_only: bool,
+    },
+    StashApply {
+        index: u32,
+        pop: bool,
+    },
+    StashDrop {
+        index: u32,
+    },
+    Fetch {
+        remote: Option<String>,
+        prune: bool,
+    },
+    Pull {
+        rebase: bool,
+    },
+    Push {
+        remote: Option<String>,
+        branch: Option<String>,
+        set_upstream: bool,
+        force_with_lease: bool,
+        tags: bool,
+    },
+    AddRemote {
+        name: String,
+        url: String,
+    },
+    RemoveRemote {
+        name: String,
+    },
+    SubmoduleUpdate {
+        init: bool,
+        recursive: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PatchTarget {
+    Index,
+    Worktree,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ResetMode {
+    Soft,
+    Mixed,
+    Hard,
+}
+
+/// Progress of a long operation such as fetch or push, as reported by git.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpProgress {
+    pub repo: RepoId,
+    pub op: OpId,
+    /// git's own phase label, e.g. `Receiving objects`; not localized.
+    pub phase: String,
+    pub percent: Option<u8>,
+}

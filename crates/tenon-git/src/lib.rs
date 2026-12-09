@@ -1,11 +1,19 @@
-//! Read-only git access for Tenon, built on gix.
+//! Git access for Tenon.
 //!
-//! Write operations (commit, rebase, push, ...) will go through the git CLI instead, so that
-//! the user's git config, hooks, SSH keys and credential helpers apply unchanged.
+//! Reads (status, refs, log, diffs, trees, blame) use gix. Write operations (commit,
+//! rebase, push, ...) go through the git CLI in [`GitRepo::run`], so that the user's git
+//! config, hooks, SSH keys and credential helpers apply unchanged.
 
+mod blame;
+mod diff;
 mod ignore;
+mod log;
+mod ops;
+mod refs;
 mod repo;
 mod status;
+mod tree;
 
 pub use ignore::IgnoreMatcher;
+pub use ops::{CancelToken, ProgressFn};
 pub use repo::GitRepo;

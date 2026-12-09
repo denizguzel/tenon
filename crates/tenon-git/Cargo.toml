@@ -1,6 +1,6 @@
 [package]
 name = "tenon-git"
-description = "Read-only git access for Tenon, built on gix."
+description = "Git access for Tenon: gix for reads, the git CLI for writes."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
