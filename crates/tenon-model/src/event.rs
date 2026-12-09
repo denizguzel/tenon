@@ -11,6 +11,9 @@ pub enum RepoEvent {
         status: RepoStatus,
         timing: RefreshTiming,
     },
+    /// Files changed but the status stayed the same (e.g. an already modified file was
+    /// edited again); views of file contents such as an open diff should reload.
+    FilesChanged { repo: RepoId },
     /// Branches, tags, stashes, `HEAD` or the operation in progress changed.
     RefsChanged { repo: RepoId, refs: RefsSnapshot },
     /// Progress of a running operation.

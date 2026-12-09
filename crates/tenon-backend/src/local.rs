@@ -393,7 +393,7 @@ fn refresh_loop(
                     timing,
                 });
             }
-            Ok(_) => {}
+            Ok(_) => events.send(&RepoEvent::FilesChanged { repo: id }),
             Err(error) => {
                 tracing::warn!("{id}: status failed: {error}");
                 events.send(&RepoEvent::Problem { repo: id, error });

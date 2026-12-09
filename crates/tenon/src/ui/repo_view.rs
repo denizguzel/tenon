@@ -259,6 +259,10 @@ impl RepoView {
                 self.status = status;
                 cx.notify();
             }
+            RepoEvent::FilesChanged { repo } if repo == self.info.id => {
+                self.local_changes
+                    .update(cx, |view, cx| view.files_changed(cx));
+            }
             RepoEvent::RefsChanged { repo, refs } if repo == self.info.id => {
                 self.local_changes
                     .update(cx, |view, cx| view.set_refs(&refs, cx));

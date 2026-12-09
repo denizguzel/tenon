@@ -256,6 +256,11 @@ impl LocalChangesView {
         cx.notify();
     }
 
+    /// Files changed without changing the status: the open diff may be stale.
+    pub(super) fn files_changed(&mut self, cx: &mut Context<Self>) {
+        self.load_diff(cx);
+    }
+
     /// Called whenever branches, tags, stashes or HEAD change.
     pub(super) fn set_refs(&mut self, refs: &RefsSnapshot, cx: &mut Context<Self>) {
         self.head_commit = refs.head_commit.clone();

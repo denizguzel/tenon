@@ -68,6 +68,17 @@ fn scenario(backend: &dyn Backend) {
     assert_eq!(status.entries.len(), 1);
     assert_eq!(status.entries[0].unstaged, Some(FileChange::Modified));
 
+    // Editing the already modified file again keeps the status but is still reported.
+    std::fs::write(dir.path().join("README.md"), "changed again\n").unwrap();
+    loop {
+        match events.recv_timeout(EVENT_TIMEOUT) {
+            Ok(RepoEvent::FilesChanged { repo }) if repo == info.id => break,
+            Ok(RepoEvent::StatusChanged { .. }) => panic!("the status did not change"),
+            Ok(_) => {}
+            Err(err) => panic!("no FilesChanged within {EVENT_TIMEOUT:?}: {err}"),
+        }
+    }
+
     std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
     assert!(next_status(&events, info.id).entries.is_empty());
 
