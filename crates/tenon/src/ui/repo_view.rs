@@ -232,6 +232,10 @@ impl RepoView {
         cx.notify();
     }
 
+    pub(super) fn handle(&self) -> RepoHandle {
+        self.handle.clone()
+    }
+
     /// Switches to History and shows a commit there, like a click on a ref in other clients'
     /// sidebar. Commits outside the loaded log (stashes, old tags) still get their details.
     fn reveal(&mut self, id: CommitId, cx: &mut Context<Self>) {

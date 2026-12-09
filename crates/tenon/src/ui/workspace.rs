@@ -612,6 +612,9 @@ impl Workspace {
                         QuickCommand::Fetch => repo.fetch(window, cx),
                         QuickCommand::Pull => repo.pull(window, cx),
                         QuickCommand::Push => repo.push(window, cx),
+                        QuickCommand::ApplyPatch => {
+                            super::patch::apply(repo.handle(), window, cx);
+                        }
                         QuickCommand::LocalChanges => repo.set_mode(Mode::LocalChanges, cx),
                         QuickCommand::History => repo.set_mode(Mode::History, cx),
                         QuickCommand::OpenRepository

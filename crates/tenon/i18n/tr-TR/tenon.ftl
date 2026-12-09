@@ -396,3 +396,11 @@ rebase-move-down = Aşağı taşı
 rebase-nothing = Geçerli branch'te bu commit'ten sonra rebase edilecek commit yok.
 rebase-problem-all-dropped = Tüm commit'ler drop ediliyor; en az birini tutun.
 rebase-problem-first-melds = Tutulan ilk commit squash ya da fixup olamaz: öncesinde birleşeceği bir commit yok.
+
+## Patches
+
+menu-commit-save-patch = Patch olarak kaydet…
+patch-saved = Patch kaydedildi: { $path }
+patch-save-failed = Patch kaydedilemedi
+patch-apply-title = Patch uygula…
+patch-apply-failed = Patch okunamadı

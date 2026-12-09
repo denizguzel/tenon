@@ -601,6 +601,14 @@ fn commit_menu(
             super::rebase::open(repo, id.clone(), window, cx);
         })
     };
+    let save_patch = {
+        let view = view.clone();
+        let id = id.clone();
+        PopupMenuItem::new(fl!("menu-commit-save-patch")).on_click(move |_, window, cx| {
+            let repo = view.read(cx).repo.clone();
+            super::patch::save_commit(repo, id.clone(), window, cx);
+        })
+    };
     let copy_sha = {
         let id = id.clone();
         PopupMenuItem::new(fl!("menu-commit-copy-sha")).on_click(move |_, _, cx| {
@@ -653,6 +661,8 @@ fn commit_menu(
             .separator()
             .item(reset_item(fl!("menu-commit-reset-hard"), ResetMode::Hard).danger())
     })
+    .separator()
+    .item(save_patch)
     .separator()
     .item(copy_sha)
     .item(copy_message)

@@ -10,6 +10,7 @@ mod dialogs;
 mod diff_settings;
 mod history;
 mod local_changes;
+mod patch;
 mod preferences;
 mod quick_launch;
 mod rebase;

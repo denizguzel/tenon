@@ -36,6 +36,7 @@ pub(super) enum QuickCommand {
     Fetch,
     Pull,
     Push,
+    ApplyPatch,
     LocalChanges,
     History,
     Preferences,
@@ -87,6 +88,11 @@ pub(super) fn open(
             QuickCommand::Push,
             fl!("toolbar-push"),
             IconName::ArrowUpFromLine,
+        ),
+        (
+            QuickCommand::ApplyPatch,
+            fl!("patch-apply-title"),
+            IconName::FileDiff,
         ),
         (
             QuickCommand::LocalChanges,

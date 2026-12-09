@@ -403,3 +403,11 @@ rebase-move-down = Move down
 rebase-nothing = There are no commits to rebase after this one on the current branch.
 rebase-problem-all-dropped = Every commit is dropped; keep at least one.
 rebase-problem-first-melds = The first kept commit cannot be squashed or fixed up: there is nothing before it to meld into.
+
+## Patches
+
+menu-commit-save-patch = Save as patch…
+patch-saved = Patch saved to { $path }
+patch-save-failed = Could not save the patch
+patch-apply-title = Apply patch…
+patch-apply-failed = Could not read the patch
