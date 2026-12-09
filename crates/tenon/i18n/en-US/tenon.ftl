@@ -530,3 +530,5 @@ menu-commit-compare-worktree = Compare with the working tree
 compare-head-title = { $commit } → HEAD
 compare-worktree-title = { $commit } → working tree
 compare-same = No differences.
+menu-commit-compare-selected = Compare with { $commit }
+compare-commits-title = { $commit } → { $other }

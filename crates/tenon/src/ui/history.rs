@@ -141,6 +141,9 @@ pub(super) struct HistoryView {
     search_task: Option<Task<()>>,
 
     selected: Option<Selected>,
+    /// The selection before the current one: a right click selects the row it is on, and
+    /// "Compare with" offers the commit selected before.
+    previous: Option<Selected>,
     tab: DetailTab,
     details: Option<details::Details>,
     diff: Entity<gpui_kit::component::diff::DiffState>,
@@ -192,6 +195,7 @@ impl HistoryView {
             query: None,
             search_task: None,
             selected: None,
+            previous: None,
             tab: DetailTab::Commit,
             details: None,
             diff,
@@ -423,7 +427,7 @@ impl HistoryView {
         if self.selected.as_ref() == Some(&selected) {
             return;
         }
-        self.selected = Some(selected.clone());
+        self.previous = self.selected.replace(selected.clone());
         match selected {
             Selected::Uncommitted => self.details = None,
             Selected::Commit(id) => self.show_commit(id, cx),
@@ -606,9 +610,24 @@ fn commit_menu(
         let id = id.clone();
         PopupMenuItem::new(label).on_click(move |_, window, cx| {
             let repo = view.read(cx).repo.clone();
-            super::compare::open(repo, id.clone(), with, window, cx);
+            super::compare::open(repo, id.clone(), with.clone(), window, cx);
         })
     };
+    // The selected (or, after the right click selected this row, the previously selected)
+    // commit, when it is another one.
+    let history = view.read(cx);
+    let compare_selected = [&history.selected, &history.previous]
+        .into_iter()
+        .find_map(|selected| match selected {
+            Some(Selected::Commit(other)) if *other != id => Some(other.clone()),
+            _ => None,
+        })
+        .map(|other| {
+            compare_item(
+                fl!("menu-commit-compare-selected", commit = other.short(7)),
+                super::compare::CompareWith::Commit(other),
+            )
+        });
     let compare_head = compare_item(
         fl!("menu-commit-compare-head"),
         super::compare::CompareWith::Head,
@@ -672,6 +691,7 @@ fn commit_menu(
     .separator()
     .item(compare_head)
     .item(compare_worktree)
+    .when_some(compare_selected, |menu, item| menu.item(item))
     .item(save_patch)
     .separator()
     .item(copy_sha)

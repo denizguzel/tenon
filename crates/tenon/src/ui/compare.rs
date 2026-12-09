@@ -19,10 +19,12 @@ use crate::text;
 /// Larger diffs are not shown; they would freeze the window.
 const MAX_PATCH_BYTES: usize = 8 * 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum CompareWith {
     Head,
     WorkingTree,
+    /// Another commit; the diff goes from the first commit to this one.
+    Commit(CommitId),
 }
 
 pub(super) fn open(
@@ -33,14 +35,19 @@ pub(super) fn open(
     cx: &mut App,
 ) {
     let short = id.short(7).to_owned();
-    let view = cx.new(|cx| CompareView::new(repo, id, with, cx));
     let viewport = window.viewport_size();
     let width = viewport.width * 0.9;
     let height = (viewport.height - px(128.)).max(px(320.));
-    let title = SharedString::from(match with {
+    let title = SharedString::from(match &with {
         CompareWith::Head => fl!("compare-head-title", commit = short.as_str()),
         CompareWith::WorkingTree => fl!("compare-worktree-title", commit = short.as_str()),
+        CompareWith::Commit(other) => fl!(
+            "compare-commits-title",
+            commit = short.as_str(),
+            other = other.short(7)
+        ),
     });
+    let view = cx.new(|cx| CompareView::new(repo, id, with, cx));
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
             .title(title.clone())
@@ -75,8 +82,10 @@ impl CompareView {
             args.push("--ignore-all-space".to_owned());
         }
         args.push(id.0.clone());
-        if with == CompareWith::Head {
-            args.push("HEAD".to_owned());
+        match with {
+            CompareWith::Head => args.push("HEAD".to_owned()),
+            CompareWith::WorkingTree => {}
+            CompareWith::Commit(other) => args.push(other.0),
         }
         args.push("--".to_owned());
         let op = next_op_id();

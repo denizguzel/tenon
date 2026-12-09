@@ -523,3 +523,5 @@ menu-commit-compare-worktree = Çalışma ağacıyla karşılaştır
 compare-head-title = { $commit } → HEAD
 compare-worktree-title = { $commit } → çalışma ağacı
 compare-same = Fark yok.
+menu-commit-compare-selected = { $commit } ile karşılaştır
+compare-commits-title = { $commit } → { $other }
