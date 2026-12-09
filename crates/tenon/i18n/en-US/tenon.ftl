@@ -276,3 +276,21 @@ remote-add-ok = Add
 remote-remove-title = Remove remote
 remote-remove-description = Remove the remote { $remote } and its remote branches? The repository on the server is not touched.
 remote-remove-ok = Remove
+
+conflict-summary = { $count ->
+    [one] { $count } conflict, { $resolved } resolved
+   *[other] { $count } conflicts, { $resolved } resolved
+}
+conflict-none-left = No conflict markers left
+conflict-take-ours = Take ours
+conflict-take-ours-tooltip = Resolve the whole file with the version from the current branch
+conflict-take-theirs = Take theirs
+conflict-take-theirs-tooltip = Resolve the whole file with the version from the incoming branch
+conflict-mark-resolved = Mark resolved
+conflict-mark-resolved-tooltip = Save the merged file and stage it
+conflict-resolve-all-first = Resolve every conflict first
+conflict-binary-title = Binary file in conflict
+conflict-too-large-title = File in conflict is too large
+conflict-opaque-description = Choose which version to keep.
+conflict-missing-title = Deleted on one side
+conflict-missing-description = Choose whether to keep the file or delete it.

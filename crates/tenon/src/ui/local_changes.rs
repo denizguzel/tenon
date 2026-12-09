@@ -32,8 +32,8 @@ use gpui_kit::{
     div, prelude::FluentBuilder as _, px, uniform_list,
 };
 use tenon_model::{
-    CommitId, DiffContent, DiffOptions, DiffTarget, Operation, PatchTarget, RefsSnapshot,
-    RepoStatus,
+    CommitId, ConflictResolution, DiffContent, DiffOptions, DiffTarget, FileContent, Operation,
+    PatchTarget, RefsSnapshot, RepoStatus,
 };
 
 use super::dialogs;
@@ -61,6 +61,13 @@ impl PatchAction {
             Self::Discard => (PatchTarget::Worktree, true),
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OpaqueReason {
+    Binary,
+    TooLarge,
+    Missing,
 }
 
 /// One file list (unstaged or staged).
@@ -103,10 +110,29 @@ struct LoadedDiff {
     deletions: usize,
 }
 
+/// A conflicted file shown in the conflict editor.
+struct LoadedConflict {
+    path: String,
+    /// The worktree text, to skip updating the view when a refresh brings nothing new.
+    text: String,
+    /// The path the diff component knows the file by.
+    file_path: SharedString,
+    /// How many conflict regions the text has.
+    count: usize,
+}
+
 enum DiffPane {
     /// Nothing selected.
     None,
     Text(LoadedDiff),
+    /// A conflicted text file, resolved region by region.
+    Conflict(LoadedConflict),
+    /// A conflicted file that cannot be edited here (binary, too large, or missing in the
+    /// worktree); only whole-file choices are offered.
+    ConflictOpaque {
+        path: String,
+        reason: OpaqueReason,
+    },
     Binary,
     TooLarge,
     Unchanged,
@@ -153,11 +179,13 @@ impl LocalChangesView {
                 .placeholder(fl!("commit-description-placeholder"))
         });
         let subscriptions = vec![
-            cx.subscribe(&diff_state, |this, _, event: &DiffEvent, cx| {
-                if let DiffEvent::SelectionChanged(range) = event {
+            cx.subscribe(&diff_state, |this, _, event: &DiffEvent, cx| match event {
+                DiffEvent::SelectionChanged(range) => {
                     this.selected_lines = range.clone();
                     cx.notify();
                 }
+                DiffEvent::ConflictResolved(..) => cx.notify(),
+                _ => {}
             }),
             cx.subscribe_in(
                 &subject,
@@ -511,6 +539,22 @@ impl LocalChangesView {
             .rows
             .iter()
             .any(|row| row.path == path && row.code == "U");
+        if conflicted {
+            let task = self.repo.call(cx, {
+                let path = path.clone();
+                move |backend, id| backend.worktree_file(id, path)
+            });
+            cx.spawn(async move |this, cx| {
+                let result = task.await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.diff_revision == revision {
+                        this.conflict_loaded(path, result, cx);
+                    }
+                });
+            })
+            .detach();
+            return;
+        }
         let target = match section {
             Section::Unstaged => DiffTarget::Unstaged { path: path.clone() },
             Section::Staged => DiffTarget::Staged { path: path.clone() },
@@ -527,6 +571,124 @@ impl LocalChangesView {
             });
         })
         .detach();
+    }
+
+    fn conflict_loaded(
+        &mut self,
+        path: String,
+        result: tenon_model::Result<FileContent>,
+        cx: &mut Context<Self>,
+    ) {
+        let text = match result {
+            Ok(FileContent::Text(text)) => text,
+            Ok(FileContent::Binary { .. }) => {
+                return self.set_diff_pane(
+                    DiffPane::ConflictOpaque {
+                        path,
+                        reason: OpaqueReason::Binary,
+                    },
+                    cx,
+                );
+            }
+            Ok(FileContent::TooLarge { .. }) => {
+                return self.set_diff_pane(
+                    DiffPane::ConflictOpaque {
+                        path,
+                        reason: OpaqueReason::TooLarge,
+                    },
+                    cx,
+                );
+            }
+            Err(error) => {
+                // E.g. the file is deleted on one side: there is no text to merge.
+                tracing::debug!("no worktree text for {path}: {error}");
+                return self.set_diff_pane(
+                    DiffPane::ConflictOpaque {
+                        path,
+                        reason: OpaqueReason::Missing,
+                    },
+                    cx,
+                );
+            }
+        };
+        if let DiffPane::Conflict(current) = &self.diff
+            && current.path == path
+            && current.text == text
+        {
+            return; // Nothing new; keep the picks, scroll position and selection.
+        }
+        let file_path: SharedString = path.clone().into();
+        let file = match DiffFile::parse_conflicts(file_path.clone(), &text) {
+            Ok(file) => file,
+            Err(error) => {
+                tracing::warn!("cannot parse the conflicts of {path}: {error}");
+                self.set_diff_pane(DiffPane::Failed(error.to_string()), cx);
+                return;
+            }
+        };
+        let same_file = matches!(&self.diff, DiffPane::Conflict(current) if current.path == path);
+        let count = file.conflicts().len();
+        self.diff_state.update(cx, |state, cx| {
+            state.set_files([file], cx);
+            if !same_file {
+                state.set_selected_lines(None, cx);
+            }
+        });
+        self.selected_lines = None;
+        self.diff = DiffPane::Conflict(LoadedConflict {
+            path,
+            text,
+            file_path,
+            count,
+        });
+        cx.notify();
+    }
+
+    /// How many conflict regions of the shown file have a pick.
+    fn resolved_count(&self, cx: &App) -> usize {
+        let DiffPane::Conflict(loaded) = &self.diff else {
+            return 0;
+        };
+        let state = self.diff_state.read(cx);
+        (0..loaded.count)
+            .filter(|&ix| state.conflict_resolution(&loaded.file_path, ix).is_some())
+            .count()
+    }
+
+    /// Resolves every file in `paths` with the same whole-file choice.
+    fn resolve_files(
+        &mut self,
+        paths: Vec<String>,
+        resolution: ConflictResolution,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for path in paths {
+            let operation = Operation::ResolveConflict {
+                path,
+                resolution: resolution.clone(),
+            };
+            self.repo.run(operation, window, cx).detach();
+        }
+    }
+
+    /// Marks `path` resolved: with the picked text if it is the open conflict file and every
+    /// region has a pick, otherwise by staging it as it is.
+    fn mark_resolved(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        let merged = match &self.diff {
+            DiffPane::Conflict(loaded) if loaded.path == path => {
+                self.diff_state.read(cx).resolved_text(&loaded.file_path)
+            }
+            _ => None,
+        };
+        let operation = match merged {
+            Some(text) => Operation::ResolveConflict {
+                path,
+                resolution: ConflictResolution::Content(text),
+            },
+            None => Operation::Stage { paths: vec![path] },
+        };
+        self.repo.run(operation, window, cx).detach();
     }
 
     fn diff_loaded(
@@ -1049,7 +1211,9 @@ impl LocalChangesView {
             .h_6()
             .w_full()
             .child(element)
-            .context_menu(move |menu, _, _| change_menu(menu, &view, section, &menu_path))
+            .context_menu(move |menu, _, _| {
+                change_menu(menu, &view, section, &menu_path, conflicted)
+            })
             .into_any_element()
     }
 
@@ -1123,6 +1287,35 @@ impl LocalChangesView {
                 Some(fl!("diff-too-large-description")),
                 cx,
             ),
+            DiffPane::Conflict(_) => {
+                let diff = Diff::new(&self.diff_state)
+                    .header_visible(false)
+                    .soft_wrap(self.wrap)
+                    .size_full();
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .bg(cx.theme().background)
+                    .child(diff)
+                    .into_any_element()
+            }
+            DiffPane::ConflictOpaque { reason, .. } => {
+                let (title, description) = match reason {
+                    OpaqueReason::Binary => (
+                        fl!("conflict-binary-title"),
+                        fl!("conflict-opaque-description"),
+                    ),
+                    OpaqueReason::TooLarge => (
+                        fl!("conflict-too-large-title"),
+                        fl!("conflict-opaque-description"),
+                    ),
+                    OpaqueReason::Missing => (
+                        fl!("conflict-missing-title"),
+                        fl!("conflict-missing-description"),
+                    ),
+                };
+                self.empty_state(IconName::TriangleAlert, title, Some(description), cx)
+            }
             DiffPane::Unchanged => self.empty_state(
                 IconName::FileDiff,
                 fl!("diff-unchanged-title"),
@@ -1224,6 +1417,16 @@ impl LocalChangesView {
     fn render_diff_header(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let colors = TenonColors::get(cx);
+        let conflict_path = match &self.diff {
+            DiffPane::Conflict(loaded) => Some((loaded.path.clone(), loaded.count)),
+            DiffPane::ConflictOpaque { path, .. } => Some((path.clone(), 0)),
+            _ => None,
+        };
+        if let Some((path, count)) = conflict_path {
+            let editable = matches!(self.diff, DiffPane::Conflict(_));
+            let resolved = self.resolved_count(cx);
+            return self.render_conflict_header(path, editable, count, resolved, cx);
+        }
         let DiffPane::Text(loaded) = &self.diff else {
             return h_flex()
                 .flex_none()
@@ -1373,6 +1576,102 @@ impl LocalChangesView {
             .into_any_element()
     }
 
+    fn render_conflict_header(
+        &mut self,
+        path: String,
+        editable: bool,
+        count: usize,
+        resolved: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let colors = TenonColors::get(cx);
+        let ready = match &self.diff {
+            DiffPane::Conflict(loaded) => {
+                count == 0
+                    || self
+                        .diff_state
+                        .read(cx)
+                        .resolved_text(&loaded.file_path)
+                        .is_some()
+            }
+            _ => false,
+        };
+        let summary = if !editable {
+            None
+        } else if count == 0 {
+            Some(fl!("conflict-none-left"))
+        } else {
+            Some(fl!("conflict-summary", count = count, resolved = resolved))
+        };
+        let whole_file = |id: &'static str,
+                          label: String,
+                          tooltip: String,
+                          side: ConflictResolution,
+                          path: String,
+                          cx: &mut Context<Self>| {
+            Button::new(id)
+                .ghost()
+                .xsmall()
+                .label(label)
+                .tooltip(tooltip)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.resolve_files(vec![path.clone()], side.clone(), window, cx);
+                }))
+        };
+        h_flex()
+            .flex_none()
+            .h_7()
+            .px_2()
+            .gap_1p5()
+            .border_b_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .child(div().min_w_0().truncate().text_sm().child(path.clone()))
+            .children(summary.map(|summary| {
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(if ready { colors.added } else { colors.conflict })
+                    .child(summary)
+            }))
+            .child(div().flex_1())
+            .child(whole_file(
+                "take-ours",
+                fl!("conflict-take-ours"),
+                fl!("conflict-take-ours-tooltip"),
+                ConflictResolution::Ours,
+                path.clone(),
+                cx,
+            ))
+            .child(whole_file(
+                "take-theirs",
+                fl!("conflict-take-theirs"),
+                fl!("conflict-take-theirs-tooltip"),
+                ConflictResolution::Theirs,
+                path.clone(),
+                cx,
+            ))
+            .when(editable, |this| {
+                this.child(
+                    Button::new("mark-resolved")
+                        .primary()
+                        .xsmall()
+                        .label(fl!("conflict-mark-resolved"))
+                        .disabled(!ready)
+                        .tooltip(if ready {
+                            fl!("conflict-mark-resolved-tooltip")
+                        } else {
+                            fl!("conflict-resolve-all-first")
+                        })
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.mark_resolved(path.clone(), window, cx);
+                        })),
+                )
+            })
+            .into_any_element()
+    }
+
     fn render_commit_box(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let staged = self.staged.rows.len();
@@ -1434,7 +1733,11 @@ fn change_menu(
     view: &Entity<LocalChangesView>,
     section: Section,
     path: &str,
+    conflicted: bool,
 ) -> PopupMenu {
+    if conflicted {
+        return conflict_menu(menu, view, section, path);
+    }
     let stage_label = match section {
         Section::Unstaged => fl!("changes-menu-stage"),
         Section::Staged => fl!("changes-menu-unstage"),
@@ -1475,6 +1778,55 @@ fn change_menu(
         );
     }
     menu
+}
+
+/// The menu of a conflicted file row: whole-file choices instead of staging.
+fn conflict_menu(
+    menu: PopupMenu,
+    view: &Entity<LocalChangesView>,
+    section: Section,
+    path: &str,
+) -> PopupMenu {
+    let choice = |label: String, resolution: ConflictResolution| {
+        let (view, path) = (view.clone(), path.to_owned());
+        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| {
+                let paths = this.targets(section, &path);
+                this.resolve_files(paths, resolution.clone(), window, cx);
+            });
+        })
+    };
+    let mark = {
+        let (view, path) = (view.clone(), path.to_owned());
+        PopupMenuItem::new(fl!("conflict-mark-resolved")).on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| {
+                for path in this.targets(section, &path) {
+                    this.mark_resolved(path, window, cx);
+                }
+            });
+        })
+    };
+    let copy = {
+        let path = path.to_owned();
+        PopupMenuItem::new(fl!("changes-menu-copy-path")).on_click(move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
+        })
+    };
+    let explorer = {
+        let (view, path) = (view.clone(), path.to_owned());
+        PopupMenuItem::new(fl!("changes-menu-show-in-explorer")).on_click(move |_, _, cx| {
+            view.read(cx).show_in_explorer(&path);
+        })
+    };
+    menu.item(choice(fl!("conflict-take-ours"), ConflictResolution::Ours))
+        .item(choice(
+            fl!("conflict-take-theirs"),
+            ConflictResolution::Theirs,
+        ))
+        .item(mark)
+        .separator()
+        .item(copy)
+        .item(explorer)
 }
 
 fn hunk_menu(

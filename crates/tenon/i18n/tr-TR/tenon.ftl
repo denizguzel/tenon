@@ -269,3 +269,21 @@ remote-add-ok = Ekle
 remote-remove-title = Remote'u kaldır
 remote-remove-description = { $remote } remote'u ve remote branch'leri kaldırılsın mı? Sunucudaki repoya dokunulmaz.
 remote-remove-ok = Kaldır
+
+conflict-summary = { $count ->
+    [one] { $count } çakışma, { $resolved } çözüldü
+   *[other] { $count } çakışma, { $resolved } çözüldü
+}
+conflict-none-left = Çakışma işareti kalmadı
+conflict-take-ours = Bizimkini al
+conflict-take-ours-tooltip = Tüm dosyayı mevcut dalın sürümüyle çöz
+conflict-take-theirs = Onlarınkini al
+conflict-take-theirs-tooltip = Tüm dosyayı gelen dalın sürümüyle çöz
+conflict-mark-resolved = Çözüldü olarak işaretle
+conflict-mark-resolved-tooltip = Birleştirilmiş dosyayı kaydet ve stage'e al
+conflict-resolve-all-first = Önce tüm çakışmaları çöz
+conflict-binary-title = Çakışan ikili dosya
+conflict-too-large-title = Çakışan dosya çok büyük
+conflict-opaque-description = Hangi sürümün kalacağını seç.
+conflict-missing-title = Bir tarafta silinmiş
+conflict-missing-description = Dosyanın kalıp kalmayacağını seç.
