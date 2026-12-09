@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use gix::status::index_worktree::Item as WorktreeItem;
 use gix::status::plumbing::index_as_worktree_with_renames::Summary;
-use tenon_model::{Error, FileChange, RepoStatus, Result, StatusEntry};
+use tenon_model::{ConflictKind, Error, FileChange, RepoStatus, Result, StatusEntry};
 
 use crate::GitRepo;
 
@@ -55,11 +55,30 @@ fn worktree_change(item: &WorktreeItem) -> Option<FileChange> {
         Summary::Added => FileChange::Untracked,
         Summary::Modified => FileChange::Modified,
         Summary::TypeChange => FileChange::TypeChange,
-        Summary::Conflict => FileChange::Conflicted,
+        Summary::Conflict => FileChange::Conflicted(conflict_kind(item)),
         Summary::IntentToAdd => FileChange::IntentToAdd,
         Summary::Renamed => FileChange::Renamed { from: from() },
         Summary::Copied => FileChange::Copied { from: from() },
     })
+}
+
+fn conflict_kind(item: &WorktreeItem) -> ConflictKind {
+    use gix::status::plumbing::index_as_worktree::{Conflict, EntryStatus};
+    match item {
+        WorktreeItem::Modification {
+            status: EntryStatus::Conflict { summary, .. },
+            ..
+        } => match summary {
+            Conflict::BothDeleted => ConflictKind::BothDeleted,
+            Conflict::AddedByUs => ConflictKind::AddedByUs,
+            Conflict::DeletedByThem => ConflictKind::DeletedByThem,
+            Conflict::AddedByThem => ConflictKind::AddedByThem,
+            Conflict::DeletedByUs => ConflictKind::DeletedByUs,
+            Conflict::BothAdded => ConflictKind::BothAdded,
+            Conflict::BothModified => ConflictKind::BothModified,
+        },
+        _ => ConflictKind::BothModified,
+    }
 }
 
 fn index_change(change: &gix::diff::index::Change) -> (String, FileChange) {

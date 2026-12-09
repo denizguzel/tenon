@@ -31,7 +31,13 @@ change-renamed = Yeniden adlandırıldı (eski adı: { $from })
 change-copied = Kopyalandı (kaynak: { $from })
 change-type-changed = Türü değişti
 change-untracked = İzlenmiyor
-change-conflicted = Çakışma var
+change-conflict-both-modified = Çakışma: iki tarafta da değişti
+change-conflict-both-added = Çakışma: iki tarafta da eklendi
+change-conflict-both-deleted = Çakışma: iki tarafta da silindi
+change-conflict-added-by-us = Çakışma: bizde eklendi
+change-conflict-added-by-them = Çakışma: onlarda eklendi
+change-conflict-deleted-by-us = Çakışma: bizde silindi
+change-conflict-deleted-by-them = Çakışma: onlarda silindi
 change-intent-to-add = Eklenecek olarak işaretli
 
 ## Errors and warnings

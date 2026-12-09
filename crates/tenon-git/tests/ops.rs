@@ -1062,3 +1062,25 @@ fn resolving_conflicts_with_ours_theirs_or_content() {
         .is_err()
     );
 }
+
+#[test]
+fn status_tells_conflict_kinds_apart() {
+    use tenon_model::{ConflictKind, FileChange};
+    let tmp = conflicted_merge();
+    let status = GitRepo::discover(tmp.path()).unwrap().status().unwrap();
+    let kind = |path: &str| {
+        status
+            .entries
+            .iter()
+            .find(|entry| entry.path == path)
+            .and_then(|entry| entry.unstaged.clone())
+    };
+    assert_eq!(
+        kind("a.txt"),
+        Some(FileChange::Conflicted(ConflictKind::BothModified))
+    );
+    assert_eq!(
+        kind("gone.txt"),
+        Some(FileChange::Conflicted(ConflictKind::DeletedByThem))
+    );
+}

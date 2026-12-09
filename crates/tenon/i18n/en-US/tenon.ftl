@@ -38,7 +38,13 @@ change-renamed = Renamed (was { $from })
 change-copied = Copied (from { $from })
 change-type-changed = Type changed
 change-untracked = Untracked
-change-conflicted = Conflicted
+change-conflict-both-modified = Conflict: both modified
+change-conflict-both-added = Conflict: both added
+change-conflict-both-deleted = Conflict: both deleted
+change-conflict-added-by-us = Conflict: added by us
+change-conflict-added-by-them = Conflict: added by them
+change-conflict-deleted-by-us = Conflict: deleted by us
+change-conflict-deleted-by-them = Conflict: deleted by them
 change-intent-to-add = Intent to add
 
 ## Errors and warnings

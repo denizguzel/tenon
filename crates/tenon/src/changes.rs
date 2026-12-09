@@ -116,7 +116,7 @@ fn change_row(section: Section, entry: &StatusEntry, change: &FileChange) -> Cha
         FileChange::Renamed { .. } => ("R", Tone::Modified),
         FileChange::Copied { .. } => ("C", Tone::Modified),
         FileChange::Deleted => ("D", Tone::Deleted),
-        FileChange::Conflicted => ("U", Tone::Conflicted),
+        FileChange::Conflicted(_) => ("U", Tone::Conflicted),
     };
     ChangeRow {
         id: format!("{}:{}", section.key(), entry.path),

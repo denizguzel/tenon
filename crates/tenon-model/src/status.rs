@@ -29,6 +29,20 @@ pub enum FileChange {
     Copied { from: String },
     TypeChange,
     Untracked,
-    Conflicted,
+    Conflicted(ConflictKind),
     IntentToAdd,
+}
+
+/// How the two sides of a merge disagree about a file, as in `git status`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConflictKind {
+    BothModified,
+    BothAdded,
+    BothDeleted,
+    AddedByUs,
+    AddedByThem,
+    /// We deleted the file, they changed it.
+    DeletedByUs,
+    /// They deleted the file, we changed it.
+    DeletedByThem,
 }

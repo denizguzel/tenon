@@ -3,7 +3,7 @@
 //! The matches are exhaustive on purpose: adding a variant to a model enum fails to compile
 //! until it gets a message here (and in every locale).
 
-use tenon_model::{Error, ErrorKind, FileChange, Head};
+use tenon_model::{ConflictKind, Error, ErrorKind, FileChange, Head};
 
 use crate::i18n::fl;
 
@@ -32,7 +32,15 @@ pub(crate) fn change(change: &FileChange) -> String {
         FileChange::Copied { from } => fl!("change-copied", from = from.as_str()),
         FileChange::TypeChange => fl!("change-type-changed"),
         FileChange::Untracked => fl!("change-untracked"),
-        FileChange::Conflicted => fl!("change-conflicted"),
+        FileChange::Conflicted(kind) => match kind {
+            ConflictKind::BothModified => fl!("change-conflict-both-modified"),
+            ConflictKind::BothAdded => fl!("change-conflict-both-added"),
+            ConflictKind::BothDeleted => fl!("change-conflict-both-deleted"),
+            ConflictKind::AddedByUs => fl!("change-conflict-added-by-us"),
+            ConflictKind::AddedByThem => fl!("change-conflict-added-by-them"),
+            ConflictKind::DeletedByUs => fl!("change-conflict-deleted-by-us"),
+            ConflictKind::DeletedByThem => fl!("change-conflict-deleted-by-them"),
+        },
         FileChange::IntentToAdd => fl!("change-intent-to-add"),
     }
 }

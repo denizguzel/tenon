@@ -28,7 +28,7 @@ pub use refs::{
     TagInfo, Upstream,
 };
 pub use repo::{Head, RepoId, RepoInfo};
-pub use status::{FileChange, RepoStatus, StatusEntry};
+pub use status::{ConflictKind, FileChange, RepoStatus, StatusEntry};
 
 /// Result type used across Tenon's library crates.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
