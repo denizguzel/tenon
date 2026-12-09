@@ -172,6 +172,7 @@ preferences-fetch-minutes = { $minutes ->
    *[other] Every { $minutes } minutes
 }
 preferences-save = Save
+
 ## History
 
 history-search-placeholder = Search commits (message, author, SHA)

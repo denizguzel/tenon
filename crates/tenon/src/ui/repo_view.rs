@@ -222,10 +222,6 @@ impl RepoView {
         }
     }
 
-    pub(super) fn handle(&self) -> &RepoHandle {
-        &self.handle
-    }
-
     /// Whether the working tree has uncommitted changes (the dot on the tab).
     pub(super) fn has_changes(&self) -> bool {
         !self.status.entries.is_empty()

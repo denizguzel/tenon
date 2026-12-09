@@ -227,6 +227,7 @@ commit-staged-hint = { $count ->
    *[other] { $count } dosya stage'de
 }
 commit-nothing-staged-hint = Stage'de bir şey yok
+
 ## History
 
 history-search-placeholder = Commit ara (mesaj, yazar, SHA)

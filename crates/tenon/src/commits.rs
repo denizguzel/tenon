@@ -196,6 +196,7 @@ mod tests {
                 message: String::new(),
                 time: 0,
             }],
+            submodules: Vec::new(),
             state: RepoState::Clean,
         }
     }

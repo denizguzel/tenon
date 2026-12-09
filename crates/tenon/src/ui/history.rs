@@ -938,7 +938,7 @@ impl Render for HistoryView {
             .child(
                 h_flex()
                     .flex_none()
-                    .h_9()
+                    .h_8()
                     .px_2()
                     .items_center()
                     .border_b_1()

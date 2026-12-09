@@ -117,7 +117,7 @@ fn status_letter(change: &FileChange, colors: &TenonColors) -> (&'static str, Hs
         FileChange::Deleted => ("D", colors.deleted),
         FileChange::Renamed { .. } => ("R", colors.renamed),
         FileChange::Copied { .. } => ("C", colors.renamed),
-        FileChange::Conflicted => ("!", colors.conflict),
+        FileChange::Conflicted(_) => ("!", colors.conflict),
         FileChange::Untracked => ("?", colors.untracked),
     }
 }
@@ -367,6 +367,7 @@ impl HistoryView {
         let view = cx.entity();
         let tabs = TabBar::new("history-tabs")
             .underline()
+            .prefix(div().w_2())
             .small()
             .selected_index(selected_tab)
             .on_click(move |ix, _, cx| {
