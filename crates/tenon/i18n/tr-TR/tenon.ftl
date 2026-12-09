@@ -327,6 +327,7 @@ menu-remote-copy-url = URL'yi kopyala
 menu-copy-name = Adı kopyala
 menu-branch-track = Uzak dalı izle
 menu-branch-untrack = İzlemeyi bırak
+menu-branch-fast-forward = { $name } dalını ileri sar: { $upstream }
 menu-remote-remove = Kaldır…
 remote-add-title = Remote ekle
 remote-name = Ad

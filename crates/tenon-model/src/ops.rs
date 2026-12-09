@@ -58,6 +58,12 @@ pub enum Operation {
         branch: String,
         upstream: Option<String>,
     },
+    /// Moves `branch` (not the checked-out one) forward to the remote branch `upstream`
+    /// (e.g. `origin/main`); fails unless that is a fast-forward.
+    FastForward {
+        branch: String,
+        upstream: String,
+    },
     CreateTag {
         name: String,
         target: Option<String>,

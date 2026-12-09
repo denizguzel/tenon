@@ -675,6 +675,15 @@ impl GitRepo {
                 ])],
                 None => vec![inv(["branch", "--unset-upstream", plain(branch)?])],
             },
+            Op::FastForward { branch, upstream } => vec![inv([
+                "fetch",
+                ".",
+                &format!(
+                    "refs/remotes/{}:refs/heads/{}",
+                    plain(upstream)?,
+                    plain(branch)?
+                ),
+            ])],
             Op::CreateTag {
                 name,
                 target,

@@ -1376,3 +1376,33 @@ fn refs_see_config_changes_made_after_opening() {
     );
     drop(remote);
 }
+
+#[test]
+fn fast_forward_a_branch_that_is_not_checked_out() {
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    let _remote = with_remote(dir);
+    git(dir, &["branch", "--track", "topic", "origin/master"]);
+    write(dir, "b.txt", "b\n");
+    commit_all(dir, "second");
+    git(dir, &["push", "-q", "origin", "master"]);
+    let fast_forward = |branch: &str| Op::FastForward {
+        branch: branch.to_owned(),
+        upstream: "origin/master".into(),
+    };
+    ok(dir, fast_forward("topic"));
+    assert_eq!(
+        git_out(dir, &["rev-parse", "topic"]),
+        git_out(dir, &["rev-parse", "master"])
+    );
+    // Not for the checked-out branch, and never a non-fast-forward.
+    assert!(run(dir, fast_forward("master")).is_err());
+    git(dir, &["branch", "-f", "topic", "HEAD~1"]);
+    git(dir, &["switch", "-q", "topic"]);
+    write(dir, "c.txt", "c\n");
+    commit_all(dir, "diverged");
+    git(dir, &["switch", "-q", "master"]);
+    let before = git_out(dir, &["rev-parse", "topic"]);
+    assert!(run(dir, fast_forward("topic")).is_err());
+    assert_eq!(git_out(dir, &["rev-parse", "topic"]), before);
+}

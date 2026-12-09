@@ -1607,11 +1607,17 @@ fn branch_menu(
             })
     };
     // Upstream: the remote branches to pick from, and the current one.
-    let (upstream, remote_branches) = {
+    let (upstream, remote_branches, fast_forward) = {
         let refs = view.read(cx).refs.as_ref();
-        let upstream = refs
+        let tracked = refs
             .and_then(|refs| refs.branches.iter().find(|branch| branch.name == name))
-            .and_then(|branch| branch.upstream.as_ref())
+            .and_then(|branch| branch.upstream.as_ref());
+        let upstream = tracked.map(|upstream| upstream.name.clone());
+        // Only behind its upstream, and not checked out: can move forward without a checkout.
+        let fast_forward = tracked
+            .filter(|upstream| {
+                !is_head && upstream.ahead == Some(0) && upstream.behind.is_some_and(|n| n > 0)
+            })
             .map(|upstream| upstream.name.clone());
         let remote_branches: Vec<String> = refs
             .map(|refs| {
@@ -1622,8 +1628,23 @@ fn branch_menu(
                     .collect()
             })
             .unwrap_or_default();
-        (upstream, remote_branches)
+        (upstream, remote_branches, fast_forward)
     };
+    if let Some(target) = fast_forward {
+        menu = menu
+            .item(item(
+                fl!(
+                    "menu-branch-fast-forward",
+                    name = name,
+                    upstream = target.as_str()
+                ),
+                Operation::FastForward {
+                    branch: name.to_owned(),
+                    upstream: target.clone(),
+                },
+            ))
+            .separator();
+    }
     let tracking = {
         let (view, branch) = (view.clone(), name.to_owned());
         move |sub: PopupMenu, _: &mut Window, _: &mut gpui_kit::Context<PopupMenu>| {

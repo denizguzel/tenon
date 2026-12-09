@@ -334,6 +334,7 @@ menu-remote-copy-url = Copy URL
 menu-copy-name = Copy name
 menu-branch-track = Track remote branch
 menu-branch-untrack = Stop tracking
+menu-branch-fast-forward = Fast-forward { $name } to { $upstream }
 menu-remote-remove = Remove…
 remote-add-title = Add remote
 remote-name = Name
