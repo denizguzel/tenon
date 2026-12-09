@@ -162,6 +162,10 @@ pub enum Operation {
         path: String,
         force: bool,
     },
+    /// Appends `pattern` to the `.gitignore` at the root, unless it is already there.
+    Ignore {
+        pattern: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

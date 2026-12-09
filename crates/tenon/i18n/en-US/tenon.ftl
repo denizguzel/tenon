@@ -458,3 +458,11 @@ file-history-select = Select a commit to see how it changed this file.
 file-blame-empty = This file is empty.
 file-blame-uncommitted = Not committed yet
 file-blame-tooltip = { $summary } ({ $author }, { $date })
+
+## Ignoring files
+
+changes-menu-open = Open
+changes-menu-ignore = Ignore
+changes-ignore-file = Ignore this file
+changes-ignore-extension = Ignore all { $pattern } files
+changes-ignore-folder = Ignore folder { $folder }

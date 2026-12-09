@@ -41,7 +41,7 @@ use super::diff_settings;
 use super::file_view::{self, FileTab};
 use super::repo::RepoHandle;
 use super::theme::TenonColors;
-use crate::changes::{self, ChangeRow, Section};
+use crate::changes::{self, ChangeRow, IgnoreRule, Section};
 use crate::i18n::fl;
 use crate::patch::{LineId, Patch, Side};
 use crate::text;
@@ -513,6 +513,14 @@ impl LocalChangesView {
         let separator = if root.contains('\\') { '\\' } else { '/' };
         let relative = path.replace('/', &separator.to_string());
         format!("{root}{separator}{relative}")
+    }
+
+    /// Opens the file with its default application.
+    fn open_file(&self, path: &str) {
+        let full = self.full_path(path);
+        if let Err(error) = std::process::Command::new("explorer.exe").arg(full).spawn() {
+            tracing::warn!("cannot start explorer.exe: {error}");
+        }
     }
 
     fn show_in_explorer(&self, path: &str) {
@@ -1105,6 +1113,7 @@ impl LocalChangesView {
         let letter_color = status_color(row.code, &colors);
         let deleted = row.code == "D";
         let conflicted = row.code == "U";
+        let untracked = row.code == "?";
         let letter = if conflicted { "!" } else { row.code };
         let (button_icon, tooltip) = match section {
             Section::Unstaged => (IconName::Plus, fl!("changes-stage-tooltip")),
@@ -1215,8 +1224,14 @@ impl LocalChangesView {
             .h_6()
             .w_full()
             .child(element)
-            .context_menu(move |menu, _, _| {
-                change_menu(menu, &view, section, &menu_path, conflicted)
+            .context_menu(move |menu, window, cx| {
+                let row = MenuRow {
+                    section,
+                    path: &menu_path,
+                    conflicted,
+                    untracked,
+                };
+                change_menu(menu, &view, row, window, cx)
             })
             .into_any_element()
     }
@@ -1771,13 +1786,28 @@ impl LocalChangesView {
     }
 }
 
+/// The file row a context menu is for.
+#[derive(Clone, Copy)]
+struct MenuRow<'a> {
+    section: Section,
+    path: &'a str,
+    conflicted: bool,
+    untracked: bool,
+}
+
 fn change_menu(
     menu: PopupMenu,
     view: &Entity<LocalChangesView>,
-    section: Section,
-    path: &str,
-    conflicted: bool,
+    row: MenuRow<'_>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
+    let MenuRow {
+        section,
+        path,
+        conflicted,
+        untracked,
+    } = row;
     if conflicted {
         return conflict_menu(menu, view, section, path);
     }
@@ -1806,6 +1836,11 @@ fn change_menu(
             view.read(cx).show_in_explorer(&path);
         })
     };
+    let open = {
+        let (view, path) = (view.clone(), path.to_owned());
+        PopupMenuItem::new(fl!("changes-menu-open"))
+            .on_click(move |_, _, cx| view.read(cx).open_file(&path))
+    };
     let file_item = |label: String, tab: FileTab| {
         let (view, path) = (view.clone(), path.to_owned());
         PopupMenuItem::new(label).on_click(move |_, window, cx| {
@@ -1819,8 +1854,34 @@ fn change_menu(
         .item(file_item(fl!("file-menu-history"), FileTab::History))
         .item(file_item(fl!("file-menu-blame"), FileTab::Blame))
         .separator()
+        .item(open)
         .item(copy)
         .item(explorer);
+    if untracked {
+        let rules = changes::ignore_rules(path);
+        let view = view.clone();
+        menu = menu.submenu(fl!("changes-menu-ignore"), window, cx, move |sub, _, _| {
+            rules.iter().fold(sub, |sub, rule| {
+                let label = match rule {
+                    IgnoreRule::File(_) => fl!("changes-ignore-file"),
+                    IgnoreRule::Extension(pattern) => {
+                        fl!("changes-ignore-extension", pattern = pattern.as_str())
+                    }
+                    IgnoreRule::Folder(pattern) => {
+                        fl!("changes-ignore-folder", folder = pattern.trim_matches('/'))
+                    }
+                };
+                let view = view.clone();
+                let pattern = rule.pattern().to_owned();
+                sub.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    let operation = Operation::Ignore {
+                        pattern: pattern.clone(),
+                    };
+                    view.read(cx).repo.run(operation, window, cx).detach();
+                }))
+            })
+        });
+    }
     if section == Section::Unstaged {
         let (view, path) = (view.clone(), path.to_owned());
         menu = menu.separator().item(

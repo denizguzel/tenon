@@ -1127,3 +1127,30 @@ fn status_tells_conflict_kinds_apart() {
         Some(FileChange::Conflicted(ConflictKind::DeletedByThem))
     );
 }
+
+#[test]
+fn ignoring_appends_to_the_root_gitignore_once() {
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    write(dir, "logs/app.log", "x\n");
+    write(dir, ".gitignore", "target"); // no trailing newline
+    let ignore = |pattern: &str| {
+        GitRepo::discover(dir).unwrap().run(
+            &Op::Ignore {
+                pattern: pattern.into(),
+            },
+            &CancelToken::default(),
+            &mut |_, _| {},
+        )
+    };
+    ignore("*.log").unwrap();
+    ignore("*.log").unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".gitignore")).unwrap(),
+        "target\n*.log\n"
+    );
+    let status = git_out(dir, &["status", "--porcelain", "--untracked-files=all"]);
+    assert!(!status.contains("app.log"), "{status}");
+    assert!(ignore("a\nb").is_err());
+    assert!(ignore("  ").is_err());
+}

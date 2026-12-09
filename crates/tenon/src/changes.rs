@@ -129,11 +129,104 @@ fn change_row(section: Section, entry: &StatusEntry, change: &FileChange) -> Cha
     }
 }
 
+/// What an "Ignore" menu entry adds to `.gitignore`.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum IgnoreRule {
+    /// Just this file: `/src/app.log`.
+    File(String),
+    /// Every file with this extension: `*.log`.
+    Extension(String),
+    /// The file's folder: `/src/logs/`.
+    Folder(String),
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl IgnoreRule {
+    pub(crate) fn pattern(&self) -> &str {
+        match self {
+            IgnoreRule::File(p) | IgnoreRule::Extension(p) | IgnoreRule::Folder(p) => p,
+        }
+    }
+}
+
+/// The ways to ignore `path` (relative, `/`-separated), most specific first. Characters
+/// that mean something in `.gitignore` are escaped.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn ignore_rules(path: &str) -> Vec<IgnoreRule> {
+    let path = path.trim_matches('/');
+    if path.is_empty() {
+        return Vec::new();
+    }
+    let mut rules = vec![IgnoreRule::File(format!("/{}", escape_glob(path)))];
+    let (folder, name) = match path.rsplit_once('/') {
+        Some((folder, name)) => (Some(folder), name),
+        None => (None, path),
+    };
+    if let Some((stem, extension)) = name.rsplit_once('.')
+        && !stem.is_empty()
+        && !extension.is_empty()
+    {
+        rules.push(IgnoreRule::Extension(format!(
+            "*.{}",
+            escape_glob(extension)
+        )));
+    }
+    if let Some(folder) = folder {
+        rules.push(IgnoreRule::Folder(format!("/{}/", escape_glob(folder))));
+    }
+    rules
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn escape_glob(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '*' | '?' | '[' | '\\') {
+            escaped.push('\\');
+        }
+        escaped.push(c);
+    }
+    // Trailing spaces are dropped by git unless escaped.
+    let trimmed = escaped.trim_end_matches(' ').len();
+    let spaces = escaped.len() - trimmed;
+    escaped.truncate(trimmed);
+    for _ in 0..spaces {
+        escaped.push_str("\\ ");
+    }
+    escaped
+}
+
 #[cfg(test)]
 mod tests {
     use tenon_model::Head;
 
     use super::*;
+
+    #[test]
+    fn ignore_rules_go_from_file_to_folder() {
+        assert_eq!(
+            ignore_rules("src/logs/app.log"),
+            [
+                IgnoreRule::File("/src/logs/app.log".into()),
+                IgnoreRule::Extension("*.log".into()),
+                IgnoreRule::Folder("/src/logs/".into()),
+            ]
+        );
+        assert_eq!(
+            ignore_rules("Makefile"),
+            [IgnoreRule::File("/Makefile".into())]
+        );
+        assert_eq!(ignore_rules(".env"), [IgnoreRule::File("/.env".into())]);
+        assert_eq!(
+            ignore_rules("a [1]*.txt "),
+            [
+                IgnoreRule::File("/a \\[1]\\*.txt\\ ".into()),
+                IgnoreRule::Extension("*.txt\\ ".into()),
+            ]
+        );
+        assert!(ignore_rules("").is_empty());
+    }
 
     fn entry(path: &str, staged: Option<FileChange>, unstaged: Option<FileChange>) -> StatusEntry {
         StatusEntry {

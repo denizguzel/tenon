@@ -451,3 +451,11 @@ file-history-select = Bu dosyada yaptığı değişikliği görmek için bir com
 file-blame-empty = Bu dosya boş.
 file-blame-uncommitted = Henüz commit'lenmedi
 file-blame-tooltip = { $summary } ({ $author }, { $date })
+
+## Ignoring files
+
+changes-menu-open = Aç
+changes-menu-ignore = Yoksay
+changes-ignore-file = Bu dosyayı yoksay
+changes-ignore-extension = Tüm { $pattern } dosyalarını yoksay
+changes-ignore-folder = { $folder } klasörünü yoksay

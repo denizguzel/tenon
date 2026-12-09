@@ -366,6 +366,37 @@ fn plain(value: &str) -> Result<&str> {
 }
 
 impl GitRepo {
+    /// Appends a line to the root `.gitignore` (a worktree file, not git state, so it is
+    /// written directly). Keeps the file's line endings.
+    fn add_ignore_rule(&self, pattern: &str) -> Result<()> {
+        if pattern.trim().is_empty() || pattern.contains(['\n', '\r']) {
+            return Err(Error::internal(format!(
+                "invalid ignore pattern {pattern:?}"
+            )));
+        }
+        let path = self.workdir().join(".gitignore");
+        let existing = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(err) => return Err(Error::internal(err)),
+        };
+        if existing.lines().any(|line| line == pattern) {
+            return Ok(());
+        }
+        let newline = if existing.contains("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        let mut text = existing;
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push_str(newline);
+        }
+        text.push_str(pattern);
+        text.push_str(newline);
+        std::fs::write(&path, text).map_err(Error::internal)
+    }
+
     /// Runs `operation` with the git CLI in the worktree. Blocks until git exits;
     /// `cancel` kills it.
     pub fn run(
@@ -825,6 +856,10 @@ impl GitRepo {
             } else {
                 inv(["worktree", "add", "--"]).arg(path).arg(branch)
             }],
+            Op::Ignore { pattern } => {
+                self.add_ignore_rule(pattern)?;
+                vec![]
+            }
             Op::RemoveWorktree { path, force } => vec![
                 inv(["worktree", "remove"])
                     .flag(*force, "--force")
