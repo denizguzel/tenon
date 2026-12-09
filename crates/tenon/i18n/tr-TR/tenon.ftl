@@ -159,6 +159,67 @@ preferences-fetch-minutes = { $minutes ->
    *[other] { $minutes } dakikada bir
 }
 preferences-save = Kaydet
+## Local Changes
+
+changes-unstaged = Stage'lenmemiş
+changes-staged = Stage'lenmiş
+changes-stage-all = Tümünü stage'le
+changes-unstage-all = Tümünü stage'den çıkar
+changes-stage-tooltip = Stage'le (Enter)
+changes-unstage-tooltip = Stage'den çıkar (Enter)
+changes-menu-stage = Stage'le
+changes-menu-unstage = Stage'den çıkar
+changes-menu-discard = Değişiklikleri at…
+changes-menu-copy-path = Yolu kopyala
+changes-menu-show-in-explorer = Explorer'da göster
+changes-discard-title = Değişiklikleri at
+changes-discard-description = { $count ->
+    [one] { $count } dosyadaki değişiklikler atılsın mı? Bu işlem geri alınamaz.
+   *[other] { $count } dosyadaki değişiklikler atılsın mı? Bu işlem geri alınamaz.
+}
+changes-discard-ok = At
+changes-empty-title = Yerel değişiklik yok
+changes-empty-description = Çalışma ağacı temiz.
+changes-select-title = Dosya seçilmedi
+changes-select-description = Değişikliklerini görmek için bir dosya seçin.
+
+diff-stage-hunk = Hunk'ı stage'le
+diff-unstage-hunk = Hunk'ı stage'den çıkar
+diff-discard-hunk = Hunk'ı at…
+diff-stage-lines = Seçili satırları stage'le
+diff-unstage-lines = Seçili satırları stage'den çıkar
+diff-discard-lines = Seçili satırları at
+diff-select-lines-first = Önce diff'te satırları seçin.
+diff-discard-hunk-title = Hunk'ı at
+diff-discard-hunk-description = Bu hunk çalışma ağacından atılsın mı? Bu işlem geri alınamaz.
+diff-discard-lines-title = Satırları at
+diff-discard-lines-description = Seçili satırlar çalışma ağacından atılsın mı? Bu işlem geri alınamaz.
+diff-discard-ok = At
+diff-previous-change = Önceki değişiklik
+diff-next-change = Sonraki değişiklik
+diff-wrap-lines = Satırları kaydır
+diff-side-by-side = Yan yana
+diff-binary-title = İkili dosya
+diff-binary-description = İkili bir dosya metin olarak gösterilemez.
+diff-too-large-title = Dosya çok büyük
+diff-too-large-description = Bu dosya metin olarak gösterilemeyecek kadar büyük.
+diff-unchanged-title = Metin değişikliği yok
+diff-unchanged-description = Yalnızca dosya modu veya başka bir üst veri değişti.
+diff-error-title = Diff yüklenemedi
+diff-patch-unavailable = Bu değişiklik hunk'lara bölünemiyor.
+
+commit-subject-placeholder = Başlık
+commit-description-placeholder = Açıklama
+commit-amend = Son commit'i düzelt
+commit-button = Commit
+commit-tooltip = Commit (Ctrl+Enter)
+commit-disabled-no-subject = Önce bir başlık girin.
+commit-disabled-nothing-staged = Önce bazı değişiklikleri stage'leyin.
+commit-staged-hint = { $count ->
+    [one] { $count } dosya stage'de
+   *[other] { $count } dosya stage'de
+}
+commit-nothing-staged-hint = Stage'de bir şey yok
 
 ## Console view (until the window exists)
 

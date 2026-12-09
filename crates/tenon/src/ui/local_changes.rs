@@ -1,28 +1,1524 @@
-//! Placeholder; replaced by the real view.
+//! The Local Changes screen: unstaged and staged files on the left; the diff of the
+//! selected file, with hunk and line staging, and the commit box on the right.
+//! See `docs/DESIGN.md` ("Local Changes"). What goes into a partial patch is decided by
+//! `crate::patch`.
 
-use gpui_kit::{Context, IntoElement, Render, Window, div};
-use tenon_model::{RefsSnapshot, RepoStatus};
+use std::collections::BTreeSet;
+use std::ops::Range;
+use std::rc::Rc;
 
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
+    button::{Button, ButtonVariants as _},
+    checkbox::Checkbox,
+    diff::{
+        Diff, DiffEvent, DiffFile, DiffGutterMarker, DiffLinePosition, DiffLineRange, DiffMode,
+        DiffSide, DiffState,
+    },
+    h_flex,
+    input::{Input, InputEvent, InputState, Textarea, TextareaState},
+    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    resizable::{ResizableState, h_resizable, resizable_panel, v_resizable},
+    scroll::Scrollbar,
+    tooltip::Tooltip,
+    v_flex,
+};
+use gpui_kit::{
+    AnyElement, App, AppContext as _, ClickEvent, ClipboardItem, Context, ElementId, Entity,
+    FocusHandle, Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
+    MouseDownEvent, ParentElement as _, Render, ScrollStrategy, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
+    div, prelude::FluentBuilder as _, px, uniform_list,
+};
+use tenon_model::{
+    CommitId, DiffContent, DiffOptions, DiffTarget, Operation, PatchTarget, RefsSnapshot,
+    RepoStatus,
+};
+
+use super::dialogs;
 use super::repo::RepoHandle;
+use super::theme::TenonColors;
+use crate::changes::{self, ChangeRow, Section};
+use crate::i18n::fl;
+use crate::patch::{LineId, Patch, Side};
+use crate::text;
+
+/// What a partial patch does to the repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PatchAction {
+    Stage,
+    Unstage,
+    Discard,
+}
+
+impl PatchAction {
+    /// The direction the patch is applied in and where.
+    fn apply(self) -> (PatchTarget, bool) {
+        match self {
+            Self::Stage => (PatchTarget::Index, false),
+            Self::Unstage => (PatchTarget::Index, true),
+            Self::Discard => (PatchTarget::Worktree, true),
+        }
+    }
+}
+
+/// One file list (unstaged or staged).
+struct FileList {
+    rows: Vec<ChangeRow>,
+    selected: BTreeSet<String>,
+    /// Index of the row the last plain or Ctrl click landed on; Shift extends from here.
+    anchor: Option<usize>,
+    scroll: UniformListScrollHandle,
+    focus: FocusHandle,
+}
+
+impl FileList {
+    fn new(cx: &mut App) -> Self {
+        Self {
+            rows: Vec::new(),
+            selected: BTreeSet::new(),
+            anchor: None,
+            scroll: UniformListScrollHandle::new(),
+            focus: cx.focus_handle(),
+        }
+    }
+
+    fn index_of(&self, path: &str) -> Option<usize> {
+        self.rows.iter().position(|row| row.path == path)
+    }
+}
+
+/// A diff that is loaded and shown.
+struct LoadedDiff {
+    section: Section,
+    path: String,
+    /// The patch text, to skip updating the view when a refresh brings nothing new.
+    text: String,
+    patch: Option<Rc<Patch>>,
+    /// The path the diff component knows the file by.
+    file_path: SharedString,
+    conflicted: bool,
+    additions: usize,
+    deletions: usize,
+}
+
+enum DiffPane {
+    /// Nothing selected.
+    None,
+    Text(LoadedDiff),
+    Binary,
+    TooLarge,
+    Unchanged,
+    Failed(String),
+}
 
 pub(super) struct LocalChangesView {
-    _repo: RepoHandle,
+    repo: RepoHandle,
+    unstaged: FileList,
+    staged: FileList,
+    /// The file whose diff is shown, and its row index when it was last seen.
+    cursor: Option<(Section, String, usize)>,
+    initialized: bool,
+    head_commit: Option<CommitId>,
+
+    diff: DiffPane,
+    diff_state: Entity<DiffState>,
+    /// Bumped for every diff request; older answers are dropped.
+    diff_revision: u64,
+    selected_lines: Option<DiffLineRange>,
+    wrap: bool,
+    split: bool,
+
+    subject: Entity<InputState>,
+    description: Entity<TextareaState>,
+    amend: bool,
+    /// The message put into the inputs by "Amend", to take it out again.
+    amend_prefill: Option<(String, String)>,
+    committing: bool,
+
+    columns: Entity<ResizableState>,
+    lists: Entity<ResizableState>,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl LocalChangesView {
-    pub(super) fn new(repo: RepoHandle, _window: &mut Window, _cx: &mut Context<Self>) -> Self {
-        Self { _repo: repo }
+    pub(super) fn new(repo: RepoHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let diff_state = cx.new(|cx| DiffState::new(Vec::<DiffFile>::new(), cx));
+        let subject =
+            cx.new(|cx| InputState::new(window, cx).placeholder(fl!("commit-subject-placeholder")));
+        let description = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(3, 8)
+                .placeholder(fl!("commit-description-placeholder"))
+        });
+        let subscriptions = vec![
+            cx.subscribe(&diff_state, |this, _, event: &DiffEvent, cx| {
+                if let DiffEvent::SelectionChanged(range) = event {
+                    this.selected_lines = range.clone();
+                    cx.notify();
+                }
+            }),
+            cx.subscribe_in(
+                &subject,
+                window,
+                |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => cx.notify(),
+                    InputEvent::PressEnter { secondary, .. } => {
+                        if *secondary {
+                            this.commit(window, cx);
+                        } else {
+                            this.description.focus_handle(cx).focus(window, cx);
+                        }
+                    }
+                    _ => {}
+                },
+            ),
+            cx.subscribe_in(
+                &description,
+                window,
+                |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => cx.notify(),
+                    InputEvent::PressEnter {
+                        secondary: true, ..
+                    } => this.commit(window, cx),
+                    _ => {}
+                },
+            ),
+        ];
+        Self {
+            repo,
+            unstaged: FileList::new(cx),
+            staged: FileList::new(cx),
+            cursor: None,
+            initialized: false,
+            head_commit: None,
+            diff: DiffPane::None,
+            diff_state,
+            diff_revision: 0,
+            selected_lines: None,
+            wrap: false,
+            split: false,
+            subject,
+            description,
+            amend: false,
+            amend_prefill: None,
+            committing: false,
+            columns: cx.new(|_| ResizableState::default()),
+            lists: cx.new(|_| ResizableState::default()),
+            _subscriptions: subscriptions,
+        }
     }
 
     /// Called whenever the working tree status changes.
-    pub(super) fn set_status(&mut self, _status: &RepoStatus, _cx: &mut Context<Self>) {}
+    pub(super) fn set_status(&mut self, status: &RepoStatus, cx: &mut Context<Self>) {
+        self.unstaged.rows = changes::section_rows(status, Section::Unstaged);
+        self.staged.rows = changes::section_rows(status, Section::Staged);
+        for list in [&mut self.unstaged, &mut self.staged] {
+            let present: BTreeSet<String> = list.rows.iter().map(|row| row.path.clone()).collect();
+            list.selected.retain(|path| present.contains(path));
+            list.anchor = list.anchor.filter(|&ix| ix < list.rows.len());
+        }
+
+        // Keep the cursor on its file; if the file left its list (it was staged, committed
+        // or reverted), move to the file that took its place.
+        match self.cursor.clone() {
+            Some((section, path, last_ix)) => {
+                let list = self.list(section);
+                if list.index_of(&path).is_none() {
+                    let next = (!list.rows.is_empty())
+                        .then(|| last_ix.min(list.rows.len() - 1))
+                        .map(|ix| list.rows[ix].path.clone());
+                    match next {
+                        Some(next) => self.select_only(section, &next),
+                        None => {
+                            self.cursor = None;
+                            self.selected_lines = None;
+                        }
+                    }
+                } else if let Some(ix) = list.index_of(&path) {
+                    self.cursor = Some((section, path, ix));
+                }
+            }
+            None if !self.initialized => {
+                if let Some(row) = self.unstaged.rows.first() {
+                    let path = row.path.clone();
+                    self.select_only(Section::Unstaged, &path);
+                } else if let Some(row) = self.staged.rows.first() {
+                    let path = row.path.clone();
+                    self.select_only(Section::Staged, &path);
+                }
+            }
+            None => {}
+        }
+        self.initialized = true;
+        self.load_diff(cx);
+        cx.notify();
+    }
 
     /// Called whenever branches, tags, stashes or HEAD change.
-    pub(super) fn set_refs(&mut self, _refs: &RefsSnapshot, _cx: &mut Context<Self>) {}
+    pub(super) fn set_refs(&mut self, refs: &RefsSnapshot, cx: &mut Context<Self>) {
+        self.head_commit = refs.head_commit.clone();
+        cx.notify();
+    }
+
+    fn list(&self, section: Section) -> &FileList {
+        match section {
+            Section::Unstaged => &self.unstaged,
+            Section::Staged => &self.staged,
+        }
+    }
+
+    fn list_mut(&mut self, section: Section) -> &mut FileList {
+        match section {
+            Section::Unstaged => &mut self.unstaged,
+            Section::Staged => &mut self.staged,
+        }
+    }
+
+    /// Makes `path` the only selected file, clearing the other list's selection.
+    fn select_only(&mut self, section: Section, path: &str) {
+        let other = match section {
+            Section::Unstaged => Section::Staged,
+            Section::Staged => Section::Unstaged,
+        };
+        self.list_mut(other).selected.clear();
+        let list = self.list_mut(section);
+        let ix = list.index_of(path);
+        list.selected.clear();
+        list.selected.insert(path.to_owned());
+        list.anchor = ix;
+        if let Some(ix) = ix {
+            list.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+            self.cursor = Some((section, path.to_owned(), ix));
+        }
+    }
+
+    // ----- Selection and file actions -------------------------------------------------
+
+    fn row_clicked(
+        &mut self,
+        section: Section,
+        path: &str,
+        event: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let focus = self.list(section).focus.clone();
+        focus.focus(window, cx);
+        let modifiers = event.modifiers();
+        let Some(ix) = self.list(section).index_of(path) else {
+            return;
+        };
+        if event.click_count() >= 2 && !modifiers.control && !modifiers.shift {
+            self.select_only(section, path);
+            self.toggle_stage(section, vec![path.to_owned()], window, cx);
+            return;
+        }
+        let other = match section {
+            Section::Unstaged => Section::Staged,
+            Section::Staged => Section::Unstaged,
+        };
+        self.list_mut(other).selected.clear();
+        if modifiers.shift
+            && let Some(anchor) = self.list(section).anchor
+        {
+            let list = self.list_mut(section);
+            let (from, to) = (anchor.min(ix), anchor.max(ix));
+            list.selected = list.rows[from..=to]
+                .iter()
+                .map(|row| row.path.clone())
+                .collect();
+        } else if modifiers.control {
+            let list = self.list_mut(section);
+            if !list.selected.remove(path) {
+                list.selected.insert(path.to_owned());
+            }
+            list.anchor = Some(ix);
+        } else {
+            self.select_only(section, path);
+        }
+        self.cursor = Some((section, path.to_owned(), ix));
+        self.load_diff(cx);
+        cx.notify();
+    }
+
+    fn row_right_clicked(&mut self, section: Section, path: &str, cx: &mut Context<Self>) {
+        if !self.list(section).selected.contains(path) {
+            self.select_only(section, path);
+            self.load_diff(cx);
+            cx.notify();
+        }
+    }
+
+    /// The files an action on `path` applies to: the selection if it contains `path`.
+    fn targets(&self, section: Section, path: &str) -> Vec<String> {
+        let list = self.list(section);
+        if list.selected.contains(path) {
+            list.rows
+                .iter()
+                .filter(|row| list.selected.contains(&row.path))
+                .map(|row| row.path.clone())
+                .collect()
+        } else {
+            vec![path.to_owned()]
+        }
+    }
+
+    fn key_down(
+        &mut self,
+        section: Section,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keystroke = &event.keystroke;
+        let len = self.list(section).rows.len();
+        let current = self
+            .cursor
+            .as_ref()
+            .filter(|(cursor_section, _, _)| *cursor_section == section)
+            .map(|(_, _, ix)| *ix);
+        match keystroke.key.as_str() {
+            "down" | "up" if len > 0 => {
+                let ix = match (keystroke.key.as_str(), current) {
+                    ("down", Some(ix)) => (ix + 1).min(len - 1),
+                    ("up", Some(ix)) => ix.saturating_sub(1),
+                    _ => 0,
+                };
+                let path = self.list(section).rows[ix].path.clone();
+                if keystroke.modifiers.shift {
+                    let anchor = self.list(section).anchor.unwrap_or(ix);
+                    let list = self.list_mut(section);
+                    let (from, to) = (anchor.min(ix), anchor.max(ix));
+                    list.selected = list.rows[from..=to]
+                        .iter()
+                        .map(|row| row.path.clone())
+                        .collect();
+                    list.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+                    self.cursor = Some((section, path, ix));
+                } else {
+                    self.select_only(section, &path);
+                }
+                self.load_diff(cx);
+                cx.notify();
+            }
+            "enter" | "space" => {
+                let paths: Vec<String> = self
+                    .list(section)
+                    .rows
+                    .iter()
+                    .filter(|row| self.list(section).selected.contains(&row.path))
+                    .map(|row| row.path.clone())
+                    .collect();
+                self.toggle_stage(section, paths, window, cx);
+            }
+            "a" if keystroke.modifiers.control => {
+                let list = self.list_mut(section);
+                list.selected = list.rows.iter().map(|row| row.path.clone()).collect();
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    /// Stages the files of the unstaged list, or unstages those of the staged one.
+    fn toggle_stage(
+        &mut self,
+        section: Section,
+        paths: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if paths.is_empty() {
+            return;
+        }
+        let operation = match section {
+            Section::Unstaged => Operation::Stage { paths },
+            Section::Staged => Operation::Unstage { paths },
+        };
+        self.repo.run(operation, window, cx).detach();
+    }
+
+    fn stage_all(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = self
+            .list(section)
+            .rows
+            .iter()
+            .map(|row| row.path.clone())
+            .collect();
+        self.toggle_stage(section, paths, window, cx);
+    }
+
+    fn discard_files(&mut self, paths: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let repo = self.repo.clone();
+        dialogs::confirm(
+            window,
+            cx,
+            fl!("changes-discard-title"),
+            fl!("changes-discard-description", count = paths.len()),
+            fl!("changes-discard-ok"),
+            true,
+            move |window, cx| {
+                repo.run(
+                    Operation::Discard {
+                        paths: paths.clone(),
+                    },
+                    window,
+                    cx,
+                )
+                .detach();
+            },
+        );
+    }
+
+    fn full_path(&self, path: &str) -> String {
+        let root = self.repo.path.trim_end_matches(['\\', '/']);
+        let separator = if root.contains('\\') { '\\' } else { '/' };
+        let relative = path.replace('/', &separator.to_string());
+        format!("{root}{separator}{relative}")
+    }
+
+    fn show_in_explorer(&self, path: &str) {
+        use std::os::windows::process::CommandExt as _;
+        let full = self.full_path(path);
+        if let Err(error) = std::process::Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{full}\""))
+            .spawn()
+        {
+            tracing::warn!("cannot start explorer.exe: {error}");
+        }
+    }
+
+    // ----- The diff -------------------------------------------------------------------
+
+    /// Fetches the diff of the cursor file. The old diff stays on screen until the new one
+    /// is there, so refreshes do not flicker.
+    fn load_diff(&mut self, cx: &mut Context<Self>) {
+        self.diff_revision += 1;
+        let revision = self.diff_revision;
+        let Some((section, path, _)) = self.cursor.clone() else {
+            self.set_diff_pane(DiffPane::None, cx);
+            return;
+        };
+        let conflicted = self
+            .list(section)
+            .rows
+            .iter()
+            .any(|row| row.path == path && row.code == "U");
+        let target = match section {
+            Section::Unstaged => DiffTarget::Unstaged { path: path.clone() },
+            Section::Staged => DiffTarget::Staged { path: path.clone() },
+        };
+        let task = self.repo.call(cx, move |backend, id| {
+            backend.diff(id, target, DiffOptions::default())
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.diff_revision == revision {
+                    this.diff_loaded(section, path, conflicted, result, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn diff_loaded(
+        &mut self,
+        section: Section,
+        path: String,
+        conflicted: bool,
+        result: tenon_model::Result<tenon_model::FileDiff>,
+        cx: &mut Context<Self>,
+    ) {
+        let diff = match result {
+            Err(error) => {
+                tracing::warn!("diff of {path} failed: {error}");
+                self.set_diff_pane(DiffPane::Failed(text::error(&error)), cx);
+                return;
+            }
+            Ok(diff) => diff,
+        };
+        let patch_text = match diff.content {
+            DiffContent::Binary => return self.set_diff_pane(DiffPane::Binary, cx),
+            DiffContent::TooLarge { .. } => return self.set_diff_pane(DiffPane::TooLarge, cx),
+            DiffContent::Unchanged => return self.set_diff_pane(DiffPane::Unchanged, cx),
+            DiffContent::Text { patch } => patch,
+        };
+        if let DiffPane::Text(current) = &self.diff
+            && current.section == section
+            && current.path == path
+            && current.text == patch_text
+            && current.conflicted == conflicted
+        {
+            return; // Nothing new; keep the view (and its scroll position and selection).
+        }
+        let files = match DiffFile::parse(&patch_text) {
+            Ok(files) => files,
+            Err(error) => {
+                tracing::warn!("cannot parse the diff of {path}: {error}");
+                self.set_diff_pane(DiffPane::Failed(error.to_string()), cx);
+                return;
+            }
+        };
+        let Some(file) = files.into_iter().next() else {
+            return self.set_diff_pane(DiffPane::Unchanged, cx);
+        };
+        let same_file = matches!(&self.diff, DiffPane::Text(current)
+            if current.section == section && current.path == path);
+        let loaded = LoadedDiff {
+            section,
+            path,
+            patch: Patch::parse(&patch_text).map(Rc::new),
+            text: patch_text,
+            file_path: file.path().clone(),
+            conflicted,
+            additions: file.additions(),
+            deletions: file.deletions(),
+        };
+        self.diff_state.update(cx, |state, cx| {
+            state.set_files([file], cx);
+            if !same_file {
+                state.set_selected_lines(None, cx);
+            }
+        });
+        if !same_file {
+            self.selected_lines = None;
+        }
+        self.diff = DiffPane::Text(loaded);
+        cx.notify();
+    }
+
+    fn set_diff_pane(&mut self, pane: DiffPane, cx: &mut Context<Self>) {
+        if !matches!(pane, DiffPane::Text(_)) {
+            self.diff_state
+                .update(cx, |state, cx| state.set_files(Vec::<DiffFile>::new(), cx));
+            self.selected_lines = None;
+        }
+        self.diff = pane;
+        cx.notify();
+    }
+
+    /// The lines of the current patch the diff selection covers.
+    fn selected_line_ids(&self) -> Vec<LineId> {
+        let (DiffPane::Text(loaded), Some(range)) = (&self.diff, &self.selected_lines) else {
+            return Vec::new();
+        };
+        let Some(patch) = &loaded.patch else {
+            return Vec::new();
+        };
+        let side = |side: DiffSide| match side {
+            DiffSide::Original => Side::Old,
+            DiffSide::Modified => Side::New,
+        };
+        patch.changed_lines_between(
+            (side(range.side()), range.start()),
+            (side(range.end_side()), range.end()),
+        )
+    }
+
+    /// Applies `action` to hunk `hunk` of the shown diff.
+    fn patch_hunk(
+        &mut self,
+        action: PatchAction,
+        hunk: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let DiffPane::Text(loaded) = &self.diff else {
+            return;
+        };
+        let Some(patch) = loaded.patch.clone() else {
+            return;
+        };
+        let (target, reverse) = action.apply();
+        if let Some(text) = patch.select_hunk(hunk, reverse) {
+            self.run_patch(action, text, target, reverse, window, cx);
+        }
+    }
+
+    /// Applies `action` to the lines selected in the diff.
+    fn patch_selected_lines(
+        &mut self,
+        action: PatchAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ids = self.selected_line_ids();
+        let DiffPane::Text(loaded) = &self.diff else {
+            return;
+        };
+        let Some(patch) = loaded.patch.clone() else {
+            return;
+        };
+        let (target, reverse) = action.apply();
+        if let Some(text) = patch.select(&ids, reverse) {
+            self.run_patch(action, text, target, reverse, window, cx);
+        }
+    }
+
+    fn run_patch(
+        &mut self,
+        action: PatchAction,
+        patch: String,
+        target: PatchTarget,
+        reverse: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let operation = Operation::ApplyPatch {
+            patch,
+            target,
+            reverse,
+        };
+        let repo = self.repo.clone();
+        if action == PatchAction::Discard {
+            let (title, description) = if self.selected_line_ids().is_empty() {
+                (
+                    fl!("diff-discard-hunk-title"),
+                    fl!("diff-discard-hunk-description"),
+                )
+            } else {
+                (
+                    fl!("diff-discard-lines-title"),
+                    fl!("diff-discard-lines-description"),
+                )
+            };
+            dialogs::confirm(
+                window,
+                cx,
+                title,
+                description,
+                fl!("diff-discard-ok"),
+                true,
+                move |window, cx| repo.run(operation.clone(), window, cx).detach(),
+            );
+        } else {
+            repo.run(operation, window, cx).detach();
+        }
+    }
+
+    // ----- Commit ---------------------------------------------------------------------
+
+    fn commit_message(&self, cx: &App) -> String {
+        let subject = self.subject.read(cx).value();
+        let description = self.description.read(cx).value();
+        let (subject, description) = (subject.trim(), description.trim());
+        if description.is_empty() {
+            subject.to_owned()
+        } else {
+            format!("{subject}\n\n{description}")
+        }
+    }
+
+    fn can_commit(&self, cx: &App) -> Result<(), String> {
+        if self.subject.read(cx).value().trim().is_empty() {
+            return Err(fl!("commit-disabled-no-subject"));
+        }
+        if self.staged.rows.is_empty() && !self.amend {
+            return Err(fl!("commit-disabled-nothing-staged"));
+        }
+        Ok(())
+    }
+
+    fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.committing || self.can_commit(cx).is_err() {
+            return;
+        }
+        self.committing = true;
+        cx.notify();
+        let operation = Operation::Commit {
+            message: self.commit_message(cx),
+            amend: self.amend,
+        };
+        let task = self.repo.run(operation, window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let succeeded = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.committing = false;
+                if succeeded {
+                    this.amend = false;
+                    this.amend_prefill = None;
+                    this.subject
+                        .update(cx, |input, cx| input.set_value("", window, cx));
+                    this.description
+                        .update(cx, |input, cx| input.set_value("", window, cx));
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn set_amend(&mut self, amend: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.amend = amend;
+        if amend {
+            let inputs_empty = self.subject.read(cx).value().trim().is_empty()
+                && self.description.read(cx).value().trim().is_empty();
+            if let (true, Some(head)) = (inputs_empty, self.head_commit.clone()) {
+                let task = self
+                    .repo
+                    .call(cx, move |backend, id| backend.commit_details(id, head));
+                cx.spawn_in(window, async move |this, cx| {
+                    let Ok(details) = task.await else { return };
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        // The user may have toggled it off or typed in the meantime.
+                        if !this.amend
+                            || !this.subject.read(cx).value().trim().is_empty()
+                            || !this.description.read(cx).value().trim().is_empty()
+                        {
+                            return;
+                        }
+                        let message = details.message.trim_end().to_owned();
+                        let (subject, body) = match message.split_once('\n') {
+                            Some((subject, body)) => {
+                                (subject.trim().to_owned(), body.trim().to_owned())
+                            }
+                            None => (message, String::new()),
+                        };
+                        this.subject.update(cx, |input, cx| {
+                            input.set_value(subject.as_str(), window, cx)
+                        });
+                        this.description
+                            .update(cx, |input, cx| input.set_value(body.as_str(), window, cx));
+                        this.amend_prefill = Some((subject, body));
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        } else if let Some((subject, body)) = self.amend_prefill.take() {
+            // Take the prefilled message out again, unless the user edited it.
+            let unchanged = self.subject.read(cx).value().as_ref() == subject
+                && self.description.read(cx).value().as_ref() == body;
+            if unchanged {
+                self.subject
+                    .update(cx, |input, cx| input.set_value("", window, cx));
+                self.description
+                    .update(cx, |input, cx| input.set_value("", window, cx));
+            }
+        }
+        cx.notify();
+    }
+}
+
+// ----- Rendering ----------------------------------------------------------------------
+
+fn status_color(code: &str, colors: &TenonColors) -> gpui_kit::Hsla {
+    match code {
+        "A" => colors.added,
+        "D" => colors.deleted,
+        "R" | "C" => colors.renamed,
+        "U" => colors.conflict,
+        "?" => colors.untracked,
+        _ => colors.modified,
+    }
+}
+
+impl LocalChangesView {
+    fn render_pane_header(&self, section: Section, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let (title, button_label, id) = match section {
+            Section::Unstaged => (
+                fl!("changes-unstaged"),
+                fl!("changes-stage-all"),
+                "stage-all",
+            ),
+            Section::Staged => (
+                fl!("changes-staged"),
+                fl!("changes-unstage-all"),
+                "unstage-all",
+            ),
+        };
+        let count = self.list(section).rows.len();
+        h_flex()
+            .flex_none()
+            .h_7()
+            .px_2()
+            .gap_1p5()
+            .border_b_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .text_xs()
+            .font_medium()
+            .text_color(theme.muted_foreground)
+            .child(div().child(title))
+            .child(div().child(count.to_string()))
+            .child(div().flex_1())
+            .child(
+                Button::new(id)
+                    .ghost()
+                    .xsmall()
+                    .label(button_label)
+                    .disabled(count == 0)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.stage_all(section, window, cx)
+                    })),
+            )
+    }
+
+    fn render_list(
+        &mut self,
+        section: Section,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let list = self.list(section);
+        let scroll = list.scroll.clone();
+        let focus = list.focus.clone();
+        let theme = cx.theme().clone();
+        let id = match section {
+            Section::Unstaged => "unstaged-list",
+            Section::Staged => "staged-list",
+        };
+        let _ = window;
+        v_flex()
+            .size_full()
+            .min_h_0()
+            .child(self.render_pane_header(section, cx))
+            .child(
+                div()
+                    .id(match section {
+                        Section::Unstaged => "unstaged-body",
+                        Section::Staged => "staged-body",
+                    })
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .bg(theme.background)
+                    .track_focus(&focus)
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                        this.key_down(section, event, window, cx);
+                    }))
+                    .child(
+                        uniform_list(
+                            id,
+                            list.rows.len(),
+                            cx.processor(
+                                move |this, range: Range<usize>, window, cx| -> Vec<AnyElement> {
+                                    range
+                                        .map(|ix| this.render_row(section, ix, window, cx))
+                                        .collect()
+                                },
+                            ),
+                        )
+                        .track_scroll(&scroll)
+                        .size_full(),
+                    )
+                    .child(Scrollbar::vertical(&scroll)),
+            )
+            .into_any_element()
+    }
+
+    fn render_row(
+        &self,
+        section: Section,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let list = self.list(section);
+        let Some(row) = list.rows.get(ix) else {
+            return div().into_any_element();
+        };
+        let theme = cx.theme().clone();
+        let colors = TenonColors::get(cx);
+        let selected = list.selected.contains(&row.path);
+        let focused = list.focus.contains_focused(window, cx);
+        let path = row.path.clone();
+        let prefix = match section {
+            Section::Unstaged => "u",
+            Section::Staged => "s",
+        };
+        let letter_color = status_color(row.code, &colors);
+        let deleted = row.code == "D";
+        let conflicted = row.code == "U";
+        let letter = if conflicted { "!" } else { row.code };
+        let (button_icon, tooltip) = match section {
+            Section::Unstaged => (IconName::Plus, fl!("changes-stage-tooltip")),
+            Section::Staged => (IconName::Minus, fl!("changes-unstage-tooltip")),
+        };
+        let row_id = ElementId::Name(format!("{prefix}:{path}").into());
+        let group: SharedString = format!("row-{prefix}-{ix}").into();
+        let view = cx.entity();
+        let click_path = path.clone();
+        let right_path = path.clone();
+        let button_path = path.clone();
+        let menu_path = path.clone();
+
+        let element = h_flex()
+            .id(row_id)
+            .group(group.clone())
+            .h_6()
+            .w_full()
+            .px_2()
+            .gap_1p5()
+            .text_sm()
+            .when(selected, |this| {
+                this.bg(if focused {
+                    theme.list_active
+                } else {
+                    theme.sidebar_accent
+                })
+            })
+            .when(!selected, |this| {
+                this.hover(|style| style.bg(theme.list_hover))
+            })
+            .tooltip({
+                let label: SharedString = row.label.clone().into();
+                move |window, cx| Tooltip::new(label.clone()).build(window, cx)
+            })
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.row_clicked(section, &click_path, event, window, cx);
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    this.row_right_clicked(section, &right_path, cx);
+                }),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w_4()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(letter_color)
+                    .child(letter),
+            )
+            .child(
+                Icon::new(IconName::File)
+                    .size_3p5()
+                    .text_color(theme.muted_foreground),
+            )
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .when(deleted, |this| {
+                                this.line_through().text_color(theme.muted_foreground)
+                            })
+                            .when(conflicted, |this| this.text_color(colors.conflict))
+                            .child(row.file_name.clone()),
+                    )
+                    .when(!row.directory.is_empty(), |this| {
+                        this.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(row.directory.clone()),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w_5()
+                    .when(!selected, |this| {
+                        this.invisible()
+                            .group_hover(group.clone(), |style| style.visible())
+                    })
+                    .child(
+                        Button::new(ElementId::Name(format!("{prefix}-btn:{path}").into()))
+                            .ghost()
+                            .xsmall()
+                            .icon(button_icon)
+                            .tooltip(tooltip)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                let paths = this.targets(section, &button_path);
+                                this.toggle_stage(section, paths, window, cx);
+                            })),
+                    ),
+            );
+        div()
+            .h_6()
+            .w_full()
+            .child(element)
+            .context_menu(move |menu, _, _| change_menu(menu, &view, section, &menu_path))
+            .into_any_element()
+    }
+
+    fn render_file_column(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let unstaged = self.render_list(Section::Unstaged, window, cx);
+        let staged = self.render_list(Section::Staged, window, cx);
+        v_resizable("local-changes-lists")
+            .with_state(&self.lists)
+            .child(resizable_panel().child(unstaged))
+            .child(resizable_panel().child(staged))
+            .into_any_element()
+    }
+
+    fn empty_state(
+        &self,
+        icon: IconName,
+        title: String,
+        description: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        v_flex()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap_1()
+            .bg(theme.background)
+            .child(
+                Icon::new(icon)
+                    .size_8()
+                    .text_color(theme.muted_foreground.opacity(0.6)),
+            )
+            .child(div().text_sm().child(title))
+            .children(description.map(|text| {
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(text)
+            }))
+            .into_any_element()
+    }
+
+    fn render_diff_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        match &self.diff {
+            DiffPane::None => {
+                if self.unstaged.rows.is_empty() && self.staged.rows.is_empty() {
+                    self.empty_state(
+                        IconName::FileDiff,
+                        fl!("changes-empty-title"),
+                        Some(fl!("changes-empty-description")),
+                        cx,
+                    )
+                } else {
+                    self.empty_state(
+                        IconName::FileDiff,
+                        fl!("changes-select-title"),
+                        Some(fl!("changes-select-description")),
+                        cx,
+                    )
+                }
+            }
+            DiffPane::Binary => self.empty_state(
+                IconName::File,
+                fl!("diff-binary-title"),
+                Some(fl!("diff-binary-description")),
+                cx,
+            ),
+            DiffPane::TooLarge => self.empty_state(
+                IconName::File,
+                fl!("diff-too-large-title"),
+                Some(fl!("diff-too-large-description")),
+                cx,
+            ),
+            DiffPane::Unchanged => self.empty_state(
+                IconName::FileDiff,
+                fl!("diff-unchanged-title"),
+                Some(fl!("diff-unchanged-description")),
+                cx,
+            ),
+            DiffPane::Failed(message) => {
+                let message = message.clone();
+                self.empty_state(
+                    IconName::TriangleAlert,
+                    fl!("diff-error-title"),
+                    Some(message),
+                    cx,
+                )
+            }
+            DiffPane::Text(loaded) => {
+                let actions_allowed = !loaded.conflicted;
+                let section = loaded.section;
+                let action = match section {
+                    Section::Unstaged => PatchAction::Stage,
+                    Section::Staged => PatchAction::Unstage,
+                };
+                let mut diff = Diff::new(&self.diff_state)
+                    .header_visible(false)
+                    .soft_wrap(self.wrap)
+                    .size_full();
+                if let (Some(patch), true) = (&loaded.patch, actions_allowed) {
+                    let markers: Vec<DiffGutterMarker> = (0..patch.hunk_count())
+                        .filter_map(|hunk| {
+                            let (side, line) = patch.hunk_marker(hunk)?;
+                            let side = match side {
+                                Side::Old => DiffSide::Original,
+                                Side::New => DiffSide::Modified,
+                            };
+                            Some(
+                                DiffGutterMarker::new(
+                                    ElementId::named_usize("hunk", hunk),
+                                    DiffLinePosition::new(loaded.file_path.clone(), side, line),
+                                )
+                                .with_label(match action {
+                                    PatchAction::Unstage => fl!("diff-unstage-hunk"),
+                                    _ => fl!("diff-stage-hunk"),
+                                }),
+                            )
+                        })
+                        .collect();
+                    let view = cx.entity();
+                    diff =
+                        diff.gutter_markers(markers)
+                            .render_gutter_marker(move |marker, _, _| {
+                                let ElementId::NamedInteger(_, hunk) = marker.id().clone() else {
+                                    return div().into_any_element();
+                                };
+                                let hunk = hunk as usize;
+                                let button = Button::new(marker.id().clone())
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(match action {
+                                        PatchAction::Unstage => IconName::Minus,
+                                        _ => IconName::Plus,
+                                    })
+                                    .tooltip(marker.label().clone())
+                                    .on_click({
+                                        let view = view.clone();
+                                        move |_, window, cx| {
+                                            view.update(cx, |this, cx| {
+                                                this.patch_hunk(action, hunk, window, cx)
+                                            });
+                                        }
+                                    });
+                                let menu_view = view.clone();
+                                div()
+                                    .child(button)
+                                    .context_menu(move |menu, _, _| {
+                                        hunk_menu(menu, &menu_view, section, hunk)
+                                    })
+                                    .into_any_element()
+                            });
+                }
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .bg(cx.theme().background)
+                    .child(diff)
+                    .into_any_element()
+            }
+        }
+    }
+
+    fn render_diff_header(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let colors = TenonColors::get(cx);
+        let DiffPane::Text(loaded) = &self.diff else {
+            return h_flex()
+                .flex_none()
+                .h_7()
+                .border_b_1()
+                .border_color(theme.border)
+                .into_any_element();
+        };
+        let has_selection = !self.selected_line_ids().is_empty();
+        let section = loaded.section;
+        let can_patch = loaded.patch.is_some() && !loaded.conflicted;
+        let line_action = |id: &'static str,
+                           icon: IconName,
+                           label: String,
+                           action: PatchAction,
+                           cx: &mut Context<Self>| {
+            Button::new(id)
+                .ghost()
+                .xsmall()
+                .icon(icon)
+                .disabled(!(can_patch && has_selection))
+                .tooltip(if has_selection {
+                    label
+                } else {
+                    fl!("diff-select-lines-first")
+                })
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.patch_selected_lines(action, window, cx);
+                }))
+        };
+        h_flex()
+            .flex_none()
+            .h_7()
+            .px_2()
+            .gap_1p5()
+            .border_b_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .child(loaded.path.clone()),
+            )
+            .child(
+                h_flex()
+                    .flex_none()
+                    .gap_1()
+                    .text_xs()
+                    .child(
+                        div()
+                            .text_color(colors.added)
+                            .child(format!("+{}", loaded.additions)),
+                    )
+                    .child(
+                        div()
+                            .text_color(colors.deleted)
+                            .child(format!("\u{2212}{}", loaded.deletions)),
+                    ),
+            )
+            .child(div().flex_1())
+            .child(match section {
+                Section::Unstaged => h_flex()
+                    .gap_0p5()
+                    .child(line_action(
+                        "stage-lines",
+                        IconName::Plus,
+                        fl!("diff-stage-lines"),
+                        PatchAction::Stage,
+                        cx,
+                    ))
+                    .child(line_action(
+                        "discard-lines",
+                        IconName::Undo2,
+                        fl!("diff-discard-lines"),
+                        PatchAction::Discard,
+                        cx,
+                    ))
+                    .into_any_element(),
+                Section::Staged => line_action(
+                    "unstage-lines",
+                    IconName::Minus,
+                    fl!("diff-unstage-lines"),
+                    PatchAction::Unstage,
+                    cx,
+                )
+                .into_any_element(),
+            })
+            .child(
+                h_flex()
+                    .gap_0p5()
+                    .child(
+                        Button::new("previous-change")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::ArrowUp)
+                            .tooltip(fl!("diff-previous-change"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.diff_state
+                                    .update(cx, |state, cx| state.previous_change(cx));
+                            })),
+                    )
+                    .child(
+                        Button::new("next-change")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::ArrowDown)
+                            .tooltip(fl!("diff-next-change"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.diff_state
+                                    .update(cx, |state, cx| state.next_change(cx));
+                            })),
+                    )
+                    .child(
+                        Button::new("wrap")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::TextWrap)
+                            .toggled(self.wrap)
+                            .tooltip(fl!("diff-wrap-lines"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.wrap = !this.wrap;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("split")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Columns2)
+                            .toggled(self.split)
+                            .tooltip(fl!("diff-side-by-side"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.split = !this.split;
+                                let mode = if this.split {
+                                    DiffMode::Split
+                                } else {
+                                    DiffMode::Unified
+                                };
+                                this.diff_state
+                                    .update(cx, |state, cx| state.set_mode(mode, cx));
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_commit_box(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let staged = self.staged.rows.len();
+        let verdict = self.can_commit(cx);
+        let hint = if staged == 0 {
+            fl!("commit-nothing-staged-hint")
+        } else {
+            fl!("commit-staged-hint", count = staged)
+        };
+        v_flex()
+            .flex_none()
+            .p_2()
+            .gap_2()
+            .border_t_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .child(Input::new(&self.subject).small())
+            .child(Textarea::new(&self.description).small())
+            .child(
+                h_flex()
+                    .gap_3()
+                    .child(
+                        Checkbox::new("amend")
+                            .label(fl!("commit-amend"))
+                            .checked(self.amend)
+                            .on_click(cx.listener(|this, checked: &bool, window, cx| {
+                                this.set_amend(*checked, window, cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(hint),
+                    )
+                    .child(
+                        Button::new("commit")
+                            .primary()
+                            .small()
+                            .label(fl!("commit-button"))
+                            .loading(self.committing)
+                            .disabled(verdict.is_err())
+                            .tooltip(match &verdict {
+                                Ok(()) => fl!("commit-tooltip"),
+                                Err(reason) => reason.clone(),
+                            })
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.commit(window, cx);
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
+fn change_menu(
+    menu: PopupMenu,
+    view: &Entity<LocalChangesView>,
+    section: Section,
+    path: &str,
+) -> PopupMenu {
+    let stage_label = match section {
+        Section::Unstaged => fl!("changes-menu-stage"),
+        Section::Staged => fl!("changes-menu-unstage"),
+    };
+    let stage = {
+        let (view, path) = (view.clone(), path.to_owned());
+        PopupMenuItem::new(stage_label).on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| {
+                let paths = this.targets(section, &path);
+                this.toggle_stage(section, paths, window, cx);
+            });
+        })
+    };
+    let copy = {
+        let path = path.to_owned();
+        PopupMenuItem::new(fl!("changes-menu-copy-path")).on_click(move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
+        })
+    };
+    let explorer = {
+        let (view, path) = (view.clone(), path.to_owned());
+        PopupMenuItem::new(fl!("changes-menu-show-in-explorer")).on_click(move |_, _, cx| {
+            view.read(cx).show_in_explorer(&path);
+        })
+    };
+    let mut menu = menu.item(stage).item(copy).item(explorer);
+    if section == Section::Unstaged {
+        let (view, path) = (view.clone(), path.to_owned());
+        menu = menu.separator().item(
+            PopupMenuItem::new(fl!("changes-menu-discard"))
+                .danger()
+                .on_click(move |_, window, cx| {
+                    view.update(cx, |this, cx| {
+                        let paths = this.targets(Section::Unstaged, &path);
+                        this.discard_files(paths, window, cx);
+                    });
+                }),
+        );
+    }
+    menu
+}
+
+fn hunk_menu(
+    menu: PopupMenu,
+    view: &Entity<LocalChangesView>,
+    section: Section,
+    hunk: usize,
+) -> PopupMenu {
+    let (action, label) = match section {
+        Section::Unstaged => (PatchAction::Stage, fl!("diff-stage-hunk")),
+        Section::Staged => (PatchAction::Unstage, fl!("diff-unstage-hunk")),
+    };
+    let stage = {
+        let view = view.clone();
+        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| this.patch_hunk(action, hunk, window, cx));
+        })
+    };
+    let menu = menu.item(stage);
+    if section == Section::Unstaged {
+        let view = view.clone();
+        menu.separator().item(
+            PopupMenuItem::new(fl!("diff-discard-hunk"))
+                .danger()
+                .on_click(move |_, window, cx| {
+                    view.update(cx, |this, cx| {
+                        this.patch_hunk(PatchAction::Discard, hunk, window, cx);
+                    });
+                }),
+        )
+    } else {
+        menu
+    }
 }
 
 impl Render for LocalChangesView {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let files = self.render_file_column(window, cx);
+        let header = self.render_diff_header(cx);
+        let body = self.render_diff_body(cx);
+        let commit = self.render_commit_box(cx);
+        let right = v_flex()
+            .size_full()
+            .min_w_0()
+            .child(header)
+            .child(body)
+            .child(commit);
+        div().size_full().bg(theme.background).child(
+            h_resizable("local-changes-columns")
+                .with_state(&self.columns)
+                .child(
+                    resizable_panel()
+                        .size(px(352.))
+                        .size_range(px(256.)..px(640.))
+                        .child(files),
+                )
+                .child(resizable_panel().child(right)),
+        )
     }
 }

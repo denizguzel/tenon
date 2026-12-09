@@ -223,8 +223,11 @@ impl Patch {
             (end, start)
         };
         let mut result = Vec::new();
-        for hunk in first.hunk..=last.hunk {
-            for (line_ix, line) in self.hunks[hunk].lines.iter().enumerate() {
+        for (hunk, data) in self.hunks.iter().enumerate() {
+            if hunk < first.hunk || hunk > last.hunk {
+                continue;
+            }
+            for (line_ix, line) in data.lines.iter().enumerate() {
                 let id = LineId {
                     hunk,
                     line: line_ix,

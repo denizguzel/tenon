@@ -171,3 +171,65 @@ preferences-save = Save
 
 console-watching = Watching { $path }. Press Ctrl+C to quit.
 console-usage = Usage: tenon --console REPO_PATH
+
+## Local Changes
+
+changes-unstaged = Unstaged
+changes-staged = Staged
+changes-stage-all = Stage all
+changes-unstage-all = Unstage all
+changes-stage-tooltip = Stage (Enter)
+changes-unstage-tooltip = Unstage (Enter)
+changes-menu-stage = Stage
+changes-menu-unstage = Unstage
+changes-menu-discard = Discard changes…
+changes-menu-copy-path = Copy path
+changes-menu-show-in-explorer = Show in Explorer
+changes-discard-title = Discard changes
+changes-discard-description = { $count ->
+    [one] Discard the changes in { $count } file? This cannot be undone.
+   *[other] Discard the changes in { $count } files? This cannot be undone.
+}
+changes-discard-ok = Discard
+changes-empty-title = No local changes
+changes-empty-description = The working tree is clean.
+changes-select-title = No file selected
+changes-select-description = Select a file to see its changes.
+
+diff-stage-hunk = Stage hunk
+diff-unstage-hunk = Unstage hunk
+diff-discard-hunk = Discard hunk…
+diff-stage-lines = Stage selected lines
+diff-unstage-lines = Unstage selected lines
+diff-discard-lines = Discard selected lines
+diff-select-lines-first = Select lines in the diff first.
+diff-discard-hunk-title = Discard hunk
+diff-discard-hunk-description = Discard this hunk from the working tree? This cannot be undone.
+diff-discard-lines-title = Discard lines
+diff-discard-lines-description = Discard the selected lines from the working tree? This cannot be undone.
+diff-discard-ok = Discard
+diff-previous-change = Previous change
+diff-next-change = Next change
+diff-wrap-lines = Wrap lines
+diff-side-by-side = Side by side
+diff-binary-title = Binary file
+diff-binary-description = A binary file cannot be shown as text.
+diff-too-large-title = File too large
+diff-too-large-description = This file is too large to show as text.
+diff-unchanged-title = No textual changes
+diff-unchanged-description = Only the file mode or other metadata changed.
+diff-error-title = The diff could not be loaded
+diff-patch-unavailable = This change cannot be split into hunks.
+
+commit-subject-placeholder = Subject
+commit-description-placeholder = Description
+commit-amend = Amend last commit
+commit-button = Commit
+commit-tooltip = Commit (Ctrl+Enter)
+commit-disabled-no-subject = Enter a subject first.
+commit-disabled-nothing-staged = Stage some changes first.
+commit-staged-hint = { $count ->
+    [one] { $count } file staged
+   *[other] { $count } files staged
+}
+commit-nothing-staged-hint = Nothing staged

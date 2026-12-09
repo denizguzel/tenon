@@ -95,6 +95,17 @@ pub(crate) fn rows(status: &RepoStatus) -> Vec<Row> {
     rows
 }
 
+/// The rows of one section, in path order, without a header.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn section_rows(status: &RepoStatus, section: Section) -> Vec<ChangeRow> {
+    status
+        .entries
+        .iter()
+        .filter_map(|entry| Some((entry, section.change(entry)?)))
+        .map(|(entry, change)| change_row(section, entry, change))
+        .collect()
+}
+
 fn change_row(section: Section, entry: &StatusEntry, change: &FileChange) -> ChangeRow {
     let (directory, file_name) = entry.path.rsplit_once('/').unwrap_or(("", &entry.path));
     let (code, tone) = match change {
