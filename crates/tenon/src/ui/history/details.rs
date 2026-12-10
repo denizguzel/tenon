@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
     diff::DiffFile,
     h_flex,
@@ -32,7 +32,7 @@ use crate::ui::code_view::{CodeText, CodeView};
 use crate::ui::file_view::{self, FileTab};
 use crate::ui::repo::RepoHandle;
 use crate::ui::theme::TenonColors;
-use crate::ui::{diff_settings, diff_view};
+use crate::ui::{avatars, diff_settings, diff_view};
 
 pub(super) struct Details {
     pub(super) id: CommitId,
@@ -45,7 +45,24 @@ pub(super) struct Details {
     /// view.
     lines: Vec<FileLine>,
     lines_tree: bool,
+    /// The Commit tab's diff of every file.
+    patch: CommitPatch,
+    /// Whether the Commit tab shows every file opened.
+    expanded: bool,
 }
+
+enum CommitPatch {
+    Idle,
+    Loading,
+    /// The files are in the view's `commit_diff`.
+    Ready,
+    Empty,
+    TooLarge,
+    Failed(String),
+}
+
+/// Larger commits are not shown in the Commit tab; they would freeze the window.
+const MAX_PATCH_BYTES: usize = 8 * 1024 * 1024;
 
 enum FileLine {
     Folder { name: String, depth: usize },
@@ -89,6 +106,11 @@ impl Details {
 
     pub(super) fn lines_tree(&self) -> bool {
         self.lines_tree
+    }
+
+    /// Whether the Commit tab's diff has been asked for.
+    pub(super) fn has_commit_patch(&self) -> bool {
+        !matches!(self.patch, CommitPatch::Idle)
     }
 
     /// The file whose diff the Changes tab shows.
@@ -190,6 +212,8 @@ impl HistoryView {
             tree: TreeState::default(),
             lines: Vec::new(),
             lines_tree: false,
+            patch: CommitPatch::Idle,
+            expanded: false,
         });
         let query = id.clone();
         let task = self
@@ -223,7 +247,15 @@ impl HistoryView {
     /// Loads what the visible tab needs.
     fn prepare_tab(&mut self, cx: &mut Context<Self>) {
         match self.tab {
-            DetailTab::Commit => {}
+            DetailTab::Commit => {
+                let idle = self.details.as_ref().is_some_and(|details| {
+                    matches!(details.data, Loadable::Ready(_))
+                        && matches!(details.patch, CommitPatch::Idle)
+                });
+                if idle {
+                    self.load_commit_patch(cx);
+                }
+            }
             DetailTab::Changes => {
                 let first = self
                     .details
@@ -451,6 +483,9 @@ impl HistoryView {
     fn render_commit_tab(&self, data: &CommitDetails, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let colors = TenonColors::get(cx);
+        let Some(details) = &self.details else {
+            return div().into_any_element();
+        };
         let (subject, body) = match data.message.split_once('\n') {
             Some((subject, body)) => (subject.to_owned(), body.trim_matches('\n').to_owned()),
             None => (data.message.clone(), String::new()),
@@ -463,53 +498,91 @@ impl HistoryView {
                     // A box as tall as one line of the value (and as the badges and the
                     // copy button), with the label centered in it.
                     h_flex()
-                        .w_20()
+                        .w_16()
                         .h_5()
                         .flex_none()
-                        .justify_end()
                         .text_xs()
                         .text_color(theme.muted_foreground)
                         .child(label),
                 )
                 .child(div().flex_1().min_w_0().text_sm().child(value))
         };
-        let person = |who: &Signature| {
-            v_flex()
-                .child(fl!(
-                    "commit-detail-person",
-                    name = who.name.as_str(),
-                    email = who.email.as_str()
-                ))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(fl!(
-                            "commit-detail-when",
-                            date = commits::format_date(who),
-                            offset = commits::format_offset(who)
-                        )),
-                )
-                .into_any_element()
+        let when = |who: &Signature| {
+            fl!(
+                "commit-detail-when",
+                date = commits::format_date(who),
+                offset = commits::format_offset(who)
+            )
         };
 
-        let mut sha_value = h_flex().gap_2().items_center().child(
-            div()
-                .font_family(theme.mono_font_family.clone())
-                .text_xs()
-                .child(data.id.0.clone()),
-        );
+        // The author with a large avatar, then who committed it if that is
+        // someone else.
+        let author = &data.author;
+        let person =
+            h_flex()
+                .gap_3()
+                .items_center()
+                .child(avatars::avatar(
+                    &author.name,
+                    &author.email,
+                    rems(2.75).to_pixels(gpui_kit::px(16.))
+                        * (cx.theme().font_size / gpui_kit::px(16.)),
+                    cx,
+                ))
+                .child(
+                    v_flex()
+                        .min_w_0()
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .child(div().text_sm().font_semibold().child(author.name.clone()))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_sm()
+                                        .text_color(theme.muted_foreground)
+                                        .child(format!("<{}>", author.email)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(when(author)),
+                        )
+                        .when(data.committer != data.author, |this| {
+                            let committer = &data.committer;
+                            this.child(div().text_xs().text_color(theme.muted_foreground).child(
+                                fl!(
+                                    "commit-detail-committed-by",
+                                    name = committer.name.as_str(),
+                                    date = when(committer)
+                                ),
+                            ))
+                        }),
+                );
+
         let copy_id = data.id.0.clone();
-        sha_value = sha_value.child(
-            Button::new("history-copy-sha")
-                .ghost()
-                .xsmall()
-                .icon(Icon::new(Ph::Copy))
-                .tooltip(fl!("commit-detail-copy-sha"))
-                .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copy_id.clone()));
-                }),
-        );
+        let sha_value = h_flex()
+            .gap_2()
+            .items_center()
+            .child(
+                div()
+                    .font_family(theme.mono_font_family.clone())
+                    .text_xs()
+                    .child(data.id.0.clone()),
+            )
+            .child(
+                Button::new("history-copy-sha")
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(Ph::Copy))
+                    .tooltip(fl!("commit-detail-copy-sha"))
+                    .on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copy_id.clone()));
+                    }),
+            );
 
         let parents = if data.parents.is_empty() {
             div()
@@ -556,9 +629,29 @@ impl HistoryView {
             .get(&data.id)
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let mut content = v_flex()
-            .max_w(rems(48.))
+        let info = v_flex()
+            .max_w(rems(56.))
             .gap_3()
+            .child(person)
+            .child(
+                v_flex()
+                    .gap_1()
+                    .when(!labels.is_empty(), |this| {
+                        this.child(field(
+                            fl!("commit-detail-refs"),
+                            h_flex()
+                                .flex_wrap()
+                                .gap_1()
+                                .children(ref_badges(labels, colors, &theme, usize::MAX))
+                                .into_any_element(),
+                        ))
+                    })
+                    .child(field(
+                        fl!("commit-detail-sha"),
+                        sha_value.into_any_element(),
+                    ))
+                    .child(field(fl!("commit-detail-parents"), parents)),
+            )
             .child(
                 v_flex()
                     .gap_1()
@@ -572,37 +665,135 @@ impl HistoryView {
                             ),
                         )
                     }),
-            )
-            .child(field(fl!("commit-detail-author"), person(&data.author)));
-        if data.committer != data.author {
-            content = content.child(field(
-                fl!("commit-detail-committer"),
-                person(&data.committer),
-            ));
-        }
-        content = content
-            .child(field(
-                fl!("commit-detail-sha"),
-                sha_value.into_any_element(),
-            ))
-            .child(field(fl!("commit-detail-parents"), parents));
-        if !labels.is_empty() {
-            content = content.child(field(
-                fl!("commit-detail-refs"),
-                h_flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .children(ref_badges(labels, colors, &theme, usize::MAX))
-                    .into_any_element(),
-            ));
-        }
-        div()
-            .id("history-commit-tab")
+            );
+
+        // Below: every changed file in one diff, folded to its header until opened.
+        let files = match &details.patch {
+            CommitPatch::Idle | CommitPatch::Loading => div().into_any_element(),
+            CommitPatch::Ready => diff_view::diff(&self.commit_diff, cx)
+                .header_visible(true)
+                .into_any_element(),
+            CommitPatch::Empty => centered_text(fl!("commit-detail-no-files"), &theme),
+            CommitPatch::TooLarge => centered_text(fl!("diff-too-large-title"), &theme),
+            CommitPatch::Failed(message) => centered_text(message.clone(), &theme),
+        };
+        let expanded = details.expanded;
+        let title = div()
+            .text_xs()
+            .font_medium()
+            .text_color(theme.muted_foreground)
+            .child(fl!("commit-detail-files", count = data.files.len()));
+        let expand = Button::new("history-expand-all")
+            .ghost()
+            .xsmall()
+            .label(if expanded {
+                fl!("commit-detail-collapse-all")
+            } else {
+                fl!("commit-detail-expand-all")
+            })
+            .disabled(!matches!(details.patch, CommitPatch::Ready))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.expand_all(!expanded, cx);
+            }))
+            .into_any_element();
+        let top = div()
+            .id("history-commit-info")
             .size_full()
             .overflow_y_scrollbar()
             .p_3()
-            .child(content)
-            .into_any_element()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(info);
+        let bottom = v_flex()
+            .size_full()
+            .child(diff_view::header(
+                title,
+                Some(expand),
+                &self.commit_diff,
+                cx,
+            ))
+            .child(div().flex_1().min_h_0().child(files));
+        // The details and the files share the height; the divider between them moves.
+        crate::ui::split::vertical(
+            crate::ui::split::Vertical {
+                id: "history-commit-split",
+                fraction: self.commit_split,
+                min_rems: 3.,
+                snap_middle: false,
+            },
+            top,
+            bottom,
+            |this: &mut Self, split| this.commit_split = split,
+            cx,
+        )
+        .into_any_element()
+    }
+
+    /// Opens or folds every file of the Commit tab's diff.
+    fn expand_all(&mut self, expanded: bool, cx: &mut Context<Self>) {
+        if let Some(details) = self.details.as_mut() {
+            details.expanded = expanded;
+        }
+        self.commit_diff
+            .update(cx, |state, cx| state.set_all_files_collapsed(!expanded, cx));
+        cx.notify();
+    }
+
+    /// Reads the whole commit's diff (against its first parent) for the Commit tab.
+    pub(super) fn load_commit_patch(&mut self, cx: &mut Context<Self>) {
+        let Some(details) = self.details.as_mut() else {
+            return;
+        };
+        let Loadable::Ready(data) = &details.data else {
+            return;
+        };
+        details.patch = CommitPatch::Loading;
+        let id = details.id.clone();
+        let options = self.diff_options.clone();
+        let mut args: Vec<String> = ["diff", "--no-color", "--no-ext-diff", "--find-renames"]
+            .map(str::to_owned)
+            .into();
+        args.push(format!("--unified={}", options.context_lines));
+        if options.ignore_whitespace {
+            args.push("--ignore-all-space".to_owned());
+        }
+        match data.parents.first() {
+            Some(parent) => args.push(parent.0.clone()),
+            // A root commit: against the empty tree.
+            None => args.push("4b825dc642cb6eb9a060e54bf8d69288fbee4904".to_owned()),
+        }
+        args.push(id.0.clone());
+        args.push("--".to_owned());
+        let op = crate::ui::repo::next_op_id();
+        let task = self
+            .repo
+            .call(cx, move |backend, repo| backend.run_git(repo, op, args));
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(details) = this.details.as_mut().filter(|d| d.id == id) else {
+                    return;
+                };
+                let expanded = details.expanded;
+                details.patch = match result {
+                    Ok(patch) if patch.trim().is_empty() => CommitPatch::Empty,
+                    Ok(patch) if patch.len() > MAX_PATCH_BYTES => CommitPatch::TooLarge,
+                    Ok(patch) => match DiffFile::parse(&patch) {
+                        Ok(files) => {
+                            this.commit_diff.update(cx, |state, cx| {
+                                state.set_files(files, cx);
+                                state.set_all_files_collapsed(!expanded, cx);
+                            });
+                            CommitPatch::Ready
+                        }
+                        Err(error) => CommitPatch::Failed(error.to_string()),
+                    },
+                    Err(error) => CommitPatch::Failed(text::error(&error)),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn render_changes_tab(

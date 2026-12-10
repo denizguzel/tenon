@@ -20,18 +20,17 @@ use gpui_kit::component::{
     h_flex,
     input::{Input, InputEvent, InputState, Textarea, TextareaState},
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
-    resizable::{ResizableState, h_resizable, resizable_panel, resize_handle},
+    resizable::{ResizableState, h_resizable, resizable_panel},
     scroll::Scrollbar,
     tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, Axis, ClickEvent, ClipboardItem, Context,
-    DragMoveEvent, ElementId, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render,
-    ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    UniformListScrollHandle, Window, anchored, canvas, deferred, div, point,
-    prelude::FluentBuilder as _, px, relative, uniform_list,
+    Anchor, AnyElement, App, AppContext as _, ClickEvent, ClipboardItem, Context, ElementId,
+    Entity, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, ScrollStrategy, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
+    anchored, canvas, deferred, div, point, prelude::FluentBuilder as _, px, uniform_list,
 };
 use tenon_model::{
     CommitId, ConflictResolution, DiffContent, DiffTarget, FileContent, LfsCommand, Operation,
@@ -74,16 +73,6 @@ enum OpaqueReason {
     Binary,
     TooLarge,
     Missing,
-}
-
-/// What the Unstaged/Staged divider carries while it is dragged.
-#[derive(Clone)]
-struct ListsDivider;
-
-impl Render for ListsDivider {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-    }
 }
 
 /// A line of a file list: a folder (tree view only) or a file, by its index in `rows`.
@@ -1746,58 +1735,20 @@ impl LocalChangesView {
     fn render_file_column(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let unstaged = self.render_list(Section::Unstaged, window, cx);
         let staged = self.render_list(Section::Staged, window, cx);
-        // A split of our own rather than the kit's resizable group, so the divider can snap
-        // to the middle while it is dragged, not only once it is dropped.
-        v_flex()
-            .id("local-changes-lists")
-            .size_full()
-            .on_drag_move(
-                cx.listener(|this, event: &DragMoveEvent<ListsDivider>, window, cx| {
-                    let bounds = event.bounds;
-                    let height = bounds.size.height;
-                    let rem = window.rem_size();
-                    if height <= rem * 8. {
-                        return;
-                    }
-                    let y =
-                        (event.event.position.y - bounds.top()).clamp(rem * 4., height - rem * 4.);
-                    let split = if (y - height / 2.).abs() < rem * 1.5 {
-                        0.5
-                    } else {
-                        y.as_f32() / height.as_f32()
-                    };
-                    if (split - this.lists_split).abs() > f32::EPSILON {
-                        this.lists_split = split;
-                        cx.notify();
-                    }
-                }),
-            )
-            .child(
-                div()
-                    .w_full()
-                    .h(relative(self.lists_split))
-                    .min_h_0()
-                    .child(unstaged),
-            )
-            .child(
-                div()
-                    .relative()
-                    .w_full()
-                    .flex_1()
-                    .min_h_0()
-                    .child(staged)
-                    .child(
-                        resize_handle::<ListsDivider, ListsDivider>(
-                            "local-changes-lists-divider",
-                            Axis::Vertical,
-                        )
-                        .on_drag(ListsDivider, |divider, _, _, cx| {
-                            cx.stop_propagation();
-                            cx.new(|_| divider.clone())
-                        }),
-                    ),
-            )
-            .into_any_element()
+        // The divider snaps to the middle while it is dragged.
+        super::split::vertical(
+            super::split::Vertical {
+                id: "local-changes-lists",
+                fraction: self.lists_split,
+                min_rems: 4.,
+                snap_middle: true,
+            },
+            unstaged,
+            staged,
+            |this: &mut Self, split| this.lists_split = split,
+            cx,
+        )
+        .into_any_element()
     }
 
     fn empty_state(

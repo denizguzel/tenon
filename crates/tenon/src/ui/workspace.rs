@@ -186,6 +186,12 @@ impl Workspace {
                     this.settings.pull = super::sync_dialogs::pull_preferences(cx);
                     this.save(cx);
                 }),
+                cx.observe_global::<super::repo_view::SidebarWidth>(|this, cx| {
+                    this.settings.sidebar_width = super::repo_view::sidebar_width(cx);
+                    this.save(cx);
+                    // Every repository tab shows the new width.
+                    cx.notify();
+                }),
             ],
             settings,
         };

@@ -136,49 +136,18 @@ fn sibling(exe: &Path, suffix: &str) -> PathBuf {
     exe.with_file_name(name)
 }
 
-/// An HTTPS request through the system's `curl` (Windows 10 and later ship it): no TLS
-/// library of our own, and the machine's proxy and certificate settings apply. Returns
-/// the body, or saves it to `dest`.
+/// A request to GitHub; see [`crate::net::fetch`].
 fn fetch(url: &str, dest: Option<&Path>, seconds: u32, max_bytes: u64) -> Result<String, String> {
-    let mut command = curl();
-    command
-        .args(["--fail", "--silent", "--show-error", "--location"])
-        .args(["--proto", "=https", "--proto-redir", "=https"])
-        .args(["--max-time", &seconds.to_string()])
-        .args(["--max-filesize", &max_bytes.to_string()])
-        .args(["--header", "Accept: application/vnd.github+json"])
-        .args(["--header", "User-Agent: tenon-update"]);
-    if let Some(dest) = dest {
-        command.arg("--output").arg(dest);
-    }
-    let out = command
-        .arg(url)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|err| format!("curl: {err}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "curl: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-#[cfg(windows)]
-fn curl() -> Command {
-    use std::os::windows::process::CommandExt as _;
-    // The full path: a bare name is looked up in the program's own folder first, where a
-    // planted curl.exe would run instead.
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-    let mut command = Command::new(Path::new(&root).join("System32").join("curl.exe"));
-    command.creation_flags(CREATE_NO_WINDOW);
-    command
-}
-
-#[cfg(not(windows))]
-fn curl() -> Command {
-    Command::new("curl")
+    crate::net::fetch(
+        url,
+        dest,
+        seconds,
+        max_bytes,
+        &[
+            "Accept: application/vnd.github+json",
+            "User-Agent: tenon-update",
+        ],
+    )
 }
 
 #[cfg(test)]

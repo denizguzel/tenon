@@ -5,14 +5,15 @@
 //! change in one view shows in all of them.
 
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
-    diff::{Diff, DiffFile, DiffMode, DiffState},
+    diff::{Diff, DiffFile, DiffFileStatus, DiffMode, DiffState},
     h_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _,
-    Styled as _, div,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
+    prelude::FluentBuilder as _,
 };
 use tenon_model::DiffOptions;
 
@@ -24,12 +25,70 @@ use crate::ui::icons::Ph;
 /// and wrapping. File headers are hidden; the views name the file themselves.
 pub(super) fn diff(state: &Entity<DiffState>, cx: &App) -> Diff {
     let preferences = diff_settings::get(cx);
+    let toggle_state = state.clone();
     Diff::new(state)
         .change_indicator(diff_settings::change_indicator(cx))
         .syntax_highlight(preferences.syntax_highlight)
         .soft_wrap(preferences.wrap_lines)
         .header_visible(false)
+        // Views with several files show the headers; the whole row opens and folds its
+        // file, not only the kit's chevron.
+        .render_header(move |file, _, cx| file_header(file, &toggle_state, cx))
         .size_full()
+}
+
+fn file_header(file: &DiffFile, state: &Entity<DiffState>, cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let name: String = match (file.original_path(), file.modified_path()) {
+        (Some(old), Some(new)) if old != new => format!("{old} \u{2192} {new}"),
+        _ => file.path().to_string(),
+    };
+    let status = match file.status() {
+        DiffFileStatus::Added => Some(fl!("change-added")),
+        DiffFileStatus::Deleted => Some(fl!("change-deleted")),
+        _ => None,
+    };
+    let path = file.path().clone();
+    let state = state.clone();
+    h_flex()
+        .id(ElementId::Name(format!("file-header:{path}").into()))
+        .w_full()
+        .min_w_0()
+        .gap_2()
+        .cursor_pointer()
+        .on_click(move |_, _, cx| {
+            // The pinned copy of an open file's header lies over the header itself; only
+            // the top one may toggle, or the two clicks cancel out.
+            cx.stop_propagation();
+            state.update(cx, |state, cx| {
+                let collapsed = state.is_file_collapsed(&path);
+                state.set_file_collapsed(&path, !collapsed, cx);
+            });
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_medium()
+                .child(name),
+        )
+        .when(
+            // A whole file shown for reference or with conflict markers has no counts.
+            !matches!(
+                file.status(),
+                DiffFileStatus::Unchanged | DiffFileStatus::Conflicted
+            ),
+            |this| {
+                this.child(div().flex_none().text_xs().text_color(muted).child(format!(
+                    "+{} \u{2212}{}",
+                    file.additions(),
+                    file.deletions()
+                )))
+            },
+        )
+        .children(status.map(|status| div().flex_none().text_xs().text_color(muted).child(status)))
+        .into_any_element()
 }
 
 /// The display mode the preferences ask for.

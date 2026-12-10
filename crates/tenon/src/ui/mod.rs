@@ -6,6 +6,7 @@
 //! `docs/DESIGN.md` for the rules).
 
 mod app_menu;
+mod avatars;
 mod clone;
 mod code_view;
 mod compare;
@@ -25,6 +26,7 @@ mod repo;
 mod repo_settings;
 mod repo_view;
 mod scroll;
+mod split;
 mod sync_dialogs;
 mod tag_dialog;
 mod theme;
@@ -58,6 +60,7 @@ pub(crate) fn run(
             diff_settings::init(settings.diff, cx);
             theme::set_zoom(crate::settings::clamp_zoom(settings.zoom), cx);
             sync_dialogs::init(settings.pull, cx);
+            cx.set_global(repo_view::SidebarWidth(settings.sidebar_width));
             cx.bind_keys(workspace::key_bindings());
             cx.bind_keys(app_menu::key_bindings());
             cx.bind_keys(history::key_bindings());

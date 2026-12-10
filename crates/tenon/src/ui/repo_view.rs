@@ -118,7 +118,25 @@ pub(super) struct StatusLine {
     pub(super) progress: Option<SharedString>,
 }
 
+/// The sidebar's width in rem, shared by every repository tab; the workspace saves it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct SidebarWidth(pub(super) f32);
+
+impl gpui_kit::Global for SidebarWidth {}
+
+const SIDEBAR_MIN_REMS: f32 = 12.;
+const SIDEBAR_MAX_REMS: f32 = 32.;
+
+pub(super) fn sidebar_width(cx: &gpui_kit::App) -> f32 {
+    cx.try_global::<SidebarWidth>()
+        .map_or(16., |width| width.0)
+        .clamp(SIDEBAR_MIN_REMS, SIDEBAR_MAX_REMS)
+}
+
 pub(super) struct RepoView {
+    /// The sidebar's width while its edge is dragged; saved to [`SidebarWidth`] when it
+    /// is let go.
+    sidebar_dragged: Option<f32>,
     handle: RepoHandle,
     info: RepoInfo,
     status: RepoStatus,
@@ -210,6 +228,7 @@ impl RepoView {
         });
 
         Self {
+            sidebar_dragged: None,
             handle,
             info,
             status,
@@ -1307,14 +1326,11 @@ impl RepoView {
             }
         }
 
+        // The split's divider draws the right edge.
         v_flex()
-            .flex_none()
-            .w_64()
-            .h_full()
+            .size_full()
             .bg(theme.sidebar)
             .text_color(theme.sidebar_foreground)
-            .border_r_1()
-            .border_color(theme.sidebar_border)
             .child(
                 div()
                     .flex_none()
@@ -2035,14 +2051,29 @@ impl Render for RepoView {
             Mode::LocalChanges => self.local_changes.clone().into_any_element(),
             Mode::History => self.history.clone().into_any_element(),
         };
-        v_flex().size_full().min_h_0().child(
-            h_flex()
-                .flex_1()
-                .min_h_0()
-                .items_start()
-                .child(self.render_sidebar(cx))
-                .child(div().flex_1().min_w_0().h_full().child(content)),
-        )
+        let width = self.sidebar_dragged.unwrap_or_else(|| sidebar_width(cx));
+        // The edge was let go: remember the width once, not on every step of the drag.
+        if !cx.has_active_drag()
+            && let Some(width) = self.sidebar_dragged.take()
+        {
+            cx.defer(move |cx| cx.set_global(SidebarWidth(width)));
+        }
+        let sidebar = self.render_sidebar(cx).into_any_element();
+        v_flex()
+            .size_full()
+            .min_h_0()
+            .child(div().flex_1().min_h_0().child(super::split::horizontal(
+                super::split::Horizontal {
+                    id: "repo-sidebar",
+                    width,
+                    min_rems: SIDEBAR_MIN_REMS,
+                    max_rems: SIDEBAR_MAX_REMS,
+                },
+                sidebar,
+                content,
+                |this: &mut Self, width| this.sidebar_dragged = Some(width),
+                cx,
+            )))
     }
 }
 

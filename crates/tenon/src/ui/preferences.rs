@@ -50,6 +50,7 @@ struct Draft {
     theme: usize,
     syntax_highlight: bool,
     change_signs: bool,
+    gravatar: bool,
 }
 
 /// A place with its own global git config: Windows, or a WSL distribution.
@@ -80,6 +81,7 @@ pub(super) fn open(
             .unwrap_or(0),
         syntax_highlight: settings.diff.syntax_highlight,
         change_signs: settings.diff.change_signs,
+        gravatar: settings.diff.gravatar,
     });
 
     let language_labels: Vec<SharedString> = languages
@@ -358,6 +360,12 @@ fn appearance_page(
                     )),
             ),
         )
+        .child(Field::new().label(fl!("preferences-avatars")).child(check(
+            "pref-gravatar",
+            fl!("preferences-gravatar"),
+            view.gravatar,
+            |draft, on| draft.gravatar = on,
+        )))
         .into_any_element()
 }
 
@@ -498,7 +506,8 @@ impl OkState {
     fn apply(&self, window: &mut Window, cx: &mut App) {
         let draft = self.draft.read(cx);
         let theme = THEMES[draft.theme];
-        let (syntax_highlight, change_signs) = (draft.syntax_highlight, draft.change_signs);
+        let (syntax_highlight, change_signs, gravatar) =
+            (draft.syntax_highlight, draft.change_signs, draft.gravatar);
         let language = selected(&self.language, cx)
             .and_then(|ix| self.languages.get(ix).cloned())
             .flatten();
@@ -518,6 +527,7 @@ impl OkState {
         super::diff_settings::update(cx, |p| {
             p.syntax_highlight = syntax_highlight;
             p.change_signs = change_signs;
+            p.gravatar = gravatar;
             p.topological = topological;
             p.code_font_size = code_font_size;
         });

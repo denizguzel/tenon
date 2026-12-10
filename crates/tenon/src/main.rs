@@ -8,6 +8,8 @@
 
 mod agent;
 #[cfg_attr(not(windows), allow(dead_code))]
+mod avatar;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod blame;
 mod changes;
 mod commits;
@@ -21,6 +23,8 @@ mod graph;
 mod hosting;
 mod i18n;
 mod logging;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod net;
 mod patch;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod paths;

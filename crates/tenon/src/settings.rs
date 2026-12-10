@@ -43,6 +43,8 @@ pub(crate) struct Settings {
     pub(crate) window: Option<WindowGeometry>,
     /// The window's zoom (View > Zoom In/Out, Ctrl+= / Ctrl+-), 1 = 100%.
     pub(crate) zoom: f32,
+    /// The repository sidebar's width in rem, dragged at its right edge.
+    pub(crate) sidebar_width: f32,
 }
 
 impl Default for Settings {
@@ -61,6 +63,7 @@ impl Default for Settings {
             custom_commands: Vec::new(),
             window: None,
             zoom: 1.,
+            sidebar_width: 16.,
         }
     }
 }
@@ -84,6 +87,8 @@ pub(crate) struct DiffPreferences {
     pub(crate) change_signs: bool,
     /// Diffs show the whole file instead of `context_lines` around each change.
     pub(crate) entire_file: bool,
+    /// Authors get their Gravatar picture (only the email's hash is sent).
+    pub(crate) gravatar: bool,
 }
 
 impl Default for DiffPreferences {
@@ -99,6 +104,7 @@ impl Default for DiffPreferences {
             code_font_size: 13,
             change_signs: true,
             entire_file: false,
+            gravatar: true,
         }
     }
 }

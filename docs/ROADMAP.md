@@ -5,7 +5,7 @@ ones. Everything other clients does is in scope; there is no separate MVP. This 
 user's other clients setup (screenshots, 2026-12-09); the prototype that proves the architecture is
 done (see "Status" in `CLAUDE.md`).
 
-The user's other clients source folder is `\\wsl.localhost\Ubuntu\home\deniz\development\`: almost
+The user's other clients source folder is a folder in WSL (`\\wsl.localhost\Ubuntu\home\<user>\development\`): almost
 every repository goes through WSL, so the agent path is the main path, not an edge case.
 
 ## Target layout
@@ -67,7 +67,8 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
 - **In progress:** M8, the user's UI feedback after using the first releases (below).
   Steps 1 to 8 (icons, window shell, UI zoom, folder pickers, scrollbars, Local Changes
   polish, Preferences in tabs, one diff component) are done, plus a menu on repository
-  tabs and one code view; step 9 (the Commit tab with avatars) is next.
+  tabs and one code view; step 9 (the Commit tab with avatars) is done too, step 10
+  (History context menus and search highlight) is next.
 
 ### M0: Foundations (short)
 
@@ -262,11 +263,25 @@ step builds on the ones before it, and each is committed and pushed when it is d
      when git's options changed). The kit's own three-line folding is off, so the
      context buttons now really change what is shown. The Changes tab has the list /
      tree toggle (the same preference as Local Changes, built with `ref_tree`).
-9. **Commit tab, with avatars:**
+9. ✅ **Commit tab, with avatars:**
    - Author with avatar, name, email and date; refs, SHA (copy) and parents (click to
      jump).
    - The message, then the changed files with diffs that expand inline (Expand All).
    - Gravatar avatars (identicon fallback, cached) here and in the commit list.
+   - Done: the top of the tab (author with a large avatar, "committed by" when it is
+     someone else, refs, SHA, parents, message) scrolls; below it the whole commit (against its first parent) is one diff with a
+     header per file, folded until opened, with Expand all / Collapse all next to the
+     shared diff toolbar. Avatars: `avatar.rs` (SHA-256 of the email, `d=identicon`,
+     downloaded with the system curl through the new `net.rs`, cached for 7 days in
+     `%LOCALAPPDATA%\tenon\avatars`) and `ui/avatars.rs` (initials on a color of
+     their own while loading, offline or with the new "Load avatars from Gravatar"
+     preference off). The commit list shows a small avatar before the author. The
+     whole file header row opens and folds its file (our own header content through
+     the kit's `render_header`, in every diff with several files).
+   - Also: `ui/split.rs` holds the draggable dividers that follow the pointer: the
+     Unstaged/Staged lists, the Commit tab's details over its files (no longer capped
+     at half the height), and the repository sidebar's right edge (12 to 32 rem; the
+     width is saved in the settings when the drag ends and shared by every tab).
 10. **History context menus and search highlight:**
     - The commit menu: the commit's refs as submenus (branch: fast-forward,
       pull, push, rename, copy; remote branch: checkout, checkout as worktree, delete,

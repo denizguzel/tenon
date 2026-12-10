@@ -151,6 +151,10 @@ pub(super) struct HistoryView {
     tab: DetailTab,
     details: Option<details::Details>,
     diff: Entity<gpui_kit::component::diff::DiffState>,
+    /// The Commit tab's diff of the whole commit.
+    commit_diff: Entity<gpui_kit::component::diff::DiffState>,
+    /// The share of the Commit tab's height the details take above the files.
+    commit_split: f32,
     /// The options the shown diff was made with.
     diff_options: tenon_model::DiffOptions,
     /// The order the rows were loaded in.
@@ -211,6 +215,8 @@ impl HistoryView {
             tab: DetailTab::Commit,
             details: None,
             diff,
+            commit_diff: super::diff_view::new_state(cx),
+            commit_split: 0.4,
             diff_options: super::diff_settings::options(cx),
             _subscriptions: vec![
                 search_events,
@@ -224,10 +230,14 @@ impl HistoryView {
                     {
                         details.arrange_files(tree);
                     }
-                    if super::diff_view::follow_settings(&this.diff, &mut this.diff_options, cx)
-                        && let Some(path) = this.details.as_ref().and_then(|d| d.selected_file())
-                    {
-                        this.select_file(path, cx);
+                    super::diff_view::sync_mode(&this.commit_diff, cx);
+                    if super::diff_view::follow_settings(&this.diff, &mut this.diff_options, cx) {
+                        if let Some(path) = this.details.as_ref().and_then(|d| d.selected_file()) {
+                            this.select_file(path, cx);
+                        }
+                        if this.details.as_ref().is_some_and(|d| d.has_commit_patch()) {
+                            this.load_commit_patch(cx);
+                        }
                     }
                     cx.notify();
                 }),
@@ -924,13 +934,24 @@ impl HistoryView {
                             ),
                     )
                     .child(
-                        div()
-                            .w(rems(9.))
+                        h_flex()
+                            .w(rems(10.))
                             .flex_none()
                             .pl_2()
-                            .truncate()
-                            .text_color(theme.muted_foreground)
-                            .child(row.summary.author.name.clone()),
+                            .gap_1p5()
+                            .child(super::avatars::avatar(
+                                &row.summary.author.name,
+                                &row.summary.author.email,
+                                super::theme::zoomed(18., cx),
+                                cx,
+                            ))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(theme.muted_foreground)
+                                    .child(row.summary.author.name.clone()),
+                            ),
                     )
                     .child(
                         div()
