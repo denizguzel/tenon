@@ -358,11 +358,21 @@ impl FileView {
         self.blamed = Load::Loading;
         let path = self.path.clone();
         let rev = self.rev.clone();
+        let path_for_colors = path.clone();
+        let theme = cx.theme().highlight_theme.clone();
         let task = self
             .repo
             .call(cx, move |backend, id| backend.blame(id, path, rev));
         cx.spawn(async move |this, cx| {
             let result = task.await;
+            // Syntax colors, computed in the background while the plain text shows.
+            let colors = result.as_ref().ok().map(|blame| {
+                let (path, lines) = (path_for_colors.clone(), blame.lines.clone());
+                let theme = theme.clone();
+                cx.background_spawn(async move {
+                    super::code_view::syntax_styles(&path, &lines, &theme)
+                })
+            });
             let _ = this.update(cx, |this, cx| {
                 this.blamed = match result {
                     Ok(blame) => Load::Ready(Blamed {
@@ -377,6 +387,15 @@ impl FileView {
                 };
                 cx.notify();
             });
+            if let Some(colors) = colors {
+                let styles = colors.await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Load::Ready(blamed) = &mut this.blamed {
+                        blamed.text = std::mem::take(&mut blamed.text).with_styles(styles);
+                        cx.notify();
+                    }
+                });
+            }
         })
         .detach();
         cx.notify();

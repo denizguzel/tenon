@@ -391,11 +391,17 @@ step builds on the ones before it, and each is committed and pushed when it is d
     Done (2026-12-11): the tab follows the pointer as a translucent ghost, an accent bar
     on the side of the tab under the pointer shows where it lands, the active tab stays
     active.
-16. **Syntax highlighting that works** (the user's report, 2026-12-11): diffs show plain
+16. ✅ **Syntax highlighting that works** (the user's report, 2026-12-11): diffs show plain
     text even with the preference on (e.g. Rust files in Local Changes). Find out why
     the kit's highlighter gives nothing (language detection from the path, grammars
     not bundled, the background preparation, the theme's highlight colors) and fix
     it for every diff and the code view.
+    Done (2026-12-11): the cause was that gpui-kit ships its grammars behind Cargo
+    features and none were on, so the highlighter fell back to a stub that colors
+    nothing. The workspace now enables `tree-sitter-languages` (about 35 grammars).
+    The code view (blame) had no highlighting at all; it now colors lines with the
+    same highlighter in the background (`code_view::syntax_styles`, the language from
+    `paths::syntax_language`).
 17. **Better default avatars** (the user's report, 2026-12-11): Gravatar's identicons
     (`d=identicon`) look noisy. Ask Gravatar with `d=404` and remember a 404 like a
     download (so offline and "no Gravatar" behave the same), and draw our own default

@@ -30,9 +30,73 @@ pub(crate) fn join(folder: &str, name: &str) -> String {
     format!("{folder}{separator}{name}")
 }
 
+/// The highlighter's name for the language of `path` (as gpui-kit's diff detects it),
+/// `"text"` when there is none. Only the file name counts; paths may come from another
+/// platform.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn syntax_language(path: &str) -> &'static str {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or("").to_lowercase();
+    match name.as_str() {
+        "makefile" | "gnumakefile" => return "make",
+        "cmakelists.txt" => return "cmake",
+        "cargo.lock" => return "toml",
+        _ => {}
+    }
+    let Some((_, extension)) = name.rsplit_once('.') else {
+        return "text";
+    };
+    match extension {
+        "rs" => "rust",
+        "toml" => "toml",
+        "js" | "jsx" | "mjs" | "cjs" => "javascript",
+        "ts" | "mts" | "cts" => "typescript",
+        "tsx" => "tsx",
+        "json" | "jsonc" => "json",
+        "md" | "mdx" => "markdown",
+        "yaml" | "yml" => "yaml",
+        "py" | "pyi" => "python",
+        "go" => "go",
+        "c" | "h" => "c",
+        "cc" | "cpp" | "cxx" | "hpp" | "hxx" => "cpp",
+        "cs" => "csharp",
+        "java" => "java",
+        "kt" | "kts" => "kotlin",
+        "swift" => "swift",
+        "rb" => "ruby",
+        "php" | "phtml" => "php",
+        "lua" => "lua",
+        "sh" | "bash" => "bash",
+        "sql" => "sql",
+        "html" | "htm" => "html",
+        "css" | "scss" => "css",
+        "scala" => "scala",
+        "zig" => "zig",
+        "proto" => "proto",
+        "graphql" | "gql" => "graphql",
+        "ex" | "exs" => "elixir",
+        "svelte" => "svelte",
+        "astro" => "astro",
+        "erb" => "erb",
+        "ejs" => "ejs",
+        "cmake" => "cmake",
+        "diff" | "patch" => "diff",
+        _ => "text",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn syntax_languages_come_from_the_file_name() {
+        assert_eq!(syntax_language("crates/tenon/src/main.rs"), "rust");
+        assert_eq!(syntax_language(r"C:\\src\\App.TSX"), "tsx");
+        assert_eq!(syntax_language("Makefile"), "make");
+        assert_eq!(syntax_language("Cargo.lock"), "toml");
+        assert_eq!(syntax_language("a.dir/README"), "text");
+        assert_eq!(syntax_language("yarn.lock"), "text");
+    }
 
     #[test]
     fn backend_paths() {
