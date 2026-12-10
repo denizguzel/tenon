@@ -12,6 +12,7 @@ use gpui_kit::component::{
     menu::{AppMenuBar, ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
     spinner::Spinner,
     tag::Tag,
+    tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::{
@@ -983,6 +984,8 @@ impl Workspace {
             };
             let loading = matches!(tab.state, TabState::Opening | TabState::Cloning(_));
             let (workspace, key) = (cx.entity(), tab.key);
+            // The full path as opened; the title is only the folder name.
+            let full_path = (!tab.path.is_empty()).then(|| SharedString::from(tab.path.clone()));
             let element = h_flex()
                 .id(ElementId::Name(format!("tab-{}", tab.key).into()))
                 .group("tab")
@@ -1036,6 +1039,9 @@ impl Workspace {
                     cx.listener(move |this, _, _, cx| this.close(ix, cx)),
                 )
                 .when(loading, |this| this.child(Spinner::new().xsmall()))
+                .when_some(full_path, |this, path| {
+                    this.tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
+                })
                 .when(dirty, |this| {
                     this.child(
                         div()

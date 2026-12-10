@@ -446,9 +446,10 @@ step builds on the ones before it, and each is committed and pushed when it is d
       option, refuses names git would reject or that exist). Confirmations use the same
       frame instead of the kit's alert. Preferences, Compare, file views and the update
       window are views, not forms, and keep their plain title.
-20. **Repository tab tooltip** (the user's request, 2026-12-11): hovering a repository tab
+20. ✅ **Repository tab tooltip** (the user's request, 2026-12-11): hovering a repository tab
     shows its full path as opened (e.g. `\\wsl.localhost\Ubuntu\home\ada\src\app`),
-   .
+   . Done: the tab's tooltip is the path it was opened with;
+    the manager tab has none.
 21. **Bigger detail tabs** (the user's request, 2026-12-11): the Commit / Changes / File
     Tree tabs under History (and similar underline tab bars) are small; give them more
     height, padding and a slightly larger font so they read as tabs.
