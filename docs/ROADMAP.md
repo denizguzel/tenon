@@ -423,12 +423,15 @@ step builds on the ones before it, and each is committed and pushed when it is d
       which downloads nothing). Gravatar is a separate checkbox: with it off, every
       author gets the chosen style. Changing either swaps the avatars at once. GitHub noreply
       pictures are not done yet.
-18. **Commit tab scrolls as one:** the details and message are always shown in full
+18. ✅ **Commit tab scrolls as one:** the details and message are always shown in full
     (since 2026-12-11 they keep their full height, and only shrink and scroll when the
     pane is too short). The whole tab (details, message, the changed files
     and their diffs) should scroll together, so a long message never pushes the files
     out of reach; this needs the files' diff to sit inside the tab's scroll instead of
     filling a fixed height.
+    - Done (2026-12-11): the kit's diff list keeps its scroll position to itself, so
+      the details fold instead (`ui/fold_scroll.rs`): the wheel scrolls them away
+      before the files, and back once the files stop moving at their top.
 19. **Dialog polish** (the user's request, 2026-12-11): our dialogs need a general pass,
     modeled on other clients' (e.g. Create Branch): the app icon on the left; a bold title with a
     one-line hint under it ("Use '/' as a path separator to create folders"); a form of
@@ -447,6 +450,14 @@ step builds on the ones before it, and each is committed and pushed when it is d
     different x than the file icons of the same depth (file rows reserve the status letter
     column, folder rows do not), so `src` looks indented further than its own files. Give
     folder and file rows the same columns so icons at one depth share a left edge.
+23. ✅ **Remember the page per repository** (the user's request, 2026-12-11): each
+    repository opens on Local Changes or All Commits, whichever it was left on (saved
+    with its branch marks in `branch_views`).
+24. **Pick another generated avatar** (the user's request, 2026-12-11): someone may not
+    like the DiceBear picture their email hash gives them. Let them change it, e.g. a
+    "Shuffle" or a small gallery of seeds next to their own avatar (Preferences, or a
+    right click on an avatar), remembered per email as a seed override (`seed=<hash>-<n>`)
+    in the settings; an avatar from Gravatar stays as it is.
 
 #### Working notes for M8
 

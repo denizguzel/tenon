@@ -156,6 +156,8 @@ pub(super) struct HistoryView {
     diff: Entity<gpui_kit::component::diff::DiffState>,
     /// The Commit tab's diff of the whole commit.
     commit_diff: Entity<gpui_kit::component::diff::DiffState>,
+    /// How far the Commit tab's details have scrolled away above `commit_diff`.
+    commit_fold: std::rc::Rc<super::fold_scroll::Fold>,
     /// The options the shown diff was made with.
     diff_options: tenon_model::DiffOptions,
     /// The order the rows were loaded in.
@@ -187,6 +189,9 @@ impl HistoryView {
             },
         );
         let diff = super::diff_view::new_state(cx);
+        let commit_diff = super::diff_view::new_state(cx);
+        let commit_fold = std::rc::Rc::new(super::fold_scroll::Fold::default());
+        let fold_watch = commit_fold.watch(&commit_diff, cx);
         let mut this = Self {
             repo,
             repo_view: gpui_kit::WeakEntity::new_invalid(),
@@ -220,10 +225,12 @@ impl HistoryView {
             tab: DetailTab::Commit,
             details: None,
             diff,
-            commit_diff: super::diff_view::new_state(cx),
+            commit_diff,
+            commit_fold,
             diff_options: super::diff_settings::options(cx),
             _subscriptions: vec![
                 search_events,
+                fold_watch,
                 cx.observe_global::<super::repo_view::BranchViews>(|this, cx| {
                     if this.branch_tips(cx) != this.tips {
                         this.reload(cx);

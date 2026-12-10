@@ -133,15 +133,17 @@ pub(crate) struct PullPreferences {
     pub(crate) autostash: bool,
 }
 
-/// How one repository's branches show, by full ref name (`refs/heads/main`): pinned ones
-/// first in the sidebar; with any filtered, History starts only from those; hidden ones
-/// are left out of History's starting points.
+/// How one repository shows. Its branches by full ref name (`refs/heads/main`): pinned
+/// ones first in the sidebar; with any filtered, History starts only from those; hidden
+/// ones are left out of History's starting points. And whether it opens on All Commits
+/// rather than Local Changes, as it was left.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct BranchView {
     pub(crate) pinned: Vec<String>,
     pub(crate) filtered: Vec<String>,
     pub(crate) hidden: Vec<String>,
+    pub(crate) all_commits: bool,
 }
 
 /// One of [`BranchView`]'s marks.
@@ -202,7 +204,10 @@ impl BranchView {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.pinned.is_empty() && self.filtered.is_empty() && self.hidden.is_empty()
+        self.pinned.is_empty()
+            && self.filtered.is_empty()
+            && self.hidden.is_empty()
+            && !self.all_commits
     }
 
     /// History's starting points as `(only, hidden)` for the log query, keeping only refs

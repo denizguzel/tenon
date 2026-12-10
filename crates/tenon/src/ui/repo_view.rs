@@ -125,8 +125,8 @@ pub(super) struct SidebarWidth(pub(super) f32);
 
 impl gpui_kit::Global for SidebarWidth {}
 
-/// Pinned, filtered and hidden branches of every repository, by path as opened; the
-/// workspace saves them.
+/// Pinned, filtered and hidden branches of every repository and the page it was left
+/// on, by path as opened; the workspace saves them.
 #[derive(Debug, Clone, Default)]
 pub(super) struct BranchViews(pub(super) std::collections::BTreeMap<String, BranchView>);
 
@@ -309,6 +309,15 @@ impl RepoView {
             }
         });
 
+        // The page the repository was left on. Development hook:
+        // `TENON_START_MODE=history` opens All Commits first.
+        let mode = if branch_view(&handle.path, cx).all_commits
+            || std::env::var("TENON_START_MODE").is_ok_and(|mode| mode == "history")
+        {
+            Mode::History
+        } else {
+            Mode::LocalChanges
+        };
         Self {
             sidebar_dragged: None,
             drop_menu: None,
@@ -316,12 +325,7 @@ impl RepoView {
             info,
             status,
             refs,
-            // Development hook: `TENON_START_MODE=history` opens All Commits first.
-            mode: if std::env::var("TENON_START_MODE").is_ok_and(|mode| mode == "history") {
-                Mode::History
-            } else {
-                Mode::LocalChanges
-            },
+            mode,
             local_changes,
             history,
             filter,
@@ -388,7 +392,14 @@ impl RepoView {
     }
 
     pub(super) fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        if self.mode == mode {
+            return;
+        }
         self.mode = mode;
+        // Remembered, so the repository opens on this page next time.
+        update_branch_view(&self.handle.path, cx, |view| {
+            view.all_commits = mode == Mode::History;
+        });
         cx.notify();
     }
 

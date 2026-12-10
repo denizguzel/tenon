@@ -2,7 +2,7 @@
 # pixel coordinates and/or sends keys (System.Windows.Forms.SendKeys syntax, e.g. "^p" for
 # Ctrl+P, "{ENTER}", "^{ENTER}", "{DOWN}"), then optionally takes a screenshot.
 # Usage: input.ps1 [-Click "x,y"] [-Drag "x,y"] [-DoubleClick] [-Clicks N] [-RightClick] [-Keys "^p"] [-Hover "x,y"] [-Out shot.png] [-Wait ms]
-param([string]$Click = "", [string]$Drag = "", [switch]$DoubleClick, [int]$Clicks = 1, [switch]$RightClick, [string]$Keys = "", [string]$Hover = "", [string]$Out = "", [int]$Wait = 700, [string]$Name = "tenon-dev")
+param([string]$Click = "", [string]$Drag = "", [switch]$DoubleClick, [int]$Clicks = 1, [switch]$RightClick, [string]$Keys = "", [string]$Hover = "", [int]$Scroll = 0, [string]$Out = "", [int]$Wait = 700, [string]$Name = "tenon-dev")
 Add-Type @"
 using System; using System.Runtime.InteropServices;
 public class W32 {
@@ -96,6 +96,12 @@ if ($Hover -ne "") {
   $p = New-Object W32+POINT; $p.X = $x; $p.Y = $y
   if ([W32]::GetAncestor([W32]::WindowFromPoint($p), 2) -ne $h) { Write-Error "($x,$y) is not on $Name; no hover"; [W32]::SetWindowPos($h, [IntPtr](-2), 0, 0, 0, 0, 0x13) | Out-Null; [W32]::SetCursorPos($saved.X, $saved.Y) | Out-Null; exit 1 }
   [W32]::SetCursorPos($x, $y) | Out-Null
+  # -Scroll turns the wheel there: N notches, positive down.
+  for ($i = 0; $i -lt [Math]::Abs($Scroll); $i++) {
+    $notch = if ($Scroll -gt 0) { -120 } else { 120 }
+    [W32]::mouse_event(0x0800, 0, 0, [BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$notch), 0), [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 40
+  }
 } else {
   [W32]::SetCursorPos($saved.X, $saved.Y) | Out-Null
 }

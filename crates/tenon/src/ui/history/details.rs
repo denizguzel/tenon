@@ -9,7 +9,6 @@ use gpui_kit::component::{
     diff::DiffFile,
     h_flex,
     menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
-    scroll::ScrollableElement as _,
     tab::{Tab, TabBar},
     v_flex,
 };
@@ -32,7 +31,7 @@ use crate::ui::code_view::{CodeText, CodeView};
 use crate::ui::file_view::{self, FileTab};
 use crate::ui::repo::RepoHandle;
 use crate::ui::theme::TenonColors;
-use crate::ui::{avatars, diff_settings, diff_view};
+use crate::ui::{avatars, diff_settings, diff_view, fold_scroll};
 
 pub(super) struct Details {
     pub(super) id: CommitId,
@@ -204,6 +203,7 @@ fn status_letter(change: &FileChange, colors: &TenonColors) -> (&'static str, Hs
 impl HistoryView {
     /// Starts showing a commit: resets the pane and reads the details.
     pub(super) fn show_commit(&mut self, id: CommitId, cx: &mut Context<Self>) {
+        self.commit_fold.reset();
         self.details = Some(Details {
             id: id.clone(),
             data: Loadable::Loading,
@@ -696,34 +696,26 @@ impl HistoryView {
                 this.expand_all(!expanded, cx);
             }))
             .into_any_element();
-        // The details keep their full height; only when they would leave the files less
-        // than a few rows do they shrink and scroll.
+        // The details and the files read as one page: the wheel scrolls the details
+        // away before the files, and back once the files are at their top.
         let top = div()
-            .id("history-commit-info")
             .w_full()
-            .flex_shrink(1.)
-            .min_h_0()
-            .overflow_y_scrollbar()
             .p_3()
             .border_b_1()
             .border_color(theme.border)
-            .child(info);
+            .child(info)
+            .into_any_element();
         let bottom = v_flex()
-            .w_full()
-            .flex_1()
-            .min_h(rems(10.))
+            .size_full()
             .child(diff_view::header(
                 title,
                 Some(expand),
                 &self.commit_diff,
                 cx,
             ))
-            .child(div().flex_1().min_h_0().child(files));
-        v_flex()
-            .size_full()
-            .child(top)
-            .child(bottom)
-            .into_any_element()
+            .child(div().flex_1().min_h_0().child(files))
+            .into_any_element();
+        fold_scroll::fold_scroll(&self.commit_fold, top, bottom)
     }
 
     /// Opens or folds every file of the Commit tab's diff.

@@ -15,6 +15,7 @@ mod diff_settings;
 mod diff_view;
 mod file_view;
 mod flow;
+mod fold_scroll;
 mod history;
 mod icons;
 mod local_changes;
