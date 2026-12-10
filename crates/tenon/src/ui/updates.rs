@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use gpui_kit::assets::IconName;
+use crate::ui::icons::Ph;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
@@ -16,7 +16,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window,
-    div, prelude::FluentBuilder as _, px,
+    div, prelude::FluentBuilder as _,
 };
 
 use super::dialogs::slot;
@@ -127,7 +127,7 @@ impl Workspace {
             let url = url.clone();
             dialog
                 .title(title.clone())
-                .w(px(560.))
+                .w(super::theme::zoomed(560., cx))
                 .child(
                     v_flex()
                         .gap_3()
@@ -136,7 +136,7 @@ impl Workspace {
                             this.child(
                                 div()
                                     .id("update-notes")
-                                    .max_h(px(320.))
+                                    .max_h(gpui_kit::rems(21.))
                                     .overflow_y_scroll()
                                     .p_3()
                                     .rounded(theme.radius)
@@ -245,7 +245,7 @@ impl Workspace {
                     Button::new("update-badge")
                         .primary()
                         .xsmall()
-                        .icon(IconName::ArrowDownToLine)
+                        .icon(Ph::ArrowLineDown)
                         .label(label)
                         .loading(installing)
                         .disabled(installing)

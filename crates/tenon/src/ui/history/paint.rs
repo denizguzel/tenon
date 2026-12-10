@@ -1,6 +1,6 @@
 //! Drawing helpers of the history list: the graph cell of a row and the ref badges.
 
-use gpui_kit::assets::IconName;
+use crate::ui::icons::Ph;
 use gpui_kit::component::{Icon, StyledExt as _, h_flex};
 use gpui_kit::{
     AnyElement, App, BorderStyle, Bounds, Hsla, IntoElement, ParentElement as _, PathBuilder,
@@ -220,15 +220,15 @@ fn ref_badge(
 ) -> AnyElement {
     let (icon, frame) = match label.kind {
         RefKind::Head => (
-            IconName::Check,
+            Ph::Check,
             badge_frame(theme.primary_foreground, theme.primary, theme.primary),
         ),
         RefKind::Branch => (
-            IconName::GitBranch,
+            Ph::GitBranch,
             badge_frame(theme.foreground, theme.muted, theme.border),
         ),
         RefKind::Remote => (
-            IconName::Cloud,
+            Ph::Cloud,
             badge_frame(
                 theme.muted_foreground,
                 gpui_kit::transparent_black(),
@@ -239,9 +239,9 @@ fn ref_badge(
         // so the accent stays the one strong color in the list.
         RefKind::Tag | RefKind::Stash => (
             if label.kind == RefKind::Tag {
-                IconName::Tag
+                Ph::Tag
             } else {
-                IconName::Archive
+                Ph::Archive
             },
             badge_frame(theme.foreground, theme.muted, theme.border),
         ),
@@ -257,7 +257,7 @@ fn ref_badge(
         None => icon,
     });
     if label.in_sync_remote.is_some() {
-        frame = frame.child(Icon::new(IconName::Cloud).size_3());
+        frame = frame.child(Icon::new(Ph::Cloud).size_3());
     }
     frame
         .child(

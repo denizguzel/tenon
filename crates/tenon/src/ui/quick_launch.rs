@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
+use crate::ui::icons::Ph;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, WindowExt as _,
     command::{Command, CommandGroup, CommandItem, CommandState},
@@ -68,78 +68,50 @@ pub(super) fn open(
         (
             QuickCommand::OpenRepository,
             fl!("open-dialog-title"),
-            IconName::FolderOpen,
+            Ph::FolderOpen,
         ),
         (
             QuickCommand::CloneRepository,
             fl!("clone-title"),
-            IconName::Download,
+            Ph::DownloadSimple,
         ),
-        (
-            QuickCommand::InitRepository,
-            fl!("init-title"),
-            IconName::Plus,
-        ),
+        (QuickCommand::InitRepository, fl!("init-title"), Ph::Plus),
         (
             QuickCommand::Fetch,
             fl!("toolbar-fetch"),
-            IconName::RefreshCw,
+            Ph::ArrowClockwise,
         ),
-        (
-            QuickCommand::Pull,
-            fl!("toolbar-pull"),
-            IconName::ArrowDownToLine,
-        ),
-        (
-            QuickCommand::Push,
-            fl!("toolbar-push"),
-            IconName::ArrowUpFromLine,
-        ),
+        (QuickCommand::Pull, fl!("toolbar-pull"), Ph::ArrowLineDown),
+        (QuickCommand::Push, fl!("toolbar-push"), Ph::ArrowLineUp),
         (
             QuickCommand::ApplyPatch,
             fl!("patch-apply-title"),
-            IconName::FileDiff,
+            Ph::GitDiff,
         ),
-        (
-            QuickCommand::LfsFetch,
-            fl!("lfs-fetch"),
-            IconName::RefreshCw,
-        ),
-        (
-            QuickCommand::LfsPull,
-            fl!("lfs-pull"),
-            IconName::ArrowDownToLine,
-        ),
-        (
-            QuickCommand::LfsPush,
-            fl!("lfs-push"),
-            IconName::ArrowUpFromLine,
-        ),
-        (QuickCommand::LfsPrune, fl!("lfs-prune"), IconName::Archive),
-        (
-            QuickCommand::LfsInstall,
-            fl!("lfs-install"),
-            IconName::Package,
-        ),
+        (QuickCommand::LfsFetch, fl!("lfs-fetch"), Ph::ArrowClockwise),
+        (QuickCommand::LfsPull, fl!("lfs-pull"), Ph::ArrowLineDown),
+        (QuickCommand::LfsPush, fl!("lfs-push"), Ph::ArrowLineUp),
+        (QuickCommand::LfsPrune, fl!("lfs-prune"), Ph::Archive),
+        (QuickCommand::LfsInstall, fl!("lfs-install"), Ph::Package),
         (
             QuickCommand::LocalChanges,
             fl!("sidebar-local-changes"),
-            IconName::FileDiff,
+            Ph::GitDiff,
         ),
         (
             QuickCommand::History,
             fl!("sidebar-all-commits"),
-            IconName::GitCommitHorizontal,
+            Ph::GitCommit,
         ),
         (
             QuickCommand::Preferences,
             fl!("preferences-title"),
-            IconName::Settings,
+            Ph::Gear,
         ),
         (
             QuickCommand::CheckForUpdates,
             fl!("update-check"),
-            IconName::Download,
+            Ph::DownloadSimple,
         ),
     ];
 
@@ -168,7 +140,7 @@ pub(super) fn open(
                 let repo_items = repos.iter().map(|path| {
                     CommandItem::new()
                         .label(SharedString::from(repo_title(path)))
-                        .icon(IconName::GitBranch)
+                        .icon(Ph::GitBranch)
                         .keywords([path.clone()])
                 });
                 let command_items = commands
@@ -179,7 +151,7 @@ pub(super) fn open(
                     .map(|command| {
                         CommandItem::new()
                             .label(SharedString::from(command.name.clone()))
-                            .icon(IconName::SquareTerminal)
+                            .icon(Ph::TerminalWindow)
                             .keywords([command.command.clone()])
                     })
                     .collect();

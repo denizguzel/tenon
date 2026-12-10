@@ -134,7 +134,7 @@ fn open_init(flow: FlowContext, window: &mut Window, cx: &mut App) {
             .child(
                 Form::new()
                     .label_layout(Axis::Horizontal)
-                    .label_width(gpui_kit::px(128.))
+                    .label_width(super::theme::zoomed(128., cx))
                     .children(labels.iter().zip(&inputs).map(|(label, input)| {
                         Field::new().label(label.clone()).child(Input::new(input))
                     })),
@@ -221,7 +221,7 @@ fn open_start(
             .child(
                 Form::new()
                     .label_layout(Axis::Horizontal)
-                    .label_width(gpui_kit::px(112.))
+                    .label_width(super::theme::zoomed(112., cx))
                     .child(
                         Field::new()
                             .label(label.clone())
@@ -281,7 +281,7 @@ fn open_finish(
             develop = config.develop.as_str()
         )
     };
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let toggle = Rc::clone(&keep);
         let ok = (
             message.clone(),
@@ -295,7 +295,7 @@ fn open_finish(
             .child(
                 Form::new()
                     .label_layout(Axis::Horizontal)
-                    .label_width(gpui_kit::px(112.))
+                    .label_width(super::theme::zoomed(112., cx))
                     .child(Field::new().child(div().text_sm().child(description.clone())))
                     .when(kind.is_tagged(), |form| {
                         form.child(

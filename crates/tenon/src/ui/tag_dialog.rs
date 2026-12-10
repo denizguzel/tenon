@@ -55,7 +55,7 @@ pub(super) fn open(
             .child(
                 Form::new()
                     .label_layout(Axis::Horizontal)
-                    .label_width(gpui_kit::px(112.))
+                    .label_width(super::theme::zoomed(112., cx))
                     .child(Field::new().label(fl!("tag-commit")).child(short.clone()))
                     .child(Field::new().label(fl!("tag-name")).child(Input::new(&name)))
                     .child(

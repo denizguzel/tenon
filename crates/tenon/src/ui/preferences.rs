@@ -10,14 +10,18 @@ use gpui_kit::component::{
     checkbox::Checkbox,
     dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
+    h_flex,
     input::{Input, InputState, Textarea, TextareaState},
     radio::RadioGroup,
 };
-use gpui_kit::{App, AppContext as _, Axis, ParentElement as _, Styled as _, WeakEntity, Window};
+use gpui_kit::{
+    App, AppContext as _, Axis, Entity, ParentElement as _, Styled as _, WeakEntity, Window,
+};
 
 use super::workspace::Workspace;
 use crate::i18n::{self, fl};
 use crate::settings::{Settings, ThemePreference};
+use crate::ui::icons::Ph;
 
 const THEMES: [ThemePreference; 3] = [
     ThemePreference::System,
@@ -182,7 +186,18 @@ pub(super) fn open(
                     .child(
                         Field::new()
                             .label(fl!("preferences-folders"))
-                            .child(Input::new(&folders))
+                            .child(
+                                h_flex().gap_2().child(Input::new(&folders).flex_1()).child(
+                                    Button::new("pref-folders-add")
+                                        .icon(Ph::FolderOpen)
+                                        .outline()
+                                        .tooltip(fl!("preferences-folders-add"))
+                                        .on_click({
+                                            let folders = folders.clone();
+                                            move |_, window, cx| add_folder(&folders, window, cx)
+                                        }),
+                                ),
+                            )
                             .description(fl!("preferences-folders-description")),
                     )
                     .child(
@@ -286,4 +301,25 @@ fn language_name(locale: &str) -> String {
         "tr-TR" => "Türkçe".into(),
         other => other.into(),
     }
+}
+
+/// Picks a folder with the system's dialog and adds it to the source folders field.
+fn add_folder(folders: &Entity<InputState>, window: &mut Window, cx: &mut App) {
+    let folders = folders.clone();
+    super::dialogs::pick_folder(
+        fl!("preferences-folders-add"),
+        window,
+        cx,
+        move |path, window, cx| {
+            folders.update(cx, |input, cx| {
+                let current = input.value().trim().trim_end_matches(';').trim().to_owned();
+                let value = if current.is_empty() {
+                    path
+                } else {
+                    format!("{current}; {path}")
+                };
+                input.set_value(value, window, cx);
+            });
+        },
+    );
 }

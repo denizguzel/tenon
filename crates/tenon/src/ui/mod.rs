@@ -5,6 +5,7 @@
 //! through a `tenon_backend::Backend`. Colors come from the theme (`theme.rs`, and
 //! `docs/DESIGN.md` for the rules).
 
+mod app_menu;
 mod clone;
 mod compare;
 mod dialogs;
@@ -12,6 +13,7 @@ mod diff_settings;
 mod file_view;
 mod flow;
 mod history;
+mod icons;
 mod local_changes;
 mod patch;
 mod preferences;
@@ -46,14 +48,15 @@ pub(crate) fn run(
     initial_path: Option<String>,
 ) {
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::AllAssets)
+        .with_assets(icons::TenonAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             theme::init(settings.theme, cx);
             diff_settings::init(settings.diff, cx);
-            theme::apply_code_font_size(cx);
+            theme::set_zoom(crate::settings::clamp_zoom(settings.zoom), cx);
             sync_dialogs::init(settings.pull, cx);
             cx.bind_keys(workspace::key_bindings());
+            cx.bind_keys(app_menu::key_bindings());
             cx.bind_keys(history::key_bindings());
 
             let bounds = match settings.window {

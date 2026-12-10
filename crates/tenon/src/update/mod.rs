@@ -36,11 +36,14 @@ pub(crate) fn current_version() -> String {
         .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned())
 }
 
-/// Whether this executable checks for updates by itself: only the builds the release
-/// workflow makes (`TENON_RELEASE` at build time), so development builds stay quiet.
-/// Checking by hand works in every build.
+/// Whether the release workflow built this executable (`TENON_RELEASE` at build time).
+/// Every other build is a development build: it says so in the window title and title bar.
+pub(crate) const RELEASE_BUILD: bool = option_env!("TENON_RELEASE").is_some();
+
+/// Whether this executable checks for updates by itself: only release builds, so
+/// development builds stay quiet. Checking by hand works in every build.
 pub(crate) fn checks_automatically() -> bool {
-    option_env!("TENON_RELEASE").is_some() || std::env::var_os("TENON_PRETEND_VERSION").is_some()
+    RELEASE_BUILD || std::env::var_os("TENON_PRETEND_VERSION").is_some()
 }
 
 /// Asks GitHub whether a release newer than the running one exists. Blocks; call it off

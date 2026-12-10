@@ -146,7 +146,7 @@ impl Render for PullForm {
             });
         Form::new()
             .label_layout(Axis::Horizontal)
-            .label_width(gpui_kit::px(112.))
+            .label_width(super::theme::zoomed(112., cx))
             .child(
                 Field::new().label(fl!("pull-remote-branch")).child(
                     div()
@@ -291,7 +291,7 @@ impl Render for PushForm {
         };
         Form::new()
             .label_layout(Axis::Horizontal)
-            .label_width(gpui_kit::px(112.))
+            .label_width(super::theme::zoomed(112., cx))
             .child(
                 Field::new()
                     .label(fl!("push-branch"))

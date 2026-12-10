@@ -1,30 +1,66 @@
 #!/bin/sh
-# Builds tenon.exe (release) for the checkout containing the current directory, starts it
-# (optionally with a repository path), waits, and saves a screenshot.
-# Usage: scripts/dev/run-tenon.sh OUT.png [REPO_PATH] [SECONDS]
+# Builds the window for the checkout containing the current directory, starts it (optionally
+# with a repository path) and saves a screenshot once it is up. Made for a fast edit-and-look
+# loop (a one-file change: about 5 s from here to the screenshot):
+# - The sources are mirrored to the Windows disk (%USERPROFILE%\.cache\tenon\src) and built
+#   there with the `windev` profile: the workspace unoptimized and incremental, dependencies
+#   optimized once. Reading them over 9P would be slower.
+# - The WSL agent is not embedded: the window runs the Linux build directly
+#   (TENON_WSL_AGENT), so nothing is installed into ~/.local/share/tenon, where the
+#   installed app keeps its agent.
+# - It runs as tenon-dev.exe with settings and logs in %USERPROFILE%\.cache\tenon\dev-config
+#   (seeded once from the installed app's settings), so an installed Tenon keeps running
+#   untouched. Its title is "Tenon Dev" with a DEV badge. shot.ps1 and input.ps1 look for
+#   tenon-dev by default.
+# Usage: scripts/dev/run-tenon.sh OUT.png [REPO_PATH] [SETTLE_MS]
 #   REPO_PATH as Windows sees it, e.g. '\\wsl.localhost\Ubuntu\home\me\repo'.
+#   SETTLE_MS: how long to wait after the window appears before the screenshot (1500).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=$1
 repo=${2:-}
-wait=${3:-6}
+settle=${3:-1500}
 root=$(git rev-parse --show-toplevel)
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 profile=$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')
-target_dir="$profile\\.cache\\tenon\\target"
-[ "$root" = "$main" ] || target_dir="$profile\\.cache\\tenon\\target-$(basename "$root")"
+suffix=""
+[ "$root" = "$main" ] || suffix="-$(basename "$root")"
+cache="$(wslpath "$profile")/.cache/tenon"
+mirror="$cache/src$suffix"
+target_dir="$profile\\.cache\\tenon\\target$suffix"
+cargo_exe=${CARGO_EXE:-$(wslpath "$profile")/.cargo/bin/cargo.exe}
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+
+# The Linux agent, in parallel with the Windows build.
 command -v musl-gcc >/dev/null 2>&1 ||
     export CC_x86_64_unknown_linux_musl="$main/scripts/musl-gcc.sh"
-(cd "$main" && cargo build -q --release -p tenon-agent --target x86_64-unknown-linux-musl)
-taskkill.exe /IM tenon.exe /F >/dev/null 2>&1 || true
-"$here/wincargo.sh" build --release -p tenon --message-format short 2>&1 |
-    grep -E "^error|error\[" || true
-exe="$target_dir\\release\\tenon.exe"
-if [ -n "$repo" ]; then
-    powershell.exe -NoProfile -Command "Start-Process -FilePath '$exe' -ArgumentList '$repo'"
-else
-    powershell.exe -NoProfile -Command "Start-Process -FilePath '$exe'"
+(cd "$root" && cargo build -q --release -p tenon-agent --target x86_64-unknown-linux-musl) &
+agent_build=$!
+
+mkdir -p "$mirror"
+rsync -a --delete --exclude /target --exclude /.git --exclude /docs "$root/" "$mirror/"
+taskkill.exe /IM tenon-dev.exe /F >/dev/null 2>&1 || true
+if ! (cd "$mirror" && env -u TENON_AGENT_LINUX "$cargo_exe" build -p tenon --profile windev \
+    --target-dir "$target_dir" --message-format short >"$log" 2>&1); then
+    grep -E "^(error|warning)|error(\[|:)" "$log" || cat "$log"
+    exit 1
 fi
-sleep "$wait"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$here/shot.ps1")" \
-    -Name tenon -Out "$(wslpath -w "$out")"
+wait "$agent_build"
+
+exe="$target_dir\\windev\\tenon-dev.exe"
+config="$profile\\.cache\\tenon\\dev-config"
+agent="$root/target/x86_64-unknown-linux-musl/release/tenon-agent"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "
+    Copy-Item -Force '$target_dir\\windev\\tenon.exe' '$exe'
+    if (-not (Test-Path '$config\\settings.json')) {
+        New-Item -ItemType Directory -Force '$config' | Out-Null
+        \$installed = Join-Path \$env:APPDATA 'tenon\\settings.json'
+        if (Test-Path \$installed) { Copy-Item \$installed '$config\\settings.json' }
+    }
+    \$env:TENON_CONFIG_DIR = '$config'
+    \$env:TENON_WSL_AGENT = '$agent'
+    if ('$repo') { Start-Process -FilePath '$exe' -ArgumentList '$repo' }
+    else { Start-Process -FilePath '$exe' }
+    & '$(wslpath -w "$here/shot.ps1")' -Name tenon-dev -Timeout 30 -Settle $settle \
+        -Out '$(wslpath -w "$out")'"

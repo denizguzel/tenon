@@ -64,7 +64,9 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   (`RELEASING.md`); release builds look for a newer one at start and every 12 hours and
   offer it in a dialog with its notes (Update and restart, or Later, which leaves an
   Update badge in the title bar). Quick Launch has "Check for updates".
-- **Not started:** nothing from other clients' feature set is left; see "Open questions".
+- **In progress:** M8, the user's UI feedback after using the first releases (below).
+  Steps 1 to 4 (icons, window shell, UI zoom, folder pickers) are done; step 5
+  (scrollbars) is next.
 
 ### M0: Foundations (short)
 
@@ -150,6 +152,115 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
 The theme system itself lands early (with M1) so every screen is built on tokens from the
 start; M7 only adds the preferences UI around it.
 
+### M8: UI feedback (2026-12-10)
+
+The user's list after the first releases, compared with other clients side by side (screenshots of
+other clients 2.25 taken the same day; see "other clients reference" below). In development order: each
+step builds on the ones before it, and each is committed and pushed when it is done.
+
+1. ✅ **Icons:** Phosphor (regular weight, MIT; chosen by the user on 2026-12-10 over Tabler,
+   Codicons and Material Symbols), vendored as SVGs.
+   - Only the icons Tenon uses go under `crates/tenon/assets/icons/`, together with
+     Phosphor's license.
+   - `scripts/fetch-icons.sh NAME…` adds icons from the pinned `@iconify-json/ph`
+     package.
+   - `build.rs` generates a `Ph` enum from that folder; it implements gpui-kit's
+     `IconNamed`.
+   - Tenon's asset source serves `ph/*.svg` and maps the icon paths gpui-kit's own
+     components ask for (chevrons, checks, close, search…) to Phosphor. The kit's window
+     buttons keep their own icons, and anything unmapped falls back to the kit.
+   - All `IconName::…` uses in Tenon move to `Ph::…`. Only gpui-kit's default icon bundle
+     stays registered (`Assets`, not `AllAssets`), so ~1800 unused Lucide icons leave the
+     binary.
+2. ✅ **Window shell:**
+   - Title bar: a horizontal menu bar on the left (File, View, Repository, Window,
+     Help, with shortcuts shown), "Tenon" centered, the update badge, theme and window
+     buttons on the right.
+   - Below it a toolbar whose buttons show an icon and a label.
+   - Repository tabs on a row of their own.
+   - Done with gpui-kit's `AppMenuBar` (`ui/app_menu.rs`): every item is an action the
+     workspace handles, with other clients' shortcuts (Ctrl+Shift+F/L/P/H/B, Ctrl+Alt+O/T); the
+     menus hold only what Tenon can already do. The toolbar belongs to the active
+     repository and is drawn above the tabs; the repository and branch sit in a box in
+     the middle. Not yet from other clients' toolbar: the sidebar toggle, Quick Launch, Open in ▾,
+     Appearance ▾ and Work ▾ buttons.
+3. ✅ **UI zoom:** Ctrl+= / Ctrl+- / Ctrl+0 and View menu items; the level is remembered.
+   - The zoom sets the rem (15 px at 100%) and the code font; nearly every size is in
+     rems, the few pixel-only APIs (form label widths, panel sizes, dialog widths) go
+     through `theme::zoomed`. Levels from 67% to 250% as in a browser
+     (`settings::zoom_step`), saved as `zoom` in the settings.
+   - Ctrl++ also zooms in: on the Turkish Q layout "+" is Shift+4 and "=" is Shift+0,
+     and Windows never delivers Ctrl+Shift+0, so Ctrl+= cannot be typed there.
+4. ✅ **Folder pickers:**
+   - Adding or opening a repository uses the system folder dialog instead of asking
+     for a path.
+   - Path fields (source folders, clone destination) get a folder button, and typing or
+     pasting a path still works.
+   - The "+" tab and Quick Launch's Open Repository now open the dialog like Ctrl+O; the
+     typed-path dialog remains only where there is no system dialog. Source folders get
+     a button that appends a folder (`dialogs::pick_folder`, shared with Clone). The
+     worktree path stays typed: it names a folder that does not exist yet, in the
+     repository's own (Linux, for WSL) syntax.
+5. **Scrollbars everywhere:** every scrollable pane (commit graph, file lists, sidebar,
+   diffs, dialogs) has a scrollbar that can be dragged with the mouse.
+6. **Local Changes polish:**
+   - The Unstaged/Staged divider snaps to the middle.
+   - Larger stage and unstage targets.
+   - Ctrl+click and Shift+click selection, and folders can be selected in the tree.
+   - Stage All becomes Stage (or Stage N) when files are selected.
+   - Rapid repeated double clicks no longer stage files by accident.
+7. **Preferences in tabs** (General, Appearance, Git, Integrations):
+   - Language as a select, not radio buttons.
+   - Automatic fetch as a select.
+   - Source folders with a folder picker.
+   - Show +/− marks in diffs.
+   - Commit sort order.
+   - Global git identity (`user.name`, `user.email`).
+8. **One diff component:**
+   - The diff toolbar of Local Changes (its icons and options) is reused in History's
+     Changes tab.
+   - "Show entire file".
+   - The Changes tab gets the folder view.
+9. **Commit tab, with avatars:**
+   - Author with avatar, name, email and date; refs, SHA (copy) and parents (click to
+     jump).
+   - The message, then the changed files with diffs that expand inline (Expand All).
+   - Gravatar avatars (identicon fallback, cached) here and in the commit list.
+10. **History context menus and search highlight:**
+    - The commit menu: the commit's refs as submenus (branch: fast-forward,
+      pull, push, rename, copy; remote branch: checkout, checkout as worktree, delete,
+      copy; tag), then New Branch, New Tag, and Interactive Rebase with its quick
+      actions (reword, edit, squash into parent, fixup into parent, drop).
+    - Then Checkout, Cherry-pick, Revert, Save as Patch, Compare to Local Changes, Copy
+      SHA and Copy Commit Info.
+    - The filter text is highlighted in matching commits.
+11. **Sidebar:**
+    - Drag and drop: a branch onto another branch merges or rebases, onto a remote
+      pushes.
+    - The branch menu: Checkout as Worktree, Pull, Push to, Create Pull
+      Request, Merge into, Rebase on, Interactively Rebase on, Tracking, Rename,
+      Delete, Copy.
+    - The remote menu: Fetch, Edit, Delete, Fetch Automatically, View on
+      host, Add New Remote, Copy Address.
+12. **Hosting services on custom servers:** map a host (e.g. a company Bitbucket Server)
+    to its kind, so "Open in browser" and pull request links work for it.
+13. **Submodules:** check that the existing support covers adding, init/update, sync,
+    removing and opening, and fill the gaps.
+
+#### Working notes for M8
+
+- **gpui-kit 0.13 sources:** `~/.cargo/registry/src/index.crates.io-*/gpui-component-0.13.0`
+  and `gpui-kit-assets-0.13.0`; the kit's agent guide is under `skills/gpui-kit/` in its
+  repository.
+- **Menus:** gpui-kit's popup menu finds the shortcut it shows through the focus the menu
+  opened from; with nothing focused it only finds it a frame later. The workspace takes
+  the focus back whenever it is lost (`on_focus_lost`).
+- **Phosphor names** for later steps (checked to exist): git-pull-request, git-fork,
+  cherries, arrows-merge, magnifying-glass-plus/-minus, lightning, palette,
+  cloud-arrow-down/-up, upload-simple, user-circle, globe, link, clipboard, trash,
+  pencil-simple, funnel, push-pin, stack, keyboard, question, lock, lock-open. Add them
+  with `scripts/fetch-icons.sh`.
+
 ## Cross-cutting rules
 
 - **Same path for both worlds:** every feature goes through the `Backend` trait, so Windows
@@ -223,6 +334,19 @@ start; M7 only adds the preferences UI around it.
   goes through the system's `curl` (no TLS library) and is checked against `SHA256SUMS`.
   Only builds made by the release workflow (`TENON_RELEASE`) check by themselves, so
   development builds never nag. This replaces the release folder of 2026-12-09.
+- 2026-12-10: icons are Phosphor (regular), vendored per icon rather than the whole set.
+- 2026-12-10: development builds run as `tenon-dev.exe` with `TENON_CONFIG_DIR` (settings
+  and logs of their own), so the user's installed Tenon keeps running and its settings
+  stay untouched while Tenon is being developed and screenshotted. They say so: the
+  window title is "Tenon Dev" and the title bar shows a DEV badge (every build not made
+  by the release workflow).
+- 2026-12-10: a fast edit-and-look loop. `run-tenon.sh` took ~90 s for a one-file change
+  (thin LTO with one codegen unit, an 8.6 MB agent embedded, a fixed 6 s wait); now ~7 s:
+  a `windev` profile (workspace unoptimized and incremental, dependencies at opt-level 2,
+  line tables only), sources mirrored to the Windows disk with rsync (9P reads cost ~1 s
+  per build), the agent run from its Linux build through `TENON_WSL_AGENT` instead of
+  embedded and installed (which also left the installed app's agent alone), and the
+  screenshot taken as soon as the window appears. `rust-lld` gained nothing measurable.
 - 2026-12-09: design review by Fable of all three themes: consistent. Acted on: tag and
   stash badges are neutral with a colored icon (one accent), the selected mode gets an
   accent icon, worktree rows keep their name, a disabled Commit button is neutral, empty

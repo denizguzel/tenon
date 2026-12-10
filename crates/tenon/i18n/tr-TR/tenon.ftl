@@ -4,6 +4,8 @@
 # Keep variables free of suffixes: write "Dal: { $branch }", not "{ $branch } dalında".
 
 app-name = Tenon
+app-name-dev = Tenon Dev
+dev-badge = DEV
 
 ## Where HEAD points
 
@@ -81,6 +83,47 @@ theme-system = Sistem
 location-windows = Windows
 location-wsl = WSL: { $distro }
 
+## Menu bar
+
+menu-file = Dosya
+menu-init = Yeni Repo Oluştur…
+menu-clone = Clone…
+menu-open = Repo Aç…
+menu-quick-launch = Hızlı Başlat…
+menu-close-tab = Sekmeyi Kapat
+menu-reopen-tab = Kapatılan Sekmeyi Geri Aç
+menu-check-updates = Güncellemeleri Denetle…
+menu-preferences = Tercihler…
+menu-exit = Çıkış
+menu-view = Görünüm
+menu-local-changes = Yerel Değişiklikleri Göster
+menu-all-commits = Tüm Commit'leri Göster
+menu-zoom-in = Yakınlaştır
+menu-zoom-out = Uzaklaştır
+menu-zoom-reset = Gerçek Boyut
+menu-repository = Repo
+menu-fetch = Fetch
+menu-pull = Pull…
+menu-push = Push…
+menu-stash = Stash Kaydet…
+menu-bar-new-branch = Yeni Branch…
+menu-lfs = Git LFS
+menu-lfs-fetch = Fetch
+menu-lfs-pull = Pull
+menu-lfs-push = Push
+menu-lfs-prune = Eski Nesneleri Temizle
+menu-lfs-install = Bu Repoya Kur
+menu-apply-patch = Patch Uygula…
+menu-open-explorer = Dosya Gezgininde Aç
+menu-open-console = Konsolda Aç
+menu-repo-settings = Bu Reponun Ayarları…
+menu-window = Pencere
+menu-next-tab = Sonraki Sekme
+menu-previous-tab = Önceki Sekme
+menu-help = Yardım
+menu-website = GitHub'da Tenon
+menu-log-folder = Günlük Klasörünü Aç
+
 ## Toolbar
 
 toolbar-fetch = Fetch
@@ -91,6 +134,9 @@ toolbar-branch = Branch
 toolbar-terminal = Burada terminal aç
 toolbar-explorer = Dosya Gezgini'nde göster
 # A toolbar button with a count, e.g. "Pull 3".
+toolbar-explorer-label = Gezgin
+toolbar-terminal-label = Konsol
+toolbar-settings-label = Ayarlar
 toolbar-with-count = { $label } { $count }
 toolbar-cancel-tooltip = İptal etmek için tıklayın
 head-detached-short = Ayrık HEAD: { $commit }
@@ -157,6 +203,7 @@ preferences-language-system = Sistem
 preferences-language-restart = Tenon yeniden başlatılınca geçerli olur.
 preferences-folders = Kaynak klasörler
 preferences-folders-placeholder = C:\src; \\wsl.localhost\Ubuntu\home\ben\src
+preferences-folders-add = Klasör ekle
 preferences-folders-description = Hızlı Başlat (Ctrl+P) bu klasörlerdeki repoları listeler. Klasörleri noktalı virgülle ayırın.
 update-check = Güncellemeleri denetle
 update-none = Tenon güncel.

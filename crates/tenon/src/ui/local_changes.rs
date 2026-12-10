@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
+use crate::ui::icons::Ph;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -29,7 +29,7 @@ use gpui_kit::{
     FocusHandle, Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
     MouseDownEvent, ParentElement as _, Render, ScrollStrategy, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
-    div, prelude::FluentBuilder as _, px, uniform_list,
+    div, prelude::FluentBuilder as _, uniform_list,
 };
 use tenon_model::{
     CommitId, ConflictResolution, DiffContent, DiffTarget, FileContent, LfsCommand, Operation,
@@ -1156,11 +1156,7 @@ impl LocalChangesView {
                     Button::new("changes-tree")
                         .ghost()
                         .xsmall()
-                        .icon(if tree {
-                            IconName::FolderTree
-                        } else {
-                            IconName::List
-                        })
+                        .icon(if tree { Ph::TreeStructure } else { Ph::List })
                         .tooltip(if tree {
                             fl!("changes-view-list")
                         } else {
@@ -1272,10 +1268,10 @@ impl LocalChangesView {
                     .px_2()
                     .gap_1p5()
                     .text_sm()
-                    .child(div().flex_none().w(px(16. * *depth as f32)))
+                    .child(div().flex_none().w(gpui_kit::rems(*depth as f32)))
                     .child(div().flex_none().w_4())
                     .child(
-                        Icon::new(IconName::FolderOpen)
+                        Icon::new(Ph::FolderOpen)
                             .size_3p5()
                             .text_color(theme.muted_foreground),
                     )
@@ -1320,8 +1316,8 @@ impl LocalChangesView {
         let letter = if conflicted { "!" } else { row.code };
         let tree = diff_settings::get(cx).changes_tree;
         let (button_icon, tooltip) = match section {
-            Section::Unstaged => (IconName::Plus, fl!("changes-stage-tooltip")),
-            Section::Staged => (IconName::Minus, fl!("changes-unstage-tooltip")),
+            Section::Unstaged => (Ph::Plus, fl!("changes-stage-tooltip")),
+            Section::Staged => (Ph::Minus, fl!("changes-unstage-tooltip")),
         };
         let row_id = ElementId::Name(format!("{prefix}:{path}").into());
         let group: SharedString = format!("row-{prefix}-{ix}").into();
@@ -1359,7 +1355,7 @@ impl LocalChangesView {
                 }),
             )
             .when(depth > 0, |this| {
-                this.child(div().flex_none().w(px(16. * depth as f32)))
+                this.child(div().flex_none().w(gpui_kit::rems(depth as f32)))
             })
             .child(
                 // The status letter explains itself on hover ("Renamed (was old.rs)").
@@ -1377,7 +1373,7 @@ impl LocalChangesView {
                     .child(letter),
             )
             .child(
-                Icon::new(IconName::File)
+                Icon::new(Ph::File)
                     .size_3p5()
                     .text_color(theme.muted_foreground),
             )
@@ -1457,7 +1453,7 @@ impl LocalChangesView {
 
     fn empty_state(
         &self,
-        icon: IconName,
+        icon: Ph,
         title: String,
         description: Option<String>,
         cx: &mut Context<Self>,
@@ -1489,14 +1485,14 @@ impl LocalChangesView {
             DiffPane::None => {
                 if self.unstaged.rows.is_empty() && self.staged.rows.is_empty() {
                     self.empty_state(
-                        IconName::FileDiff,
+                        Ph::GitDiff,
                         fl!("changes-empty-title"),
                         Some(fl!("changes-empty-description")),
                         cx,
                     )
                 } else {
                     self.empty_state(
-                        IconName::FileDiff,
+                        Ph::GitDiff,
                         fl!("changes-select-title"),
                         Some(fl!("changes-select-description")),
                         cx,
@@ -1504,13 +1500,13 @@ impl LocalChangesView {
                 }
             }
             DiffPane::Binary => self.empty_state(
-                IconName::File,
+                Ph::File,
                 fl!("diff-binary-title"),
                 Some(fl!("diff-binary-description")),
                 cx,
             ),
             DiffPane::TooLarge => self.empty_state(
-                IconName::File,
+                Ph::File,
                 fl!("diff-too-large-title"),
                 Some(fl!("diff-too-large-description")),
                 cx,
@@ -1543,22 +1539,17 @@ impl LocalChangesView {
                         fl!("conflict-missing-description"),
                     ),
                 };
-                self.empty_state(IconName::TriangleAlert, title, Some(description), cx)
+                self.empty_state(Ph::Warning, title, Some(description), cx)
             }
             DiffPane::Unchanged => self.empty_state(
-                IconName::FileDiff,
+                Ph::GitDiff,
                 fl!("diff-unchanged-title"),
                 Some(fl!("diff-unchanged-description")),
                 cx,
             ),
             DiffPane::Failed(message) => {
                 let message = message.clone();
-                self.empty_state(
-                    IconName::TriangleAlert,
-                    fl!("diff-error-title"),
-                    Some(message),
-                    cx,
-                )
+                self.empty_state(Ph::Warning, fl!("diff-error-title"), Some(message), cx)
             }
             DiffPane::Text(loaded) => {
                 let actions_allowed = !loaded.conflicted;
@@ -1609,8 +1600,8 @@ impl LocalChangesView {
                                     .ghost()
                                     .xsmall()
                                     .icon(match action {
-                                        PatchAction::Unstage => IconName::Minus,
-                                        _ => IconName::Plus,
+                                        PatchAction::Unstage => Ph::Minus,
+                                        _ => Ph::Plus,
                                     })
                                     .tooltip(marker.label().clone())
                                     .on_click({
@@ -1669,7 +1660,7 @@ impl LocalChangesView {
         let section = loaded.section;
         let can_patch = loaded.patch.is_some() && !loaded.conflicted;
         let line_action = |id: &'static str,
-                           icon: IconName,
+                           icon: Ph,
                            label: String,
                            action: PatchAction,
                            cx: &mut Context<Self>| {
@@ -1724,14 +1715,14 @@ impl LocalChangesView {
                     .gap_0p5()
                     .child(line_action(
                         "stage-lines",
-                        IconName::Plus,
+                        Ph::Plus,
                         fl!("diff-stage-lines"),
                         PatchAction::Stage,
                         cx,
                     ))
                     .child(line_action(
                         "discard-lines",
-                        IconName::Undo2,
+                        Ph::ArrowCounterClockwise,
                         fl!("diff-discard-lines"),
                         PatchAction::Discard,
                         cx,
@@ -1739,7 +1730,7 @@ impl LocalChangesView {
                     .into_any_element(),
                 Section::Staged => line_action(
                     "unstage-lines",
-                    IconName::Minus,
+                    Ph::Minus,
                     fl!("diff-unstage-lines"),
                     PatchAction::Unstage,
                     cx,
@@ -1753,7 +1744,7 @@ impl LocalChangesView {
                         Button::new("previous-change")
                             .ghost()
                             .xsmall()
-                            .icon(IconName::ArrowUp)
+                            .icon(Ph::ArrowUp)
                             .tooltip(fl!("diff-previous-change"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.diff_state
@@ -1764,7 +1755,7 @@ impl LocalChangesView {
                         Button::new("next-change")
                             .ghost()
                             .xsmall()
-                            .icon(IconName::ArrowDown)
+                            .icon(Ph::ArrowDown)
                             .tooltip(fl!("diff-next-change"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.diff_state
@@ -1775,7 +1766,7 @@ impl LocalChangesView {
                         Button::new("whitespace")
                             .ghost()
                             .xsmall()
-                            .icon(IconName::Space)
+                            .icon(Ph::Paragraph)
                             .toggled(diff_settings::get(cx).ignore_whitespace)
                             .tooltip(fl!("diff-ignore-whitespace"))
                             .on_click(|_, _, cx| {
@@ -1788,7 +1779,7 @@ impl LocalChangesView {
                         Button::new("less-context")
                             .ghost()
                             .xsmall()
-                            .icon(IconName::FoldVertical)
+                            .icon(Ph::ArrowsInLineVertical)
                             .tooltip(fl!("diff-less-context"))
                             .on_click(|_, _, cx| {
                                 diff_settings::update(cx, |diff| {
@@ -1800,7 +1791,7 @@ impl LocalChangesView {
                         Button::new("more-context")
                             .ghost()
                             .xsmall()
-                            .icon(IconName::UnfoldVertical)
+                            .icon(Ph::ArrowsOutLineVertical)
                             .tooltip(fl!("diff-more-context"))
                             .on_click(|_, _, cx| {
                                 diff_settings::update(cx, |diff| diff.context_lines += 1);
@@ -1810,7 +1801,7 @@ impl LocalChangesView {
                         Button::new("wrap")
                             .ghost()
                             .xsmall()
-                            .icon(IconName::TextWrap)
+                            .icon(Ph::ArrowUDownLeft)
                             .toggled(self.wrap)
                             .tooltip(fl!("diff-wrap-lines"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -1824,7 +1815,7 @@ impl LocalChangesView {
                         Button::new("split")
                             .ghost()
                             .xsmall()
-                            .icon(IconName::Columns2)
+                            .icon(Ph::Columns)
                             .toggled(self.split)
                             .tooltip(fl!("diff-side-by-side"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -1966,7 +1957,7 @@ impl LocalChangesView {
                         Button::new("recent-messages")
                             .ghost()
                             .xsmall()
-                            .icon(IconName::Clock)
+                            .icon(Ph::ClockCounterClockwise)
                             .tooltip(fl!("commit-recent-messages"))
                             .dropdown_menu(move |menu, _, _| {
                                 messages.iter().fold(menu, |menu, message| {
@@ -2319,8 +2310,8 @@ impl Render for LocalChangesView {
                 .with_state(&self.columns)
                 .child(
                     resizable_panel()
-                        .size(px(352.))
-                        .size_range(px(256.)..px(640.))
+                        .size(super::theme::zoomed(352., cx))
+                        .size_range(super::theme::zoomed(256., cx)..super::theme::zoomed(640., cx))
                         .child(files),
                 )
                 .child(resizable_panel().child(right)),

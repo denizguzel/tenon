@@ -1,7 +1,7 @@
 //! The interactive rebase dialog: the commits after the chosen one, each with an action
 //! (pick, reword, edit, squash, fixup, drop), reorderable, then run in one go.
 
-use gpui_kit::assets::IconName;
+use crate::ui::icons::Ph;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
@@ -117,11 +117,11 @@ fn show(
             })
             .collect(),
     });
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let ok_plan = plan.clone();
         dialog
             .title(fl!("rebase-title"))
-            .w(gpui_kit::px(760.))
+            .w(super::theme::zoomed(760., cx))
             .child(plan.clone())
             .footer(
                 DialogFooter::new()
@@ -245,7 +245,7 @@ impl Render for RebasePlan {
             let action_button = Button::new(ElementId::NamedInteger("action".into(), ix as u64))
                 .outline()
                 .xsmall()
-                .w(gpui_kit::px(92.))
+                .w(gpui_kit::rems(6.))
                 .label(action.label())
                 .dropdown_menu(move |menu, _, _| {
                     ACTIONS.iter().fold(menu, |menu, &choice| {
@@ -266,7 +266,7 @@ impl Render for RebasePlan {
                 Button::new(ElementId::NamedInteger("up".into(), ix as u64))
                     .ghost()
                     .xsmall()
-                    .icon(IconName::ArrowUp)
+                    .icon(Ph::ArrowUp)
                     .tooltip(fl!("rebase-move-up"))
                     .disabled(ix == 0)
                     .on_click(move |_, _, cx| {
@@ -278,7 +278,7 @@ impl Render for RebasePlan {
                 Button::new(ElementId::NamedInteger("down".into(), ix as u64))
                     .ghost()
                     .xsmall()
-                    .icon(IconName::ArrowDown)
+                    .icon(Ph::ArrowDown)
                     .tooltip(fl!("rebase-move-down"))
                     .disabled(ix + 1 == count)
                     .on_click(move |_, _, cx| {
@@ -334,7 +334,7 @@ impl Render for RebasePlan {
                     |this, input| {
                         this.child(
                             div()
-                                .pl(gpui_kit::px(100.))
+                                .pl(gpui_kit::rems(6.5))
                                 .child(Textarea::new(&input).small()),
                         )
                     },
@@ -352,7 +352,7 @@ impl Render for RebasePlan {
             .child(
                 v_flex()
                     .id("rebase-rows")
-                    .max_h(gpui_kit::px(420.))
+                    .max_h(gpui_kit::rems(28.))
                     .overflow_y_scroll()
                     .children(rows),
             )

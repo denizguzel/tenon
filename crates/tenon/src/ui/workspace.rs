@@ -4,14 +4,15 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui_kit::assets::IconName;
+use crate::ui::icons::Ph;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, TitleBar, WindowExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::{AppMenuBar, DropdownMenu as _, PopupMenuItem},
     notification::Notification,
     spinner::Spinner,
+    tag::Tag,
     v_flex,
 };
 use gpui_kit::{
@@ -24,11 +25,12 @@ use tenon_backend::{Backend, Router};
 use tenon_model::{Error, ErrorKind, LfsCommand, OpId, OpProgress, RepoEvent, RepoId};
 
 use super::clone::CloneRequest;
+use super::quick_launch::QuickCommand;
 use super::repo::next_op_id;
 use super::repo_view::{Mode, OpenedRepo, RepoView, RepoViewEvent, repo_title};
 use super::theme;
 use super::updates::Updates;
-use super::{clone, dialogs, diff_settings, preferences, quick_launch};
+use super::{app_menu, clone, dialogs, diff_settings, preferences, quick_launch};
 use crate::i18n::fl;
 use crate::settings::{Settings, ThemePreference, WindowGeometry};
 use crate::text;
@@ -107,6 +109,7 @@ pub(super) struct Workspace {
     /// Repositories found in the source folders, refreshed whenever Quick Launch opens.
     found: Vec<String>,
     pub(super) updates: Updates,
+    menu_bar: Entity<AppMenuBar>,
     _update_checks: Task<()>,
     _auto_fetch: Task<()>,
     _subscriptions: Vec<Subscription>,
@@ -121,7 +124,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        window.set_window_title(&fl!("app-name"));
+        window.set_window_title(&if crate::update::RELEASE_BUILD {
+            fl!("app-name")
+        } else {
+            fl!("app-name-dev")
+        });
         let appearance = cx.observe_window_appearance(window, |_, window, cx| {
             theme::appearance_changed(window, cx);
         });
@@ -147,7 +154,10 @@ impl Workspace {
             }
         });
 
+        super::app_menu::install(cx);
+        let menu_bar = AppMenuBar::new(cx);
         let mut this = Self {
+            menu_bar,
             router,
             settings_path,
             tabs: Vec::new(),
@@ -161,8 +171,14 @@ impl Workspace {
             _auto_fetch: auto_fetch,
             _subscriptions: vec![
                 appearance,
+                // Keep the focus inside the workspace: the menu bar resolves the shortcuts
+                // it shows against the focus it opened from, and without one they only
+                // appear a frame later.
+                cx.on_focus_lost(window, |this, window, cx| {
+                    this.focus_handle.focus(window, cx)
+                }),
                 cx.observe_global::<diff_settings::DiffSettings>(|this, cx| {
-                    super::theme::apply_code_font_size(cx);
+                    super::theme::apply_font_sizes(cx);
                     this.settings.diff = diff_settings::get(cx);
                     this.save(cx);
                 }),
@@ -526,7 +542,8 @@ impl Workspace {
         .detach();
     }
 
-    /// Asks for a repository path as text (any path, including `\\wsl.localhost\...`).
+    /// Asks for a repository path as text (any path, including `\\wsl.localhost\...`), when
+    /// there is no system folder dialog.
     fn ask_for_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity();
         dialogs::prompt(
@@ -613,7 +630,7 @@ impl Workspace {
                     repo.update(cx, |repo, cx| repo.run_custom(&command, window, cx));
                 }
             }
-            Entry::Command(QuickCommand::OpenRepository) => self.ask_for_repository(window, cx),
+            Entry::Command(QuickCommand::OpenRepository) => self.pick_repository(window, cx),
             Entry::Command(QuickCommand::Preferences) => self.open_preferences(window, cx),
             Entry::Command(QuickCommand::CheckForUpdates) => self.check_for_update(window, cx),
             Entry::Command(QuickCommand::CloneRepository) => self.ask_to_clone(window, cx),
@@ -692,14 +709,19 @@ impl Workspace {
         }
     }
 
+    /// The repository tabs on a row of their own: evenly wide, "+" at the end.
     fn render_tabs(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let mut strip = h_flex()
-            .h_full()
-            .items_end()
-            .gap_0p5()
+            .flex_none()
+            .w_full()
+            .h_8()
             .min_w_0()
-            .overflow_hidden();
+            .overflow_hidden()
+            .bg(theme.tab_bar)
+            .border_t_1()
+            .border_b_1()
+            .border_color(theme.border);
         for (ix, tab) in self.tabs.iter().enumerate() {
             let active = ix == self.active;
             let dirty = match &tab.state {
@@ -711,13 +733,15 @@ impl Workspace {
                 h_flex()
                     .id(ElementId::Name(format!("tab-{}", tab.key).into()))
                     .group("tab")
-                    .h_7()
-                    .max_w_48()
-                    .pl_3()
-                    .pr_1()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .px_6()
                     .gap_1p5()
-                    .rounded_t(theme.radius)
+                    .justify_center()
                     .text_sm()
+                    .when(ix > 0, |this| this.border_l_1().border_color(theme.border))
                     .when(active, |this| {
                         this.bg(theme.tab_active)
                             .text_color(theme.tab_active_foreground)
@@ -745,7 +769,8 @@ impl Workspace {
                     .child(div().min_w_0().truncate().child(tab.title.clone()))
                     .child(
                         div()
-                            .flex_none()
+                            .absolute()
+                            .right_1()
                             .when(!active, |this| {
                                 this.invisible().group_hover("tab", |s| s.visible())
                             })
@@ -756,7 +781,7 @@ impl Workspace {
                                 .ghost()
                                 .xsmall()
                                 .compact()
-                                .icon(IconName::X)
+                                .icon(Ph::X)
                                 .on_click(cx.listener(
                                     move |this, _: &ClickEvent, _, cx| {
                                         cx.stop_propagation();
@@ -770,17 +795,99 @@ impl Workspace {
         strip.child(
             div()
                 .flex_none()
-                .pb_1()
+                .px_1()
+                .border_l_1()
+                .border_color(theme.border)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
                     Button::new("tab-new")
                         .ghost()
                         .xsmall()
-                        .icon(IconName::Plus)
+                        .icon(Ph::Plus)
                         .tooltip(fl!("tab-new-tooltip"))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                            this.ask_for_repository(window, cx)
+                            this.pick_repository(window, cx)
                         })),
+                ),
+        )
+    }
+
+    fn set_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
+        self.settings.zoom = zoom;
+        theme::set_zoom(zoom, cx);
+        self.save(cx);
+    }
+
+    /// Runs a Quick Launch command for a menu action.
+    fn command<A: gpui_kit::Action>(
+        command: QuickCommand,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&A, &mut Window, &mut gpui_kit::App) + 'static {
+        cx.listener(move |this, _: &A, window, cx| {
+            this.quick_launch(quick_launch::Entry::Command(command), window, cx)
+        })
+    }
+
+    /// Runs `f` on the active repository, if any.
+    fn with_repo(
+        &self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut RepoView, &mut Context<RepoView>),
+    ) {
+        if let Some(view) = self.active_repo().cloned() {
+            view.update(cx, f);
+        }
+    }
+
+    /// The first row: the menu bar, the app's name in the middle, then the
+    /// badges, theme and preferences next to the window buttons.
+    fn render_title_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let title = if crate::update::RELEASE_BUILD {
+            fl!("app-name")
+        } else {
+            fl!("app-name-dev")
+        };
+        TitleBar::new().h(gpui_kit::rems(2.25)).child(
+            h_flex()
+                .relative()
+                .size_full()
+                .justify_between()
+                .child(
+                    h_flex()
+                        .absolute()
+                        .inset_0()
+                        .justify_center()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(title),
+                )
+                .child(div().flex_none().h_full().child(self.menu_bar.clone()))
+                .child(
+                    h_flex()
+                        .px_1()
+                        .gap_1()
+                        .when(!crate::update::RELEASE_BUILD, |this| {
+                            this.child(Tag::warning().xsmall().child(fl!("dev-badge")))
+                        })
+                        .children(self.render_update_badge(cx))
+                        .child(self.render_theme_menu(cx))
+                        .child(
+                            div()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .child(
+                                    Button::new("preferences")
+                                        .ghost()
+                                        .small()
+                                        .icon(Ph::Gear)
+                                        .tooltip(fl!("preferences-tooltip"))
+                                        .on_click(cx.listener(
+                                            |this, _: &ClickEvent, window, cx| {
+                                                this.open_preferences(window, cx)
+                                            },
+                                        )),
+                                ),
+                        ),
                 ),
         )
     }
@@ -789,9 +896,9 @@ impl Workspace {
         let current = self.settings.theme;
         let this = cx.entity();
         let icon = match current {
-            ThemePreference::Light => IconName::Sun,
-            ThemePreference::Dark => IconName::Moon,
-            ThemePreference::System => IconName::Monitor,
+            ThemePreference::Light => Ph::Sun,
+            ThemePreference::Dark => Ph::Moon,
+            ThemePreference::System => Ph::Monitor,
         };
         div()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -865,11 +972,7 @@ impl Workspace {
                 .into_any_element(),
             TabState::Failed(error) => centered()
                 .px_8()
-                .child(
-                    Icon::new(IconName::TriangleAlert)
-                        .size_8()
-                        .text_color(theme.danger),
-                )
+                .child(Icon::new(Ph::Warning).size_8().text_color(theme.danger))
                 .child(
                     div()
                         .text_sm()
@@ -898,7 +1001,7 @@ impl Workspace {
             .justify_center()
             .gap_3()
             .child(
-                Icon::new(IconName::GitBranch)
+                Icon::new(Ph::GitBranch)
                     .size_8()
                     .text_color(theme.muted_foreground),
             )
@@ -916,7 +1019,7 @@ impl Workspace {
                         Button::new("welcome-open")
                             .small()
                             .primary()
-                            .icon(IconName::FolderOpen)
+                            .icon(Ph::FolderOpen)
                             .label(fl!("open-dialog-title"))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                 this.pick_repository(window, cx)
@@ -926,7 +1029,7 @@ impl Workspace {
                         Button::new("welcome-clone")
                             .small()
                             .outline()
-                            .icon(IconName::Download)
+                            .icon(Ph::DownloadSimple)
                             .label(fl!("clone-title"))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                 this.ask_to_clone(window, cx)
@@ -936,7 +1039,7 @@ impl Workspace {
                         Button::new("welcome-init")
                             .small()
                             .outline()
-                            .icon(IconName::Plus)
+                            .icon(Ph::Plus)
                             .label(fl!("init-title"))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                 this.ask_to_init(window, cx)
@@ -1007,7 +1110,7 @@ impl Workspace {
                                 .min_w_0()
                                 .gap_1()
                                 .text_color(theme.warning)
-                                .child(Icon::new(IconName::TriangleAlert).size_3())
+                                .child(Icon::new(Ph::Warning).size_3())
                                 .child(div().truncate().child(problem)),
                         )
                     })
@@ -1078,41 +1181,83 @@ impl Render for Workspace {
                     view.update(cx, |view, cx| view.set_mode(Mode::History, cx));
                 }
             }))
-            .child(
-                TitleBar::new()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .child(self.render_tabs(cx)),
-                    )
-                    .child(
-                        h_flex()
-                            .px_1()
-                            .gap_1()
-                            .children(self.render_update_badge(cx))
-                            .child(self.render_theme_menu(cx))
-                            .child(
-                                div()
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation()
-                                    })
-                                    .child(
-                                        Button::new("preferences")
-                                            .ghost()
-                                            .small()
-                                            .icon(IconName::Settings)
-                                            .tooltip(fl!("preferences-tooltip"))
-                                            .on_click(cx.listener(
-                                                |this, _: &ClickEvent, window, cx| {
-                                                    this.open_preferences(window, cx)
-                                                },
-                                            )),
-                                    ),
-                            ),
-                    ),
+            .on_action(Self::command::<app_menu::Fetch>(QuickCommand::Fetch, cx))
+            .on_action(Self::command::<app_menu::Pull>(QuickCommand::Pull, cx))
+            .on_action(Self::command::<app_menu::Push>(QuickCommand::Push, cx))
+            .on_action(Self::command::<app_menu::ApplyPatch>(
+                QuickCommand::ApplyPatch,
+                cx,
+            ))
+            .on_action(Self::command::<app_menu::LfsFetch>(
+                QuickCommand::LfsFetch,
+                cx,
+            ))
+            .on_action(Self::command::<app_menu::LfsPull>(
+                QuickCommand::LfsPull,
+                cx,
+            ))
+            .on_action(Self::command::<app_menu::LfsPush>(
+                QuickCommand::LfsPush,
+                cx,
+            ))
+            .on_action(Self::command::<app_menu::LfsPrune>(
+                QuickCommand::LfsPrune,
+                cx,
+            ))
+            .on_action(Self::command::<app_menu::LfsInstall>(
+                QuickCommand::LfsInstall,
+                cx,
+            ))
+            .on_action(Self::command::<app_menu::CheckForUpdates>(
+                QuickCommand::CheckForUpdates,
+                cx,
+            ))
+            .on_action(cx.listener(|this, _: &app_menu::Stash, window, cx| {
+                this.with_repo(cx, |repo, cx| repo.stash(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &app_menu::NewBranch, window, cx| {
+                this.with_repo(cx, |repo, cx| repo.new_branch(None, window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &app_menu::OpenInExplorer, _, cx| {
+                this.with_repo(cx, |repo, _| repo.open_in_explorer());
+            }))
+            .on_action(cx.listener(|this, _: &app_menu::OpenInConsole, _, cx| {
+                this.with_repo(cx, |repo, _| repo.open_terminal());
+            }))
+            .on_action(
+                cx.listener(|this, _: &app_menu::RepositorySettings, window, cx| {
+                    this.with_repo(cx, |repo, cx| repo.open_settings(window, cx));
+                }),
             )
+            .on_action(cx.listener(|this, _: &app_menu::ZoomIn, _, cx| {
+                this.set_zoom(crate::settings::zoom_step(this.settings.zoom, 1), cx)
+            }))
+            .on_action(cx.listener(|this, _: &app_menu::ZoomOut, _, cx| {
+                this.set_zoom(crate::settings::zoom_step(this.settings.zoom, -1), cx)
+            }))
+            .on_action(cx.listener(|this, _: &app_menu::ResetZoom, _, cx| this.set_zoom(1., cx)))
+            .on_action(cx.listener(|this, _: &app_menu::Exit, window, cx| {
+                this.remember_window(window, cx);
+                cx.quit();
+            }))
+            .on_action(|_: &app_menu::OpenWebsite, _, cx| {
+                cx.open_url(&format!("https://github.com/{}", crate::update::REPO));
+            })
+            .on_action(|_: &app_menu::OpenLogFolder, _, cx| {
+                if let Some(dir) =
+                    crate::logging::log_file().and_then(|f| f.parent().map(Into::into))
+                {
+                    let dir: PathBuf = dir;
+                    cx.open_with_system(&dir);
+                }
+            })
+            .child(self.render_title_bar(cx))
+            .children(
+                self.active_repo().cloned().map(|view| {
+                    view.update(cx, |view, cx| view.render_toolbar(cx).into_any_element())
+                }),
+            )
+            .child(self.render_tabs(cx))
             .child(div().flex_1().min_h_0().child(self.render_body(cx)))
             .child(self.render_status_bar(cx))
     }

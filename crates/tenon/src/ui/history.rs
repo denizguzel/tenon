@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::assets::IconName;
+use crate::ui::icons::Ph;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
     button::Button,
@@ -24,7 +24,7 @@ use gpui_kit::{
     EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyBinding,
     MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Task, UniformListScrollHandle, Window, actions, div,
-    prelude::FluentBuilder as _, px, rems, uniform_list,
+    prelude::FluentBuilder as _, rems, uniform_list,
 };
 use tenon_model::{
     CommitId, CommitSummary, Error, LogOrder, LogPage, LogQuery, Operation, RefsSnapshot,
@@ -965,7 +965,7 @@ impl HistoryView {
 
     fn render_message(
         &self,
-        icon: IconName,
+        icon: Ph,
         icon_color: gpui_kit::Hsla,
         title: String,
         description: Option<String>,
@@ -1012,7 +1012,7 @@ impl HistoryView {
                     }))
                     .into_any_element();
                 self.render_message(
-                    IconName::TriangleAlert,
+                    Ph::Warning,
                     theme.danger,
                     fl!("history-failed-title"),
                     Some(text::error(error)),
@@ -1023,7 +1023,7 @@ impl HistoryView {
             ListState::Ready if self.row_count() == 0 => {
                 if self.query.is_some() {
                     self.render_message(
-                        IconName::Search,
+                        Ph::MagnifyingGlass,
                         muted,
                         fl!("history-no-results-title"),
                         Some(fl!("history-no-results-description")),
@@ -1032,7 +1032,7 @@ impl HistoryView {
                     )
                 } else {
                     self.render_message(
-                        IconName::GitCommitHorizontal,
+                        Ph::GitCommit,
                         muted,
                         fl!("history-empty-title"),
                         Some(fl!("history-empty-description")),
@@ -1073,7 +1073,7 @@ impl Render for HistoryView {
                     .border_color(theme.border)
                     .child(
                         Input::new(&self.search).small().cleanable(true).prefix(
-                            Icon::new(IconName::Search)
+                            Icon::new(Ph::MagnifyingGlass)
                                 .size_3p5()
                                 .text_color(theme.muted_foreground),
                         ),
@@ -1108,13 +1108,13 @@ impl Render for HistoryView {
                 v_resizable("history-split")
                     .child(
                         resizable_panel()
-                            .size(px(380.))
-                            .size_range(px(120.)..gpui_kit::Pixels::MAX)
+                            .size(super::theme::zoomed(380., cx))
+                            .size_range(super::theme::zoomed(120., cx)..gpui_kit::Pixels::MAX)
                             .child(top),
                     )
                     .child(
                         resizable_panel()
-                            .size_range(px(120.)..gpui_kit::Pixels::MAX)
+                            .size_range(super::theme::zoomed(120., cx)..gpui_kit::Pixels::MAX)
                             .child(bottom),
                     ),
             )

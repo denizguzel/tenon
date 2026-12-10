@@ -1,6 +1,8 @@
-# Saves a screenshot of the largest visible window of process $Name (default tenon).
-# Usage: shot.ps1 -Out C:\path\shot.png [-Name tenon]
-param([string]$Out, [string]$Name = "tenon")
+# Saves a screenshot of the largest visible window of process $Name (default tenon-dev, what run-tenon.sh starts).
+# Usage: shot.ps1 -Out C:\path\shot.png [-Name tenon] [-Timeout SECONDS] [-Settle MS]
+#   -Timeout waits up to that long for the window to appear (a process just started);
+#   -Settle then waits before capturing, so the content can load.
+param([string]$Out, [string]$Name = "tenon-dev", [double]$Timeout = 0, [int]$Settle = 0)
 Add-Type @"
 using System; using System.Collections.Generic; using System.Runtime.InteropServices;
 public class Win32 {
@@ -31,9 +33,15 @@ public class Win32 {
 "@
 Add-Type -AssemblyName System.Drawing
 [Win32]::SetProcessDPIAware() | Out-Null
-$pids = [uint32[]]@(Get-Process $Name -ErrorAction Stop | ForEach-Object { $_.Id })
-$h = [Win32]::Largest($pids)
-if ($h -eq [IntPtr]::Zero) { Write-Error "no visible window"; exit 1 }
+$deadline = (Get-Date).AddSeconds($Timeout)
+while ($true) {
+  $pids = [uint32[]]@(Get-Process $Name -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+  $h = if ($pids.Count) { [Win32]::Largest($pids) } else { [IntPtr]::Zero }
+  if ($h -ne [IntPtr]::Zero -or (Get-Date) -gt $deadline) { break }
+  Start-Sleep -Milliseconds 50
+}
+if ($h -eq [IntPtr]::Zero) { Write-Error "no visible window of $Name"; exit 1 }
+if ($Settle -gt 0) { Start-Sleep -Milliseconds $Settle }
 if ([Win32]::IsIconic($h)) { [Win32]::ShowWindow($h, 9) | Out-Null; Start-Sleep -Milliseconds 600 }  # SW_RESTORE
 [Win32]::SetForegroundWindow($h) | Out-Null
 Start-Sleep -Milliseconds 400

@@ -14,12 +14,37 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     App, AppContext as _, Axis, Focusable as _, InteractiveElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    PathPromptOptions, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 
 use tenon_model::CredentialRequest;
 
 use crate::i18n::fl;
+
+/// Lets the user pick a folder with the system's folder dialog; `on_pick` gets its path.
+/// Nothing happens if the dialog is cancelled or there is none.
+pub(super) fn pick_folder(
+    prompt: String,
+    window: &mut Window,
+    cx: &mut App,
+    on_pick: impl FnOnce(String, &mut Window, &mut App) + 'static,
+) {
+    let picked = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some(prompt.into()),
+    });
+    window
+        .spawn(cx, async move |cx| {
+            if let Ok(Ok(Some(paths))) = picked.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = cx.update(|window, cx| on_pick(path.display().to_string(), window, cx));
+            }
+        })
+        .detach();
+}
 
 /// Asks for one line of text. `on_ok` gets the trimmed text and is not called for an empty
 /// one.
@@ -161,7 +186,7 @@ pub(super) fn prompt_fields(
             .child(
                 Form::new()
                     .label_layout(Axis::Horizontal)
-                    .label_width(gpui_kit::px(112.))
+                    .label_width(super::theme::zoomed(112., cx))
                     .children(inputs.iter().map(|(label, input)| {
                         Field::new().label(label.clone()).child(Input::new(input))
                     })),
@@ -335,7 +360,7 @@ pub(super) fn output(
         let theme = cx.theme().clone();
         dialog
             .title(title.clone())
-            .w(gpui_kit::px(720.))
+            .w(super::theme::zoomed(720., cx))
             .child(
                 v_flex()
                     .gap_2()
@@ -349,7 +374,7 @@ pub(super) fn output(
                     .child(
                         div()
                             .id("command-output")
-                            .max_h(gpui_kit::px(420.))
+                            .max_h(gpui_kit::rems(28.))
                             .overflow_y_scroll()
                             .p_2()
                             .rounded(theme.radius)

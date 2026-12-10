@@ -2,7 +2,7 @@
 # pixel coordinates and/or sends keys (System.Windows.Forms.SendKeys syntax, e.g. "^p" for
 # Ctrl+P, "{ENTER}", "^{ENTER}", "{DOWN}"), then optionally takes a screenshot.
 # Usage: input.ps1 [-Click "x,y"] [-DoubleClick] [-RightClick] [-Keys "^p"] [-Out shot.png] [-Wait ms]
-param([string]$Click = "", [switch]$DoubleClick, [switch]$RightClick, [string]$Keys = "", [string]$Out = "", [int]$Wait = 700, [string]$Name = "tenon")
+param([string]$Click = "", [switch]$DoubleClick, [switch]$RightClick, [string]$Keys = "", [string]$Out = "", [int]$Wait = 700, [string]$Name = "tenon-dev")
 Add-Type @"
 using System; using System.Runtime.InteropServices;
 public class W32 {

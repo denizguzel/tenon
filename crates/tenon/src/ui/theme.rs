@@ -3,7 +3,7 @@
 //! (file status, diff, ref badges, graph lanes). See `docs/DESIGN.md`.
 
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode, ThemeRegistry};
-use gpui_kit::{App, Global, Hsla, Window, WindowAppearance, rgba};
+use gpui_kit::{App, Global, Hsla, Pixels, Window, WindowAppearance, px, rgba};
 
 use crate::settings::ThemePreference;
 
@@ -59,14 +59,47 @@ pub(crate) fn set_preference(
         }
     };
     Theme::change(mode, None, cx);
-    apply_code_font_size(cx);
+    apply_font_sizes(cx);
 }
 
-/// Sets the monospaced font size from the preferences; switching the theme resets it.
-pub(crate) fn apply_code_font_size(cx: &mut App) {
-    let size = gpui_kit::px(super::diff_settings::get(cx).code_font_size.clamp(9, 24) as f32);
-    if cx.theme().mono_font_size != size {
-        Theme::update(cx, |theme| theme.mono_font_size = size);
+/// The UI font size of both Tenon themes (`font.size` in `themes/tenon.json`): one rem at
+/// 100% zoom.
+const UI_FONT_SIZE: f32 = 15.;
+
+/// The window's zoom, 1 = 100%.
+struct Zoom(f32);
+
+impl Global for Zoom {}
+
+/// The current zoom, 1 = 100%.
+pub(crate) fn zoom(cx: &App) -> f32 {
+    cx.try_global::<Zoom>().map_or(1., |zoom| zoom.0)
+}
+
+/// Zooms the whole window: the rem size (which nearly every size is given in) and the code
+/// font follow it.
+pub(crate) fn set_zoom(zoom: f32, cx: &mut App) {
+    cx.set_global(Zoom(zoom));
+    apply_font_sizes(cx);
+    cx.refresh_windows();
+}
+
+/// `size` pixels at 100%, zoomed; for the few APIs that take pixels instead of rems.
+pub(crate) fn zoomed(size: f32, cx: &App) -> Pixels {
+    px(size * zoom(cx))
+}
+
+/// Sets the UI font size (the rem) from the zoom and the monospaced font size from the
+/// preferences and the zoom; switching the theme resets both.
+pub(crate) fn apply_font_sizes(cx: &mut App) {
+    let zoom = zoom(cx);
+    let ui = px(UI_FONT_SIZE * zoom);
+    let code = px(super::diff_settings::get(cx).code_font_size.clamp(9, 24) as f32 * zoom);
+    if cx.theme().font_size != ui || cx.theme().mono_font_size != code {
+        Theme::update(cx, |theme| {
+            theme.font_size = ui;
+            theme.mono_font_size = code;
+        });
     }
 }
 
@@ -76,7 +109,7 @@ pub(crate) fn appearance_changed(window: &mut Window, cx: &mut App) {
         let mode = mode_for(window.appearance());
         if cx.theme().mode != mode {
             Theme::change(mode, None, cx);
-            apply_code_font_size(cx);
+            apply_font_sizes(cx);
         }
     }
 }

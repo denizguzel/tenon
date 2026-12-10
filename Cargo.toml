@@ -48,3 +48,17 @@ unwrap_used = "warn"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# Development builds of the Windows window (scripts/dev/run-tenon.sh): the workspace stays
+# unoptimized for fast incremental builds, dependencies (GPUI, gix) are optimized once so
+# the window stays responsive. Without debug assertions the executable is a Windows GUI
+# program like a release build (see `windows_subsystem` in crates/tenon/src/main.rs), so no
+# console window opens next to it; overflow checks stay on.
+[profile.windev]
+inherits = "dev"
+debug = "line-tables-only"
+debug-assertions = false
+
+[profile.windev.package."*"]
+opt-level = 2
+debug = false

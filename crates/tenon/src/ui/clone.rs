@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
+use crate::ui::icons::Ph;
 use gpui_kit::component::{
     WindowExt as _,
     button::{Button, ButtonVariants as _},
@@ -14,8 +14,7 @@ use gpui_kit::component::{
     input::{Input, InputEvent, InputState},
 };
 use gpui_kit::{
-    App, AppContext as _, Axis, Focusable as _, ParentElement as _, PathPromptOptions, Styled as _,
-    WeakEntity, Window,
+    App, AppContext as _, Axis, Focusable as _, ParentElement as _, Styled as _, WeakEntity, Window,
 };
 
 use super::workspace::Workspace;
@@ -91,7 +90,7 @@ pub(super) fn open(
                         Field::new().label(fl!("clone-folder")).child(
                             h_flex().gap_2().child(Input::new(&folder).flex_1()).child(
                                 Button::new("clone-browse")
-                                    .icon(IconName::FolderOpen)
+                                    .icon(Ph::FolderOpen)
                                     .outline()
                                     .tooltip(fl!("clone-browse"))
                                     .on_click(move |_, window, cx| {
@@ -150,23 +149,7 @@ pub(super) fn open(
 
 /// Lets the user pick the target folder with the system's folder dialog.
 fn browse(folder: gpui_kit::Entity<InputState>, window: &mut Window, cx: &mut App) {
-    let picked = cx.prompt_for_paths(PathPromptOptions {
-        files: false,
-        directories: true,
-        multiple: false,
-        prompt: Some(fl!("clone-browse").into()),
+    super::dialogs::pick_folder(fl!("clone-browse"), window, cx, move |path, window, cx| {
+        folder.update(cx, |folder, cx| folder.set_value(path, window, cx));
     });
-    window
-        .spawn(cx, async move |cx| {
-            if let Ok(Ok(Some(paths))) = picked.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                let _ = cx.update(|window, cx| {
-                    folder.update(cx, |folder, cx| {
-                        folder.set_value(path.display().to_string(), window, cx);
-                    });
-                });
-            }
-        })
-        .detach();
 }

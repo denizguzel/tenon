@@ -10,6 +10,9 @@
 #   that inflect words, such as Turkish, need no suffix on the variable.
 
 app-name = Tenon
+# Window title and title bar badge of a development build (not from the release workflow).
+app-name-dev = Tenon Dev
+dev-badge = DEV
 
 ## Where HEAD points
 
@@ -88,6 +91,47 @@ theme-system = System
 location-windows = Windows
 location-wsl = WSL: { $distro }
 
+## Menu bar (other clients' menus; "…" when a dialog follows)
+
+menu-file = File
+menu-init = Init New Repository…
+menu-clone = Clone…
+menu-open = Open Repository…
+menu-quick-launch = Quick Launch…
+menu-close-tab = Close Tab
+menu-reopen-tab = Restore Closed Tab
+menu-check-updates = Check for Updates…
+menu-preferences = Preferences…
+menu-exit = Exit
+menu-view = View
+menu-local-changes = Show Local Changes
+menu-all-commits = Show All Commits
+menu-zoom-in = Zoom In
+menu-zoom-out = Zoom Out
+menu-zoom-reset = Actual Size
+menu-repository = Repository
+menu-fetch = Fetch
+menu-pull = Pull…
+menu-push = Push…
+menu-stash = Save Stash…
+menu-bar-new-branch = New Branch…
+menu-lfs = Git LFS
+menu-lfs-fetch = Fetch
+menu-lfs-pull = Pull
+menu-lfs-push = Push
+menu-lfs-prune = Prune Old Objects
+menu-lfs-install = Install in This Repository
+menu-apply-patch = Apply Patch…
+menu-open-explorer = Open in File Explorer
+menu-open-console = Open in Console
+menu-repo-settings = Settings for This Repository…
+menu-window = Window
+menu-next-tab = Next Tab
+menu-previous-tab = Previous Tab
+menu-help = Help
+menu-website = Tenon on GitHub
+menu-log-folder = Open Log Folder
+
 ## Toolbar
 
 toolbar-fetch = Fetch
@@ -98,6 +142,9 @@ toolbar-branch = Branch
 toolbar-terminal = Open a terminal here
 toolbar-explorer = Show in File Explorer
 # A toolbar button with a count, e.g. "Pull 3".
+toolbar-explorer-label = Explorer
+toolbar-terminal-label = Console
+toolbar-settings-label = Settings
 toolbar-with-count = { $label } { $count }
 toolbar-cancel-tooltip = Click to cancel
 head-detached-short = Detached at { $commit }
@@ -164,6 +211,7 @@ preferences-language-system = System
 preferences-language-restart = Takes effect after restarting Tenon.
 preferences-folders = Source folders
 preferences-folders-placeholder = C:\src; \\wsl.localhost\Ubuntu\home\me\src
+preferences-folders-add = Add a folder
 preferences-folders-description = Quick Launch (Ctrl+P) lists the repositories in these folders. Separate folders with semicolons.
 update-check = Check for updates
 update-none = Tenon is up to date.

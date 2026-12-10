@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use gpui_kit::assets::IconName;
+use crate::ui::icons::Ph;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -451,7 +451,7 @@ impl HistoryView {
             Button::new("history-copy-sha")
                 .ghost()
                 .xsmall()
-                .icon(Icon::new(IconName::Copy))
+                .icon(Icon::new(Ph::Copy))
                 .tooltip(fl!("commit-detail-copy-sha"))
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(copy_id.clone()));
@@ -801,12 +801,12 @@ impl HistoryView {
                 let path = row.entry.path.clone();
                 let icon = if is_dir {
                     if row.expanded {
-                        IconName::FolderOpen
+                        Ph::FolderOpen
                     } else {
-                        IconName::Folder
+                        Ph::Folder
                     }
                 } else {
-                    IconName::File
+                    Ph::File
                 };
                 let menu_target = (!is_dir).then(|| {
                     (
@@ -838,9 +838,9 @@ impl HistoryView {
                         .child(div().w_4().flex_none().when(is_dir, |this| {
                             this.child(
                                 Icon::new(if row.expanded {
-                                    IconName::ChevronDown
+                                    Ph::CaretDown
                                 } else {
-                                    IconName::ChevronRight
+                                    Ph::CaretRight
                                 })
                                 .size_3p5()
                                 .text_color(theme.muted_foreground),

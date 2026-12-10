@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use gpui_kit::assets::IconName;
+use crate::ui::icons::Ph;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
@@ -19,7 +19,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, ElementId, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, Window, div, prelude::FluentBuilder as _,
+    Styled as _, Subscription, Task, Window, div, prelude::FluentBuilder as _, rems,
 };
 use tenon_backend::{Backend, Router};
 use tenon_model::{
@@ -618,7 +618,12 @@ impl RepoView {
         }
     }
 
-    fn new_branch(&self, start: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn new_branch(
+        &self,
+        start: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let handle = self.handle.clone();
         dialogs::prompt(
             window,
@@ -640,7 +645,7 @@ impl RepoView {
         );
     }
 
-    fn stash(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn stash(&self, window: &mut Window, cx: &mut Context<Self>) {
         let handle = self.handle.clone();
         dialogs::prompt(
             window,
@@ -709,11 +714,11 @@ impl RepoView {
         super::repo_settings::open(self.handle.clone(), window, cx);
     }
 
-    fn open_in_explorer(&self) {
+    pub(super) fn open_in_explorer(&self) {
         spawn_detached("explorer.exe", &[self.handle.path.as_ref()]);
     }
 
-    fn open_terminal(&self) {
+    pub(super) fn open_terminal(&self) {
         match (&self.handle.distro, linux_path(&self.handle.path)) {
             (Some(distro), Some(path)) => {
                 spawn_detached("wt.exe", &["wsl.exe", "-d", distro, "--cd", &path]);
@@ -722,7 +727,9 @@ impl RepoView {
         }
     }
 
-    fn render_toolbar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The toolbar above the tabs: buttons with the icon over the label, the
+    /// repository and branch in the middle. The workspace draws it for the active tab.
+    pub(super) fn render_toolbar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let head = self
             .refs
@@ -740,36 +747,37 @@ impl RepoView {
             .filter(|n| *n > 0);
         let running = self.running.as_ref().map(|r| r.kind);
         let remote_button = |id: &'static str,
-                             icon: IconName,
+                             icon: Ph,
                              label: String,
                              count: Option<u32>,
                              kind: RunningKind,
                              cx: &mut Context<Self>| {
             let busy = running == Some(kind);
+            let icon = if busy {
+                gpui_kit::component::spinner::Spinner::new()
+                    .large()
+                    .into_any_element()
+            } else {
+                Icon::new(icon).size_5().into_any_element()
+            };
             // Not `loading(busy)`: a loading button ignores clicks, and the click cancels.
-            Button::new(id)
-                .ghost()
-                .small()
-                .map(|button| {
-                    if busy {
-                        button.icon(gpui_kit::component::spinner::Spinner::new())
-                    } else {
-                        button.icon(icon)
-                    }
-                })
-                .label(match count {
+            tool_button(
+                id,
+                icon,
+                match count {
                     Some(count) => fl!("toolbar-with-count", label = label, count = count),
                     None => label,
-                })
-                .disabled(running.is_some() && !busy)
-                .tooltip(if busy {
-                    fl!("toolbar-cancel-tooltip")
-                } else {
-                    String::new()
-                })
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.run_remote(kind, window, cx);
-                }))
+                },
+            )
+            .disabled(running.is_some() && !busy)
+            .tooltip(if busy {
+                fl!("toolbar-cancel-tooltip")
+            } else {
+                String::new()
+            })
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.run_remote(kind, window, cx);
+            }))
         };
 
         let branch_label: SharedString = match &self.status.head {
@@ -779,122 +787,117 @@ impl RepoView {
             }
         };
         let repo_name = repo_title(&self.handle.path);
+        let flow = self.flow_context(cx);
 
         h_flex()
             .flex_none()
-            .h_10()
+            .h(rems(3.5))
             .px_2()
-            .gap_3()
-            .border_b_1()
-            .border_color(theme.border)
-            .bg(theme.background)
+            .gap_1()
+            .bg(theme.title_bar)
+            .child(remote_button(
+                "fetch",
+                Ph::ArrowClockwise,
+                fl!("toolbar-fetch"),
+                None,
+                RunningKind::Fetch,
+                cx,
+            ))
+            .child(remote_button(
+                "pull",
+                Ph::ArrowLineDown,
+                fl!("toolbar-pull"),
+                behind,
+                RunningKind::Pull,
+                cx,
+            ))
+            .child(remote_button(
+                "push",
+                Ph::ArrowLineUp,
+                fl!("toolbar-push"),
+                ahead,
+                RunningKind::Push,
+                cx,
+            ))
             .child(
-                h_flex()
-                    .gap_1()
-                    .child(remote_button(
-                        "fetch",
-                        IconName::RefreshCw,
-                        fl!("toolbar-fetch"),
-                        None,
-                        RunningKind::Fetch,
-                        cx,
-                    ))
-                    .child(remote_button(
-                        "pull",
-                        IconName::ArrowDownToLine,
-                        fl!("toolbar-pull"),
-                        behind,
-                        RunningKind::Pull,
-                        cx,
-                    ))
-                    .child(remote_button(
-                        "push",
-                        IconName::ArrowUpFromLine,
-                        fl!("toolbar-push"),
-                        ahead,
-                        RunningKind::Push,
-                        cx,
-                    )),
-            )
-            .child(
-                h_flex()
-                    .gap_1()
-                    .child(
-                        Button::new("stash")
-                            .ghost()
-                            .small()
-                            .icon(IconName::Archive)
-                            .label(fl!("toolbar-stash"))
-                            .disabled(self.status.entries.is_empty())
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.stash(window, cx)
-                            })),
-                    )
-                    .child(
-                        Button::new("branch")
-                            .ghost()
-                            .small()
-                            .icon(IconName::GitBranchPlus)
-                            .label(fl!("toolbar-branch"))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.new_branch(None, window, cx)
-                            })),
-                    )
-                    .child({
-                        let flow = self.flow_context(cx);
-                        Button::new("git-flow")
-                            .ghost()
-                            .small()
-                            .icon(IconName::GitMerge)
-                            .label(fl!("toolbar-git-flow"))
-                            .dropdown_caret(true)
-                            .dropdown_menu(move |menu, _, _| flow::menu(menu, &flow))
-                    }),
-            )
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .justify_center()
-                    .gap_1()
-                    .text_sm()
-                    .child(div().text_color(theme.muted_foreground).child(repo_name))
-                    .child(div().text_color(theme.muted_foreground).child("/"))
-                    .child(div().font_medium().truncate().child(branch_label)),
-            )
-            .child(
-                h_flex()
-                    .gap_1()
-                    .child(
-                        Button::new("terminal")
-                            .ghost()
-                            .small()
-                            .icon(IconName::SquareTerminal)
-                            .tooltip(fl!("toolbar-terminal"))
-                            .on_click(
-                                cx.listener(|this, _: &ClickEvent, _, _| this.open_terminal()),
-                            ),
-                    )
-                    .child(
-                        Button::new("explorer")
-                            .ghost()
-                            .small()
-                            .icon(IconName::FolderOpen)
-                            .tooltip(fl!("toolbar-explorer"))
-                            .on_click(
-                                cx.listener(|this, _: &ClickEvent, _, _| this.open_in_explorer()),
-                            ),
-                    )
-                    .child(
-                        Button::new("repo-settings")
-                            .ghost()
-                            .small()
-                            .icon(IconName::SlidersHorizontal)
-                            .tooltip(fl!("repo-settings-title"))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.open_settings(window, cx)
-                            })),
+                tool_button("stash", tool_icon(Ph::Archive), fl!("toolbar-stash"))
+                    .disabled(self.status.entries.is_empty())
+                    .on_click(
+                        cx.listener(|this, _: &ClickEvent, window, cx| this.stash(window, cx)),
                     ),
+            )
+            .child(
+                h_flex().flex_1().min_w_0().justify_center().child(
+                    v_flex()
+                        .w(rems(24.))
+                        .max_w_full()
+                        .min_w_0()
+                        .h(rems(2.75))
+                        .justify_center()
+                        .items_center()
+                        .px_3()
+                        .rounded(theme.radius)
+                        .bg(theme.secondary)
+                        .child(
+                            div()
+                                .max_w_full()
+                                .truncate()
+                                .text_sm()
+                                .font_medium()
+                                .child(repo_name),
+                        )
+                        .child(
+                            h_flex()
+                                .max_w_full()
+                                .min_w_0()
+                                .gap_1()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(Icon::new(Ph::GitBranch).size_3())
+                                .child(div().min_w_0().truncate().child(branch_label)),
+                        ),
+                ),
+            )
+            .child(
+                tool_button("branch", tool_icon(Ph::GitBranch), fl!("toolbar-branch")).on_click(
+                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.new_branch(None, window, cx)
+                    }),
+                ),
+            )
+            .child(
+                tool_button("git-flow", tool_icon(Ph::GitMerge), fl!("toolbar-git-flow"))
+                    .dropdown_menu(move |menu, _, _| flow::menu(menu, &flow)),
+            )
+            .child(div().w_4())
+            .child(
+                tool_button(
+                    "explorer",
+                    tool_icon(Ph::FolderOpen),
+                    fl!("toolbar-explorer-label"),
+                )
+                .tooltip(fl!("toolbar-explorer"))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.open_in_explorer())),
+            )
+            .child(
+                tool_button(
+                    "terminal",
+                    tool_icon(Ph::TerminalWindow),
+                    fl!("toolbar-terminal-label"),
+                )
+                .tooltip(fl!("toolbar-terminal"))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.open_terminal())),
+            )
+            .child(
+                tool_button(
+                    "repo-settings",
+                    tool_icon(Ph::SlidersHorizontal),
+                    fl!("toolbar-settings-label"),
+                )
+                .tooltip(fl!("repo-settings-title"))
+                .on_click(
+                    cx.listener(|this, _: &ClickEvent, window, cx| this.open_settings(window, cx)),
+                ),
             )
     }
 
@@ -908,7 +911,7 @@ impl RepoView {
         list = list
             .child(self.nav_row(
                 "nav-local-changes",
-                IconName::FileDiff,
+                Ph::GitDiff,
                 fl!("sidebar-local-changes"),
                 (changes > 0).then_some(changes),
                 Mode::LocalChanges,
@@ -916,7 +919,7 @@ impl RepoView {
             ))
             .child(self.nav_row(
                 "nav-history",
-                IconName::GitCommitHorizontal,
+                Ph::GitCommit,
                 fl!("sidebar-all-commits"),
                 None,
                 Mode::History,
@@ -975,9 +978,9 @@ impl RepoView {
                         }
                     }
                     let icon = if branch.is_head {
-                        IconName::Check
+                        Ph::Check
                     } else {
-                        IconName::GitBranch
+                        Ph::GitBranch
                     };
                     let is_head = branch.is_head;
                     let commit = branch.target.clone();
@@ -1034,7 +1037,7 @@ impl RepoView {
                 for remote in &refs.remotes {
                     let row = self.ref_row(
                         ElementId::Name(format!("remote-{}", remote.name).into()),
-                        IconName::Cloud,
+                        Ph::Cloud,
                         remote.name.clone(),
                         String::new(),
                         false,
@@ -1084,7 +1087,7 @@ impl RepoView {
                         let row = self
                             .ref_row(
                                 ElementId::Name(format!("remote-branch-{full}").into()),
-                                IconName::GitBranch,
+                                Ph::GitBranch,
                                 label.to_owned(),
                                 String::new(),
                                 false,
@@ -1122,7 +1125,7 @@ impl RepoView {
                     let row = self
                         .ref_row(
                             ElementId::Name(format!("tag-{}", tag.name).into()),
-                            IconName::Tag,
+                            Ph::Tag,
                             tag.name.clone(),
                             String::new(),
                             false,
@@ -1154,7 +1157,7 @@ impl RepoView {
                     let row = self
                         .ref_row(
                             ElementId::Name(format!("stash-{}", stash.id).into()),
-                            IconName::Archive,
+                            Ph::Archive,
                             stash.message.clone(),
                             String::new(),
                             false,
@@ -1201,7 +1204,7 @@ impl RepoView {
                     let row = self
                         .ref_row(
                             ElementId::Name(format!("submodule-{}", submodule.path).into()),
-                            IconName::Package,
+                            Ph::Package,
                             submodule.path.clone(),
                             suffix,
                             false,
@@ -1264,11 +1267,11 @@ impl RepoView {
                             .ref_row(
                                 ElementId::Name(format!("worktree-{}", worktree.path).into()),
                                 if is_current {
-                                    IconName::Check
+                                    Ph::Check
                                 } else if worktree.locked {
-                                    IconName::FolderLock
+                                    Ph::FolderLock
                                 } else {
-                                    IconName::FolderGit2
+                                    Ph::FolderNotch
                                 },
                                 name,
                                 suffix,
@@ -1318,7 +1321,7 @@ impl RepoView {
     fn nav_row(
         &self,
         id: &'static str,
-        icon: IconName,
+        icon: Ph,
         label: String,
         count: Option<usize>,
         mode: Mode,
@@ -1375,9 +1378,9 @@ impl RepoView {
             .text_color(theme.muted_foreground)
             .child(
                 Icon::new(if collapsed {
-                    IconName::ChevronRight
+                    Ph::CaretRight
                 } else {
-                    IconName::ChevronDown
+                    Ph::CaretDown
                 })
                 .size_3p5(),
             )
@@ -1405,11 +1408,7 @@ impl RepoView {
     ) -> impl IntoElement {
         self.ref_row(
             ElementId::Name(format!("folder-{key}").into()),
-            if expanded {
-                IconName::FolderOpen
-            } else {
-                IconName::FolderClosed
-            },
+            if expanded { Ph::FolderOpen } else { Ph::Folder },
             name.to_owned(),
             count.to_string(),
             false,
@@ -1428,7 +1427,7 @@ impl RepoView {
     fn ref_row(
         &self,
         id: ElementId,
-        icon: IconName,
+        icon: Ph,
         label: String,
         suffix: String,
         emphasized: bool,
@@ -1445,7 +1444,7 @@ impl RepoView {
             .mx_1()
             .h_6()
             .pr_2()
-            .pl(gpui_kit::px(16. * depth.max(1) as f32))
+            .pl(gpui_kit::rems(depth.max(1) as f32))
             .gap_1p5()
             .rounded(theme.radius)
             .text_sm()
@@ -1499,11 +1498,7 @@ impl RepoView {
             .child(
                 h_flex()
                     .gap_1p5()
-                    .child(
-                        Icon::new(IconName::TriangleAlert)
-                            .size_4()
-                            .text_color(theme.warning),
-                    )
+                    .child(Icon::new(Ph::Warning).size_4().text_color(theme.warning))
                     .child(label),
             )
             .child(
@@ -2027,19 +2022,35 @@ impl Render for RepoView {
             Mode::LocalChanges => self.local_changes.clone().into_any_element(),
             Mode::History => self.history.clone().into_any_element(),
         };
-        v_flex()
-            .size_full()
-            .min_h_0()
-            .child(self.render_toolbar(cx))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .items_start()
-                    .child(self.render_sidebar(cx))
-                    .child(div().flex_1().min_w_0().h_full().child(content)),
-            )
+        v_flex().size_full().min_h_0().child(
+            h_flex()
+                .flex_1()
+                .min_h_0()
+                .items_start()
+                .child(self.render_sidebar(cx))
+                .child(div().flex_1().min_w_0().h_full().child(content)),
+        )
     }
+}
+
+/// A toolbar button: the icon over its label.
+fn tool_button(id: &'static str, icon: AnyElement, label: impl Into<SharedString>) -> Button {
+    Button::new(id)
+        .ghost()
+        .h(rems(3.))
+        .min_w(rems(3.5))
+        .px_2()
+        .child(
+            v_flex()
+                .items_center()
+                .gap_0p5()
+                .child(icon)
+                .child(div().text_xs().child(label.into())),
+        )
+}
+
+fn tool_icon(icon: Ph) -> AnyElement {
+    Icon::new(icon).size_5().into_any_element()
 }
 
 /// The last component of a path, for tab titles.

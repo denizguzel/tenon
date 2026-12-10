@@ -1,6 +1,7 @@
 //! Preferences and window state that survive restarts, stored as JSON in the user's
 //! configuration directory (`%APPDATA%\tenon` on Windows, `$XDG_CONFIG_HOME/tenon`
-//! elsewhere). GPUI-free.
+//! elsewhere). `TENON_CONFIG_DIR` points a development build at a directory of its own,
+//! so it never touches the installed app's settings. GPUI-free.
 
 use std::path::{Path, PathBuf};
 
@@ -40,6 +41,8 @@ pub(crate) struct Settings {
     /// Run from Quick Launch in the active repository.
     pub(crate) custom_commands: Vec<crate::custom::CustomCommand>,
     pub(crate) window: Option<WindowGeometry>,
+    /// The window's zoom (View > Zoom In/Out, Ctrl+= / Ctrl+-), 1 = 100%.
+    pub(crate) zoom: f32,
 }
 
 impl Default for Settings {
@@ -57,6 +60,7 @@ impl Default for Settings {
             pull: PullPreferences::default(),
             custom_commands: Vec::new(),
             window: None,
+            zoom: 1.,
         }
     }
 }
@@ -118,6 +122,9 @@ const RECENT_LIMIT: usize = 30;
 impl Settings {
     /// The settings file, or `None` if there is no configuration directory.
     pub(crate) fn default_path() -> Option<PathBuf> {
+        if let Some(dir) = std::env::var_os("TENON_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
+            return Some(PathBuf::from(dir).join("settings.json"));
+        }
         let base = if cfg!(windows) {
             std::env::var_os("APPDATA").map(PathBuf::from)
         } else {
@@ -164,8 +171,51 @@ impl Settings {
     }
 }
 
+/// The zoom levels Zoom In and Zoom Out step through, as in a browser.
+#[cfg_attr(not(windows), allow(dead_code))]
+const ZOOM_LEVELS: [f32; 11] = [0.67, 0.75, 0.8, 0.9, 1., 1.1, 1.25, 1.5, 1.75, 2., 2.5];
+
+/// The next zoom level in `direction` (+1 in, -1 out) from `current`, which need not be
+/// one of the levels; stays put at either end.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn zoom_step(current: f32, direction: i32) -> f32 {
+    let current = clamp_zoom(current);
+    let next = if direction > 0 {
+        ZOOM_LEVELS.iter().find(|level| **level > current + 0.001)
+    } else {
+        ZOOM_LEVELS
+            .iter()
+            .rev()
+            .find(|level| **level < current - 0.001)
+    };
+    next.copied().unwrap_or(current)
+}
+
+/// A zoom read from the settings file, kept within the levels' range.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn clamp_zoom(zoom: f32) -> f32 {
+    if zoom.is_finite() {
+        zoom.clamp(ZOOM_LEVELS[0], ZOOM_LEVELS[ZOOM_LEVELS.len() - 1])
+    } else {
+        1.
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn zoom_steps() {
+        use super::{clamp_zoom, zoom_step};
+        assert_eq!(zoom_step(1., 1), 1.1);
+        assert_eq!(zoom_step(1., -1), 0.9);
+        assert_eq!(zoom_step(1.2, 1), 1.25);
+        assert_eq!(zoom_step(1.2, -1), 1.1);
+        assert_eq!(zoom_step(2.5, 1), 2.5);
+        assert_eq!(zoom_step(0.67, -1), 0.67);
+        assert_eq!(clamp_zoom(f32::NAN), 1.);
+        assert_eq!(clamp_zoom(9.), 2.5);
+    }
+
     use super::*;
 
     #[test]
