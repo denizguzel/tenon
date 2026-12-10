@@ -3,9 +3,10 @@
 //! good, offline, or with Gravatar off and the Initials style). Gravatar and the
 //! generated style are separate preferences. Downloads run in the background once per
 //! email, preferences and session; see `crate::avatar` for the
-//! cache.
+//! cache. Someone who does not like the generated picture an email gets can ask for
+//! another ([`shuffle`]); that is remembered per email hash in the settings.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use gpui_kit::{
@@ -17,7 +18,9 @@ use crate::avatar::{self, AvatarStyle, Cached};
 
 #[derive(Clone)]
 enum Entry {
-    Loading,
+    /// Downloading; the picture shown until then, when the email had one (another
+    /// generated picture was asked for).
+    Loading(Option<PathBuf>),
     Ready(PathBuf),
     Failed,
 }
@@ -27,11 +30,63 @@ struct Avatars {
     /// The preferences (Gravatar allowed, style) the entries are for; changing them
     /// starts over.
     sources: (bool, AvatarStyle),
-    /// By email as written in the commit.
-    entries: HashMap<String, (String, Entry)>,
+    /// By email as written in the commit: its hash, the shuffles it was looked up with,
+    /// and what was found.
+    entries: HashMap<String, (String, u32, Entry)>,
 }
 
 impl Global for Avatars {}
+
+/// How many times another generated avatar was asked for, by email hash; saved in the
+/// settings.
+#[derive(Clone, Default)]
+pub(super) struct AvatarSeeds(pub(super) BTreeMap<String, u32>);
+
+impl Global for AvatarSeeds {}
+
+fn shuffles(hash: &str, cx: &App) -> u32 {
+    cx.try_global::<AvatarSeeds>()
+        .and_then(|seeds| seeds.0.get(hash).copied())
+        .unwrap_or(0)
+}
+
+fn set_shuffles(email: &str, update: impl FnOnce(u32) -> u32, cx: &mut App) {
+    let hash = avatar::email_hash(email);
+    let mut seeds = cx.try_global::<AvatarSeeds>().cloned().unwrap_or_default();
+    let next = update(seeds.0.get(&hash).copied().unwrap_or(0));
+    if next == 0 {
+        seeds.0.remove(&hash);
+    } else {
+        seeds.0.insert(hash, next);
+    }
+    cx.set_global(seeds);
+    cx.refresh_windows();
+}
+
+/// Gives `email` another generated picture.
+pub(super) fn shuffle(email: &str, cx: &mut App) {
+    set_shuffles(email, |n| n.saturating_add(1), cx);
+}
+
+/// Goes back to the picture `email` was first given.
+pub(super) fn reset(email: &str, cx: &mut App) {
+    set_shuffles(email, |_| 0, cx);
+}
+
+/// Whether `email` has asked for another picture.
+pub(super) fn shuffled(email: &str, cx: &App) -> bool {
+    shuffles(&avatar::email_hash(email), cx) > 0
+}
+
+/// Whether `email` is shown with a generated picture, which [`shuffle`] can change (not
+/// a Gravatar, not initials).
+pub(super) fn generated(email: &str, cx: &App) -> bool {
+    cx.try_global::<Avatars>()
+        .and_then(|avatars| avatars.entries.get(email))
+        .is_some_and(
+            |(_, _, entry)| matches!(entry, Entry::Ready(path) if !avatar::is_gravatar(path)),
+        )
+}
 
 /// A round avatar `size` across for the author `name` <`email`>.
 pub(super) fn avatar(name: &str, email: &str, size: Pixels, cx: &mut App) -> AnyElement {
@@ -56,7 +111,7 @@ pub(super) fn avatar(name: &str, email: &str, size: Pixels, cx: &mut App) -> Any
             .into_any_element()
     };
     match entry {
-        Entry::Ready(path) => img(path)
+        Entry::Ready(path) | Entry::Loading(Some(path)) => img(path)
             .flex_none()
             .size(size)
             .rounded_full()
@@ -76,28 +131,32 @@ fn lookup(email: &str, gravatar: bool, style: AvatarStyle, cx: &mut App) -> (Str
             entries: HashMap::new(),
         };
     }
-    if let Some(found) = avatars.entries.get(email) {
-        return found.clone();
-    }
     let hash = avatar::email_hash(email);
+    let shuffled = shuffles(&hash, cx);
+    let shown = match cx.default_global::<Avatars>().entries.get(email) {
+        Some((hash, n, entry)) if *n == shuffled => return (hash.clone(), entry.clone()),
+        Some((_, _, Entry::Ready(path) | Entry::Loading(Some(path)))) => Some(path.clone()),
+        _ => None,
+    };
+    let seed = avatar::seed(&hash, shuffled);
     let dir = avatar::cache_dir();
     let entry = match dir
         .as_deref()
-        .and_then(|dir| avatar::cached(dir, &hash, gravatar, style))
+        .and_then(|dir| avatar::cached(dir, &hash, &seed, gravatar, style))
     {
         Some(Cached::Picture(path)) => Entry::Ready(path),
         Some(Cached::Initials) => Entry::Failed,
-        None if dir.is_some() => Entry::Loading,
+        None if dir.is_some() => Entry::Loading(shown),
         None => Entry::Failed,
     };
     cx.default_global::<Avatars>()
         .entries
-        .insert(email.to_owned(), (hash.clone(), entry.clone()));
-    if let (Entry::Loading, Some(dir)) = (&entry, dir) {
+        .insert(email.to_owned(), (hash.clone(), shuffled, entry.clone()));
+    if let (Entry::Loading(_), Some(dir)) = (&entry, dir) {
         let (email, task_hash) = (email.to_owned(), hash.clone());
         let task = cx
             .background_executor()
-            .spawn(async move { avatar::download(&dir, &task_hash, gravatar, style) });
+            .spawn(async move { avatar::download(&dir, &task_hash, &seed, gravatar, style) });
         cx.spawn(async move |cx| {
             let result = task.await;
             if let Err(error) = &result {
@@ -110,7 +169,8 @@ fn lookup(email: &str, gravatar: bool, style: AvatarStyle, cx: &mut App) -> (Str
                 };
                 let avatars = cx.default_global::<Avatars>();
                 if avatars.sources == sources
-                    && let Some((_, slot)) = avatars.entries.get_mut(&email)
+                    && let Some((_, n, slot)) = avatars.entries.get_mut(&email)
+                    && *n == shuffled
                 {
                     *slot = entry;
                 }

@@ -357,6 +357,48 @@ pub(super) fn output(
     });
 }
 
+/// Help > About Tenon: the icon, the name, which version this is and what it is for.
+pub(super) fn about(window: &mut Window, cx: &mut App) {
+    let version = fl!("about-version", version = crate::update::current_version());
+    let version = if crate::update::RELEASE_BUILD {
+        version
+    } else {
+        fl!("about-development", version = version)
+    };
+    let version = SharedString::from(version);
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let muted = cx.theme().muted_foreground;
+        dialog
+            .w(super::theme::zoomed(400., cx))
+            .child(
+                v_flex()
+                    .items_center()
+                    .gap_1()
+                    .pt_4()
+                    .pb_2()
+                    .text_center()
+                    .child(
+                        gpui_kit::img(super::icons::APP_ICON)
+                            .flex_none()
+                            .size(super::theme::zoomed(80., cx)),
+                    )
+                    .child(div().mt_3().text_xl().font_semibold().child("Tenon"))
+                    .child(div().text_sm().text_color(muted).child(version.clone()))
+                    .child(div().mt_3().text_sm().child(fl!("about-description")))
+                    .child(
+                        div()
+                            .mt_2()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(fl!("about-built-with")),
+                    ),
+            )
+            .footer(DialogFooter::new().child(slot(
+                DialogClose::new().child(Button::new("close").label(fl!("dialog-close")).primary()),
+            )))
+    });
+}
+
 /// The width most dialogs share.
 pub(super) fn width(cx: &App) -> gpui_kit::Pixels {
     super::theme::zoomed(520., cx)

@@ -176,8 +176,12 @@ menu-window = Window
 menu-next-tab = Next Tab
 menu-previous-tab = Previous Tab
 menu-help = Help
-menu-website = Tenon on GitHub
+menu-about = About Tenon
 menu-log-folder = Open Log Folder
+about-version = Version { $version }
+about-development = { $version } (development build)
+about-description = A git client that keeps Windows and WSL repositories up to date as they change.
+about-built-with = Written in Rust with GPUI and gpui-kit.
 
 ## Toolbar
 
@@ -316,6 +320,9 @@ preferences-windows = Windows
 preferences-identity = Global identity
 preferences-identity-description = user.name and user.email, used for commits in repositories that do not set their own. Windows and every WSL distribution keep their own.
 preferences-identity-failed = Could not save the git identity
+avatar-shuffle = Another avatar
+avatar-shuffle-tooltip = Click for another generated avatar
+avatar-reset = Back to the first avatar
 
 ## History
 

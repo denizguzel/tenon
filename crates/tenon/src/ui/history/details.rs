@@ -10,6 +10,7 @@ use gpui_kit::component::{
     h_flex,
     menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
     tab::{Tab, TabBar},
+    tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::{
@@ -480,6 +481,52 @@ impl HistoryView {
             .into_any_element()
     }
 
+    /// The author's large avatar. A generated one changes on a click, for someone who
+    /// does not like the picture their email was given; a right click offers to go back.
+    fn render_author_avatar(
+        &self,
+        author: &Signature,
+        cx: &mut Context<HistoryView>,
+    ) -> AnyElement {
+        let picture = avatars::avatar(
+            &author.name,
+            &author.email,
+            rems(2.75).to_pixels(gpui_kit::px(16.)) * (cx.theme().font_size / gpui_kit::px(16.)),
+            cx,
+        );
+        let email = author.email.clone();
+        if !avatars::generated(&email, cx) && !avatars::shuffled(&email, cx) {
+            return picture;
+        }
+        let shuffled = avatars::shuffled(&email, cx);
+        let (click, menu_email) = (email.clone(), email.clone());
+        div()
+            .flex_none()
+            .child(
+                div()
+                    .id("commit-author-avatar")
+                    .cursor_pointer()
+                    .tooltip(|window, cx| {
+                        Tooltip::new(fl!("avatar-shuffle-tooltip")).build(window, cx)
+                    })
+                    .on_click(move |_, _, cx| avatars::shuffle(&click, cx))
+                    .child(picture),
+            )
+            .context_menu(move |menu, _, _| {
+                let (again, back) = (menu_email.clone(), menu_email.clone());
+                menu.item(
+                    PopupMenuItem::new(fl!("avatar-shuffle"))
+                        .on_click(move |_, _, cx| avatars::shuffle(&again, cx)),
+                )
+                .item(
+                    PopupMenuItem::new(fl!("avatar-reset"))
+                        .disabled(!shuffled)
+                        .on_click(move |_, _, cx| avatars::reset(&back, cx)),
+                )
+            })
+            .into_any_element()
+    }
+
     fn render_commit_tab(&self, data: &CommitDetails, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let colors = TenonColors::get(cx);
@@ -522,13 +569,7 @@ impl HistoryView {
             h_flex()
                 .gap_3()
                 .items_center()
-                .child(avatars::avatar(
-                    &author.name,
-                    &author.email,
-                    rems(2.75).to_pixels(gpui_kit::px(16.))
-                        * (cx.theme().font_size / gpui_kit::px(16.)),
-                    cx,
-                ))
+                .child(self.render_author_avatar(author, cx))
                 .child(
                     v_flex()
                         .min_w_0()

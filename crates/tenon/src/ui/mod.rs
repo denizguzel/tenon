@@ -113,6 +113,7 @@ pub(crate) fn run(
             sync_dialogs::init(settings.pull, cx);
             cx.set_global(repo_view::SidebarWidth(settings.sidebar_width));
             cx.set_global(repo_view::BranchViews(settings.branch_views.clone()));
+            cx.set_global(avatars::AvatarSeeds(settings.avatar_seeds.clone()));
             cx.set_global(HostServices(settings.hosting.clone()));
             cx.bind_keys(workspace::key_bindings());
             cx.bind_keys(app_menu::key_bindings());

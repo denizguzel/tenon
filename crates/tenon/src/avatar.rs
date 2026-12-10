@@ -5,7 +5,8 @@
 //!
 //! Gravatar is asked for the SHA-256 of the trimmed, lowercased email with `d=404`, so
 //! an address without a picture is a 404 (remembered like a download); DiceBear gets the
-//! same hash as its seed. Only that hash leaves the machine.
+//! same hash as its seed, or `<hash>-<n>` once the user has asked for another picture
+//! (see [`seed`]). Only that hash leaves the machine.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -78,6 +79,20 @@ impl AvatarStyle {
     }
 }
 
+/// DiceBear's seed for `hash` after `shuffles` requests for another picture.
+pub(crate) fn seed(hash: &str, shuffles: u32) -> String {
+    if shuffles == 0 {
+        hash.to_owned()
+    } else {
+        format!("{hash}-{shuffles}")
+    }
+}
+
+/// Whether `path` is a Gravatar picture rather than a generated one.
+pub(crate) fn is_gravatar(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "gravatar")
+}
+
 pub(crate) fn dicebear_url(style: &str, hash: &str) -> String {
     format!("https://api.dicebear.com/9.x/{style}/png?seed={hash}&size={SIZE}")
 }
@@ -118,8 +133,8 @@ fn no_gravatar_file(dir: &Path, hash: &str) -> PathBuf {
     dir.join(format!("{hash}.no-gravatar"))
 }
 
-fn generated_file(dir: &Path, hash: &str, style: &str) -> PathBuf {
-    dir.join(format!("{hash}.{style}"))
+fn generated_file(dir: &Path, seed: &str, style: &str) -> PathBuf {
+    dir.join(format!("{seed}.{style}"))
 }
 
 /// What the cache knows about `hash` in `dir`, if it is fresh enough.
@@ -132,7 +147,14 @@ pub(crate) enum Cached {
 }
 
 /// `gravatar` says whether Gravatar may be asked; without it the style decides alone.
-pub(crate) fn cached(dir: &Path, hash: &str, gravatar: bool, style: AvatarStyle) -> Option<Cached> {
+/// `seed` is DiceBear's (see [`seed`]).
+pub(crate) fn cached(
+    dir: &Path,
+    hash: &str,
+    seed: &str,
+    gravatar: bool,
+    style: AvatarStyle,
+) -> Option<Cached> {
     if gravatar {
         let picture = gravatar_file(dir, hash);
         if fresh(&picture) {
@@ -145,7 +167,7 @@ pub(crate) fn cached(dir: &Path, hash: &str, gravatar: bool, style: AvatarStyle)
     match style.dicebear() {
         None => Some(Cached::Initials),
         Some(style) => {
-            let generated = generated_file(dir, hash, style);
+            let generated = generated_file(dir, seed, style);
             fresh(&generated).then_some(Cached::Picture(generated))
         }
     }
@@ -157,6 +179,7 @@ pub(crate) fn cached(dir: &Path, hash: &str, gravatar: bool, style: AvatarStyle)
 pub(crate) fn download(
     dir: &Path,
     hash: &str,
+    seed: &str,
     gravatar: bool,
     style: AvatarStyle,
 ) -> Result<Cached, String> {
@@ -179,9 +202,9 @@ pub(crate) fn download(
     match style.dicebear() {
         None => Ok(Cached::Initials),
         Some(style) => save(
-            &dicebear_url(style, hash),
+            &dicebear_url(style, seed),
             dir,
-            &generated_file(dir, hash, style),
+            &generated_file(dir, seed, style),
         )
         .map(Cached::Picture),
     }
@@ -253,36 +276,36 @@ mod tests {
     fn cache_freshness() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path();
-        assert!(cached(path, "abc", true, AvatarStyle::Glass).is_none());
+        assert!(cached(path, "abc", "abc", true, AvatarStyle::Glass).is_none());
         // Without Gravatar the style decides at once.
         assert_eq!(
-            cached(path, "abc", false, AvatarStyle::Initials),
+            cached(path, "abc", "abc", false, AvatarStyle::Initials),
             Some(Cached::Initials)
         );
         // No Gravatar: the generated picture once it is there, or the local initials.
         std::fs::write(path.join("abc.no-gravatar"), b"").unwrap();
-        assert!(cached(path, "abc", true, AvatarStyle::Glass).is_none());
+        assert!(cached(path, "abc", "abc", true, AvatarStyle::Glass).is_none());
         assert_eq!(
-            cached(path, "abc", true, AvatarStyle::Initials),
+            cached(path, "abc", "abc", true, AvatarStyle::Initials),
             Some(Cached::Initials)
         );
         std::fs::write(path.join("abc.glass"), b"x").unwrap();
         assert_eq!(
-            cached(path, "abc", true, AvatarStyle::Glass),
+            cached(path, "abc", "abc", true, AvatarStyle::Glass),
             Some(Cached::Picture(path.join("abc.glass")))
         );
         // A Gravatar wins over every style, but only while Gravatar is allowed.
         std::fs::write(path.join("abc.gravatar"), b"x").unwrap();
         assert_eq!(
-            cached(path, "abc", true, AvatarStyle::Initials),
+            cached(path, "abc", "abc", true, AvatarStyle::Initials),
             Some(Cached::Picture(path.join("abc.gravatar")))
         );
         assert_eq!(
-            cached(path, "abc", false, AvatarStyle::Glass),
+            cached(path, "abc", "abc", false, AvatarStyle::Glass),
             Some(Cached::Picture(path.join("abc.glass")))
         );
         assert_eq!(
-            cached(path, "abc", false, AvatarStyle::Initials),
+            cached(path, "abc", "abc", false, AvatarStyle::Initials),
             Some(Cached::Initials)
         );
         assert!(
@@ -290,5 +313,17 @@ mod tests {
                 .starts_with("https://api.dicebear.com/9.x/glass/png?seed=ab")
         );
         assert!((0.0..360.0).contains(&hue("ffffff")));
+        // Another picture: a seed of its own, kept apart from the first one.
+        assert_eq!(seed("abc", 0), "abc");
+        assert_eq!(seed("abc", 2), "abc-2");
+        std::fs::remove_file(path.join("abc.gravatar")).unwrap();
+        assert!(cached(path, "abc", "abc-2", false, AvatarStyle::Glass).is_none());
+        std::fs::write(path.join("abc-2.glass"), b"x").unwrap();
+        assert_eq!(
+            cached(path, "abc", "abc-2", true, AvatarStyle::Glass),
+            Some(Cached::Picture(path.join("abc-2.glass")))
+        );
+        assert!(is_gravatar(Path::new("x/abc.gravatar")));
+        assert!(!is_gravatar(Path::new("x/abc-2.glass")));
     }
 }

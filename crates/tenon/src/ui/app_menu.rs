@@ -34,7 +34,7 @@ actions!(
         AddSubmodule,
         UpdateSubmodules,
         SyncSubmodules,
-        OpenWebsite,
+        ShowAbout,
         OpenLogFolder,
         ZoomIn,
         ZoomOut,
@@ -125,8 +125,9 @@ fn menus() -> Vec<Menu> {
             MenuItem::action(fl!("menu-previous-tab"), PreviousTab),
         ]),
         Menu::new(fl!("menu-help")).items([
-            MenuItem::action(fl!("menu-website"), OpenWebsite),
             MenuItem::action(fl!("menu-log-folder"), OpenLogFolder),
+            MenuItem::separator(),
+            MenuItem::action(fl!("menu-about"), ShowAbout),
         ]),
     ]
 }

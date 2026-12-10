@@ -49,6 +49,8 @@ pub(crate) struct Settings {
     pub(crate) sidebar_width: f32,
     /// Pinned, filtered and hidden branches, by repository path as opened.
     pub(crate) branch_views: std::collections::BTreeMap<String, BranchView>,
+    /// How many times another generated avatar was asked for, by email hash.
+    pub(crate) avatar_seeds: std::collections::BTreeMap<String, u32>,
 }
 
 impl Default for Settings {
@@ -70,6 +72,7 @@ impl Default for Settings {
             zoom: 1.,
             sidebar_width: 16.,
             branch_views: std::collections::BTreeMap::new(),
+            avatar_seeds: std::collections::BTreeMap::new(),
         }
     }
 }

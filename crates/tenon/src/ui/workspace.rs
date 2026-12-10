@@ -236,6 +236,11 @@ impl Workspace {
                         cx.global::<super::repo_view::BranchViews>().0.clone();
                     this.save(cx);
                 }),
+                cx.observe_global::<super::avatars::AvatarSeeds>(|this, cx| {
+                    this.settings.avatar_seeds =
+                        cx.global::<super::avatars::AvatarSeeds>().0.clone();
+                    this.save(cx);
+                }),
                 cx.observe_global::<super::repo_view::SidebarWidth>(|this, cx| {
                     this.settings.sidebar_width = super::repo_view::sidebar_width(cx);
                     this.save(cx);
@@ -1555,9 +1560,7 @@ impl Render for Workspace {
                 this.remember_window(window, cx);
                 cx.quit();
             }))
-            .on_action(|_: &app_menu::OpenWebsite, _, cx| {
-                cx.open_url(&format!("https://github.com/{}", crate::update::REPO));
-            })
+            .on_action(|_: &app_menu::ShowAbout, window, cx| dialogs::about(window, cx))
             .on_action(|_: &app_menu::OpenLogFolder, _, cx| {
                 if let Some(dir) =
                     crate::logging::log_file().and_then(|f| f.parent().map(Into::into))

@@ -467,11 +467,15 @@ step builds on the ones before it, and each is committed and pushed when it is d
 23. ✅ **Remember the page per repository** (the user's request, 2026-12-11): each
     repository opens on Local Changes or All Commits, whichever it was left on (saved
     with its branch marks in `branch_views`).
-24. **Pick another generated avatar** (the user's request, 2026-12-11): someone may not
+24. ✅ **Pick another generated avatar** (the user's request, 2026-12-11): someone may not
     like the DiceBear picture their email hash gives them. Let them change it, e.g. a
     "Shuffle" or a small gallery of seeds next to their own avatar (Preferences, or a
     right click on an avatar), remembered per email as a seed override (`seed=<hash>-<n>`)
     in the settings; an avatar from Gravatar stays as it is.
+    Done: clicking a generated avatar in the Commit tab gives another one (tooltip
+    "Click for another generated avatar"); its right-click menu has Another avatar and
+    Back to the first avatar. The count is saved per email hash (`avatar_seeds`) and
+    DiceBear's seed becomes `<hash>-<n>`; Gravatar pictures and initials do not react.
 25. ✅ **Readable git failures** (the user's report, 2026-12-11): a failed operation
     showed git's raw output ("error: … hint: … fatal: revert failed"). `tenon-git`
     now reads it into a `GitFailure` (local changes or untracked files in the way,
@@ -479,6 +483,9 @@ step builds on the ones before it, and each is committed and pushed when it is d
     rejected, diverged, no upstream, authentication, repository not found, network, name
     taken, branch not merged, merge commit, locked index), and the notification says what
     happened and what to do; anything else shows git's words without the prefixes.
+26. ✅ **About dialog** (the user's request, 2026-12-11): Help > About Tenon opens a dialog
+    with the app icon, the version (marked as a development build outside releases), what
+    Tenon is for and what it is written in. "Tenon on GitHub" left the Help menu.
 
 #### Working notes for M8
 

@@ -168,8 +168,12 @@ menu-window = Pencere
 menu-next-tab = Sonraki Sekme
 menu-previous-tab = Önceki Sekme
 menu-help = Yardım
-menu-website = GitHub'da Tenon
+menu-about = Tenon Hakkında
 menu-log-folder = Günlük Klasörünü Aç
+about-version = Sürüm { $version }
+about-development = { $version } (geliştirme sürümü)
+about-description = Windows ve WSL repolarını değiştikçe güncel tutan bir git istemcisi.
+about-built-with = Rust ile, GPUI ve gpui-kit kullanılarak yazıldı.
 
 ## Toolbar
 
@@ -308,6 +312,9 @@ preferences-windows = Windows
 preferences-identity = Global kimlik
 preferences-identity-description = user.name ve user.email; kendi kimliği tanımlı olmayan repolardaki commit'lerde kullanılır. Windows'un ve her WSL dağıtımının kendi kimliği vardır.
 preferences-identity-failed = Git kimliği kaydedilemedi
+avatar-shuffle = Başka avatar
+avatar-shuffle-tooltip = Başka bir avatar için tıklayın
+avatar-reset = İlk avatara dön
 
 ## Local Changes
 
