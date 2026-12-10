@@ -3,12 +3,22 @@ name: Release
 # A release is made by pushing a version tag (see RELEASING.md):
 #   v0.3.0       a release
 #   v0.3.0-rc.1  a pre-release (never offered by the in-app updater)
-# Running the workflow by hand builds everything and attaches the files to the run,
-# without publishing anything.
+# Pushes to master build the same files without publishing them. Besides catching a
+# broken release build early, that keeps the build cache warm: a tag's run can only
+# restore caches saved on master (or on that tag), so without it every release would
+# compile all dependencies from scratch. Running the workflow by hand also builds
+# without publishing; the files are attached to the run.
 on:
   push:
+    branches: [master]
     tags: ["v*"]
+    paths-ignore: ["**.md", "docs/**", "LICENSE*"]
   workflow_dispatch:
+
+# A newer push to master makes an older build pointless; tags are never cancelled.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 permissions:
   contents: read
@@ -38,6 +48,7 @@ jobs:
             *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
           esac
       - name: Release notes in CHANGELOG.md
+        if: github.ref_type == 'tag'
         run: scripts/changelog.sh "${{ steps.v.outputs.version }}"
 
   agent:
@@ -52,6 +63,10 @@ jobs:
       - name: musl C compiler (mimalloc is C)
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Only master's caches can be restored elsewhere (tags, pull requests); saving
+          # anywhere else costs minutes for nothing.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - run: cargo build --locked --release -p tenon-agent --target x86_64-unknown-linux-musl
       - uses: actions/upload-artifact@v4
         with:
@@ -60,23 +75,53 @@ jobs:
 
   windows:
     name: Windows build
-    needs: [check, agent]
+    needs: check
     runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Only master's caches can be restored elsewhere (tags, pull requests); saving
+          # anywhere else costs minutes for nothing.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      # Everything but the agent compiles while the agent job runs; the agent is embedded
+      # afterwards, which rebuilds only the tenon crate. TENON_RELEASE makes the build
+      # check for updates by itself.
+      - name: Build without the agent
+        shell: pwsh
+        run: |
+          $env:TENON_RELEASE = "1"
+          cargo build --locked --release -p tenon
+          if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+      - name: Wait for the agent
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 120); do
+            state=$(gh run view "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json jobs \
+              --jq '.jobs[] | select(.name | startswith("Linux agent")) | "\(.status) \(.conclusion)"')
+            case "$state" in
+              "completed success") exit 0 ;;
+              completed*) echo "::error::the agent job ended: $state"; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "::error::the agent job did not finish in 20 minutes"
+          exit 1
       - uses: actions/download-artifact@v4
         with:
           name: agent
           path: agent
-      # TENON_AGENT_LINUX embeds the agent; TENON_RELEASE makes the build check for
-      # updates by itself.
-      - name: Build
+      - name: Build with the agent embedded
         shell: pwsh
         run: |
-          $env:TENON_AGENT_LINUX = "$PWD\agent\tenon-agent"
           $env:TENON_RELEASE = "1"
+          $env:TENON_AGENT_LINUX = "$PWD\agent\tenon-agent"
           cargo build --locked --release -p tenon
           if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
       - uses: actions/upload-artifact@v4
@@ -86,7 +131,9 @@ jobs:
 
   publish:
     name: Package and publish
-    needs: [check, windows]
+    needs: [check, agent, windows]
+    # Master pushes only warm the cache.
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write

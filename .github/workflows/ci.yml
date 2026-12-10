@@ -1,9 +1,12 @@
 name: CI
 
+# Changes that only touch documentation need no build.
 on:
   push:
     branches: [master]
+    paths-ignore: ["**.md", "docs/**", "LICENSE*"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "LICENSE*"]
 
 # A newer push makes the running checks of the older one pointless.
 concurrency:
@@ -12,6 +15,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # No debug info: CI never runs a debugger, and GPUI's debug info makes linking, the
+  # target directory and so the cache much larger.
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
   linux:
@@ -22,6 +28,10 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Only master's caches can be restored elsewhere (tags, pull requests); saving
+          # anywhere else costs minutes for nothing.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Git identity for the tests' commits
         run: |
           git config --global user.name "Tenon CI"
@@ -29,7 +39,9 @@ jobs:
           git config --global init.defaultBranch master
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - uses: taiki-e/install-action@nextest
+      # nextest runs every test binary at once; cargo test runs them one after another.
+      - run: cargo nextest run --workspace
 
   windows:
     runs-on: windows-latest
@@ -39,6 +51,10 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Only master's caches can be restored elsewhere (tags, pull requests); saving
+          # anywhere else costs minutes for nothing.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Git identity for the tests' commits
         run: |
           git config --global user.name "Tenon CI"
@@ -47,4 +63,5 @@ jobs:
           # The runner's system config turns on CRLF conversion; the tests compare bytes.
           git config --global core.autocrlf false
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - uses: taiki-e/install-action@nextest
+      - run: cargo nextest run --workspace
