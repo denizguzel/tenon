@@ -12,8 +12,8 @@ fn main() {
             .manifest_optional()
             .expect("the Windows resources compile");
     }
-    // The build number updates compare (see `src/update.rs`); scripts/release.sh sets it.
-    println!("cargo:rerun-if-env-changed=TENON_BUILD");
+    // Set by the release workflow: such builds check for updates by themselves.
+    println!("cargo:rerun-if-env-changed=TENON_RELEASE");
     println!("cargo:rerun-if-env-changed=TENON_AGENT_LINUX");
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
 

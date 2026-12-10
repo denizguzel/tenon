@@ -54,7 +54,16 @@ fn main() -> ExitCode {
     if let Some(code) = install_command(args.first().map(String::as_str)) {
         return code;
     }
+    // A restart after an update: wait for the old version to exit first, so its
+    // settings are saved before they are read below.
+    let updated = args.first().is_some_and(|arg| arg == update::UPDATED_ARG);
+    if updated {
+        args.remove(0);
+    }
     if let Ok(exe) = std::env::current_exe() {
+        if updated {
+            update::finish(&exe);
+        }
         update::clean_up(&exe);
     }
     let settings_path = settings::Settings::default_path();
@@ -83,10 +92,10 @@ fn main() -> ExitCode {
 fn install_command(arg: Option<&str>) -> Option<ExitCode> {
     let result = match arg? {
         "--install" => std::env::current_exe().and_then(|exe| {
-            let installed = update::install::install(&exe)?;
+            let installed = update::setup::install(&exe)?;
             std::process::Command::new(installed).spawn().map(drop)
         }),
-        "--uninstall" => update::install::uninstall(),
+        "--uninstall" => update::setup::uninstall(),
         _ => return None,
     };
     Some(match result {

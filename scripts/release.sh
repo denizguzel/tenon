@@ -1,27 +1,41 @@
 #!/bin/sh
-# Publishes Tenon to a release folder that installations update from (Preferences, "Update
-# folder"; see crates/tenon/src/update.rs). Builds tenon.exe numbered by the commit count,
-# copies it into FOLDER, then writes latest.json, so clients never see a manifest whose
-# executable is missing.
+# Prepares a release: checks, bumps the version, commits and tags. It never pushes; the
+# last line printed is the command that starts the release (see RELEASING.md).
 #
-# Usage: scripts/release.sh FOLDER   (a WSL path, e.g. /mnt/c/Releases/tenon or /mnt/z/tenon)
+#   scripts/release.sh 0.3.0        a release
+#   scripts/release.sh 0.3.0-rc.1   a pre-release
 set -eu
+v="${1:?usage: scripts/release.sh X.Y.Z[-rc.N]}"
+v="${v#v}"
+case "$v" in
+  [0-9]*.[0-9]*.[0-9]*) ;;
+  *) echo "not a version: $v" >&2; exit 1 ;;
+esac
 cd "$(dirname "$0")/.."
-folder=${1:?usage: scripts/release.sh FOLDER}
-
-if [ -n "$(git status --porcelain)" ]; then
-    echo "release.sh: commit or stash your changes first" >&2
-    exit 1
+branch=$(git rev-parse --abbrev-ref HEAD)
+[ "$branch" = master ] || { echo "release from master, not $branch" >&2; exit 1; }
+[ -z "$(git status --porcelain)" ] || { echo "commit or stash your changes first" >&2; exit 1; }
+if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
+  echo "tag v$v already exists" >&2
+  exit 1
 fi
-build=$(git rev-list --count HEAD)
-version=$(cargo pkgid -p tenon | sed 's/.*[#@]//')
+# The release notes come from CHANGELOG.md: write them first.
+scripts/changelog.sh "$v" >/dev/null
 
-out=$(TENON_BUILD=$build scripts/build-windows.sh -p tenon | tail -n 1)
-exe="${out#Windows binaries: }/tenon.exe"
+echo "== checks"
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 
-mkdir -p "$folder"
-cp "$exe" "$folder/tenon.exe.tmp"
-mv -f "$folder/tenon.exe.tmp" "$folder/tenon.exe"
-printf '{"version":"%s","build":%s}\n' "$version" "$build" >"$folder/latest.json.tmp"
-mv -f "$folder/latest.json.tmp" "$folder/latest.json"
-echo "Published Tenon $version (build $build) to $folder"
+echo "== version $v"
+current=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+if [ "$current" != "$v" ]; then
+  sed -i "0,/^version = \".*\"/s//version = \"$v\"/" Cargo.toml
+  cargo update --workspace --offline >/dev/null 2>&1 || cargo update --workspace >/dev/null
+  git commit -m "Release v$v" -- Cargo.toml Cargo.lock
+fi
+git tag -a "v$v" -m "Tenon $v"
+
+echo
+echo "Ready. Review with: git show v$v"
+echo "Start the release:  git push origin master v$v"

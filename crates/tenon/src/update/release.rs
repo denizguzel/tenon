@@ -1,0 +1,302 @@
+//! Reading GitHub's "latest release" answer: whether it is newer, which file is this
+//! platform's update, and the release's checksums.
+
+use std::collections::HashMap;
+use std::io::{self, Read as _};
+use std::path::Path;
+
+use serde::Deserialize;
+use sha2::{Digest as _, Sha256};
+
+use super::REPO;
+use super::version::is_newer;
+
+/// The release's checksum file (`<sha256>  <file>` per line, as `sha256sum` writes it).
+pub(super) const SUMS: &str = "SHA256SUMS";
+
+/// A newer release than the running one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Available {
+    /// The tag without its leading `v`, e.g. `0.3.0`.
+    pub(crate) version: String,
+    /// The release page.
+    pub(crate) url: String,
+    /// The release notes (Markdown).
+    pub(crate) notes: String,
+    /// What the in-app update needs; `None` when the release has no file for this
+    /// platform (then the user is sent to the release page).
+    pub(crate) download: Option<Download>,
+}
+
+/// The files of an in-app update.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Download {
+    /// The executable's file name in the release, its key in `SHA256SUMS`.
+    pub(crate) name: String,
+    pub(crate) asset_url: String,
+    pub(crate) sums_url: String,
+}
+
+#[derive(Deserialize)]
+struct RawAsset {
+    name: String,
+    browser_download_url: String,
+}
+
+#[derive(Deserialize)]
+struct Raw {
+    #[serde(default)]
+    assets: Vec<RawAsset>,
+    tag_name: String,
+    html_url: String,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+}
+
+/// The executable a release publishes for this platform. `None` where updating in place
+/// is not offered.
+pub(super) fn platform_name(version: &str) -> Option<String> {
+    cfg!(all(windows, target_arch = "x86_64")).then(|| format!("tenon-{version}-windows-x64.exe"))
+}
+
+/// Whether `url` is a page of this repository and holds only characters that are safe to
+/// hand to the desktop's URL opener.
+pub(crate) fn is_release_url(url: &str) -> bool {
+    let prefix = format!("https://github.com/{REPO}/");
+    url.strip_prefix(&prefix).is_some_and(|rest| {
+        !rest.is_empty()
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'-' | b'_'))
+    })
+}
+
+/// Whether `url` is a file of this repository's releases.
+fn is_download_url(url: &str) -> bool {
+    let prefix = format!("https://github.com/{REPO}/releases/download/");
+    url.strip_prefix(&prefix).is_some_and(|rest| {
+        rest.matches('/').count() == 1
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'-' | b'_' | b'+'))
+    })
+}
+
+/// The newer release in `json`, if there is one. Drafts, pre-releases and pages outside
+/// the repository are ignored.
+pub(super) fn decide(current: &str, json: &str) -> Result<Option<Available>, String> {
+    decide_for(current, json, platform_name)
+}
+
+/// `decide` with the platform's file name as a parameter, so tests do not depend on the
+/// platform they run on.
+fn decide_for(
+    current: &str,
+    json: &str,
+    asset_name: impl Fn(&str) -> Option<String>,
+) -> Result<Option<Available>, String> {
+    let raw: Raw = serde_json::from_str(json).map_err(|err| format!("release answer: {err}"))?;
+    if raw.draft
+        || raw.prerelease
+        || !is_release_url(&raw.html_url)
+        || !is_newer(current, &raw.tag_name)
+    {
+        return Ok(None);
+    }
+    let version = raw.tag_name.trim_start_matches('v').to_owned();
+    let find = |name: &str| {
+        raw.assets
+            .iter()
+            .find(|asset| asset.name == name && is_download_url(&asset.browser_download_url))
+            .map(|asset| asset.browser_download_url.clone())
+    };
+    let download = asset_name(&version).and_then(|name| {
+        Some(Download {
+            asset_url: find(&name)?,
+            sums_url: find(SUMS)?,
+            name,
+        })
+    });
+    Ok(Some(Available {
+        version,
+        url: raw.html_url,
+        notes: raw.body.unwrap_or_default().trim().to_owned(),
+        download,
+    }))
+}
+
+/// File name → lowercase SHA-256, from the text of a `SHA256SUMS` file.
+pub(super) fn parse_sums(text: &str) -> HashMap<String, String> {
+    text.lines()
+        .filter_map(|line| {
+            let (hash, name) = line.split_once(char::is_whitespace)?;
+            let name = name.trim().trim_start_matches('*');
+            let ok = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+            (ok && !name.is_empty()).then(|| (name.to_owned(), hash.to_ascii_lowercase()))
+        })
+        .collect()
+}
+
+/// The SHA-256 of a file, as lowercase hex.
+pub(super) fn sha256_file(path: &Path) -> io::Result<String> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAGE: &str = "https://github.com/denizguzel/tenon/releases/tag/v0.3.0";
+    const BASE: &str = "https://github.com/denizguzel/tenon/releases/download/v0.3.0";
+
+    fn answer(tag: &str, url: &str, extra: &str) -> String {
+        format!(r#"{{"tag_name":"{tag}","html_url":"{url}","body":" notes "{extra}}}"#)
+    }
+
+    fn assets(names: &[&str]) -> String {
+        let list: Vec<String> = names
+            .iter()
+            .map(|n| format!(r#"{{"name":"{n}","browser_download_url":"{BASE}/{n}"}}"#))
+            .collect();
+        format!(r#","assets":[{}]"#, list.join(","))
+    }
+
+    fn for_test(version: &str) -> Option<String> {
+        Some(format!("tenon-{version}-test"))
+    }
+
+    #[test]
+    fn a_newer_tag_is_available_with_its_notes() {
+        let got = decide("0.2.0", &answer("v0.3.0", PAGE, "")).unwrap();
+        assert_eq!(
+            got,
+            Some(Available {
+                version: "0.3.0".into(),
+                url: PAGE.into(),
+                notes: "notes".into(),
+                download: None,
+            })
+        );
+    }
+
+    #[test]
+    fn the_same_or_an_older_tag_is_not() {
+        assert_eq!(decide("0.3.0", &answer("v0.3.0", PAGE, "")).unwrap(), None);
+        assert_eq!(decide("0.4.0", &answer("v0.3.0", PAGE, "")).unwrap(), None);
+    }
+
+    #[test]
+    fn drafts_and_prereleases_are_skipped() {
+        let draft = answer("v0.3.0", PAGE, r#","draft":true"#);
+        let pre = answer("v0.3.0", PAGE, r#","prerelease":true"#);
+        assert_eq!(decide("0.2.0", &draft).unwrap(), None);
+        assert_eq!(decide("0.2.0", &pre).unwrap(), None);
+    }
+
+    #[test]
+    fn only_this_repositorys_pages_are_trusted() {
+        for url in [
+            "https://evil.example/denizguzel/tenon/releases",
+            "http://github.com/denizguzel/tenon/releases",
+            "https://github.com/denizguzel/tenon-evil/releases",
+            "https://github.com/denizguzel/tenon/releases?x=1&y=2",
+            "https://github.com/denizguzel/tenon/",
+            "https://github.com/denizguzel/tenon/releases/tag/v1 & calc",
+        ] {
+            assert!(!is_release_url(url), "{url}");
+            assert_eq!(decide("0.2.0", &answer("v9.0.0", url, "")).unwrap(), None);
+        }
+        assert!(is_release_url(PAGE));
+    }
+
+    #[test]
+    fn broken_json_is_an_error() {
+        assert!(decide("0.2.0", "{not json").is_err());
+        assert!(decide("0.2.0", r#"{"message":"Not Found"}"#).is_err());
+    }
+
+    #[test]
+    fn the_platforms_file_and_the_checksums_make_an_in_app_update() {
+        let json = answer(
+            "v0.3.0",
+            PAGE,
+            &assets(&["tenon-0.3.0-test", "SHA256SUMS", "other"]),
+        );
+        let got = decide_for("0.2.0", &json, for_test).unwrap().unwrap();
+        assert_eq!(
+            got.download,
+            Some(Download {
+                name: "tenon-0.3.0-test".into(),
+                asset_url: format!("{BASE}/tenon-0.3.0-test"),
+                sums_url: format!("{BASE}/SHA256SUMS"),
+            })
+        );
+    }
+
+    #[test]
+    fn without_the_file_or_the_checksums_it_falls_back_to_the_page() {
+        for names in [
+            &["SHA256SUMS"][..],
+            &["tenon-0.3.0-test"][..],
+            &["other"][..],
+        ] {
+            let json = answer("v0.3.0", PAGE, &assets(names));
+            let got = decide_for("0.2.0", &json, for_test).unwrap().unwrap();
+            assert_eq!(got.download, None, "{names:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_hosted_elsewhere_is_not_used() {
+        let json = answer(
+            "v0.3.0",
+            PAGE,
+            r#","assets":[{"name":"tenon-0.3.0-test","browser_download_url":"https://evil.example/x"},{"name":"SHA256SUMS","browser_download_url":"https://evil.example/s"}]"#,
+        );
+        let got = decide_for("0.2.0", &json, for_test).unwrap().unwrap();
+        assert_eq!(got.download, None);
+    }
+
+    #[test]
+    fn sums_files_are_parsed_in_text_and_binary_mode() {
+        let hash = "a".repeat(64);
+        let text = format!(
+            "{hash}  tenon-0.3.0-windows-x64.exe\n{}  *other.zip\nnot a line\n",
+            "B".repeat(64)
+        );
+        let sums = parse_sums(&text);
+        assert_eq!(sums["tenon-0.3.0-windows-x64.exe"], hash);
+        assert_eq!(sums["other.zip"], "b".repeat(64));
+        assert_eq!(sums.len(), 2);
+        assert!(parse_sums("abc  file\n").is_empty());
+    }
+
+    #[test]
+    fn a_files_hash_is_computed() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("f");
+        std::fs::write(&file, b"abc").unwrap();
+        assert_eq!(
+            sha256_file(&file).unwrap(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+}

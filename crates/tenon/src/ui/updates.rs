@@ -1,0 +1,260 @@
+//! Updates in the window: release builds look for a newer release at start and every 12
+//! hours. A newer one opens a dialog once; declined, it stays offered by a badge in the
+//! title bar that opens the dialog again.
+
+use std::time::Duration;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _,
+    button::{Button, ButtonVariants as _},
+    dialog::{DialogAction, DialogClose, DialogFooter},
+    notification::Notification,
+    text::TextView,
+    v_flex,
+};
+use gpui_kit::{
+    AppContext as _, Context, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window,
+    div, prelude::FluentBuilder as _, px,
+};
+
+use super::dialogs::slot;
+use super::workspace::Workspace;
+use crate::i18n::fl;
+use crate::update::{self, Available};
+
+/// How often to look again after a check worked, and after one failed (offline, proxy,
+/// rate limit).
+const EVERY: Duration = Duration::from_secs(12 * 60 * 60);
+const RETRY: Duration = Duration::from_secs(60 * 60);
+
+#[derive(Debug, Default)]
+pub(super) struct Updates {
+    /// The newer release found; the badge offers it until it is installed.
+    found: Option<Available>,
+    /// Downloading and swapping in; Tenon restarts when it is done.
+    installing: bool,
+    /// The version whose dialog already opened by itself (once per version and run).
+    offered: Option<String>,
+}
+
+type CheckResult = Result<Option<Available>, String>;
+
+impl Workspace {
+    /// The periodic check of release builds; development builds only check by hand.
+    pub(super) fn start_update_checks(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        if !update::checks_automatically() {
+            return Task::ready(());
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let result = cx.background_spawn(async { update::check() }).await;
+                let wait = if result.is_ok() { EVERY } else { RETRY };
+                let alive = this.update_in(cx, |this, window, cx| {
+                    this.update_checked(result, false, window, cx)
+                });
+                if alive.is_err() {
+                    return;
+                }
+                cx.background_executor().timer(wait).await;
+            }
+        })
+    }
+
+    /// "Check for updates" from Quick Launch: also says when there is nothing new.
+    pub(super) fn check_for_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx.background_spawn(async { update::check() }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.update_checked(result, true, window, cx)
+            });
+        })
+        .detach();
+    }
+
+    fn update_checked(
+        &mut self,
+        result: CheckResult,
+        manual: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(Some(found)) => {
+                let new = self.updates.offered.as_deref() != Some(found.version.as_str());
+                self.updates.offered = Some(found.version.clone());
+                self.updates.found = Some(found);
+                cx.notify();
+                if (manual || new) && !self.updates.installing {
+                    self.show_update(window, cx);
+                }
+            }
+            Ok(None) => {
+                if manual {
+                    window.push_notification(fl!("update-none"), cx);
+                }
+            }
+            Err(error) => {
+                tracing::warn!("update check failed: {error}");
+                if manual {
+                    window.push_notification(Notification::error(fl!("update-failed")), cx);
+                }
+            }
+        }
+    }
+
+    /// The dialog offering the release found: its notes, "Later" and "Update and restart"
+    /// (or the release page when it has no file for this computer).
+    pub(super) fn show_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(found) = self.updates.found.clone() else {
+            return;
+        };
+        let workspace = cx.entity();
+        let title = SharedString::from(fl!("update-title", version = found.version.as_str()));
+        let current = update::current_version();
+        let current = SharedString::from(fl!("update-current", current = current.as_str()));
+        let notes = SharedString::from(found.notes.clone());
+        let can_install = found.download.is_some();
+        let url = found.url.clone();
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let theme = cx.theme().clone();
+            let workspace = workspace.clone();
+            let url = url.clone();
+            dialog
+                .title(title.clone())
+                .w(px(560.))
+                .child(
+                    v_flex()
+                        .gap_3()
+                        .child(div().text_sm().child(current.clone()))
+                        .when(!notes.is_empty(), |this| {
+                            this.child(
+                                div()
+                                    .id("update-notes")
+                                    .max_h(px(320.))
+                                    .overflow_y_scroll()
+                                    .p_3()
+                                    .rounded(theme.radius)
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .bg(theme.muted)
+                                    .text_sm()
+                                    .child(TextView::markdown("update-notes-text", notes.clone())),
+                            )
+                        })
+                        .when(!can_install, |this| {
+                            this.child(
+                                div()
+                                    .text_sm()
+                                    .text_color(theme.muted_foreground)
+                                    .child(fl!("update-no-file")),
+                            )
+                        }),
+                )
+                .footer(
+                    DialogFooter::new()
+                        .child(slot(DialogClose::new().child(
+                            Button::new("later").label(fl!("update-later")).outline(),
+                        )))
+                        .child(slot(
+                            DialogAction::new().child(
+                                Button::new("install")
+                                    .label(if can_install {
+                                        fl!("update-install")
+                                    } else {
+                                        fl!("update-open-page")
+                                    })
+                                    .primary(),
+                            ),
+                        )),
+                )
+                .on_ok(move |_, window, cx| {
+                    if can_install {
+                        workspace.update(cx, |this, cx| this.install_update(window, cx));
+                    } else if update::is_release_url(&url) {
+                        cx.open_url(&url);
+                    }
+                    true
+                })
+        });
+    }
+
+    fn install_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(download) = self
+            .updates
+            .found
+            .as_ref()
+            .and_then(|found| found.download.clone())
+        else {
+            return;
+        };
+        if self.updates.installing {
+            return;
+        }
+        self.updates.installing = true;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let result: Result<std::path::PathBuf, String> = cx
+                .background_spawn(async move {
+                    let exe = std::env::current_exe().map_err(|err| format!("own path: {err}"))?;
+                    update::apply(&download, &exe)?;
+                    Ok::<_, String>(exe)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let restarted = result.and_then(|exe| {
+                    // Saved before the new process reads them (it waits for this one).
+                    this.remember_window(window, cx);
+                    update::restart(&exe).map_err(|err| format!("starting it: {err}"))
+                });
+                match restarted {
+                    Ok(()) => cx.quit(),
+                    Err(error) => {
+                        tracing::warn!("update failed: {error}");
+                        this.updates.installing = false;
+                        window.push_notification(
+                            Notification::error(fl!("update-install-failed")),
+                            cx,
+                        );
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The title bar badge, while a newer release is waiting.
+    pub(super) fn render_update_badge(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let found = self.updates.found.as_ref()?;
+        let installing = self.updates.installing;
+        let label = if installing {
+            fl!("update-installing")
+        } else {
+            fl!("update-badge")
+        };
+        Some(
+            div()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    Button::new("update-badge")
+                        .primary()
+                        .xsmall()
+                        .icon(IconName::ArrowDownToLine)
+                        .label(label)
+                        .loading(installing)
+                        .disabled(installing)
+                        .tooltip(fl!(
+                            "update-badge-tooltip",
+                            version = found.version.as_str()
+                        ))
+                        .on_click(cx.listener(|this, _, window, cx| this.show_update(window, cx))),
+                ),
+        )
+    }
+}

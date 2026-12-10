@@ -17,6 +17,8 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+# Checks downloaded updates against the release's SHA256SUMS.
+sha2 = "0.10"
 
 # The window. Only Windows for now: building GPUI on Linux needs system libraries
 # (wayland, xkbcommon) that WSL does not have by default.

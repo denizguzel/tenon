@@ -1,0 +1,117 @@
+name: Release
+
+# A release is made by pushing a version tag (see RELEASING.md):
+#   v0.3.0       a release
+#   v0.3.0-rc.1  a pre-release (never offered by the in-app updater)
+# Running the workflow by hand builds everything and attaches the files to the run,
+# without publishing anything.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          crate=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "${GITHUB_REF_NAME#v}" != "$crate" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the Cargo.toml version $crate"
+            exit 1
+          fi
+          echo "version=$crate" >> "$GITHUB_OUTPUT"
+          case "$crate" in
+            *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: Release notes in CHANGELOG.md
+        run: scripts/changelog.sh "${{ steps.v.outputs.version }}"
+
+  agent:
+    name: Linux agent (static, musl)
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - name: musl C compiler (mimalloc is C)
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked --release -p tenon-agent --target x86_64-unknown-linux-musl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent
+          path: target/x86_64-unknown-linux-musl/release/tenon-agent
+
+  windows:
+    name: Windows build
+    needs: [check, agent]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent
+          path: agent
+      # TENON_AGENT_LINUX embeds the agent; TENON_RELEASE makes the build check for
+      # updates by itself.
+      - name: Build
+        shell: pwsh
+        run: |
+          $env:TENON_AGENT_LINUX = "$PWD\agent\tenon-agent"
+          $env:TENON_RELEASE = "1"
+          cargo build --locked --release -p tenon
+          if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: target/release/tenon.exe
+
+  publish:
+    name: Package and publish
+    needs: [check, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: parts
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp parts/tenon.exe "dist/tenon-${{ needs.check.outputs.version }}-windows-x64.exe"
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          ls -l dist && cat dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: dist/*
+      - name: Publish the GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/changelog.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          flags="--notes-file $RUNNER_TEMP/notes.md --verify-tag"
+          if [ "${{ needs.check.outputs.prerelease }}" = "true" ]; then flags="$flags --prerelease"; fi
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Tenon ${GITHUB_REF_NAME#v}" $flags

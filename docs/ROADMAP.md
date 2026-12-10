@@ -60,9 +60,10 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   stay out of it.
   Installation and updates: `tenon.exe --install` installs for the current user (no
   administrator rights) with a Start menu shortcut and an "Installed apps" entry
-  (`--uninstall`); `scripts/release.sh FOLDER` publishes a numbered build, and Tenon
-  installs newer builds from the update folder set in Preferences when it starts (or
-  from Quick Launch, "Check for updates"); the new version runs after a restart.
+  (`--uninstall`). Releases are GitHub Releases made by pushing a version tag
+  (`RELEASING.md`); release builds look for a newer one at start and every 12 hours and
+  offer it in a dialog with its notes (Update and restart, or Later, which leaves an
+  Update badge in the title bar). Quick Launch has "Check for updates".
 - **Not started:** nothing from other clients' feature set is left; see "Open questions".
 
 ### M0: Foundations (short)
@@ -215,11 +216,13 @@ start; M7 only adds the preferences UI around it.
   mtime of `.git/config` and reopens the repository when it changed.
 - 2026-12-09: installation and updates without an installer framework: `--install` copies
   the executable to `%LOCALAPPDATA%\Programs\Tenon` and registers it under HKCU, so no
-  administrator rights are needed. Updates come from a release folder (`latest.json` plus
-  `tenon.exe`) because the private GitHub repository cannot serve releases without a
-  token in the app. Builds are numbered by commit count; development builds (0) never
-  update. The running executable is renamed to `tenon.exe.old` (Windows allows renaming a
-  running executable) and removed at the next start.
+  administrator rights are needed. The running executable is renamed to `tenon.exe.old`
+  (Windows allows renaming a running executable) and removed by the new version.
+- 2026-12-10: updates come from GitHub Releases, as in the user's Re-Link project: the
+  repository is public so the app needs no token; versions are semver tags; the download
+  goes through the system's `curl` (no TLS library) and is checked against `SHA256SUMS`.
+  Only builds made by the release workflow (`TENON_RELEASE`) check by themselves, so
+  development builds never nag. This replaces the release folder of 2026-12-09.
 - 2026-12-09: design review by Fable of all three themes: consistent. Acted on: tag and
   stash badges are neutral with a colored icon (one accent), the selected mode gets an
   accent icon, worktree rows keep their name, a disabled Commit button is neutral, empty
@@ -232,7 +235,4 @@ start; M7 only adds the preferences UI around it.
 
 ## Open questions
 
-- Are Linux or macOS windows needed at all?
-- Where releases live: for now a folder (network share or synced folder) set in
-  Preferences. A web host (e.g. GitHub Releases once the repository is public, or with
-  Velopack for delta updates) can replace it later; the manifest and swap stay the same.
+- Linux and macOS windows are wanted, but later (decided 2026-12-10).

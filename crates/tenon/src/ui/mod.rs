@@ -23,6 +23,7 @@ mod repo_view;
 mod sync_dialogs;
 mod tag_dialog;
 mod theme;
+mod updates;
 mod workspace;
 
 use std::path::PathBuf;

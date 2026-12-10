@@ -27,6 +27,7 @@ use super::clone::CloneRequest;
 use super::repo::next_op_id;
 use super::repo_view::{Mode, OpenedRepo, RepoView, RepoViewEvent, repo_title};
 use super::theme;
+use super::updates::Updates;
 use super::{clone, dialogs, diff_settings, preferences, quick_launch};
 use crate::i18n::fl;
 use crate::settings::{Settings, ThemePreference, WindowGeometry};
@@ -105,6 +106,8 @@ pub(super) struct Workspace {
     focus_handle: FocusHandle,
     /// Repositories found in the source folders, refreshed whenever Quick Launch opens.
     found: Vec<String>,
+    pub(super) updates: Updates,
+    _update_checks: Task<()>,
     _auto_fetch: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -128,23 +131,7 @@ impl Workspace {
         // Remember the window's place for the next start.
         let weak = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
-            let (bounds, maximized) = match window.window_bounds() {
-                WindowBounds::Windowed(bounds) => (bounds, false),
-                WindowBounds::Maximized(bounds) | WindowBounds::Fullscreen(bounds) => {
-                    (bounds, true)
-                }
-            };
-            let geometry = WindowGeometry {
-                x: bounds.origin.x.as_f32(),
-                y: bounds.origin.y.as_f32(),
-                width: bounds.size.width.as_f32(),
-                height: bounds.size.height.as_f32(),
-                maximized,
-            };
-            let _ = weak.update(cx, |this, cx| {
-                this.settings.window = Some(geometry);
-                this.save(cx);
-            });
+            let _ = weak.update(cx, |this, cx| this.remember_window(window, cx));
             true
         });
 
@@ -169,6 +156,8 @@ impl Workspace {
             next_key: 0,
             focus_handle,
             found: Vec::new(),
+            updates: Updates::default(),
+            _update_checks: Task::ready(()),
             _auto_fetch: auto_fetch,
             _subscriptions: vec![
                 appearance,
@@ -194,66 +183,23 @@ impl Workspace {
             this.open(path, true, cx);
         }
         this.save(cx);
-        this.check_for_update(false, window, cx);
+        this._update_checks = this.start_update_checks(window, cx);
         this
     }
 
-    /// Installs a newer release from the update folder, if there is one; it runs after a
-    /// restart. `manual` (from Quick Launch) also reports "no update" and missing setup;
-    /// the check at start stays quiet unless it installed something or failed.
-    pub(super) fn check_for_update(
-        &mut self,
-        manual: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(folder) = self.settings.update_folder.clone() else {
-            if manual {
-                window.push_notification(fl!("update-no-folder"), cx);
-            }
-            return;
+    /// Saves the window's place and size for the next start.
+    pub(super) fn remember_window(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let (bounds, maximized) = match window.window_bounds() {
+            WindowBounds::Windowed(bounds) => (bounds, false),
+            WindowBounds::Maximized(bounds) | WindowBounds::Fullscreen(bounds) => (bounds, true),
         };
-        cx.spawn_in(window, async move |_, cx| {
-            let result: std::io::Result<Option<crate::update::Manifest>> = cx
-                .background_spawn(async move {
-                    let folder = std::path::Path::new(&folder);
-                    let build = crate::update::current_build();
-                    match crate::update::available(folder, build)? {
-                        Some(manifest) => {
-                            crate::update::apply(folder, &std::env::current_exe()?)?;
-                            Ok(Some(manifest))
-                        }
-                        None => Ok(None),
-                    }
-                })
-                .await;
-            let _ = cx.update(|window, cx| match result {
-                Ok(Some(manifest)) => window.push_notification(
-                    fl!(
-                        "update-installed",
-                        version = manifest.version.as_str(),
-                        build = manifest.build
-                    ),
-                    cx,
-                ),
-                Ok(None) if manual => window.push_notification(fl!("update-none"), cx),
-                Ok(None) => {}
-                Err(error) => {
-                    tracing::warn!("update check failed: {error}");
-                    window.push_notification(
-                        gpui_kit::component::notification::Notification::error(fl!(
-                            "update-failed"
-                        )),
-                        cx,
-                    );
-                }
-            });
-        })
-        .detach();
-    }
-
-    pub(super) fn set_update_folder(&mut self, folder: Option<String>, cx: &mut Context<Self>) {
-        self.settings.update_folder = folder;
+        self.settings.window = Some(WindowGeometry {
+            x: bounds.origin.x.as_f32(),
+            y: bounds.origin.y.as_f32(),
+            width: bounds.size.width.as_f32(),
+            height: bounds.size.height.as_f32(),
+            maximized,
+        });
         self.save(cx);
     }
 
@@ -669,9 +615,7 @@ impl Workspace {
             }
             Entry::Command(QuickCommand::OpenRepository) => self.ask_for_repository(window, cx),
             Entry::Command(QuickCommand::Preferences) => self.open_preferences(window, cx),
-            Entry::Command(QuickCommand::CheckForUpdates) => {
-                self.check_for_update(true, window, cx)
-            }
+            Entry::Command(QuickCommand::CheckForUpdates) => self.check_for_update(window, cx),
             Entry::Command(QuickCommand::CloneRepository) => self.ask_to_clone(window, cx),
             Entry::Command(QuickCommand::InitRepository) => self.ask_to_init(window, cx),
             Entry::Command(command) => {
@@ -1146,7 +1090,8 @@ impl Render for Workspace {
                     .child(
                         h_flex()
                             .px_1()
-                            .gap_0p5()
+                            .gap_1()
+                            .children(self.render_update_badge(cx))
                             .child(self.render_theme_menu(cx))
                             .child(
                                 div()
