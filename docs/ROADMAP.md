@@ -386,8 +386,11 @@ step builds on the ones before it, and each is committed and pushed when it is d
       Remove from Recent, Rescan. Not done: Move to Workspace, Rename, color labels and
       the menu's shortcuts (no workspaces or labels yet); source folders are listed one
       level deep, not as a nested tree.
-15. **Reordering repository tabs** (the user's request): drag a tab left or right to move
+15. ✅ **Reordering repository tabs** (the user's request): drag a tab left or right to move
     it, with a marker where it will land; the order is saved with the open tabs.
+    Done (2026-12-11): the tab follows the pointer as a translucent ghost, an accent bar
+    on the side of the tab under the pointer shows where it lands, the active tab stays
+    active.
 16. **Syntax highlighting that works** (the user's report, 2026-12-11): diffs show plain
     text even with the preference on (e.g. Rust files in Local Changes). Find out why
     the kit's highlighter gives nothing (language detection from the path, grammars

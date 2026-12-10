@@ -119,6 +119,36 @@ pub(super) struct Workspace {
     _subscriptions: Vec<Subscription>,
 }
 
+/// A repository tab being dragged to a new place.
+struct DraggedTab {
+    key: u64,
+    /// Where it was when the drag started.
+    ix: usize,
+    title: SharedString,
+}
+
+/// The dragged tab's ghost: the tab itself, translucent in the accent color.
+struct TabGhost {
+    title: SharedString,
+    width: gpui_kit::Pixels,
+}
+
+impl Render for TabGhost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        h_flex()
+            .w(self.width)
+            .h_8()
+            .px_6()
+            .justify_center()
+            .rounded(theme.radius)
+            .bg(theme.primary.opacity(0.55))
+            .text_sm()
+            .text_color(theme.primary_foreground.opacity(0.9))
+            .child(div().min_w_0().truncate().child(self.title.clone()))
+    }
+}
+
 /// What the Preferences dialog saves into the settings.
 pub(super) struct AppliedPreferences {
     pub(super) theme: ThemePreference,
@@ -684,6 +714,28 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Moves the tab `key` to `to`, keeping the same tab active; the order is saved.
+    fn move_tab(&mut self, key: u64, to: usize, cx: &mut Context<Self>) {
+        let Some(from) = self.tabs.iter().position(|tab| tab.key == key) else {
+            return;
+        };
+        if from == to || to >= self.tabs.len() {
+            return;
+        }
+        let active = self.tabs.get(self.active).map(|tab| tab.key);
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        if let Some(active) = active {
+            self.active = self
+                .tabs
+                .iter()
+                .position(|tab| tab.key == active)
+                .unwrap_or(0);
+        }
+        self.save(cx);
+        cx.notify();
+    }
+
     fn activate(&mut self, ix: usize, cx: &mut Context<Self>) {
         if ix < self.tabs.len() && ix != self.active {
             self.active = ix;
@@ -922,6 +974,7 @@ impl Workspace {
             .border_t_1()
             .border_b_1()
             .border_color(theme.border);
+        let tab_count = self.tabs.len().max(1);
         for (ix, tab) in self.tabs.iter().enumerate() {
             let active = ix == self.active;
             let dirty = match &tab.state {
@@ -950,6 +1003,34 @@ impl Workspace {
                 })
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.activate(ix, cx)))
+                // Drag a tab to move it; a bar on the side it will land on marks the place.
+                .on_drag(
+                    DraggedTab {
+                        key: tab.key,
+                        ix,
+                        title: tab.title.clone(),
+                    },
+                    move |drag, _, window, cx| {
+                        let width = window.viewport_size().width / tab_count as f32;
+                        cx.new(|_| TabGhost {
+                            title: drag.title.clone(),
+                            width,
+                        })
+                    },
+                )
+                .drag_over::<DraggedTab>(move |style, drag, _, cx| {
+                    let marker = cx.theme().primary;
+                    match drag.ix.cmp(&ix) {
+                        std::cmp::Ordering::Greater => style.border_l_2().border_color(marker),
+                        std::cmp::Ordering::Less => {
+                            style.border_l_0().border_r_2().border_color(marker)
+                        }
+                        std::cmp::Ordering::Equal => style,
+                    }
+                })
+                .on_drop(cx.listener(move |this, drag: &DraggedTab, _, cx| {
+                    this.move_tab(drag.key, ix, cx)
+                }))
                 .on_mouse_down(
                     MouseButton::Middle,
                     cx.listener(move |this, _, _, cx| this.close(ix, cx)),
