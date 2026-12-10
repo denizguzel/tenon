@@ -4,6 +4,44 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## Unreleased
+
+Rename this section to the next version (`## 0.2.0 — <date>`) when releasing.
+
+### New
+
+- **A window like other clients':** a menu bar (File, View, Repository, Window, Help)
+  with shortcuts, a toolbar with labeled buttons, and repository tabs on their
+  own row that can be dragged into a new order and show their full path on hover.
+- **Repository Manager** (the **+** tab, Ctrl+T): recent repositories,
+  everything in your source folders, an overview and statistics per repository.
+- **Zoom** the whole window with Ctrl+= / Ctrl+- / Ctrl+0.
+- **The Commit tab** shows the author's picture, refs, SHA, parents, the
+  message and every file's diff, and scrolls as one page. Avatars come from
+  Gravatar (optional) or are generated in a style of your choice; click a
+  generated one to get another.
+- **Syntax highlighting** in every diff and in blame.
+- **One diff toolbar everywhere:** previous/next change, whitespace, context
+  lines, the entire file, wrapping, side by side, +/− marks.
+- **Context menus** for commits, branches, remotes and tabs; drag a
+  branch onto another to merge or rebase, or onto a remote to push.
+- **Pin, filter and hide branches** in the sidebar.
+- **Hosting services on your own servers** (GitHub, GitLab, Bitbucket, Gitea)
+  for web and pull request links.
+- **Submodules:** add, update one or all, sync and remove.
+- **New branch dialog** with a check of the name, and one look for every dialog.
+- **Help > About Tenon.**
+
+### Changes
+
+- **Failed git commands are explained:** "Local changes are in the way",
+  "Push rejected"… with what to do next, instead of git's raw output.
+- Notifications stack neatly; hover to see them all.
+- Each repository opens on the page you left it on.
+- Preferences are in tabs, with the date and time format, sidebar counts and
+  your global git identity for Windows and each WSL distribution.
+- Larger stage buttons and detail tabs; Local Changes' folder tree lines up.
+
 ## 0.1.1 — 2026-12-10
 
 ### Notes

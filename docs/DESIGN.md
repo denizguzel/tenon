@@ -43,8 +43,9 @@ in the UI font.
 
 ```
 +--------------------------------------------------------------------------------+
-| TitleBar h_9: [panel-left] [repo tabs ............................ +] [- [] x] |
-| Toolbar  h_10: Fetch Pull Push | Stash | Branch      <repo / branch>  Terminal Open-in |
+| TitleBar: [File View Repository Window Help]   Tenon   [Update] [theme] [- [] x] |
+| Toolbar:  Fetch Pull Push Stash      [ repo / branch ]     Branch Git Flow Explorer Console Settings |
+| Tabs h_8: [repo] [repo] [repo] ............................................. [+] |
 +-------------+------------------------------------------------------------------+
 | Sidebar     | Content (Local Changes or All Commits)                           |
 | w_64 (240)  |                                                                  |
@@ -53,15 +54,18 @@ in the UI font.
 +--------------------------------------------------------------------------------+
 ```
 
-- **Title bar** (`TitleBar`, `title_bar` bg, bottom hairline `title_bar_border`): holds the repo tab strip
-  so other clients' separate tab row is saved. Tabs: `h_7`, `px_3`, max width 12rem, truncated, `text_sm`;
-  inactive `tab_foreground` on transparent, active `tab_active` bg + `tab_active_foreground`; a 6px dot in
-  `muted_foreground` before the name marks uncommitted changes; close `x` (xsmall ghost) appears on hover
-  and on the active tab. The empty area stays a drag region. Minimum window 960 x 600.
-- **Toolbar** (`background`, bottom hairline `border`, `px_2`, `gap_1`): `Button::ghost().small()` with
-  icon + label inline (not other clients' icon-over-label). Groups separated by `gap_3`, no vertical dividers.
-  Center: repo name `/` current branch as one ghost button (opens quick switch). Ahead/behind counts sit
-  inside Pull/Push as `text_xs` `muted_foreground` numbers.
+- **Title bar** (`TitleBar`, `title_bar` bg, bottom hairline `title_bar_border`) (2026-12-10):
+  the menu bar on the left (`AppMenuBar`, every item an action with its shortcut), "Tenon" centered, the
+  update badge, the theme toggle and the window buttons on the right. The empty area stays a drag
+  region. Minimum window 960 x 600.
+- **Toolbar** (below the title bar, belongs to the active repository): ghost buttons with the icon over
+  the label. Center: the repository and its branch in one box. Ahead/behind counts sit on
+  Pull/Push.
+- **Tabs** (a row of their own, `h_8`, equal widths): inactive `tab_foreground` on transparent, active
+  `tab_active` bg + `tab_active_foreground`; a 6px dot in `muted_foreground` before the name marks
+  uncommitted changes; close `x` (xsmall ghost) on hover and on the active tab; the tooltip is the full
+  path. Drag to reorder (an accent bar marks the drop side); right-click for the tab menu; "+" opens
+  the Repository Manager.
 - **Sidebar** (`sidebar` bg, right hairline `sidebar_border`): default `w_64`, min `w_48`, max `w_96`,
   resizable, collapsible from the title-bar button. Top: Local Changes (with count) and All Commits as two
   rows; hairline; filter input (`small`); then the sections Branches, Remotes, Tags, Stashes, Submodules as
@@ -245,7 +249,7 @@ radius = half the row height, no diagonals. Rows outside the active branch filte
 
 ## 7. Empty, loading, error
 
-- **Empty pane** (no changes, no stashes, no repo open): centered column, one Lucide icon `size_8` in
+- **Empty pane** (no changes, no stashes, no repo open): centered column, one icon `size_8` in
   `muted_foreground` at 60%, title `text_sm` `foreground`, one line `text_sm` `muted_foreground`, optional
   single default (not primary) small button. No illustrations. An empty section in the sidebar just shows
   its header with count hidden; no placeholder text.
@@ -253,48 +257,50 @@ radius = half the row height, no diagonals. Rows outside the active branch filte
   shows a `Spinner` (xsmall) + operation name; first load of a pane shows 6 `Skeleton` rows at the real
   row height. Toolbar buttons running an operation use `Button::loading(true)` and stay in place. Never a
   full-window spinner or overlay. Live refreshes replace rows in place without any flash or animation.
-- **Errors:** operation failures (push rejected, merge conflict) raise a `Notification` (top right,
-  `danger`/`warning` icon, localized message, "Details" toggle revealing the English `detail` in mono
-  `text_xs`). Pane-level failures (repository cannot be read) use the empty-pane pattern with
-  `triangle-alert` in `danger` and a Retry button. Degraded states (`watch_error`, agent reconnecting)
-  live in the status bar in `warning` with a tooltip, plus a `refresh-cw` button there.
-- Dialogs only for decisions that need input or confirm destruction; the confirm button is `danger`.
+- **Errors:** operation failures raise a notification (bottom right, `ui/toast.rs`): the title says what
+  happened, the text what to do ("Local changes are in the way" / "Commit or stash them first"), from
+  the `GitFailure` the backend read out of git's output; unknown failures show git's words without
+  its `error:`/`hint:` prefixes. Failures stay until closed; conflicts are a `warning`, the rest
+  `danger`. Notifications stack like Sonner's: the ones behind the newest take its height and peek
+  out above it, and hovering opens the stack. Pane-level failures (repository cannot be read) use the empty-pane pattern with
+  `warning` in `danger` and a Retry button. Degraded states (`watch_error`, agent reconnecting)
+  live in the status bar in `warning` with a tooltip, plus an `arrow-clockwise` button there.
+- Dialogs only for decisions that need input or confirm destruction. Every form and confirmation uses
+  one frame (`ui/dialogs.rs`): the app icon, a bold title with a one-line hint, width 520 (zoomed),
+  fields with right-aligned labels, the action button (off until the input is valid; `danger` for
+  destructive ones) and then Cancel at the bottom right. Views shown in a dialog (Preferences,
+  Compare, the update notes) keep a plain title.
 
-## 8. Icons (Lucide only, as shipped in gpui-kit assets; names verified against the 0.13 asset list)
+## 8. Icons (Phosphor, regular weight)
 
-Size `size_4` (15px) in toolbar and sidebar, `size_3p5` in rows and xsmall buttons, `size_3` in badges.
-Color `muted_foreground` by default, `foreground` on hover/selected; status colors only for status.
+Since 2026-12-10 the icons are Phosphor's (MIT), vendored one by one under `crates/tenon/assets/icons/`
+(`scripts/fetch-icons.sh NAME…` adds one); `build.rs` turns the folder into the `Ph` enum, and gpui-kit's
+own icons (chevrons, checks, close, search) are mapped to Phosphor by Tenon's asset source.
+
+Size `size_4` in the sidebar, larger over toolbar labels, `size_3p5` in rows and xsmall buttons, `size_3`
+in badges. Color `muted_foreground` by default, `foreground` on hover/selected; status colors only for
+status.
 
 | Place | Icon |
 | --- | --- |
-| Fetch | `refresh-cw` |
-| Pull | `arrow-down-to-line` |
-| Push | `arrow-up-from-line` |
-| Stash / apply stash | `archive` / `archive-restore` |
-| New branch | `git-branch-plus` |
-| Terminal | `square-terminal` |
-| Open in (editor, explorer) | `external-link` |
-| Toggle sidebar | `panel-left` |
-| Settings / more | `settings` / `ellipsis` |
-| Sidebar: Local Changes | `file-diff` |
-| Sidebar: All Commits | `git-commit-horizontal` |
-| Sidebar: Branches / current branch | `git-branch` / `check` |
-| Sidebar: Remotes / a remote | `cloud` / `globe` (`github` for github.com) |
-| Sidebar: Tags | `tag` |
-| Sidebar: Stashes | `archive` |
-| Sidebar: Submodules | `package` |
-| Tree | `chevron-right` / `chevron-down`, `folder` / `folder-open`, `file` |
-| Stage / unstage / discard | `plus` / `minus` / `undo-2` |
-| Conflict / merge | `git-merge-conflict` / `git-merge` |
-| Diff: wrap, whitespace, split view | `text-wrap`, `pilcrow`, `columns-2` |
-| List vs tree view | `list` / `list-tree` |
-| Search / filter | `search` / `funnel` |
+| Fetch / Pull / Push | `arrow-clockwise` / `arrow-line-down` / `arrow-line-up` |
+| Stash | `archive` |
+| Branch, current branch | `git-branch`, `check` |
+| Explorer / Console / Settings | `folder-open` / `terminal-window` / `sliders-horizontal` |
+| Sidebar: Local Changes / All Commits | `git-diff` / `git-commit` |
+| Sidebar: Remotes / Tags / Stashes / Submodules | `cloud` / `tag` / `archive` / `package` |
+| Branch marks: pin, filter, hide | `push-pin`, `funnel`, `eye-slash` |
+| Tree | `caret-right` / `caret-down`, `folder` / `folder-open`, `file` |
+| Stage / unstage | `plus` / `minus` |
+| Merge | `git-merge` |
+| List vs tree view | `list` / `tree-structure` |
+| Search / filter | `magnifying-glass` / `funnel` |
 | Copy, delete | `copy`, `trash` |
-| States | `triangle-alert`, `circle-alert`, `info`, `loader-circle` |
+| Notifications | `check-circle`, `warning`, `x-circle`, `info` |
 | Theme | `sun`, `moon`, `monitor` |
-| Backend in status bar | `app-window` (Windows), `square-terminal` (WSL) |
 
-File status uses the letter, not an icon. Every icon-only button has a tooltip with the shortcut.
+File status uses the letter, not an icon; in the folder tree the letters keep one column at the left
+edge and only icons and names are indented. Every icon-only button has a tooltip.
 
 ## 9. Motion
 
