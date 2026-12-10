@@ -353,6 +353,20 @@ impl Backend for RemoteBackend {
         }
     }
 
+    fn global_config(&self, keys: Vec<String>) -> Result<Vec<ConfigValue>> {
+        match self.call(Call::GlobalConfig { keys })? {
+            Reply::Config(values) => Ok(values),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn set_global_config(&self, key: String, value: Option<String>) -> Result<()> {
+        match self.call(Call::SetGlobalConfig { key, value })? {
+            Reply::Done => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
     fn init_repo(&self, path: String) -> Result<()> {
         match self.call(Call::InitRepo { path })? {
             Reply::Done => Ok(()),

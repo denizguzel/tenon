@@ -10,11 +10,12 @@ use gpui_kit::component::{
     dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
     input::{Input, InputState, Textarea, TextareaState},
+    scroll::ScrollableElement as _,
     v_flex,
 };
 use gpui_kit::{
     App, AppContext as _, Axis, Focusable as _, InteractiveElement as _, ParentElement as _,
-    PathPromptOptions, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    PathPromptOptions, SharedString, Styled as _, Window, div,
 };
 
 use tenon_model::CredentialRequest;
@@ -375,7 +376,7 @@ pub(super) fn output(
                         div()
                             .id("command-output")
                             .max_h(gpui_kit::rems(28.))
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .p_2()
                             .rounded(theme.radius)
                             .bg(theme.muted)

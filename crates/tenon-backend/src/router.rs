@@ -62,6 +62,15 @@ impl Router {
         }
     }
 
+    /// The backend for Windows (`None`) or for a WSL distribution, for calls that belong
+    /// to no repository such as [`Backend::global_config`].
+    pub fn environment(&self, distro: Option<&str>) -> Result<Arc<dyn Backend>> {
+        Ok(match distro {
+            None => self.local.clone(),
+            Some(distro) => self.agent(distro)?,
+        })
+    }
+
     fn agent(&self, distro: &str) -> Result<Arc<RemoteBackend>> {
         // Held while launching so that concurrent requests start only one agent.
         let mut agents = self

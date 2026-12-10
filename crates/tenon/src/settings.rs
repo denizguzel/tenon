@@ -80,6 +80,8 @@ pub(crate) struct DiffPreferences {
     pub(crate) topological: bool,
     /// Size of monospaced text (diffs, SHAs), in pixels.
     pub(crate) code_font_size: u32,
+    /// Diffs mark added and removed lines with `+` and `−`.
+    pub(crate) change_signs: bool,
 }
 
 impl Default for DiffPreferences {
@@ -93,6 +95,7 @@ impl Default for DiffPreferences {
             syntax_highlight: true,
             topological: false,
             code_font_size: 13,
+            change_signs: true,
         }
     }
 }

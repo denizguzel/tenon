@@ -7,6 +7,27 @@
 /// bitbucket.org `/commits/<sha>`; Bitbucket Server (`/scm/` paths or SSH on port 7999)
 /// `/projects/<P>/repos/<r>/commits/<sha>`. Unknown hosts get the GitHub form.
 pub(crate) fn commit_url(remote: &str, sha: &str) -> Option<String> {
+    let (base, kind) = page(remote)?;
+    Some(match kind {
+        Kind::GitLab => format!("{base}/-/commit/{sha}"),
+        Kind::Bitbucket => format!("{base}/commits/{sha}"),
+        Kind::Other => format!("{base}/commit/{sha}"),
+    })
+}
+
+/// The home page of a repository cloned from `remote`; see [`commit_url`].
+pub(crate) fn repo_url(remote: &str) -> Option<String> {
+    page(remote).map(|(base, _)| base)
+}
+
+enum Kind {
+    GitLab,
+    /// bitbucket.org and Bitbucket Server, which share the commit path.
+    Bitbucket,
+    Other,
+}
+
+fn page(remote: &str) -> Option<(String, Kind)> {
     let (host, port, path) = split(remote)?;
     let path = path.trim_matches('/');
     let path = path.strip_suffix(".git").unwrap_or(path);
@@ -19,19 +40,21 @@ pub(crate) fn commit_url(remote: &str, sha: &str) -> Option<String> {
         None
     }) {
         let (project, repo) = rest.split_once('/')?;
-        return Some(format!(
-            "https://{host}/projects/{}/repos/{repo}/commits/{sha}",
+        let base = format!(
+            "https://{host}/projects/{}/repos/{repo}",
             project.to_uppercase()
-        ));
+        );
+        return Some((base, Kind::Bitbucket));
     }
     let base = format!("https://{host}/{path}");
-    Some(if host.contains("gitlab") {
-        format!("{base}/-/commit/{sha}")
+    let kind = if host.contains("gitlab") {
+        Kind::GitLab
     } else if host == "bitbucket.org" {
-        format!("{base}/commits/{sha}")
+        Kind::Bitbucket
     } else {
-        format!("{base}/commit/{sha}")
-    })
+        Kind::Other
+    };
+    Some((base, kind))
 }
 
 /// `(host, port, path)` of an `https://`, `http://`, `ssh://`, `git://` or scp-like
@@ -61,7 +84,7 @@ fn split(remote: &str) -> Option<(&str, Option<&str>, &str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::commit_url;
+    use super::{commit_url, repo_url};
 
     #[test]
     fn known_hosts() {
@@ -107,6 +130,21 @@ mod tests {
                 "{remote}"
             );
         }
+    }
+
+    #[test]
+    fn repository_pages() {
+        let cases = [
+            ("git@github.com:o/r.git", "https://github.com/o/r"),
+            (
+                "https://bitbucket.example.com/scm/proj/r.git",
+                "https://bitbucket.example.com/projects/PROJ/repos/r",
+            ),
+        ];
+        for (remote, expected) in cases {
+            assert_eq!(repo_url(remote).as_deref(), Some(expected), "{remote}");
+        }
+        assert_eq!(repo_url("/tmp/repo.git"), None);
     }
 
     #[test]

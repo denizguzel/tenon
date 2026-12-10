@@ -2,6 +2,7 @@
 //! user's Light/Dark/System preference, and the colors gpui-kit has no token for
 //! (file status, diff, ref badges, graph lanes). See `docs/DESIGN.md`.
 
+use gpui_kit::component::scroll::ScrollbarMode;
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode, ThemeRegistry};
 use gpui_kit::{App, Global, Hsla, Pixels, Window, WindowAppearance, px, rgba};
 
@@ -89,17 +90,25 @@ pub(crate) fn zoomed(size: f32, cx: &App) -> Pixels {
     px(size * zoom(cx))
 }
 
-/// Sets the UI font size (the rem) from the zoom and the monospaced font size from the
-/// preferences and the zoom; switching the theme resets both.
+/// Sets the UI font size (the rem) from the zoom, the monospaced font size from the
+/// preferences and the zoom, and always-visible scrollbars; switching the theme resets
+/// them.
 pub(crate) fn apply_font_sizes(cx: &mut App) {
     let zoom = zoom(cx);
     let ui = px(UI_FONT_SIZE * zoom);
-    let code = px(super::diff_settings::get(cx).code_font_size.clamp(9, 24) as f32 * zoom);
+    // gpui-kit's diff draws its text at `rem * mono_font_size / 16`, so it follows the zoom
+    // through the rem already; this makes it exactly the preferred size times the zoom.
+    let code_size = super::diff_settings::get(cx).code_font_size.clamp(9, 24) as f32;
+    let code = px(code_size * 16. / UI_FONT_SIZE);
     if cx.theme().font_size != ui || cx.theme().mono_font_size != code {
         Theme::update(cx, |theme| {
             theme.font_size = ui;
             theme.mono_font_size = code;
         });
+    }
+    // other clients shows its scrollbars all the time; the kit fades them out after scrolling.
+    if cx.theme().scrollbar_mode != ScrollbarMode::Always {
+        Theme::update(cx, |theme| theme.scrollbar_mode = ScrollbarMode::Always);
     }
 }
 

@@ -9,7 +9,7 @@ use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, TitleBar, WindowExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
-    menu::{AppMenuBar, DropdownMenu as _, PopupMenuItem},
+    menu::{AppMenuBar, ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
     notification::Notification,
     spinner::Spinner,
     tag::Tag,
@@ -27,7 +27,7 @@ use tenon_model::{Error, ErrorKind, LfsCommand, OpId, OpProgress, RepoEvent, Rep
 use super::clone::CloneRequest;
 use super::quick_launch::QuickCommand;
 use super::repo::next_op_id;
-use super::repo_view::{Mode, OpenedRepo, RepoView, RepoViewEvent, repo_title};
+use super::repo_view::{Mode, OpenedRepo, RepoView, RepoViewEvent, linux_path, repo_title};
 use super::theme;
 use super::updates::Updates;
 use super::{app_menu, clone, dialogs, diff_settings, preferences, quick_launch};
@@ -505,6 +505,30 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Closes every tab but the one with `key` (`right_only`: only those to its right).
+    fn close_others(&mut self, key: u64, right_only: bool, cx: &mut Context<Self>) {
+        let Some(keep) = self.tabs.iter().position(|tab| tab.key == key) else {
+            return;
+        };
+        let active_key = self.tabs.get(self.active).map(|tab| tab.key);
+        let mut ix = 0;
+        let mut closed = Vec::new();
+        self.tabs.retain(|tab| {
+            let stays = ix == keep || (right_only && ix < keep);
+            ix += 1;
+            if !stays {
+                closed.push(tab.path.clone());
+            }
+            stays
+        });
+        self.closed.extend(closed);
+        self.active = active_key
+            .and_then(|active| self.tabs.iter().position(|tab| tab.key == active))
+            .unwrap_or_else(|| self.tabs.iter().position(|tab| tab.key == key).unwrap_or(0));
+        self.save(cx);
+        cx.notify();
+    }
+
     fn activate(&mut self, ix: usize, cx: &mut Context<Self>) {
         if ix < self.tabs.len() && ix != self.active {
             self.active = ix;
@@ -669,7 +693,25 @@ impl Workspace {
     }
 
     fn open_preferences(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        preferences::open(cx.weak_entity(), &self.settings, window, cx);
+        // WSL distributions with a repository open or a source folder, for their identity.
+        let mut distros: Vec<String> = Vec::new();
+        let paths = self.tabs.iter().map(|tab| tab.path.as_str());
+        for path in paths.chain(self.settings.source_folders.iter().map(String::as_str)) {
+            if let tenon_backend::Location::Wsl { distro, .. } = tenon_backend::locate(path)
+                && !distros.contains(&distro)
+            {
+                distros.push(distro);
+            }
+        }
+        let router = Arc::clone(&self.router);
+        preferences::open(
+            cx.weak_entity(),
+            &self.settings,
+            router,
+            distros,
+            window,
+            cx,
+        );
     }
 
     pub(super) fn apply_preferences(
@@ -729,67 +771,68 @@ impl Workspace {
                 _ => false,
             };
             let loading = matches!(tab.state, TabState::Opening | TabState::Cloning(_));
-            strip = strip.child(
-                h_flex()
-                    .id(ElementId::Name(format!("tab-{}", tab.key).into()))
-                    .group("tab")
-                    .relative()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .px_6()
-                    .gap_1p5()
-                    .justify_center()
-                    .text_sm()
-                    .when(ix > 0, |this| this.border_l_1().border_color(theme.border))
-                    .when(active, |this| {
-                        this.bg(theme.tab_active)
-                            .text_color(theme.tab_active_foreground)
-                    })
-                    .when(!active, |this| {
-                        this.text_color(theme.tab_foreground)
-                            .hover(|this| this.bg(theme.list_hover))
-                    })
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.activate(ix, cx)))
-                    .on_mouse_down(
-                        MouseButton::Middle,
-                        cx.listener(move |this, _, _, cx| this.close(ix, cx)),
-                    )
-                    .when(loading, |this| this.child(Spinner::new().xsmall()))
-                    .when(dirty, |this| {
-                        this.child(
-                            div()
-                                .flex_none()
-                                .size_1p5()
-                                .rounded_full()
-                                .bg(theme.muted_foreground),
-                        )
-                    })
-                    .child(div().min_w_0().truncate().child(tab.title.clone()))
-                    .child(
+            let (workspace, key) = (cx.entity(), tab.key);
+            let element = h_flex()
+                .id(ElementId::Name(format!("tab-{}", tab.key).into()))
+                .group("tab")
+                .relative()
+                .size_full()
+                .px_6()
+                .gap_1p5()
+                .justify_center()
+                .text_sm()
+                .when(ix > 0, |this| this.border_l_1().border_color(theme.border))
+                .when(active, |this| {
+                    this.bg(theme.tab_active)
+                        .text_color(theme.tab_active_foreground)
+                })
+                .when(!active, |this| {
+                    this.text_color(theme.tab_foreground)
+                        .hover(|this| this.bg(theme.list_hover))
+                })
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.activate(ix, cx)))
+                .on_mouse_down(
+                    MouseButton::Middle,
+                    cx.listener(move |this, _, _, cx| this.close(ix, cx)),
+                )
+                .when(loading, |this| this.child(Spinner::new().xsmall()))
+                .when(dirty, |this| {
+                    this.child(
                         div()
-                            .absolute()
-                            .right_1()
-                            .when(!active, |this| {
-                                this.invisible().group_hover("tab", |s| s.visible())
-                            })
-                            .child(
-                                Button::new(ElementId::Name(
-                                    format!("tab-close-{}", tab.key).into(),
-                                ))
+                            .flex_none()
+                            .size_1p5()
+                            .rounded_full()
+                            .bg(theme.muted_foreground),
+                    )
+                })
+                .child(div().min_w_0().truncate().child(tab.title.clone()))
+                .child(
+                    div()
+                        .absolute()
+                        .right_1()
+                        .when(!active, |this| {
+                            this.invisible().group_hover("tab", |s| s.visible())
+                        })
+                        .child(
+                            Button::new(ElementId::Name(format!("tab-close-{}", tab.key).into()))
                                 .ghost()
                                 .xsmall()
                                 .compact()
                                 .icon(Ph::X)
-                                .on_click(cx.listener(
-                                    move |this, _: &ClickEvent, _, cx| {
-                                        cx.stop_propagation();
-                                        this.close(ix, cx)
-                                    },
-                                )),
-                            ),
-                    ),
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.close(ix, cx)
+                                })),
+                        ),
+                );
+            strip = strip.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(element)
+                    .context_menu(move |menu, _, cx| tab_menu(menu, &workspace, key, cx)),
             );
         }
         strip.child(
@@ -1261,4 +1304,77 @@ impl Render for Workspace {
             .child(div().flex_1().min_h_0().child(self.render_body(cx)))
             .child(self.render_status_bar(cx))
     }
+}
+
+/// The menu of a repository tab: its paths, where to open it, and closing tabs.
+fn tab_menu(
+    menu: PopupMenu,
+    workspace: &Entity<Workspace>,
+    key: u64,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let this = workspace.read(cx);
+    let Some(tab) = this.tabs.iter().find(|tab| tab.key == key) else {
+        return menu;
+    };
+    let path = tab.path.clone();
+    let view = match &tab.state {
+        TabState::Open(view) => Some(view.clone()),
+        _ => None,
+    };
+    let web_url = view.as_ref().and_then(|view| view.read(cx).web_url());
+    let has_right = this.tabs.last().is_some_and(|last| last.key != key);
+    let has_others = this.tabs.len() > 1;
+
+    let copy = |label: String, text: String| {
+        PopupMenuItem::new(label).on_click(move |_, _, cx| {
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
+        })
+    };
+    let mut menu = menu.item(copy(fl!("tab-menu-copy-path"), path.clone()));
+    if let Some(linux) = linux_path(&path) {
+        menu = menu.item(copy(fl!("tab-menu-copy-linux-path"), linux));
+    }
+    if let Some(view) = view {
+        let console = view.clone();
+        menu = menu
+            .separator()
+            .item(
+                PopupMenuItem::new(fl!("menu-open-explorer"))
+                    .on_click(move |_, _, cx| view.read(cx).open_in_explorer()),
+            )
+            .item(
+                PopupMenuItem::new(fl!("menu-open-console"))
+                    .on_click(move |_, _, cx| console.read(cx).open_terminal()),
+            );
+        if let Some(url) = web_url {
+            menu = menu.item(
+                PopupMenuItem::new(fl!("tab-menu-open-web"))
+                    .on_click(move |_, _, cx| cx.open_url(&url)),
+            );
+        }
+    }
+    let close =
+        |label: String, enabled: bool, action: fn(&mut Workspace, u64, &mut Context<Workspace>)| {
+            let workspace = workspace.clone();
+            PopupMenuItem::new(label)
+                .disabled(!enabled)
+                .on_click(move |_, _, cx| workspace.update(cx, |this, cx| action(this, key, cx)))
+        };
+    menu.separator()
+        .item(close(fl!("tab-menu-close"), true, |this, key, cx| {
+            if let Some(ix) = this.tabs.iter().position(|tab| tab.key == key) {
+                this.close(ix, cx);
+            }
+        }))
+        .item(close(
+            fl!("tab-menu-close-others"),
+            has_others,
+            |this, key, cx| this.close_others(key, false, cx),
+        ))
+        .item(close(
+            fl!("tab-menu-close-right"),
+            has_right,
+            |this, key, cx| this.close_others(key, true, cx),
+        ))
 }

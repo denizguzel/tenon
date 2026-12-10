@@ -65,8 +65,9 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   offer it in a dialog with its notes (Update and restart, or Later, which leaves an
   Update badge in the title bar). Quick Launch has "Check for updates".
 - **In progress:** M8, the user's UI feedback after using the first releases (below).
-  Steps 1 to 4 (icons, window shell, UI zoom, folder pickers) are done; step 5
-  (scrollbars) is next.
+  Steps 1 to 7 (icons, window shell, UI zoom, folder pickers, scrollbars, Local Changes
+  polish, Preferences in tabs) are done, plus a menu on repository tabs; step 8 (one diff
+  component) is next.
 
 ### M0: Foundations (short)
 
@@ -201,21 +202,53 @@ step builds on the ones before it, and each is committed and pushed when it is d
      a button that appends a folder (`dialogs::pick_folder`, shared with Clone). The
      worktree path stays typed: it names a folder that does not exist yet, in the
      repository's own (Linux, for WSL) syntax.
-5. **Scrollbars everywhere:** every scrollable pane (commit graph, file lists, sidebar,
+5. ✅ **Scrollbars everywhere:** every scrollable pane (commit graph, file lists, sidebar,
    diffs, dialogs) has a scrollbar that can be dragged with the mouse.
-6. **Local Changes polish:**
+   - The theme's `scrollbar_mode` is `Always`, so bars do not fade out. Virtualized lists
+     (commit list, commit files, File Tree, file content, file history, blame) go through
+     `scroll::with_scrollbar` with their scroll handle; plain panes (sidebar, Commit tab,
+     dialogs) use `overflow_y_scrollbar`.
+   - Code font with zoom: the kit's diff draws at `rem * mono_font_size / 16`, so it
+     already follows the zoom through the rem. `mono_font_size` is the preferred size
+     times 16/15 (Tenon's rem is 15 px) and not multiplied by the zoom again; before,
+     it was zoomed twice.
+6. ✅ **Local Changes polish:**
    - The Unstaged/Staged divider snaps to the middle.
    - Larger stage and unstage targets.
    - Ctrl+click and Shift+click selection, and folders can be selected in the tree.
    - Stage All becomes Stage (or Stage N) when files are selected.
    - Rapid repeated double clicks no longer stage files by accident.
-7. **Preferences in tabs** (General, Appearance, Git, Integrations):
+   - Done: rows and their stage buttons are a size larger; the pane header
+     always has Stage all / Unstage all as an icon with a tooltip, and a Stage (or
+     Stage N) button while files are selected. The divider snaps to the middle while it is dragged, within 1.5 rem of it
+     (a split of our own with the kit's `resize_handle`; the kit's resizable group
+     cannot be moved during a drag). Ctrl and Shift selection already worked; folders
+     of the tree now select, stage (button, double click) and have a menu for the files
+     inside, and are drawn selected only when clicked themselves.
+   - A double click stages only when both clicks hit the same row and only on the
+     second click, so a third click on the file that moved up is a plain click.
+   - Hunk actions: the hunk under the pointer is tinted and shows Stage and
+     Discard… (Unstage for staged files) at its top right; right-click there opens the
+     hunk menu. The old `+` in the gutter looked like a second change sign and is gone.
+   - A live update of the shown file keeps the diff's scroll position (the line at
+     the top) instead of jumping back to the start.
+7. ✅ **Preferences in tabs** (General, Appearance, Git, Integrations):
    - Language as a select, not radio buttons.
    - Automatic fetch as a select.
    - Source folders with a folder picker.
    - Show +/− marks in diffs.
    - Commit sort order.
    - Global git identity (`user.name`, `user.email`).
+   - Done: General (language and automatic fetch as selects, source folders with a
+     folder button), Appearance (theme, code font size, syntax highlighting, +/− marks:
+     `DiffChangeIndicator::Signs` or `None` in every diff), Git (commit order as a
+     select, global identity), Integrations (custom commands).
+   - The global identity is shown per place, since Windows and every WSL distribution
+     have their own `~/.gitconfig`: Windows, then each distribution with a repository
+     tab or a source folder. New `Backend::global_config` / `set_global_config`
+     (`git config --global`, through the agent for WSL; `Router::environment` picks the
+     backend). Only changed keys are written; an empty field unsets the key.
+
 8. **One diff component:**
    - The diff toolbar of Local Changes (its icons and options) is reused in History's
      Changes tab.
@@ -246,6 +279,31 @@ step builds on the ones before it, and each is committed and pushed when it is d
     to its kind, so "Open in browser" and pull request links work for it.
 13. **Submodules:** check that the existing support covers adding, init/update, sync,
     removing and opening, and fill the gaps.
+- ✅ **Repository tab menu** (the user's request): right-click on a tab offers Copy
+  repository path, Copy Linux path (WSL), Open in File Explorer, Open in Console, Open in
+  browser (the hosting service's page of the default remote, `hosting::repo_url`), Close
+  tab, Close other tabs and Close tabs to the right.
+14. **Repository Manager** (the user's request; other clients opens it from the tab bar's "+"):
+    a tab of its own instead of a folder dialog.
+    - Left: "Repository Manager" title, a Recent group (recently opened) and a
+      Repositories group (everything found in the source folders, as a folder tree).
+      Right-click on a repository: Open (Enter), Open in File Explorer (Ctrl+Alt+O),
+      Move to Workspace, Rename (F2), Remove… (Delete), Rescan Repositories…, Copy
+      Repository Path, and a row of color labels.
+    - Right, for the selected repository: name, path with a button that opens it, an
+      Open button; a box with Uncommitted Files, Commits, Initial Commit and Last
+      Commit (relative dates), and Remotes with links to the hosting service (site,
+      Issues, Pull Requests).
+    - Two tabs below. Summary: cards for Branches (name, last commit subject, author,
+      date), Tags, and the last five Commits. Statistics: a date range picker, Commits
+      per month as a line per author, All contributors (author and count) and Top
+      contributors as a pie chart.
+    - Tenon: "+" and Ctrl+T open it (the folder dialog stays as "Open…" in it and in
+      the File menu). Its data comes through the backend per repository, so WSL
+      repositories are read by their agent; statistics are computed in the backend
+      from the log, not in the UI.
+15. **Reordering repository tabs** (the user's request): drag a tab left or right to move
+    it, with a marker where it will land; the order is saved with the open tabs.
 
 #### Working notes for M8
 
@@ -255,6 +313,17 @@ step builds on the ones before it, and each is committed and pushed when it is d
 - **Menus:** gpui-kit's popup menu finds the shortcut it shows through the focus the menu
   opened from; with nothing focused it only finds it a frame later. The workspace takes
   the focus back whenever it is lost (`on_focus_lost`).
+- **Virtualization (checked 2026-12-10):** every long view draws only its visible rows.
+  The commit list is a `uniform_list` fed 300 commits per page as it scrolls, and the
+  graph lanes are laid out incrementally as pages arrive (`GraphLayout::push`). Diffs,
+  the conflict editor and the Changes tab use the kit's `Diff`, which is a `ListState`
+  list with syntax prepared on the background executor. Read-only source text (File
+  Tree file content, blame) goes through one component, `ui/code_view.rs` (`CodeView`:
+  a `uniform_list` with line numbers, an optional per-line margin such as blame's
+  column, the diff's code font metrics and scrolling both ways). File lists, File Tree
+  and file history are `uniform_list`s. Not virtualized: the sidebar
+  and the Commit tab, which stay short. Very large files are not diffed at all
+  (`DiffContent::TooLarge` in `tenon-git/src/diff.rs`).
 - **Phosphor names** for later steps (checked to exist): git-pull-request, git-fork,
   cherries, arrows-merge, magnifying-glass-plus/-minus, lightning, palette,
   cloud-arrow-down/-up, upload-simple, user-circle, globe, link, clipboard, trash,

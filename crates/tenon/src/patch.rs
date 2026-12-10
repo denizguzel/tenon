@@ -145,19 +145,34 @@ impl Patch {
         self.hunks.len()
     }
 
-    /// The first changed line of a hunk, for placing a marker next to it: the side to count
-    /// in and the line number there.
-    pub(crate) fn hunk_marker(&self, hunk: usize) -> Option<(Side, usize)> {
-        let line = self
-            .hunks
-            .get(hunk)?
-            .lines
-            .iter()
-            .find(|line| line.kind != Kind::Context)?;
-        match line.kind {
-            Kind::Del => Some((Side::Old, line.old_no?)),
-            _ => Some((Side::New, line.new_no?)),
+    /// Where a hunk starts, for placing its buttons: the side to count in and the line
+    /// number of its first line (context included).
+    pub(crate) fn hunk_start(&self, hunk: usize) -> Option<(Side, usize)> {
+        let line = self.hunks.get(hunk)?.lines.first()?;
+        match (line.new_no, line.old_no) {
+            (Some(number), _) => Some((Side::New, number)),
+            (None, Some(number)) => Some((Side::Old, number)),
+            (None, None) => None,
         }
+    }
+
+    /// The lines a hunk covers on each side that has any, as first and last line numbers.
+    pub(crate) fn hunk_spans(&self, hunk: usize) -> Vec<(Side, usize, usize)> {
+        let Some(hunk) = self.hunks.get(hunk) else {
+            return Vec::new();
+        };
+        let span = |numbers: &mut dyn Iterator<Item = usize>| {
+            let first = numbers.next()?;
+            Some(numbers.fold((first, first), |(low, high), n| (low.min(n), high.max(n))))
+        };
+        let mut spans = Vec::new();
+        if let Some((first, last)) = span(&mut hunk.lines.iter().filter_map(|line| line.old_no)) {
+            spans.push((Side::Old, first, last));
+        }
+        if let Some((first, last)) = span(&mut hunk.lines.iter().filter_map(|line| line.new_no)) {
+            spans.push((Side::New, first, last));
+        }
+        spans
     }
 
     /// The line at number `number` on `side`.
@@ -440,8 +455,6 @@ index 1111111..2222222 100644
         assert_eq!(patch.header.len(), 4);
         assert_eq!(patch.hunks[0].lines.len(), 8);
         assert_eq!(patch.hunks[1].section, " later");
-        assert_eq!(patch.hunk_marker(0), Some((Side::Old, 2)));
-        assert_eq!(patch.hunk_marker(1), Some((Side::Old, 21)));
         assert_eq!(patch.hunk_of(Side::New, 3), Some(0));
         assert_eq!(patch.hunk_of(Side::Old, 22), Some(1));
         assert_eq!(patch.hunk_of(Side::Old, 99), None);
@@ -451,6 +464,21 @@ index 1111111..2222222 100644
     fn hunk_counts_without_explicit_length() {
         let (a, b, c, d, section) = parse_hunk_header("@@ -3 +3,2 @@ x").expect("header");
         assert_eq!((a, b, c, d, section.as_str()), (3, 1, 3, 2, " x"));
+    }
+
+    #[test]
+    fn hunk_start_and_spans() {
+        let patch = parse(SAMPLE);
+        assert_eq!(patch.hunk_start(0), Some((Side::New, 1)));
+        assert_eq!(
+            patch.hunk_spans(0),
+            vec![(Side::Old, 1, 6), (Side::New, 1, 7)]
+        );
+        assert_eq!(
+            patch.hunk_spans(1),
+            vec![(Side::Old, 20, 23), (Side::New, 21, 22)]
+        );
+        assert!(patch.hunk_spans(2).is_empty());
     }
 
     #[test]

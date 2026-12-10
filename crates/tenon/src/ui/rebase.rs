@@ -9,12 +9,13 @@ use gpui_kit::component::{
     h_flex,
     input::{Textarea, TextareaState},
     menu::{DropdownMenu as _, PopupMenuItem},
+    scroll::ScrollableElement as _,
     v_flex,
 };
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, prelude::FluentBuilder as _,
+    MouseButton, ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    prelude::FluentBuilder as _,
 };
 use tenon_model::{CommitId, CommitSummary, Operation, RebaseAction, RebaseStep};
 
@@ -353,7 +354,7 @@ impl Render for RebasePlan {
                 v_flex()
                     .id("rebase-rows")
                     .max_h(gpui_kit::rems(28.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .children(rows),
             )
             .when_some(problem, |this, problem| {

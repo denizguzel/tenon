@@ -3,7 +3,8 @@
 //! See `docs/DESIGN.md` ("Local Changes"). What goes into a partial patch is decided by
 //! `crate::patch`.
 
-use std::collections::BTreeSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -13,23 +14,24 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
     diff::{
-        Diff, DiffEvent, DiffFile, DiffGutterMarker, DiffLinePosition, DiffLineRange, DiffMode,
-        DiffSide, DiffState,
+        Diff, DiffDecoration, DiffEvent, DiffFile, DiffGutterMarker, DiffLinePosition,
+        DiffLineRange, DiffMode, DiffSide, DiffState,
     },
     h_flex,
     input::{Input, InputEvent, InputState, Textarea, TextareaState},
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
-    resizable::{ResizableState, h_resizable, resizable_panel, v_resizable},
+    resizable::{ResizableState, h_resizable, resizable_panel, resize_handle},
     scroll::Scrollbar,
     tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, ClipboardItem, Context, ElementId, Entity,
-    FocusHandle, Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, ParentElement as _, Render, ScrollStrategy, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
-    div, prelude::FluentBuilder as _, uniform_list,
+    Anchor, AnyElement, App, AppContext as _, Axis, ClickEvent, ClipboardItem, Context,
+    DragMoveEvent, ElementId, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render,
+    ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    UniformListScrollHandle, Window, anchored, canvas, deferred, div, point,
+    prelude::FluentBuilder as _, px, relative, uniform_list,
 };
 use tenon_model::{
     CommitId, ConflictResolution, DiffContent, DiffTarget, FileContent, LfsCommand, Operation,
@@ -73,11 +75,29 @@ enum OpaqueReason {
     Missing,
 }
 
+/// What the Unstaged/Staged divider carries while it is dragged.
+#[derive(Clone)]
+struct ListsDivider;
+
+impl Render for ListsDivider {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
 /// A line of a file list: a folder (tree view only) or a file, by its index in `rows`.
 #[derive(Debug, Clone)]
 enum Line {
-    Folder { name: String, depth: usize },
-    File { ix: usize, depth: usize },
+    Folder {
+        name: String,
+        /// The folder's path in the repository, `a/b`.
+        path: String,
+        depth: usize,
+    },
+    File {
+        ix: usize,
+        depth: usize,
+    },
 }
 
 /// One file list (unstaged or staged).
@@ -89,6 +109,8 @@ struct FileList {
     /// Whether `lines` is laid out as a tree.
     tree: bool,
     selected: BTreeSet<String>,
+    /// Folders selected by clicking them; drawn selected while all their files still are.
+    folders: BTreeSet<String>,
     /// Index of the row the last plain or Ctrl click landed on; Shift extends from here.
     anchor: Option<usize>,
     scroll: UniformListScrollHandle,
@@ -102,6 +124,7 @@ impl FileList {
             lines: Vec::new(),
             tree: false,
             selected: BTreeSet::new(),
+            folders: BTreeSet::new(),
             anchor: None,
             scroll: UniformListScrollHandle::new(),
             focus: cx.focus_handle(),
@@ -129,8 +152,12 @@ impl FileList {
         for tree_row in crate::ref_tree::rows(&refs, |row| row.path.as_str(), "", 0, true, |_| true)
         {
             match tree_row {
-                TreeRow::Folder { name, depth, .. } => lines.push(Line::Folder {
+                TreeRow::Folder {
+                    key, name, depth, ..
+                } => lines.push(Line::Folder {
                     name: name.to_owned(),
+                    // Keys are `<prefix>:<path>`, with an empty prefix here.
+                    path: key.strip_prefix(':').unwrap_or(&key).to_owned(),
                     depth,
                 }),
                 TreeRow::Item { item, depth, .. } => {
@@ -143,6 +170,30 @@ impl FileList {
             }
         }
         self.lines = lines;
+    }
+
+    /// The files inside `folder`, at any depth, in the order shown.
+    fn folder_files(&self, folder: &str) -> Vec<String> {
+        let prefix = format!("{folder}/");
+        self.rows
+            .iter()
+            .filter(|row| row.path.starts_with(&prefix))
+            .map(|row| row.path.clone())
+            .collect()
+    }
+
+    /// Indices in `rows` of the first and last file inside `folder`.
+    fn folder_span(&self, folder: &str) -> Option<(usize, usize)> {
+        let prefix = format!("{folder}/");
+        let first = self
+            .rows
+            .iter()
+            .position(|row| row.path.starts_with(&prefix))?;
+        let last = self
+            .rows
+            .iter()
+            .rposition(|row| row.path.starts_with(&prefix))?;
+        Some((first, last))
     }
 
     /// The line showing file `ix`.
@@ -197,6 +248,14 @@ enum DiffPane {
     Failed(String),
 }
 
+/// Where the hunk buttons go, measured while painting: the diff's right edge and each
+/// hunk's marker lane (window coordinates).
+#[derive(Default)]
+struct HunkOverlay {
+    right: Cell<Pixels>,
+    lanes: RefCell<HashMap<usize, Pixels>>,
+}
+
 pub(super) struct LocalChangesView {
     repo: RepoHandle,
     unstaged: FileList,
@@ -224,7 +283,15 @@ pub(super) struct LocalChangesView {
     recent_messages: Vec<String>,
 
     columns: Entity<ResizableState>,
-    lists: Entity<ResizableState>,
+    /// The share of the file column the Unstaged list takes; the Staged list has the rest.
+    lists_split: f32,
+    /// The hunk under the pointer in the diff, which shows its buttons.
+    hovered_hunk: Option<usize>,
+    hunk_overlay: Rc<HunkOverlay>,
+    /// The row the previous click landed on (a file path, or a folder path with a trailing
+    /// `/`). A double click only stages when both clicks hit the same row, so clicking on
+    /// quickly after a double click does not stage the file that moved under the mouse.
+    last_click: Option<(Section, String)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -298,7 +365,10 @@ impl LocalChangesView {
             amend_prefill: None,
             committing: false,
             columns: cx.new(|_| ResizableState::default()),
-            lists: cx.new(|_| ResizableState::default()),
+            lists_split: 0.5,
+            hovered_hunk: None,
+            hunk_overlay: Rc::default(),
+            last_click: None,
             _subscriptions: subscriptions,
         }
     }
@@ -404,9 +474,11 @@ impl LocalChangesView {
             Section::Staged => Section::Unstaged,
         };
         self.list_mut(other).selected.clear();
+        self.list_mut(other).folders.clear();
         let list = self.list_mut(section);
         let ix = list.index_of(path);
         list.selected.clear();
+        list.folders.clear();
         list.selected.insert(path.to_owned());
         list.anchor = ix;
         if let Some(ix) = ix {
@@ -432,7 +504,12 @@ impl LocalChangesView {
         let Some(ix) = self.list(section).index_of(path) else {
             return;
         };
-        if event.click_count() >= 2 && !modifiers.control && !modifiers.shift {
+        let row = (section, path.to_owned());
+        let repeated = self.last_click.as_ref() == Some(&row);
+        self.last_click = Some(row);
+        // Only the second click of a double click on the same row stages: a third click, or
+        // a second one on a file that moved under the mouse, is a plain click.
+        if event.click_count() == 2 && repeated && !modifiers.control && !modifiers.shift {
             self.select_only(section, path);
             self.toggle_stage(section, vec![path.to_owned()], window, cx);
             return;
@@ -442,10 +519,12 @@ impl LocalChangesView {
             Section::Staged => Section::Unstaged,
         };
         self.list_mut(other).selected.clear();
+        self.list_mut(other).folders.clear();
         if modifiers.shift
             && let Some(anchor) = self.list(section).anchor
         {
             let list = self.list_mut(section);
+            list.folders.clear();
             let (from, to) = (anchor.min(ix), anchor.max(ix));
             list.selected = list.rows[from..=to]
                 .iter()
@@ -471,6 +550,101 @@ impl LocalChangesView {
             self.load_diff(cx);
             cx.notify();
         }
+    }
+
+    /// A click on a folder of the tree selects every file inside it (Ctrl adds them to the
+    /// selection or takes them out, Shift extends it); a double click stages them.
+    fn folder_clicked(
+        &mut self,
+        section: Section,
+        folder: &str,
+        event: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let focus = self.list(section).focus.clone();
+        focus.focus(window, cx);
+        let modifiers = event.modifiers();
+        let row = (section, format!("{folder}/"));
+        let repeated = self.last_click.as_ref() == Some(&row);
+        self.last_click = Some(row);
+        let files = self.list(section).folder_files(folder);
+        let Some((first, last)) = self.list(section).folder_span(folder) else {
+            return;
+        };
+        if event.click_count() == 2 && repeated && !modifiers.control && !modifiers.shift {
+            self.toggle_stage(section, files, window, cx);
+            return;
+        }
+        let other = match section {
+            Section::Unstaged => Section::Staged,
+            Section::Staged => Section::Unstaged,
+        };
+        self.list_mut(other).selected.clear();
+        self.list_mut(other).folders.clear();
+        let list = self.list_mut(section);
+        if modifiers.shift
+            && let Some(anchor) = list.anchor
+        {
+            list.folders.clear();
+            let (from, to) = (anchor.min(first), anchor.max(last));
+            list.selected = list.rows[from..=to]
+                .iter()
+                .map(|row| row.path.clone())
+                .collect();
+        } else if modifiers.control {
+            if list.folders.remove(folder) {
+                for path in &files {
+                    list.selected.remove(path);
+                }
+            } else {
+                list.selected.extend(files.iter().cloned());
+                list.folders.insert(folder.to_owned());
+            }
+            list.anchor = Some(first);
+        } else {
+            list.selected = files.iter().cloned().collect();
+            list.folders = BTreeSet::from([folder.to_owned()]);
+            list.anchor = Some(first);
+        }
+        // The diff shows the folder's first file.
+        self.cursor = Some((section, files[0].clone(), first));
+        self.load_diff(cx);
+        cx.notify();
+    }
+
+    fn folder_right_clicked(&mut self, section: Section, folder: &str, cx: &mut Context<Self>) {
+        let list = self.list(section);
+        let files = list.folder_files(folder);
+        if list.folders.contains(folder) && files.iter().all(|path| list.selected.contains(path)) {
+            return;
+        }
+        let Some((first, _)) = list.folder_span(folder) else {
+            return;
+        };
+        let other = match section {
+            Section::Unstaged => Section::Staged,
+            Section::Staged => Section::Unstaged,
+        };
+        self.list_mut(other).selected.clear();
+        self.list_mut(other).folders.clear();
+        let list = self.list_mut(section);
+        list.selected = files.iter().cloned().collect();
+        list.folders = BTreeSet::from([folder.to_owned()]);
+        list.anchor = Some(first);
+        self.cursor = Some((section, files[0].clone(), first));
+        self.load_diff(cx);
+        cx.notify();
+    }
+
+    /// The files of the section that are selected, in the order shown.
+    fn selected_files(&self, section: Section) -> Vec<String> {
+        let list = self.list(section);
+        list.rows
+            .iter()
+            .filter(|row| list.selected.contains(&row.path))
+            .map(|row| row.path.clone())
+            .collect()
     }
 
     /// The files an action on `path` applies to: the selection if it contains `path`.
@@ -512,6 +686,7 @@ impl LocalChangesView {
                 if keystroke.modifiers.shift {
                     let anchor = self.list(section).anchor.unwrap_or(ix);
                     let list = self.list_mut(section);
+                    list.folders.clear();
                     let (from, to) = (anchor.min(ix), anchor.max(ix));
                     list.selected = list.rows[from..=to]
                         .iter()
@@ -527,13 +702,7 @@ impl LocalChangesView {
                 cx.notify();
             }
             "enter" | "space" => {
-                let paths: Vec<String> = self
-                    .list(section)
-                    .rows
-                    .iter()
-                    .filter(|row| self.list(section).selected.contains(&row.path))
-                    .map(|row| row.path.clone())
-                    .collect();
+                let paths = self.selected_files(section);
                 self.toggle_stage(section, paths, window, cx);
             }
             "a" if keystroke.modifiers.control => {
@@ -563,14 +732,26 @@ impl LocalChangesView {
         self.repo.run(operation, window, cx).detach();
     }
 
-    fn stage_all(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
-        let paths = self
-            .list(section)
-            .rows
-            .iter()
-            .map(|row| row.path.clone())
-            .collect();
-        self.toggle_stage(section, paths, window, cx);
+    /// The pane header's buttons: every file in `section`, or the selected ones.
+    fn stage_from_header(
+        &mut self,
+        section: Section,
+        all: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let paths = if all {
+            self.list(section)
+                .rows
+                .iter()
+                .map(|row| row.path.clone())
+                .collect()
+        } else {
+            self.selected_files(section)
+        };
+        if !paths.is_empty() {
+            self.toggle_stage(section, paths, window, cx);
+        }
     }
 
     fn discard_files(&mut self, paths: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
@@ -728,9 +909,21 @@ impl LocalChangesView {
         let same_file = matches!(&self.diff, DiffPane::Conflict(current) if current.path == path);
         let count = file.conflicts().len();
         self.diff_state.update(cx, |state, cx| {
+            // A live update of the same file keeps the line at the top of the viewport
+            // (`set_files` scrolls back to the start).
+            let top = same_file
+                .then(|| {
+                    state
+                        .top_visible_line(DiffSide::Modified)
+                        .or_else(|| state.top_visible_line(DiffSide::Original))
+                })
+                .flatten();
             state.set_files([file], cx);
             if !same_file {
                 state.set_selected_lines(None, cx);
+            }
+            if let Some(top) = top.filter(|top| state.has_line(top)) {
+                state.scroll_to_line(top, cx);
             }
         });
         self.selected_lines = None;
@@ -844,14 +1037,27 @@ impl LocalChangesView {
             deletions: file.deletions(),
         };
         self.diff_state.update(cx, |state, cx| {
+            // A live update of the same file keeps the line at the top of the viewport
+            // (`set_files` scrolls back to the start).
+            let top = same_file
+                .then(|| {
+                    state
+                        .top_visible_line(DiffSide::Modified)
+                        .or_else(|| state.top_visible_line(DiffSide::Original))
+                })
+                .flatten();
             state.set_files([file], cx);
             if !same_file {
                 state.set_selected_lines(None, cx);
+            }
+            if let Some(top) = top.filter(|top| state.has_line(top)) {
+                state.scroll_to_line(top, cx);
             }
         });
         if !same_file {
             self.selected_lines = None;
         }
+        self.hovered_hunk = None;
         self.diff = DiffPane::Text(loaded);
         cx.notify();
     }
@@ -1123,22 +1329,26 @@ fn status_color(code: &str, colors: &TenonColors) -> gpui_kit::Hsla {
 impl LocalChangesView {
     fn render_pane_header(&self, section: Section, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let (title, button_label, id) = match section {
+        let count = self.list(section).rows.len();
+        // "All" is always there as an icon; the selection gets a button of its own.
+        let selected = self.list(section).selected.len() as i64;
+        let (title, all_icon, all_tooltip, selected_label) = match section {
             Section::Unstaged => (
                 fl!("changes-unstaged"),
+                Ph::ArrowLineDown,
                 fl!("changes-stage-all"),
-                "stage-all",
+                fl!("changes-stage-selected", count = selected),
             ),
             Section::Staged => (
                 fl!("changes-staged"),
+                Ph::ArrowLineUp,
                 fl!("changes-unstage-all"),
-                "unstage-all",
+                fl!("changes-unstage-selected", count = selected),
             ),
         };
-        let count = self.list(section).rows.len();
         h_flex()
             .flex_none()
-            .h_7()
+            .h_9()
             .px_2()
             .gap_1p5()
             .border_b_1()
@@ -1167,14 +1377,25 @@ impl LocalChangesView {
                         })),
                 )
             })
+            .when(selected > 0, |this| {
+                this.child(
+                    Button::new(("stage-selected", section as usize))
+                        .small()
+                        .label(selected_label)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.stage_from_header(section, false, window, cx)
+                        })),
+                )
+            })
             .child(
-                Button::new(id)
+                Button::new(("stage-all", section as usize))
                     .ghost()
                     .xsmall()
-                    .label(button_label)
+                    .icon(all_icon)
+                    .tooltip(all_tooltip)
                     .disabled(count == 0)
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.stage_all(section, window, cx)
+                        this.stage_from_header(section, true, window, cx)
                     })),
             )
     }
@@ -1260,32 +1481,115 @@ impl LocalChangesView {
                 let (ix, depth) = (*ix, *depth);
                 self.render_row(section, ix, depth, window, cx)
             }
-            Some(Line::Folder { name, depth }) => {
-                let theme = cx.theme();
-                h_flex()
-                    .h_6()
-                    .w_full()
-                    .px_2()
-                    .gap_1p5()
-                    .text_sm()
-                    .child(div().flex_none().w(gpui_kit::rems(*depth as f32)))
-                    .child(div().flex_none().w_4())
-                    .child(
-                        Icon::new(Ph::FolderOpen)
-                            .size_3p5()
-                            .text_color(theme.muted_foreground),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(theme.muted_foreground)
-                            .child(name.clone()),
-                    )
-                    .into_any_element()
+            Some(Line::Folder { name, path, depth }) => {
+                self.render_folder(section, name, path, *depth, window, cx)
             }
             None => div().into_any_element(),
         }
+    }
+
+    /// A folder of the tree view: selects, stages and offers a menu for the files inside.
+    fn render_folder(
+        &self,
+        section: Section,
+        name: &str,
+        folder: &str,
+        depth: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let list = self.list(section);
+        let files = list.folder_files(folder);
+        let selected = list.folders.contains(folder)
+            && !files.is_empty()
+            && files.iter().all(|path| list.selected.contains(path));
+        let focused = list.focus.contains_focused(window, cx);
+        let prefix = match section {
+            Section::Unstaged => "u",
+            Section::Staged => "s",
+        };
+        let (button_icon, tooltip) = match section {
+            Section::Unstaged => (Ph::Plus, fl!("changes-stage-tooltip")),
+            Section::Staged => (Ph::Minus, fl!("changes-unstage-tooltip")),
+        };
+        let group: SharedString = format!("folder-{prefix}-{folder}").into();
+        let view = cx.entity();
+        let (click, right, button, menu_folder) = (
+            folder.to_owned(),
+            folder.to_owned(),
+            folder.to_owned(),
+            folder.to_owned(),
+        );
+        let element = h_flex()
+            .id(ElementId::Name(format!("{prefix}-dir:{folder}").into()))
+            .group(group.clone())
+            .h_7()
+            .w_full()
+            .px_2()
+            .gap_1p5()
+            .text_sm()
+            .when(selected, |this| {
+                this.bg(if focused {
+                    theme.list_active
+                } else {
+                    theme.sidebar_accent
+                })
+            })
+            .when(!selected, |this| {
+                this.hover(|style| style.bg(theme.list_hover))
+            })
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.folder_clicked(section, &click, event, window, cx);
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    this.folder_right_clicked(section, &right, cx);
+                }),
+            )
+            .child(div().flex_none().w(gpui_kit::rems(depth as f32)))
+            .child(div().flex_none().w_4())
+            .child(
+                Icon::new(Ph::FolderOpen)
+                    .size_3p5()
+                    .text_color(theme.muted_foreground),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(theme.muted_foreground)
+                    .child(name.to_owned()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w_6()
+                    .when(!selected, |this| {
+                        this.invisible()
+                            .group_hover(group.clone(), |style| style.visible())
+                    })
+                    .child(
+                        Button::new(ElementId::Name(format!("{prefix}-dir-btn:{folder}").into()))
+                            .ghost()
+                            .small()
+                            .icon(button_icon)
+                            .tooltip(tooltip)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                let paths = this.list(section).folder_files(&button);
+                                this.toggle_stage(section, paths, window, cx);
+                            })),
+                    ),
+            );
+        div()
+            .h_7()
+            .w_full()
+            .child(element)
+            .context_menu(move |menu, _, cx| folder_menu(menu, &view, section, &menu_folder, cx))
+            .into_any_element()
     }
 
     fn render_row(
@@ -1330,7 +1634,7 @@ impl LocalChangesView {
         let element = h_flex()
             .id(row_id)
             .group(group.clone())
-            .h_6()
+            .h_7()
             .w_full()
             .px_2()
             .gap_1p5()
@@ -1407,7 +1711,7 @@ impl LocalChangesView {
             .child(
                 div()
                     .flex_none()
-                    .w_5()
+                    .w_6()
                     .when(!selected, |this| {
                         this.invisible()
                             .group_hover(group.clone(), |style| style.visible())
@@ -1415,7 +1719,7 @@ impl LocalChangesView {
                     .child(
                         Button::new(ElementId::Name(format!("{prefix}-btn:{path}").into()))
                             .ghost()
-                            .xsmall()
+                            .small()
                             .icon(button_icon)
                             .tooltip(tooltip)
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -1426,7 +1730,7 @@ impl LocalChangesView {
                     ),
             );
         div()
-            .h_6()
+            .h_7()
             .w_full()
             .child(element)
             .context_menu(move |menu, window, cx| {
@@ -1444,10 +1748,57 @@ impl LocalChangesView {
     fn render_file_column(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let unstaged = self.render_list(Section::Unstaged, window, cx);
         let staged = self.render_list(Section::Staged, window, cx);
-        v_resizable("local-changes-lists")
-            .with_state(&self.lists)
-            .child(resizable_panel().child(unstaged))
-            .child(resizable_panel().child(staged))
+        // A split of our own rather than the kit's resizable group, so the divider can snap
+        // to the middle while it is dragged, not only once it is dropped.
+        v_flex()
+            .id("local-changes-lists")
+            .size_full()
+            .on_drag_move(
+                cx.listener(|this, event: &DragMoveEvent<ListsDivider>, window, cx| {
+                    let bounds = event.bounds;
+                    let height = bounds.size.height;
+                    let rem = window.rem_size();
+                    if height <= rem * 8. {
+                        return;
+                    }
+                    let y =
+                        (event.event.position.y - bounds.top()).clamp(rem * 4., height - rem * 4.);
+                    let split = if (y - height / 2.).abs() < rem * 1.5 {
+                        0.5
+                    } else {
+                        y.as_f32() / height.as_f32()
+                    };
+                    if (split - this.lists_split).abs() > f32::EPSILON {
+                        this.lists_split = split;
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .h(relative(self.lists_split))
+                    .min_h_0()
+                    .child(unstaged),
+            )
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .child(staged)
+                    .child(
+                        resize_handle::<ListsDivider, ListsDivider>(
+                            "local-changes-lists-divider",
+                            Axis::Vertical,
+                        )
+                        .on_drag(ListsDivider, |divider, _, _, cx| {
+                            cx.stop_propagation();
+                            cx.new(|_| divider.clone())
+                        }),
+                    ),
+            )
             .into_any_element()
     }
 
@@ -1513,6 +1864,7 @@ impl LocalChangesView {
             ),
             DiffPane::Conflict(_) => {
                 let diff = Diff::new(&self.diff_state)
+                    .change_indicator(diff_settings::change_indicator(cx))
                     .syntax_highlight(diff_settings::get(cx).syntax_highlight)
                     .header_visible(false)
                     .soft_wrap(self.wrap)
@@ -1554,85 +1906,179 @@ impl LocalChangesView {
             DiffPane::Text(loaded) => {
                 let actions_allowed = !loaded.conflicted;
                 let section = loaded.section;
-                let action = match section {
-                    Section::Unstaged => PatchAction::Stage,
-                    Section::Staged => PatchAction::Unstage,
-                };
                 let mut diff = Diff::new(&self.diff_state)
+                    .change_indicator(diff_settings::change_indicator(cx))
                     .syntax_highlight(diff_settings::get(cx).syntax_highlight)
                     .header_visible(false)
                     .soft_wrap(self.wrap)
                     .size_full();
-                if let (Some(patch), true) = (&loaded.patch, actions_allowed) {
-                    let markers: Vec<DiffGutterMarker> = (0..patch.hunk_count())
-                        .filter_map(|hunk| {
-                            let (side, line) = patch.hunk_marker(hunk)?;
-                            let side = match side {
-                                Side::Old => DiffSide::Original,
-                                Side::New => DiffSide::Modified,
-                            };
-                            Some(
-                                DiffGutterMarker::new(
-                                    ElementId::named_usize("hunk", hunk),
-                                    DiffLinePosition::new(loaded.file_path.clone(), side, line),
-                                )
-                                .with_label(match action {
-                                    PatchAction::Unstage => fl!("diff-unstage-hunk"),
-                                    _ => fl!("diff-stage-hunk"),
-                                }),
-                            )
-                        })
-                        .collect();
-                    let view = cx.entity();
-                    let patch = Rc::clone(patch);
-                    diff =
-                        diff.gutter_markers(markers)
-                            .render_gutter_marker(move |marker, _, _| {
-                                let side = match marker.position().side() {
-                                    DiffSide::Original => Side::Old,
-                                    DiffSide::Modified => Side::New,
-                                };
-                                let Some(hunk) = patch.hunk_of(side, marker.position().line())
-                                else {
-                                    return div().into_any_element();
-                                };
-                                let button = Button::new(marker.id().clone())
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(match action {
-                                        PatchAction::Unstage => Ph::Minus,
-                                        _ => Ph::Plus,
-                                    })
-                                    .tooltip(marker.label().clone())
-                                    .on_click({
-                                        let view = view.clone();
-                                        move |_, window, cx| {
-                                            view.update(cx, |this, cx| {
-                                                this.patch_hunk(action, hunk, window, cx)
-                                            });
-                                        }
-                                    });
-                                let menu_view = view.clone();
-                                div()
-                                    .size_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(button)
-                                    .context_menu(move |menu, _, _| {
-                                        hunk_menu(menu, &menu_view, section, hunk)
-                                    })
-                                    .into_any_element()
-                            });
+                let patch = loaded.patch.clone().filter(|_| actions_allowed);
+                let hovered = self.hovered_hunk.filter(|_| patch.is_some());
+                if let Some(patch) = &patch {
+                    diff = self.hunk_actions(diff, patch, &loaded.file_path, section, hovered, cx);
                 }
+                let overlay = Rc::clone(&self.hunk_overlay);
                 div()
+                    .id("local-changes-diff")
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .bg(cx.theme().background)
                     .child(diff)
+                    // Where the hunk buttons line up: the diff's right edge.
+                    .child(
+                        canvas(
+                            move |bounds, _, _| overlay.right.set(bounds.right()),
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .size_full(),
+                    )
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        if !*hovered && this.hovered_hunk.take().is_some() {
+                            cx.notify();
+                        }
+                    }))
+                    // Right-click on a hunk: its menu (the kit skips an empty one).
+                    .context_menu({
+                        let view = cx.entity();
+                        move |menu, _, cx| match view.read(cx).hovered_hunk {
+                            Some(hunk) => hunk_menu(menu, &view, section, hunk),
+                            None => menu,
+                        }
+                    })
                     .into_any_element()
             }
         }
+    }
+
+    /// other clients' hunk actions: the hunk under the pointer is tinted and gets Stage and
+    /// Discard… (or Unstage) buttons at its top right.
+    fn hunk_actions(
+        &self,
+        diff: Diff,
+        patch: &Rc<Patch>,
+        path: &SharedString,
+        section: Section,
+        hovered: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> Diff {
+        let theme = cx.theme().clone();
+        let to_diff_side = |side: Side| match side {
+            Side::Old => DiffSide::Original,
+            Side::New => DiffSide::Modified,
+        };
+        let markers: Vec<DiffGutterMarker> = (0..patch.hunk_count())
+            .filter_map(|hunk| {
+                let (side, line) = patch.hunk_start(hunk)?;
+                Some(DiffGutterMarker::new(
+                    ElementId::named_usize("hunk", hunk),
+                    DiffLinePosition::new(path.clone(), to_diff_side(side), line),
+                ))
+            })
+            .collect();
+        let decorations: Vec<DiffDecoration> = hovered
+            .map(|hunk| patch.hunk_spans(hunk))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(side, first, last)| {
+                DiffDecoration::new(DiffLineRange::new(
+                    path.clone(),
+                    to_diff_side(side),
+                    first,
+                    last,
+                ))
+                .with_background(theme.primary.opacity(0.08))
+            })
+            .collect();
+        let view = cx.entity();
+        let overlay = Rc::clone(&self.hunk_overlay);
+        let hover_patch = Rc::clone(patch);
+        let hover_view = view.clone();
+        let patch = Rc::clone(patch);
+        diff.gutter_markers(markers)
+            .decorations(decorations)
+            .on_line_hover(move |position, _, cx| {
+                // Leaving a line for the buttons or a gap keeps the hunk; leaving the diff
+                // clears it (`on_hover` on the diff's container).
+                let Some(position) = position else {
+                    return;
+                };
+                let side = match position.side() {
+                    DiffSide::Original => Side::Old,
+                    DiffSide::Modified => Side::New,
+                };
+                let hunk = hover_patch.hunk_of(side, position.line());
+                hover_view.update(cx, |this, cx| {
+                    if this.hovered_hunk != hunk {
+                        this.hovered_hunk = hunk;
+                        cx.notify();
+                    }
+                });
+            })
+            .render_gutter_marker(move |marker, window, _| {
+                let side = match marker.position().side() {
+                    DiffSide::Original => Side::Old,
+                    DiffSide::Modified => Side::New,
+                };
+                let Some(hunk) = patch.hunk_of(side, marker.position().line()) else {
+                    return div().into_any_element();
+                };
+                let lanes = Rc::clone(&overlay);
+                let lane = div().size_full().relative().child(
+                    canvas(
+                        move |bounds, _, _| {
+                            lanes.lanes.borrow_mut().insert(hunk, bounds.left());
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full(),
+                );
+                if hovered != Some(hunk) {
+                    return lane.into_any_element();
+                }
+                let Some(left) = overlay.lanes.borrow().get(&hunk).copied() else {
+                    return lane.into_any_element();
+                };
+                let rem = window.rem_size();
+                // Clear of the vertical scrollbar.
+                let x = overlay.right.get() - rem * 1.25 - left;
+                let button = |id: &'static str, label: String, action: PatchAction| {
+                    let view = view.clone();
+                    Button::new(ElementId::named_usize(id, hunk))
+                        .small()
+                        .label(label)
+                        .on_click(move |_, window, cx| {
+                            view.update(cx, |this, cx| this.patch_hunk(action, hunk, window, cx));
+                        })
+                };
+                let buttons = h_flex().gap_1().map(|this| match section {
+                    Section::Unstaged => this
+                        .child(button(
+                            "hunk-stage",
+                            fl!("diff-hunk-stage"),
+                            PatchAction::Stage,
+                        ))
+                        .child(button(
+                            "hunk-discard",
+                            fl!("diff-hunk-discard"),
+                            PatchAction::Discard,
+                        )),
+                    Section::Staged => this.child(button(
+                        "hunk-unstage",
+                        fl!("diff-hunk-unstage"),
+                        PatchAction::Unstage,
+                    )),
+                });
+                lane.child(deferred(
+                    anchored()
+                        .anchor(Anchor::TopRight)
+                        .offset(point(x, px(2.)))
+                        .child(buttons),
+                ))
+                .into_any_element()
+            })
     }
 
     fn render_diff_header(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -2089,23 +2535,7 @@ fn change_menu(
         PopupMenuItem::new(fl!("changes-menu-stash")).on_click(move |_, window, cx| {
             let paths = view.read(cx).targets(section, &path);
             let repo = view.read(cx).repo.clone();
-            dialogs::prompt(
-                window,
-                cx,
-                fl!("stash-title"),
-                None,
-                String::new(),
-                fl!("stash-ok"),
-                move |message, window, cx| {
-                    let operation = Operation::StashSave {
-                        message: Some(message),
-                        include_untracked: true,
-                        staged_only: false,
-                        paths: paths.clone(),
-                    };
-                    repo.run(operation, window, cx).detach();
-                },
-            );
+            stash_files(repo, paths, window, cx);
         })
     };
     let mut menu = menu.item(stage).item(stash).separator();
@@ -2204,6 +2634,90 @@ fn change_menu(
                         let paths = this.targets(Section::Unstaged, &path);
                         this.discard_files(paths, window, cx);
                     });
+                }),
+        );
+    }
+    menu
+}
+
+/// Asks for a message and stashes `paths`.
+fn stash_files(repo: RepoHandle, paths: Vec<String>, window: &mut Window, cx: &mut App) {
+    dialogs::prompt(
+        window,
+        cx,
+        fl!("stash-title"),
+        None,
+        String::new(),
+        fl!("stash-ok"),
+        move |message, window, cx| {
+            let operation = Operation::StashSave {
+                message: Some(message),
+                include_untracked: true,
+                staged_only: false,
+                paths: paths.clone(),
+            };
+            repo.run(operation, window, cx).detach();
+        },
+    );
+}
+
+/// The menu of a folder of the tree: the actions that make sense for all files inside.
+fn folder_menu(
+    menu: PopupMenu,
+    view: &Entity<LocalChangesView>,
+    section: Section,
+    folder: &str,
+    _cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let files = {
+        let (view, folder) = (view.clone(), folder.to_owned());
+        move |cx: &App| view.read(cx).list(section).folder_files(&folder)
+    };
+    let stage_label = match section {
+        Section::Unstaged => fl!("changes-menu-stage"),
+        Section::Staged => fl!("changes-menu-unstage"),
+    };
+    let stage = {
+        let (view, files) = (view.clone(), files.clone());
+        PopupMenuItem::new(stage_label).on_click(move |_, window, cx| {
+            let paths = files(cx);
+            view.update(cx, |this, cx| this.toggle_stage(section, paths, window, cx));
+        })
+    };
+    let stash = {
+        let (view, files) = (view.clone(), files.clone());
+        PopupMenuItem::new(fl!("changes-menu-stash")).on_click(move |_, window, cx| {
+            let paths = files(cx);
+            let repo = view.read(cx).repo.clone();
+            stash_files(repo, paths, window, cx);
+        })
+    };
+    let copy = {
+        let folder = folder.to_owned();
+        PopupMenuItem::new(fl!("changes-menu-copy-path")).on_click(move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(folder.clone()));
+        })
+    };
+    let explorer = {
+        let (view, folder) = (view.clone(), folder.to_owned());
+        PopupMenuItem::new(fl!("changes-menu-show-in-explorer")).on_click(move |_, _, cx| {
+            view.read(cx).show_in_explorer(&folder);
+        })
+    };
+    let mut menu = menu
+        .item(stage)
+        .item(stash)
+        .separator()
+        .item(copy)
+        .item(explorer);
+    if section == Section::Unstaged {
+        let view = view.clone();
+        menu = menu.separator().item(
+            PopupMenuItem::new(fl!("changes-menu-discard"))
+                .danger()
+                .on_click(move |_, window, cx| {
+                    let paths = files(cx);
+                    view.update(cx, |this, cx| this.discard_files(paths, window, cx));
                 }),
         );
     }

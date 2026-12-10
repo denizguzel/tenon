@@ -1,6 +1,7 @@
 //! How diffs are shown, shared by every diff in the window and saved in the settings:
 //! whitespace, context lines, side by side, line wrapping.
 
+use gpui_kit::component::diff::DiffChangeIndicator;
 use gpui_kit::{App, Global};
 use tenon_model::DiffOptions;
 
@@ -32,6 +33,15 @@ pub(crate) fn update(cx: &mut App, change: impl FnOnce(&mut DiffPreferences)) {
         .context_lines
         .clamp(CONTEXT_RANGE.0, CONTEXT_RANGE.1);
     cx.set_global(DiffSettings(preferences));
+}
+
+/// How diffs mark changed lines: `+` and `−`, or only by their color.
+pub(crate) fn change_indicator(cx: &App) -> DiffChangeIndicator {
+    if get(cx).change_signs {
+        DiffChangeIndicator::Signs
+    } else {
+        DiffChangeIndicator::None
+    }
 }
 
 pub(crate) fn options(cx: &App) -> DiffOptions {

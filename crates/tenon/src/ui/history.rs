@@ -115,6 +115,10 @@ pub(super) struct HistoryView {
     repo: RepoHandle,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
+    /// The commit details' Changes list, File Tree list and file content.
+    files_scroll: UniformListScrollHandle,
+    tree_scroll: UniformListScrollHandle,
+    content_scroll: UniformListScrollHandle,
 
     rows: Vec<CommitRow>,
     graph: GraphLayout,
@@ -178,6 +182,9 @@ impl HistoryView {
             repo,
             focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
+            files_scroll: UniformListScrollHandle::new(),
+            tree_scroll: UniformListScrollHandle::new(),
+            content_scroll: UniformListScrollHandle::new(),
             rows: Vec::new(),
             graph: GraphLayout::new(8),
             max_lanes: 1,
@@ -1043,14 +1050,16 @@ impl HistoryView {
             }
             ListState::Ready => {
                 let _ = window;
-                uniform_list(
-                    "history-commits",
-                    self.row_count(),
-                    cx.processor(|this, range, window, cx| this.render_rows(range, window, cx)),
+                super::scroll::with_scrollbar(
+                    uniform_list(
+                        "history-commits",
+                        self.row_count(),
+                        cx.processor(|this, range, window, cx| this.render_rows(range, window, cx)),
+                    )
+                    .track_scroll(&self.scroll)
+                    .size_full(),
+                    &self.scroll,
                 )
-                .track_scroll(&self.scroll)
-                .size_full()
-                .into_any_element()
             }
         }
     }

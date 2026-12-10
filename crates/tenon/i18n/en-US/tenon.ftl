@@ -81,6 +81,12 @@ dialog-cancel = Cancel
 open-dialog-title = Open repository
 open-dialog-description = A folder on Windows (C:\src\project) or in WSL (\\wsl.localhost\Ubuntu\home\me\project).
 tab-new-tooltip = Open repository (Ctrl+T)
+tab-menu-copy-path = Copy repository path
+tab-menu-copy-linux-path = Copy Linux path
+tab-menu-open-web = Open in browser
+tab-menu-close = Close tab
+tab-menu-close-others = Close other tabs
+tab-menu-close-right = Close tabs to the right
 welcome-title = No repository open
 welcome-description = Open a repository on Windows or in WSL to get started.
 welcome-recent = Recent
@@ -233,6 +239,18 @@ preferences-fetch-minutes = { $minutes ->
    *[other] Every { $minutes } minutes
 }
 preferences-save = Save
+preferences-tab-general = General
+preferences-tab-appearance = Appearance
+preferences-tab-git = Git
+preferences-tab-integrations = Integrations
+preferences-change-signs = Show + and − marks
+preferences-commit-order = Commit order
+preferences-order-date = By date
+preferences-order-topological = Branches together (topological)
+preferences-windows = Windows
+preferences-identity = Global identity
+preferences-identity-description = user.name and user.email, used for commits in repositories that do not set their own. Windows and every WSL distribution keep their own.
+preferences-identity-failed = Could not save the git identity
 
 ## History
 
@@ -305,6 +323,14 @@ changes-unstaged = Unstaged
 changes-staged = Staged
 changes-stage-all = Stage all
 changes-unstage-all = Unstage all
+changes-stage-selected = { $count ->
+    [one] Stage
+   *[other] Stage { $count }
+}
+changes-unstage-selected = { $count ->
+    [one] Unstage
+   *[other] Unstage { $count }
+}
 changes-stage-tooltip = Stage (Enter)
 changes-unstage-tooltip = Unstage (Enter)
 changes-menu-stage = Stage
@@ -323,6 +349,9 @@ changes-empty-description = The working tree is clean.
 changes-select-title = No file selected
 changes-select-description = Select a file to see its changes.
 
+diff-hunk-stage = Stage
+diff-hunk-unstage = Unstage
+diff-hunk-discard = Discard…
 diff-stage-hunk = Stage hunk
 diff-unstage-hunk = Unstage hunk
 diff-discard-hunk = Discard hunk…
@@ -608,8 +637,6 @@ menu-commit-compare-selected = Compare with { $commit }
 compare-commits-title = { $commit } → { $other }
 preferences-diff = Diffs
 preferences-syntax-highlight = Syntax highlighting
-preferences-history = History
-preferences-topological = Keep the commits of a branch together
 preferences-code-font-size = Code font size
 changes-menu-stash = Stash…
 menu-remote-edit = Edit…

@@ -377,6 +377,14 @@ impl Backend for LocalBackend {
         result
     }
 
+    fn global_config(&self, keys: Vec<String>) -> Result<Vec<ConfigValue>> {
+        tenon_git::global_config(&keys)
+    }
+
+    fn set_global_config(&self, key: String, value: Option<String>) -> Result<()> {
+        tenon_git::set_global_config(&key, value.as_deref())
+    }
+
     fn init_repo(&self, path: String) -> Result<()> {
         tenon_git::init_repository(Path::new(&path))
     }

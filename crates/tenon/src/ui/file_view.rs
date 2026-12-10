@@ -20,6 +20,7 @@ use tenon_model::{
     Blame, CommitId, CommitSummary, DiffContent, DiffTarget, Error, ErrorKind, LogQuery,
 };
 
+use super::code_view::{CodeText, CodeView, Margin};
 use super::diff_settings;
 use super::repo::RepoHandle;
 use crate::blame::{self, LineMeta};
@@ -71,6 +72,7 @@ enum DiffShown {
 
 struct Blamed {
     blame: Blame,
+    text: CodeText,
     meta: Vec<LineMeta>,
 }
 
@@ -350,6 +352,7 @@ impl FileView {
                 this.blamed = match result {
                     Ok(blame) => Load::Ready(Blamed {
                         meta: blame::line_meta(&blame),
+                        text: CodeText::from_lines(&blame.lines),
                         blame,
                     }),
                     Err(error) => {
@@ -366,7 +369,7 @@ impl FileView {
 }
 
 impl Render for FileView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let view = cx.entity();
         let selected_tab = match self.tab {
@@ -389,7 +392,7 @@ impl Render for FileView {
             .child(Tab::new().label(fl!("file-tab-blame")));
         let body = match self.tab {
             FileTab::History => self.render_history(&theme, cx),
-            FileTab::Blame => self.render_blame(&theme, cx),
+            FileTab::Blame => self.render_blame(&theme, window, cx),
         };
         v_flex()
             .size_full()
@@ -416,19 +419,24 @@ impl FileView {
             Load::Ready(list) if list.rows.is_empty() => {
                 centered_text(fl!("file-history-empty"), theme)
             }
-            Load::Ready(list) => uniform_list(
-                "file-history",
-                list.rows.len(),
-                cx.processor(|this, range: Range<usize>, _, cx| this.render_commit_rows(range, cx)),
-            )
-            .track_scroll(&self.history_scroll)
-            .size_full()
-            .into_any_element(),
+            Load::Ready(list) => super::scroll::with_scrollbar(
+                uniform_list(
+                    "file-history",
+                    list.rows.len(),
+                    cx.processor(|this, range: Range<usize>, _, cx| {
+                        this.render_commit_rows(range, cx)
+                    }),
+                )
+                .track_scroll(&self.history_scroll)
+                .size_full(),
+                &self.history_scroll,
+            ),
         };
         let right = match &self.diff_shown {
             DiffShown::Idle => centered_text(fl!("file-history-select"), theme),
             DiffShown::Loading => div().into_any_element(),
             DiffShown::Text => Diff::new(&self.diff)
+                .change_indicator(diff_settings::change_indicator(cx))
                 .syntax_highlight(diff_settings::get(cx).syntax_highlight)
                 .header_visible(false)
                 .soft_wrap(diff_settings::get(cx).wrap_lines)
@@ -478,6 +486,7 @@ impl FileView {
                 Some(
                     v_flex()
                         .id(ElementId::from(("file-commit", ix)))
+                        .w_full()
                         .h_10()
                         .px_2()
                         .justify_center()
@@ -521,126 +530,101 @@ impl FileView {
             .collect()
     }
 
-    fn render_blame(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn render_blame(
+        &mut self,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         match &self.blamed {
             Load::Idle | Load::Loading => div().into_any_element(),
             Load::Failed(error) => centered_text(text::error(error), theme),
-            Load::Ready(blamed) if blamed.blame.lines.is_empty() => {
+            Load::Ready(blamed) if blamed.text.is_empty() => {
                 centered_text(fl!("file-blame-empty"), theme)
             }
-            Load::Ready(blamed) => uniform_list(
-                "file-blame",
-                blamed.blame.lines.len(),
-                cx.processor(|this, range: Range<usize>, _, cx| this.render_blame_rows(range, cx)),
-            )
-            .track_scroll(&self.blame_scroll)
-            .size_full()
-            .into_any_element(),
+            Load::Ready(blamed) => CodeView::new("file-blame", &blamed.text, &self.blame_scroll)
+                .margin(
+                    rems(18.).to_pixels(window.rem_size()),
+                    |this: &mut Self, ix, _, cx| this.blame_margin(ix, cx),
+                )
+                .render(window, cx),
         }
     }
 
-    fn render_blame_rows(
-        &mut self,
-        range: Range<usize>,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    /// Blame's column left of a line: the commit, author and date on a hunk's first line,
+    /// the whole hunk clickable, hunks shaded in turns.
+    fn blame_margin(&mut self, ix: usize, cx: &mut Context<Self>) -> Margin {
         let theme = cx.theme().clone();
         let Load::Ready(blamed) = &self.blamed else {
-            return Vec::new();
+            return Margin::default();
         };
-        let width = blamed.blame.lines.len().to_string().len().max(3);
-        range
-            .filter_map(|ix| {
-                let line = blamed.blame.lines.get(ix)?;
-                let meta = blamed.meta.get(ix)?;
-                let hunk = blamed.blame.hunks.get(meta.hunk)?;
-                let uncommitted = blame::is_uncommitted(&hunk.commit);
-                let id = hunk.commit.clone();
-                let summary = if uncommitted {
-                    fl!("file-blame-uncommitted")
-                } else {
-                    fl!(
-                        "file-blame-tooltip",
-                        summary = hunk.summary.as_str(),
-                        author = hunk.author.name.as_str(),
-                        date = blame::short_date(&hunk.author)
-                    )
-                };
-                let gutter = h_flex()
-                    .id(ElementId::from(("blame-gutter", ix)))
-                    .w(rems(18.))
-                    .flex_none()
-                    .h_full()
-                    .px_2()
-                    .gap_2()
-                    .text_color(theme.muted_foreground)
-                    .when(!uncommitted, |this| {
-                        this.hover(|this| this.bg(theme.list_hover))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                this.show_commit(id.clone(), cx);
-                            }))
-                    })
-                    .tooltip(move |window, cx| Tooltip::new(summary.clone()).build(window, cx))
-                    .when(meta.first, |this| {
-                        if uncommitted {
-                            this.child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(fl!("file-blame-uncommitted")),
-                            )
-                        } else {
-                            this.child(
-                                div()
-                                    .flex_none()
-                                    .text_color(theme.foreground)
-                                    .child(hunk.commit.short(7).to_owned()),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(hunk.author.name.clone()),
-                            )
-                            .child(div().flex_none().child(blame::short_date(&hunk.author)))
-                        }
-                    });
-                Some(
-                    h_flex()
-                        .h_5()
-                        .w_full()
-                        .text_xs()
-                        .font_family(theme.mono_font_family.clone())
-                        .bg(if meta.shaded {
-                            theme.muted
-                        } else {
-                            theme.background
-                        })
-                        .child(gutter)
-                        .child(
-                            div()
-                                .flex_none()
-                                .w(rems(width as f32 * 0.5 + 1.))
-                                .pr_2()
-                                .text_right()
-                                .text_color(theme.muted_foreground)
-                                .child((ix + 1).to_string()),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .child(line.replace('\t', "    ")),
-                        )
-                        .into_any_element(),
-                )
+        let Some((meta, hunk)) = blamed
+            .meta
+            .get(ix)
+            .and_then(|meta| Some((meta, blamed.blame.hunks.get(meta.hunk)?)))
+        else {
+            return Margin::default();
+        };
+        let uncommitted = blame::is_uncommitted(&hunk.commit);
+        let id = hunk.commit.clone();
+        let summary = if uncommitted {
+            fl!("file-blame-uncommitted")
+        } else {
+            fl!(
+                "file-blame-tooltip",
+                summary = hunk.summary.as_str(),
+                author = hunk.author.name.as_str(),
+                date = blame::short_date(&hunk.author)
+            )
+        };
+        let gutter = h_flex()
+            .id(ElementId::from(("blame-gutter", ix)))
+            .size_full()
+            .px_2()
+            .gap_2()
+            .text_color(theme.muted_foreground)
+            .when(!uncommitted, |this| {
+                this.hover(|this| this.bg(theme.list_hover))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.show_commit(id.clone(), cx);
+                    }))
             })
-            .collect()
+            .tooltip(move |window, cx| Tooltip::new(summary.clone()).build(window, cx))
+            .when(meta.first, |this| {
+                if uncommitted {
+                    this.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(fl!("file-blame-uncommitted")),
+                    )
+                } else {
+                    this.child(
+                        div()
+                            .flex_none()
+                            .text_color(theme.foreground)
+                            .child(hunk.commit.short(7).to_owned()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(hunk.author.name.clone()),
+                    )
+                    .child(div().flex_none().child(blame::short_date(&hunk.author)))
+                }
+            });
+        Margin {
+            element: Some(gutter.into_any_element()),
+            background: Some(if meta.shaded {
+                theme.muted
+            } else {
+                theme.background
+            }),
+        }
     }
 }
 

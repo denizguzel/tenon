@@ -9,13 +9,14 @@ use gpui_kit::component::{
     diff::{Diff, DiffFile},
     h_flex,
     menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    scroll::ScrollableElement as _,
     tab::{Tab, TabBar},
     v_flex,
 };
 use gpui_kit::{
     AnyElement, ClickEvent, ClipboardItem, Context, ElementId, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, prelude::FluentBuilder as _, rems, uniform_list,
+    IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, rems, uniform_list,
 };
 use tenon_model::{
     CommitDetails, CommitId, DiffContent, DiffOptions, DiffTarget, FileChange, FileContent,
@@ -27,12 +28,10 @@ use super::{DetailTab, HistoryView, Loadable, Selected, ShowLocalChanges};
 use crate::commits;
 use crate::i18n::fl;
 use crate::text;
+use crate::ui::code_view::{CodeText, CodeView};
 use crate::ui::file_view::{self, FileTab};
 use crate::ui::repo::RepoHandle;
 use crate::ui::theme::TenonColors;
-
-/// Most lines of a file shown in the File Tree tab.
-const MAX_LINES: usize = 20_000;
 
 pub(super) struct Details {
     pub(super) id: CommitId,
@@ -68,7 +67,7 @@ enum FileShown {
     #[default]
     Idle,
     Loading,
-    Text(Vec<SharedString>),
+    Text(CodeText),
     Binary,
     TooLarge(u64),
     Failed(tenon_model::Error),
@@ -308,12 +307,7 @@ impl HistoryView {
                     return;
                 };
                 details.tree.content = match result {
-                    Ok(FileContent::Text(text)) => FileShown::Text(
-                        text.lines()
-                            .take(MAX_LINES)
-                            .map(|line| SharedString::from(line.replace('\t', "    ")))
-                            .collect(),
-                    ),
+                    Ok(FileContent::Text(text)) => FileShown::Text(CodeText::new(&text)),
                     Ok(FileContent::Binary { .. }) => FileShown::Binary,
                     Ok(FileContent::TooLarge { size }) => FileShown::TooLarge(size),
                     Err(error) => FileShown::Failed(error),
@@ -358,7 +352,7 @@ impl HistoryView {
                 Loadable::Ready(data) => match self.tab {
                     DetailTab::Commit => self.render_commit_tab(data, cx),
                     DetailTab::Changes => self.render_changes_tab(data, details, window, cx),
-                    DetailTab::Tree => self.render_tree_tab(details, cx),
+                    DetailTab::Tree => self.render_tree_tab(details, window, cx),
                 },
             },
         };
@@ -546,7 +540,7 @@ impl HistoryView {
         div()
             .id("history-commit-tab")
             .size_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .p_3()
             .child(content)
             .into_any_element()
@@ -563,20 +557,24 @@ impl HistoryView {
         let list: AnyElement = if data.files.is_empty() {
             centered_text(fl!("commit-detail-no-files"), &theme)
         } else {
-            uniform_list(
-                "history-files",
-                data.files.len(),
-                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                    this.render_file_rows(range, cx)
-                }),
+            crate::ui::scroll::with_scrollbar(
+                uniform_list(
+                    "history-files",
+                    data.files.len(),
+                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                        this.render_file_rows(range, cx)
+                    }),
+                )
+                .track_scroll(&self.files_scroll)
+                .size_full(),
+                &self.files_scroll,
             )
-            .size_full()
-            .into_any_element()
         };
         let right = match &details.diff {
             DiffShown::Idle => centered_text(fl!("commit-detail-select-file"), &theme),
             DiffShown::Loading => div().into_any_element(),
             DiffShown::Text => Diff::new(&self.diff)
+                .change_indicator(crate::ui::diff_settings::change_indicator(cx))
                 .syntax_highlight(crate::ui::diff_settings::get(cx).syntax_highlight)
                 .header_visible(false)
                 .size_full()
@@ -706,7 +704,12 @@ impl HistoryView {
             .collect()
     }
 
-    fn render_tree_tab(&self, details: &Details, cx: &mut Context<Self>) -> AnyElement {
+    fn render_tree_tab(
+        &self,
+        details: &Details,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = cx.theme().clone();
         let tree = &details.tree;
         let right = match &tree.content {
@@ -717,46 +720,8 @@ impl HistoryView {
                 centered_text(fl!("commit-detail-too-large", size = bytes(*size)), &theme)
             }
             FileShown::Failed(error) => centered_text(text::error(error), &theme),
-            FileShown::Text(lines) => {
-                let mono = theme.mono_font_family.clone();
-                let count = lines.len();
-                uniform_list(
-                    "history-file-content",
-                    count,
-                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                        let theme = cx.theme().clone();
-                        let Some(FileShown::Text(lines)) =
-                            this.details.as_ref().map(|d| &d.tree.content)
-                        else {
-                            return Vec::new();
-                        };
-                        range
-                            .filter_map(|ix| {
-                                let line = lines.get(ix)?.clone();
-                                Some(
-                                    h_flex()
-                                        .h(rems(1.25))
-                                        .px_2()
-                                        .gap_3()
-                                        .font_family(mono.clone())
-                                        .text_size(rems(0.8667))
-                                        .child(
-                                            div()
-                                                .w_10()
-                                                .flex_none()
-                                                .text_right()
-                                                .text_color(theme.muted_foreground)
-                                                .child((ix + 1).to_string()),
-                                        )
-                                        .child(div().whitespace_nowrap().child(line))
-                                        .into_any_element(),
-                                )
-                            })
-                            .collect()
-                    }),
-                )
-                .size_full()
-                .into_any_element()
+            FileShown::Text(text) => {
+                CodeView::new("history-file-content", text, &self.content_scroll).render(window, cx)
             }
         };
         h_flex()
@@ -768,7 +733,7 @@ impl HistoryView {
                     .h_full()
                     .border_r_1()
                     .border_color(theme.border)
-                    .child(
+                    .child(crate::ui::scroll::with_scrollbar(
                         uniform_list(
                             "history-tree",
                             tree.rows.len(),
@@ -776,8 +741,10 @@ impl HistoryView {
                                 this.render_tree_rows(range, cx)
                             }),
                         )
+                        .track_scroll(&self.tree_scroll)
                         .size_full(),
-                    ),
+                        &self.tree_scroll,
+                    )),
             )
             .child(div().flex_1().min_w_0().h_full().child(right))
             .into_any_element()

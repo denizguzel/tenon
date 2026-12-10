@@ -7,6 +7,7 @@
 
 mod app_menu;
 mod clone;
+mod code_view;
 mod compare;
 mod dialogs;
 mod diff_settings;
@@ -22,6 +23,7 @@ mod rebase;
 mod repo;
 mod repo_settings;
 mod repo_view;
+mod scroll;
 mod sync_dialogs;
 mod tag_dialog;
 mod theme;

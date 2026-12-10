@@ -104,6 +104,10 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
             .clone_repo(op, url, path, recursive)
             .map(|()| Reply::Done),
         Call::InitRepo { path } => backend.init_repo(path).map(|()| Reply::Done),
+        Call::GlobalConfig { keys } => backend.global_config(keys).map(Reply::Config),
+        Call::SetGlobalConfig { key, value } => {
+            backend.set_global_config(key, value).map(|()| Reply::Done)
+        }
         Call::AnswerCredential { id, answer } => {
             backend.answer_credential(id, answer).map(|()| Reply::Done)
         }

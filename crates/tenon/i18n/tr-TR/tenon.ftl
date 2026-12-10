@@ -73,6 +73,12 @@ dialog-cancel = Vazgeç
 open-dialog-title = Repo aç
 open-dialog-description = Windows'ta (C:\src\proje) ya da WSL'de (\\wsl.localhost\Ubuntu\home\ben\proje) bir klasör.
 tab-new-tooltip = Repo aç (Ctrl+T)
+tab-menu-copy-path = Repo yolunu kopyala
+tab-menu-copy-linux-path = Linux yolunu kopyala
+tab-menu-open-web = Tarayıcıda aç
+tab-menu-close = Sekmeyi kapat
+tab-menu-close-others = Diğer sekmeleri kapat
+tab-menu-close-right = Sağdaki sekmeleri kapat
 welcome-title = Açık repo yok
 welcome-description = Başlamak için Windows'ta ya da WSL'de bir repo açın.
 welcome-recent = Son açılanlar
@@ -225,6 +231,18 @@ preferences-fetch-minutes = { $minutes ->
    *[other] { $minutes } dakikada bir
 }
 preferences-save = Kaydet
+preferences-tab-general = Genel
+preferences-tab-appearance = Görünüm
+preferences-tab-git = Git
+preferences-tab-integrations = Entegrasyonlar
+preferences-change-signs = + ve − işaretlerini göster
+preferences-commit-order = Commit sırası
+preferences-order-date = Tarihe göre
+preferences-order-topological = Branch'ler bir arada (topolojik)
+preferences-windows = Windows
+preferences-identity = Global kimlik
+preferences-identity-description = user.name ve user.email; kendi kimliği tanımlı olmayan repolardaki commit'lerde kullanılır. Windows'un ve her WSL dağıtımının kendi kimliği vardır.
+preferences-identity-failed = Git kimliği kaydedilemedi
 
 ## Local Changes
 
@@ -232,6 +250,14 @@ changes-unstaged = Stage'lenmemiş
 changes-staged = Stage'lenmiş
 changes-stage-all = Tümünü stage'le
 changes-unstage-all = Tümünü stage'den çıkar
+changes-stage-selected = { $count ->
+    [one] Stage'le
+   *[other] { $count } dosyayı stage'le
+}
+changes-unstage-selected = { $count ->
+    [one] Stage'den çıkar
+   *[other] { $count } dosyayı stage'den çıkar
+}
 changes-stage-tooltip = Stage'le (Enter)
 changes-unstage-tooltip = Stage'den çıkar (Enter)
 changes-menu-stage = Stage'le
@@ -250,6 +276,9 @@ changes-empty-description = Çalışma ağacı temiz.
 changes-select-title = Dosya seçilmedi
 changes-select-description = Değişikliklerini görmek için bir dosya seçin.
 
+diff-hunk-stage = Stage'le
+diff-hunk-unstage = Stage'den çıkar
+diff-hunk-discard = At…
 diff-stage-hunk = Hunk'ı stage'le
 diff-unstage-hunk = Hunk'ı stage'den çıkar
 diff-discard-hunk = Hunk'ı at…
@@ -600,8 +629,6 @@ menu-commit-compare-selected = { $commit } ile karşılaştır
 compare-commits-title = { $commit } → { $other }
 preferences-diff = Farklar
 preferences-syntax-highlight = Sözdizimi renklendirme
-preferences-history = Geçmiş
-preferences-topological = Bir dalın commit'lerini bir arada tut
 preferences-code-font-size = Kod yazı boyutu
 changes-menu-stash = Stash'le…
 menu-remote-edit = Düzenle…

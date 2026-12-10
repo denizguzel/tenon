@@ -93,6 +93,13 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
     /// Creates a new repository in `path`, creating the directory if needed.
     fn init_repo(&self, path: String) -> Result<()>;
 
+    /// The user's global git config values of `keys` (as `effective`), on this backend's
+    /// side: Windows' `~/.gitconfig` for the local backend, the distribution's for an agent.
+    fn global_config(&self, keys: Vec<String>) -> Result<Vec<ConfigValue>>;
+
+    /// Sets `key` in the user's global git config; `None` removes it.
+    fn set_global_config(&self, key: String, value: Option<String>) -> Result<()>;
+
     /// Answers a [`RepoEvent::CredentialRequested`]; `None` declines, which makes the
     /// operation fail. Succeeds if the request is no longer pending.
     fn answer_credential(&self, id: u64, answer: Option<String>) -> Result<()>;

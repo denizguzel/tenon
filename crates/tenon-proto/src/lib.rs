@@ -116,6 +116,14 @@ pub enum Call {
     InitRepo {
         path: String,
     },
+    /// The user's global git config, outside any repository.
+    GlobalConfig {
+        keys: Vec<String>,
+    },
+    SetGlobalConfig {
+        key: String,
+        value: Option<String>,
+    },
     AnswerCredential {
         id: u64,
         answer: Option<String>,

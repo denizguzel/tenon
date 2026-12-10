@@ -10,13 +10,13 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     dialog::{DialogAction, DialogClose, DialogFooter},
     notification::Notification,
+    scroll::ScrollableElement as _,
     text::TextView,
     v_flex,
 };
 use gpui_kit::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window,
-    div, prelude::FluentBuilder as _,
+    ParentElement as _, SharedString, Styled as _, Task, Window, div, prelude::FluentBuilder as _,
 };
 
 use super::dialogs::slot;
@@ -137,7 +137,7 @@ impl Workspace {
                                 div()
                                     .id("update-notes")
                                     .max_h(gpui_kit::rems(21.))
-                                    .overflow_y_scroll()
+                                    .overflow_y_scrollbar()
                                     .p_3()
                                     .rounded(theme.radius)
                                     .border_1()

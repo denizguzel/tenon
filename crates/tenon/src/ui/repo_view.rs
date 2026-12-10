@@ -13,6 +13,7 @@ use gpui_kit::component::{
     input::{Input, InputEvent, InputState},
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
     notification::Notification,
+    scroll::ScrollableElement as _,
     tooltip::Tooltip,
     v_flex,
 };
@@ -442,6 +443,18 @@ impl RepoView {
             Some(kind) => self.start_remote(kind, operation, window, cx),
             None => self.handle.run(operation, window, cx).detach(),
         }
+    }
+
+    /// The repository's page on its hosting service, from the default remote.
+    pub(super) fn web_url(&self) -> Option<String> {
+        let name = self.default_remote()?;
+        let remote = self
+            .refs
+            .as_ref()?
+            .remotes
+            .iter()
+            .find(|r| r.name == name)?;
+        crate::hosting::repo_url(remote.fetch_url.as_deref()?)
     }
 
     /// The remote of the current branch's upstream, else `origin`, else the first remote.
@@ -1313,7 +1326,7 @@ impl RepoView {
                     .id("sidebar-scroll")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .child(list),
             )
     }
@@ -2069,7 +2082,7 @@ fn branch_name(name: &str) -> String {
 }
 
 /// The Linux path of a `\\wsl.localhost\<distro>\...` path.
-fn linux_path(path: &str) -> Option<String> {
+pub(super) fn linux_path(path: &str) -> Option<String> {
     match tenon_backend::locate(path) {
         tenon_backend::Location::Wsl { path, .. } => Some(path),
         tenon_backend::Location::Local(_) => None,

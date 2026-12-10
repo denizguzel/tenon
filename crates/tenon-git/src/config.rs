@@ -86,3 +86,102 @@ impl GitRepo {
         })
     }
 }
+
+/// The user's global (`~/.gitconfig`) value of each key, as `effective`; `local` is `None`.
+pub fn global_config(keys: &[String]) -> Result<Vec<ConfigValue>> {
+    global_config_env(keys, &[])
+}
+
+/// Sets a key in the user's global git config; `None` removes it.
+pub fn set_global_config(key: &str, value: Option<&str>) -> Result<()> {
+    set_global_config_env(key, value, &[])
+}
+
+fn global_config_env(keys: &[String], env: &[(String, String)]) -> Result<Vec<ConfigValue>> {
+    keys.iter()
+        .map(|key| {
+            let finished = global_git(&["--get", "--", key], env)?;
+            let effective = match finished.code {
+                Some(0) => Some(
+                    String::from_utf8_lossy(&finished.stdout)
+                        .trim_end_matches(['\r', '\n'])
+                        .to_owned(),
+                ),
+                Some(1) => None,
+                _ => return Err(finished.into_error("config")),
+            };
+            Ok(ConfigValue {
+                key: key.clone(),
+                effective,
+                local: None,
+            })
+        })
+        .collect()
+}
+
+fn set_global_config_env(key: &str, value: Option<&str>, env: &[(String, String)]) -> Result<()> {
+    if key.starts_with('-') || key.is_empty() {
+        return Err(Error::internal(format!("invalid config key {key:?}")));
+    }
+    let finished = match value {
+        Some(value) => global_git(&["--", key, value], env)?,
+        None => global_git(&["--unset-all", "--", key], env)?,
+    };
+    match finished.code {
+        // 5: unsetting a key that is not set.
+        Some(0) => Ok(()),
+        Some(5) if value.is_none() => Ok(()),
+        _ => Err(finished.into_error("config")),
+    }
+}
+
+/// `git config --global <args>`, run outside any repository.
+fn global_git(args: &[&str], env: &[(String, String)]) -> Result<crate::ops::Finished> {
+    let mut all: Vec<String> = vec!["config".into(), "--global".into()];
+    all.extend(args.iter().map(|arg| (*arg).to_owned()));
+    exec(
+        &std::env::temp_dir(),
+        &all,
+        None,
+        env,
+        &CancelToken::default(),
+        &mut |_, _| {},
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn global_config_round_trip() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = dir.path().join("gitconfig");
+        let env = [(
+            "GIT_CONFIG_GLOBAL".to_owned(),
+            file.to_string_lossy().into_owned(),
+        )];
+        let keys = ["user.name".to_owned(), "user.email".to_owned()];
+        let read = |env: &[(String, String)]| {
+            global_config_env(&keys, env)
+                .expect("read")
+                .into_iter()
+                .map(|value| value.effective)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(read(&env), [None, None]);
+        set_global_config_env("user.name", Some("Ada Lovelace"), &env).expect("set");
+        set_global_config_env("user.email", Some("ada@example.com"), &env).expect("set");
+        assert_eq!(
+            read(&env),
+            [
+                Some("Ada Lovelace".to_owned()),
+                Some("ada@example.com".to_owned())
+            ]
+        );
+        set_global_config_env("user.email", None, &env).expect("unset");
+        set_global_config_env("user.email", None, &env).expect("unset again");
+        assert_eq!(read(&env), [Some("Ada Lovelace".to_owned()), None]);
+        assert!(set_global_config_env("--evil", Some("x"), &env).is_err());
+    }
+}

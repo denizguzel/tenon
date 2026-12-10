@@ -10,7 +10,7 @@
 #   installed app keeps its agent.
 # - It runs as tenon-dev.exe with settings and logs in %USERPROFILE%\.cache\tenon\dev-config
 #   (seeded once from the installed app's settings), so an installed Tenon keeps running
-#   untouched. Its title is "Tenon Dev" with a DEV badge. shot.ps1 and input.ps1 look for
+#   untouched. The window opens maximized. Its title is "Tenon Dev" with a DEV badge. shot.ps1 and input.ps1 look for
 #   tenon-dev by default.
 # Usage: scripts/dev/run-tenon.sh OUT.png [REPO_PATH] [SETTLE_MS]
 #   REPO_PATH as Windows sees it, e.g. '\\wsl.localhost\Ubuntu\home\me\repo'.
@@ -62,5 +62,5 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "
     \$env:TENON_WSL_AGENT = '$agent'
     if ('$repo') { Start-Process -FilePath '$exe' -ArgumentList '$repo' }
     else { Start-Process -FilePath '$exe' }
-    & '$(wslpath -w "$here/shot.ps1")' -Name tenon-dev -Timeout 30 -Settle $settle \
+    & '$(wslpath -w "$here/shot.ps1")' -Name tenon-dev -Timeout 30 -Settle $settle -Maximize \
         -Out '$(wslpath -w "$out")'"
