@@ -844,9 +844,14 @@ impl Workspace {
         self.settings.custom_commands = applied.custom_commands;
         self.settings.theme = applied.theme;
         self.settings.language = applied.language;
+        let folders_changed = self.settings.source_folders != applied.source_folders;
         self.settings.source_folders = applied.source_folders;
         self.settings.auto_fetch_minutes = applied.auto_fetch_minutes;
         self.save(cx);
+        // Quick Launch and the Repository Manager list what the new folders hold.
+        if folders_changed {
+            self.rescan(cx);
+        }
         cx.notify();
     }
 
