@@ -16,7 +16,7 @@ impl GitRepo {
     /// file exists. Without a path or search filter only the commits of the requested page
     /// are read from the object database.
     pub fn log(&self, query: &LogQuery) -> Result<LogPage> {
-        let tips = self.log_tips()?;
+        let tips = self.log_tips(&query.only, &query.hidden)?;
         if tips.is_empty() {
             return Ok(LogPage {
                 commits: Vec::new(),
@@ -186,14 +186,21 @@ impl GitRepo {
         }
     }
 
-    /// Everything the log starts from: local and remote branches, tags (peeled) and `HEAD`.
-    fn log_tips(&self) -> Result<Vec<gix::ObjectId>> {
+    /// Everything the log starts from: local and remote branches, tags (peeled) and `HEAD`;
+    /// with `only`, just those refs; without the refs in `hidden`.
+    fn log_tips(&self, only: &[String], hidden: &[String]) -> Result<Vec<gix::ObjectId>> {
         let mut tips = Vec::new();
-        if let Some(id) = self.inner.head().map_err(Error::internal)?.id() {
+        if only.is_empty()
+            && let Some(id) = self.inner.head().map_err(Error::internal)?.id()
+        {
             tips.push(id.detach());
         }
         let platform = self.inner.references().map_err(Error::internal)?;
         let mut add = |mut reference: gix::Reference<'_>| {
+            let name = reference.name().as_bstr().to_string();
+            if (!only.is_empty() && !only.contains(&name)) || hidden.contains(&name) {
+                return;
+            }
             // Tags may point to trees or blobs; those are not part of the log.
             if let Ok(commit) = reference.peel_to_commit() {
                 tips.push(commit.id);

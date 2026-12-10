@@ -61,6 +61,7 @@ pub(crate) fn run(
             theme::set_zoom(crate::settings::clamp_zoom(settings.zoom), cx);
             sync_dialogs::init(settings.pull, cx);
             cx.set_global(repo_view::SidebarWidth(settings.sidebar_width));
+            cx.set_global(repo_view::BranchViews(settings.branch_views.clone()));
             cx.bind_keys(workspace::key_bindings());
             cx.bind_keys(app_menu::key_bindings());
             cx.bind_keys(history::key_bindings());

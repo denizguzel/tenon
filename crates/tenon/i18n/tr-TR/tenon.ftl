@@ -173,11 +173,18 @@ state-abort = İptal et
 ## Branch, tag and stash actions
 
 menu-checkout = Checkout
-menu-merge-into-head = { $head } branch'ine merge et
-menu-rebase-onto = { $head } branch'ini { $name } üzerine rebase et
+menu-merge-into-head = '{ $name }' branch'ini '{ $head }' branch'ine merge et
+menu-rebase-onto = '{ $head }' branch'ini '{ $name }' üzerine rebase et
 menu-delete = Sil…
+menu-branch-pull = Pull…
+menu-branch-push = Push et: '{ $remote }'…
+menu-branch-pull-request = Pull request oluştur
+branch-mark-pinned = Listenin en üstüne sabitle
+branch-mark-filtered = Filtrele: Tüm Commit'ler yalnızca filtrelenen dalları gösterir
+branch-mark-hidden = Tüm Commit'lerde gizle
+menu-interactive-rebase-onto = '{ $head }' branch'ini '{ $name }' üzerine interactive rebase et…
 menu-rename = Yeniden adlandır…
-menu-push-tag = Push et, remote: { $remote }
+menu-push-tag = Push et, remote: '{ $remote }'
 menu-stash-apply = Uygula
 menu-stash-pop = Uygula ve sil
 menu-stash-drop = Sil
@@ -235,6 +242,8 @@ preferences-tab-integrations = Entegrasyonlar
 preferences-change-signs = + ve − işaretlerini göster
 preferences-avatars = Avatarlar
 preferences-gravatar = Avatarları Gravatar'dan yükle (e-postanın hash'i gönderilir)
+preferences-sidebar = Kenar çubuğu
+preferences-sidebar-counts = Bölümlerin yanında öğe sayısını göster
 preferences-commit-order = Commit sırası
 preferences-order-date = Tarihe göre
 preferences-order-topological = Branch'ler bir arada (topolojik)
@@ -370,7 +379,7 @@ menu-commit-new-branch = Yeni branch…
 menu-commit-new-tag = Yeni tag…
 menu-commit-cherry-pick = Cherry-pick
 menu-commit-revert = Revert
-menu-commit-reset = { $head } branch'ini buraya sıfırla
+menu-commit-reset = '{ $head }' branch'ini buraya sıfırla
 menu-commit-reset-soft = Soft: tüm değişiklikler kalır
 menu-commit-reset-mixed = Mixed: değişiklikler unstaged kalır
 menu-commit-reset-hard = Hard: tüm değişiklikler silinir
@@ -417,13 +426,11 @@ menu-submodule-update = Güncelle
 ## Remotes
 
 menu-remote-add = Remote ekle…
-menu-remote-fetch = Fetch: { $remote }
 menu-remote-copy-url = URL'yi kopyala
 menu-copy-name = Adı kopyala
 menu-branch-track = Takip edilen uzak branch
 menu-branch-untrack = İzlemeyi bırak
-menu-branch-fast-forward = { $name } dalını ileri sar: { $upstream }
-menu-remote-remove = Kaldır…
+menu-branch-fast-forward = İleri sar: '{ $upstream }'
 remote-add-title = Remote ekle
 remote-name = Ad
 remote-url = URL
@@ -476,8 +483,8 @@ dialog-close = Kapat
 
 ## Interactive rebase
 
-menu-commit-merge = { $head } branch'ine merge et
-menu-commit-rebase = { $head } branch'ini bu commit üzerine rebase et
+menu-commit-merge = '{ $head }' branch'ine merge et
+menu-commit-rebase = '{ $head }' branch'ini bu commit üzerine rebase et
 menu-commit-interactive-rebase = Interactive rebase…
 rebase-title = Interactive rebase
 rebase-description = { $count ->

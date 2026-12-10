@@ -186,6 +186,11 @@ impl Workspace {
                     this.settings.pull = super::sync_dialogs::pull_preferences(cx);
                     this.save(cx);
                 }),
+                cx.observe_global::<super::repo_view::BranchViews>(|this, cx| {
+                    this.settings.branch_views =
+                        cx.global::<super::repo_view::BranchViews>().0.clone();
+                    this.save(cx);
+                }),
                 cx.observe_global::<super::repo_view::SidebarWidth>(|this, cx| {
                     this.settings.sidebar_width = super::repo_view::sidebar_width(cx);
                     this.save(cx);

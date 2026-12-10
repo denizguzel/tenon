@@ -305,20 +305,31 @@ step builds on the ones before it, and each is committed and pushed when it is d
       open in browser. Search matches are marked in the message and author (and the
       SHA when it starts with the text). Not yet: other clients' branch submenu items Pull and
       Push, Checkout as Worktree for remote branches, and Copy Commit Info.
-11. **Sidebar:**
-    - Drag and drop: a branch onto another branch merges or rebases, onto a remote
-      pushes.
-    - The branch menu: Checkout as Worktree, Pull, Push to, Create Pull
-      Request, Merge into, Rebase on, Interactively Rebase on, Tracking, Rename,
-      Delete, Copy.
-    - The remote menu: Fetch, Edit, Delete, Fetch Automatically, View on
-      host, Add New Remote, Copy Address.
-    - The counts next to the section headers (Branches 1, Remotes 1, Tags 2) are
-      hidden by default; a preference shows them.
+11. ✅ **Sidebar:**
+    - Drag and drop (2026-12-11): a local branch dropped on another branch opens a menu
+      where it was let go, offering Merge into / Rebase / Interactively rebase for the
+      checked-out one of the two (nothing when neither is checked out); dropped on a
+      remote it offers Push to that remote (the Push dialog with that remote chosen).
+      While dragging, the row moves with the pointer from where it was grabbed, as a
+      translucent accent-colored ghost.
+    - The branch menu, with short labels: Check out, Check out in new
+      worktree… | Fast-forward to {upstream}, Pull… (checked-out branch), Push to
+      {remote}…, Create pull request (GitHub, GitLab, Bitbucket and Bitbucket Server
+      compare pages) | Merge into, Rebase onto, Interactively rebase onto… | New
+      branch…, Rename…, Tracking ▸, Copy name | Delete….
+    - The remote menu: Fetch | Edit…, Delete… | Open in browser, Add
+      remote… | Copy URL. other clients' "Fetch Automatically" per remote is not there (auto
+      fetch is per repository in Preferences).
+    - The counts next to the section headers are hidden by default; Preferences >
+      Appearance > Sidebar shows them.
     - A branch's menu (in the sidebar and in the commit menu's ref submenus) starts with
-      a header: the branch name and three toggles, Pin (keep it at the top of
-      Branches), Filter (show only this branch's commits in History) and Hide (leave its
-      commits out of the graph). Remembered per repository.
+      the branch name and three toggles that keep the menu open: Pin (pinned branches
+      come first in Branches, by full name), Filter (All Commits starts only from the
+      filtered branches; `LogQuery::only`) and Hide (All Commits leaves the branch out
+      of its starting points; `LogQuery::hidden`; the checked-out branch always shows).
+      Filter and Hide exclude each other. Marked branches show the marks' icons. Stored
+      per repository path in the settings (`branch_views`); marks follow a rename, and
+      refs that no longer exist are ignored. Local branches only for now.
 12. **Hosting services on custom servers:** map a host (e.g. a company Bitbucket Server)
     to its kind, so "Open in browser" and pull request links work for it.
 13. **Submodules:** check that the existing support covers adding, init/update, sync,
@@ -362,12 +373,23 @@ step builds on the ones before it, and each is committed and pushed when it is d
     can use `https://avatars.githubusercontent.com/u/<id>`, which is the person's real
     picture. References: Gravatar's `d=` options (docs.gravatar.com/sdk/images), Gogs
     replacing Gravatar with generated avatars (gogs/gogs#8693), DiceBear styles.
+    - Decided (2026-12-11): the default comes from DiceBear (dicebear.com). Which style
+      is still to be chosen with the user; then either its HTTP API
+      (`api.dicebear.com/9.x/<style>/svg?seed=<hash>`, cached like Gravatar) or the
+      style's SVG parts drawn locally, so it works offline.
 18. **Commit tab scrolls as one:** the details and message are always shown in full
     (since 2026-12-11 they keep their full height, and only shrink and scroll when the
     pane is too short). The whole tab (details, message, the changed files
     and their diffs) should scroll together, so a long message never pushes the files
     out of reach; this needs the files' diff to sit inside the tab's scroll instead of
     filling a fixed height.
+19. **Dialog polish** (the user's request, 2026-12-11): our dialogs need a general pass,
+    modeled on other clients' (e.g. Create Branch): the app icon on the left; a bold title with a
+    one-line hint under it ("Use '/' as a path separator to create folders"); a form of
+    right-aligned labels and fields with icons inside them (branch icon in the name
+    field, the base shown as icon + name); options as checkboxes under the fields; the
+    primary button disabled until the input is valid, then Cancel, bottom right; a close
+    button top right; consistent widths, spacing and Enter/Esc everywhere.
 
 #### Working notes for M8
 

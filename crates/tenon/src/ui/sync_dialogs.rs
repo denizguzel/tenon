@@ -190,14 +190,21 @@ struct PushForm {
     force: bool,
 }
 
-/// Opens the Push dialog for the current branch of the repository shown by `view`.
+/// Opens the Push dialog for local branch `branch` (the current one when `None`) of the
+/// repository shown by `view`.
 pub(super) fn open_push(
     view: Entity<RepoView>,
     refs: &RefsSnapshot,
+    branch: Option<&str>,
+    remote: Option<&str>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let Some(default) = sync::push_default(refs) else {
+    let default = match branch {
+        Some(branch) => sync::push_default_for(refs, branch),
+        None => sync::push_default(refs),
+    };
+    let Some(default) = default else {
         let message = if refs.remotes.is_empty() {
             fl!("push-no-remote")
         } else {
@@ -215,7 +222,7 @@ pub(super) fn open_push(
     let form = cx.new(|_| PushForm {
         local: default.local,
         remotes,
-        remote: default.target.remote,
+        remote: remote.map_or(default.target.remote, str::to_owned),
         branch,
         set_upstream: default.set_upstream,
         tags: false,

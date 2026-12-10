@@ -52,7 +52,11 @@ fn default_remote(refs: &RefsSnapshot) -> Option<&str> {
 
 /// The upstream of the current branch, as a remote branch.
 fn upstream(refs: &RefsSnapshot) -> Option<RemoteRef> {
-    let name = current_branch(refs)?;
+    upstream_of(refs, current_branch(refs)?)
+}
+
+/// The upstream of local branch `name`, as a remote branch.
+fn upstream_of(refs: &RefsSnapshot, name: &str) -> Option<RemoteRef> {
     let branch = refs.branches.iter().find(|branch| branch.name == name)?;
     split_remote(&branch.upstream.as_ref()?.name, refs)
 }
@@ -85,8 +89,14 @@ pub(crate) struct PushDefault {
 /// Pushes the current branch to its upstream, or to a branch of the same name on the
 /// default remote. `None` when detached or without remotes.
 pub(crate) fn push_default(refs: &RefsSnapshot) -> Option<PushDefault> {
-    let local = current_branch(refs)?.to_owned();
-    match upstream(refs) {
+    push_default_for(refs, current_branch(refs)?)
+}
+
+/// Where Push sends local branch `local` (checked out or not): its upstream, or a branch
+/// of the same name on the default remote. `None` without remotes.
+pub(crate) fn push_default_for(refs: &RefsSnapshot, local: &str) -> Option<PushDefault> {
+    let local = local.to_owned();
+    match upstream_of(refs, &local) {
         Some(target) => Some(PushDefault {
             local,
             target,
@@ -216,6 +226,27 @@ mod tests {
         let mut lonely = refs("main", None);
         lonely.remotes.clear();
         assert_eq!(push_default(&lonely), None);
+    }
+
+    #[test]
+    fn push_any_local_branch() {
+        let mut r = refs("main", Some("origin/main"));
+        r.branches.push(BranchInfo {
+            name: "topic".into(),
+            target: CommitId("b".into()),
+            is_head: false,
+            upstream: Some(Upstream {
+                name: "team/eu/feature/x".into(),
+                ahead: Some(1),
+                behind: Some(0),
+            }),
+        });
+        let topic = push_default_for(&r, "topic").unwrap();
+        assert_eq!(topic.target, at("team/eu", "feature/x"));
+        assert!(!topic.set_upstream);
+        let fresh = push_default_for(&r, "fresh").unwrap();
+        assert_eq!(fresh.target, at("origin", "fresh"));
+        assert!(fresh.set_upstream);
     }
 
     #[test]

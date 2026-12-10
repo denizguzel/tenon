@@ -51,6 +51,7 @@ struct Draft {
     syntax_highlight: bool,
     change_signs: bool,
     gravatar: bool,
+    sidebar_counts: bool,
 }
 
 /// A place with its own global git config: Windows, or a WSL distribution.
@@ -82,6 +83,7 @@ pub(super) fn open(
         syntax_highlight: settings.diff.syntax_highlight,
         change_signs: settings.diff.change_signs,
         gravatar: settings.diff.gravatar,
+        sidebar_counts: settings.diff.sidebar_counts,
     });
 
     let language_labels: Vec<SharedString> = languages
@@ -366,6 +368,12 @@ fn appearance_page(
             view.gravatar,
             |draft, on| draft.gravatar = on,
         )))
+        .child(Field::new().label(fl!("preferences-sidebar")).child(check(
+            "pref-sidebar-counts",
+            fl!("preferences-sidebar-counts"),
+            view.sidebar_counts,
+            |draft, on| draft.sidebar_counts = on,
+        )))
         .into_any_element()
 }
 
@@ -506,8 +514,12 @@ impl OkState {
     fn apply(&self, window: &mut Window, cx: &mut App) {
         let draft = self.draft.read(cx);
         let theme = THEMES[draft.theme];
-        let (syntax_highlight, change_signs, gravatar) =
-            (draft.syntax_highlight, draft.change_signs, draft.gravatar);
+        let (syntax_highlight, change_signs, gravatar, sidebar_counts) = (
+            draft.syntax_highlight,
+            draft.change_signs,
+            draft.gravatar,
+            draft.sidebar_counts,
+        );
         let language = selected(&self.language, cx)
             .and_then(|ix| self.languages.get(ix).cloned())
             .flatten();
@@ -528,6 +540,7 @@ impl OkState {
             p.syntax_highlight = syntax_highlight;
             p.change_signs = change_signs;
             p.gravatar = gravatar;
+            p.sidebar_counts = sidebar_counts;
             p.topological = topological;
             p.code_font_size = code_font_size;
         });

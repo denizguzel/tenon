@@ -160,6 +160,8 @@ pub(super) struct HistoryView {
     diff_options: tenon_model::DiffOptions,
     /// The order the rows were loaded in.
     order: LogOrder,
+    /// The branch filter the rows were loaded with, as `(only, hidden)` full ref names.
+    tips: (Vec<String>, Vec<String>),
     _subscriptions: Vec<Subscription>,
 }
 
@@ -214,6 +216,7 @@ impl HistoryView {
             selected: None,
             previous: None,
             order: log_order(cx),
+            tips: Default::default(),
             tab: DetailTab::Commit,
             details: None,
             diff,
@@ -221,6 +224,11 @@ impl HistoryView {
             diff_options: super::diff_settings::options(cx),
             _subscriptions: vec![
                 search_events,
+                cx.observe_global::<super::repo_view::BranchViews>(|this, cx| {
+                    if this.branch_tips(cx) != this.tips {
+                        this.reload(cx);
+                    }
+                }),
                 cx.observe_global::<super::diff_settings::DiffSettings>(|this, cx| {
                     if this.order != log_order(cx) {
                         this.reload(cx);
@@ -281,10 +289,28 @@ impl HistoryView {
         self.labels = Rc::new(commits::ref_labels(refs));
         self.head_commit = refs.head_commit.clone();
         self.refs = Some(refs.clone());
-        if tips_changed {
+        if tips_changed || self.branch_tips(cx) != self.tips {
             self.reload(cx);
         }
         cx.notify();
+    }
+
+    /// The sidebar's branch filter for this repository, as `(only, hidden)`.
+    fn branch_tips(&self, cx: &App) -> (Vec<String>, Vec<String>) {
+        let refs = self.refs.as_ref();
+        super::repo_view::branch_view(&self.repo.path, cx).log_tips(|name| {
+            refs.is_some_and(|refs| {
+                if let Some(branch) = name.strip_prefix("refs/heads/") {
+                    refs.branches.iter().any(|b| b.name == branch)
+                } else if let Some(branch) = name.strip_prefix("refs/remotes/") {
+                    refs.remote_branches
+                        .iter()
+                        .any(|b| format!("{}/{}", b.remote, b.name) == branch)
+                } else {
+                    false
+                }
+            })
+        })
     }
 
     fn search_text(&self, cx: &App) -> Option<String> {
@@ -318,12 +344,16 @@ impl HistoryView {
         self.more_task = None;
         let search = self.search_text(cx);
         let limit = (self.rows.len() as u32).clamp(PAGE, RELOAD_MAX as u32);
+        self.tips = self.branch_tips(cx);
+        let (only, hidden) = self.tips.clone();
         let query = LogQuery {
             offset: 0,
             limit,
             path: None,
             search: search.clone(),
             order: log_order(cx),
+            only,
+            hidden,
         };
         if self.rows.is_empty() && !self.show_skeleton {
             self.skeleton_task = Some(cx.spawn(async move |this, cx| {
@@ -432,6 +462,8 @@ impl HistoryView {
             path: None,
             search: self.query.clone(),
             order: log_order(cx),
+            only: self.tips.0.clone(),
+            hidden: self.tips.1.clone(),
         };
         let task = self
             .repo

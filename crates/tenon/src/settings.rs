@@ -45,6 +45,8 @@ pub(crate) struct Settings {
     pub(crate) zoom: f32,
     /// The repository sidebar's width in rem, dragged at its right edge.
     pub(crate) sidebar_width: f32,
+    /// Pinned, filtered and hidden branches, by repository path as opened.
+    pub(crate) branch_views: std::collections::BTreeMap<String, BranchView>,
 }
 
 impl Default for Settings {
@@ -64,6 +66,7 @@ impl Default for Settings {
             window: None,
             zoom: 1.,
             sidebar_width: 16.,
+            branch_views: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -89,6 +92,8 @@ pub(crate) struct DiffPreferences {
     pub(crate) entire_file: bool,
     /// Authors get their Gravatar picture (only the email's hash is sent).
     pub(crate) gravatar: bool,
+    /// The sidebar shows how many branches, remotes, tags… each section holds.
+    pub(crate) sidebar_counts: bool,
 }
 
 impl Default for DiffPreferences {
@@ -105,6 +110,7 @@ impl Default for DiffPreferences {
             change_signs: true,
             entire_file: false,
             gravatar: true,
+            sidebar_counts: false,
         }
     }
 }
@@ -115,6 +121,86 @@ impl Default for DiffPreferences {
 pub(crate) struct PullPreferences {
     pub(crate) rebase: bool,
     pub(crate) autostash: bool,
+}
+
+/// How one repository's branches show, by full ref name (`refs/heads/main`): pinned ones
+/// first in the sidebar; with any filtered, History starts only from those; hidden ones
+/// are left out of History's starting points.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct BranchView {
+    pub(crate) pinned: Vec<String>,
+    pub(crate) filtered: Vec<String>,
+    pub(crate) hidden: Vec<String>,
+}
+
+/// One of [`BranchView`]'s marks.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BranchMark {
+    Pinned,
+    Filtered,
+    Hidden,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl BranchView {
+    fn list(&self, mark: BranchMark) -> &Vec<String> {
+        match mark {
+            BranchMark::Pinned => &self.pinned,
+            BranchMark::Filtered => &self.filtered,
+            BranchMark::Hidden => &self.hidden,
+        }
+    }
+
+    fn list_mut(&mut self, mark: BranchMark) -> &mut Vec<String> {
+        match mark {
+            BranchMark::Pinned => &mut self.pinned,
+            BranchMark::Filtered => &mut self.filtered,
+            BranchMark::Hidden => &mut self.hidden,
+        }
+    }
+
+    pub(crate) fn has(&self, mark: BranchMark, reference: &str) -> bool {
+        self.list(mark).iter().any(|r| r == reference)
+    }
+
+    /// Turns a mark on or off. Filtering and hiding exclude each other.
+    pub(crate) fn toggle(&mut self, mark: BranchMark, reference: &str) {
+        let on = !self.has(mark, reference);
+        self.list_mut(mark).retain(|r| r != reference);
+        if on {
+            self.list_mut(mark).push(reference.to_owned());
+            let other = match mark {
+                BranchMark::Filtered => Some(BranchMark::Hidden),
+                BranchMark::Hidden => Some(BranchMark::Filtered),
+                BranchMark::Pinned => None,
+            };
+            if let Some(other) = other {
+                self.list_mut(other).retain(|r| r != reference);
+            }
+        }
+    }
+
+    /// Moves the marks of a renamed ref along with it.
+    pub(crate) fn rename(&mut self, from: &str, to: &str) {
+        for list in [&mut self.pinned, &mut self.filtered, &mut self.hidden] {
+            for reference in list.iter_mut().filter(|r| *r == from) {
+                *reference = to.to_owned();
+            }
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.pinned.is_empty() && self.filtered.is_empty() && self.hidden.is_empty()
+    }
+
+    /// History's starting points as `(only, hidden)` for the log query, keeping only refs
+    /// that still exist, so a deleted filtered branch does not empty the log.
+    pub(crate) fn log_tips(&self, exists: impl Fn(&str) -> bool) -> (Vec<String>, Vec<String>) {
+        let keep = |list: &[String]| list.iter().filter(|r| exists(r)).cloned().collect();
+        (keep(&self.filtered), keep(&self.hidden))
+    }
 }
 
 /// Window position and size in logical pixels.
@@ -255,5 +341,29 @@ mod tests {
 
         std::fs::write(&path, "not json").unwrap();
         assert_eq!(Settings::load(&path), Settings::default());
+    }
+
+    #[test]
+    fn branch_marks_toggle_and_exclude_each_other() {
+        let mut view = BranchView::default();
+        view.toggle(BranchMark::Filtered, "refs/heads/a");
+        view.toggle(BranchMark::Pinned, "refs/heads/a");
+        assert!(view.has(BranchMark::Filtered, "refs/heads/a"));
+        view.toggle(BranchMark::Hidden, "refs/heads/a");
+        assert!(view.has(BranchMark::Hidden, "refs/heads/a"));
+        assert!(!view.has(BranchMark::Filtered, "refs/heads/a"));
+        assert!(view.has(BranchMark::Pinned, "refs/heads/a"));
+
+        view.rename("refs/heads/a", "refs/heads/b");
+        assert_eq!(view.pinned, ["refs/heads/b"]);
+        view.toggle(BranchMark::Filtered, "refs/heads/gone");
+        let (only, hidden) = view.log_tips(|r| r != "refs/heads/gone");
+        assert!(only.is_empty());
+        assert_eq!(hidden, ["refs/heads/b"]);
+
+        view.toggle(BranchMark::Pinned, "refs/heads/b");
+        view.toggle(BranchMark::Hidden, "refs/heads/b");
+        view.toggle(BranchMark::Filtered, "refs/heads/gone");
+        assert!(view.is_empty());
     }
 }

@@ -75,6 +75,14 @@ pub struct LogQuery {
     /// (case-insensitive).
     pub search: Option<String>,
     pub order: LogOrder,
+    /// Full ref names (`refs/heads/main`) the log starts from instead of every branch and
+    /// tag (History's branch filter). Empty: all of them.
+    #[serde(default)]
+    pub only: Vec<String>,
+    /// Full ref names left out of the starting points (hidden branches); their commits
+    /// still show where other refs reach them.
+    #[serde(default)]
+    pub hidden: Vec<String>,
 }
 
 /// How the log is sorted. Either way a commit comes before its parents.

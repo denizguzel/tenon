@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
+    WindowExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{Input, InputEvent, InputState},
@@ -36,6 +37,7 @@ use super::repo::{RepoHandle, next_op_id};
 use super::sync_dialogs;
 use crate::i18n::fl;
 use crate::ref_tree::TreeRow;
+use crate::settings::{BranchMark, BranchView};
 use crate::text;
 
 /// A repository that has just been opened, before it gets a view.
@@ -124,6 +126,78 @@ pub(super) struct SidebarWidth(pub(super) f32);
 
 impl gpui_kit::Global for SidebarWidth {}
 
+/// Pinned, filtered and hidden branches of every repository, by path as opened; the
+/// workspace saves them.
+#[derive(Debug, Clone, Default)]
+pub(super) struct BranchViews(pub(super) std::collections::BTreeMap<String, BranchView>);
+
+impl gpui_kit::Global for BranchViews {}
+
+pub(super) fn branch_view(path: &str, cx: &gpui_kit::App) -> BranchView {
+    cx.try_global::<BranchViews>()
+        .and_then(|views| views.0.get(path).cloned())
+        .unwrap_or_default()
+}
+
+pub(super) fn update_branch_view(
+    path: &str,
+    cx: &mut gpui_kit::App,
+    update: impl FnOnce(&mut BranchView),
+) {
+    let mut views = cx.try_global::<BranchViews>().cloned().unwrap_or_default();
+    let view = views.0.entry(path.to_owned()).or_default();
+    update(view);
+    if view.is_empty() {
+        views.0.remove(path);
+    }
+    cx.set_global(views);
+}
+
+/// A local branch being dragged in the sidebar.
+#[derive(Clone)]
+struct DraggedBranch(String);
+
+/// The dragged row's ghost: the row itself, translucent in the accent color,
+/// held where it was grabbed (GPUI draws the preview at the pointer less the grab offset)
+/// and nudged a little down and right, as if lifted.
+struct DragPreview {
+    name: SharedString,
+    icon: Ph,
+    /// The row's width, so the ghost has the row's shape.
+    width: gpui_kit::Pixels,
+}
+
+impl Render for DragPreview {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        div().pl(gpui_kit::px(6.)).pt(gpui_kit::px(4.)).child(
+            h_flex()
+                .w(self.width)
+                .h_6()
+                .px_2()
+                .gap_1p5()
+                .rounded(theme.radius)
+                .bg(theme.primary.opacity(0.55))
+                .text_sm()
+                .font_medium()
+                .text_color(theme.primary_foreground.opacity(0.85))
+                .child(Icon::new(self.icon).size_3p5())
+                .child(div().min_w_0().truncate().child(self.name.clone())),
+        )
+    }
+}
+
+/// Where a dragged branch can land.
+enum DropTarget {
+    Branch(String),
+    Remote(String),
+}
+
+/// The full ref name of a local branch.
+pub(super) fn local_ref(name: &str) -> String {
+    format!("refs/heads/{name}")
+}
+
 const SIDEBAR_MIN_REMS: f32 = 12.;
 const SIDEBAR_MAX_REMS: f32 = 32.;
 
@@ -137,6 +211,13 @@ pub(super) struct RepoView {
     /// The sidebar's width while its edge is dragged; saved to [`SidebarWidth`] when it
     /// is let go.
     sidebar_dragged: Option<f32>,
+    /// The menu shown where a branch was dropped (merge, rebase, push), with its dismiss
+    /// subscription.
+    drop_menu: Option<(
+        gpui_kit::Point<gpui_kit::Pixels>,
+        Entity<PopupMenu>,
+        Subscription,
+    )>,
     handle: RepoHandle,
     info: RepoInfo,
     status: RepoStatus,
@@ -231,6 +312,7 @@ impl RepoView {
 
         Self {
             sidebar_dragged: None,
+            drop_menu: None,
             handle,
             info,
             status,
@@ -431,7 +513,7 @@ impl RepoView {
                 self.start_remote(kind, operation, window, cx);
             }
             RunningKind::Pull => sync_dialogs::open_pull(view, &refs, window, cx),
-            RunningKind::Push => sync_dialogs::open_push(view, &refs, window, cx),
+            RunningKind::Push => sync_dialogs::open_push(view, &refs, None, None, window, cx),
         }
     }
 
@@ -548,6 +630,127 @@ impl RepoView {
 
     pub(super) fn push(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.run_remote(RunningKind::Push, window, cx);
+    }
+
+    /// Asks where to push local branch `branch`, checked out or not.
+    fn push_branch(
+        &mut self,
+        branch: String,
+        remote: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.running.is_some() {
+            return;
+        }
+        if let Some(refs) = self.refs.clone() {
+            sync_dialogs::open_push(
+                cx.entity(),
+                &refs,
+                Some(&branch),
+                remote.as_deref(),
+                window,
+                cx,
+            );
+        }
+    }
+
+    /// A branch from the sidebar was dropped on another branch or a remote: offers what
+    /// can be done with the two, in a menu where it was let go.
+    fn branch_dropped(
+        &mut self,
+        dragged: &str,
+        target: DropTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let head = head_name(self.refs.as_ref());
+        let view = cx.entity();
+        let item = |label: String, operation: Operation| {
+            let view = view.clone();
+            PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                view.update(cx, |this, cx| this.run(operation.clone(), window, cx));
+            })
+        };
+        let mut items = Vec::new();
+        match target {
+            DropTarget::Branch(target) if target == dragged => {}
+            DropTarget::Branch(target) => {
+                // Merging and rebasing always move the checked-out branch.
+                let (other, current) = if target == head {
+                    (dragged.to_owned(), target)
+                } else if dragged == head {
+                    (target, dragged.to_owned())
+                } else {
+                    return;
+                };
+                items.push(item(
+                    fl!(
+                        "menu-merge-into-head",
+                        name = other.as_str(),
+                        head = current.as_str()
+                    ),
+                    Operation::Merge {
+                        rev: other.clone(),
+                        no_ff: false,
+                        squash: false,
+                    },
+                ));
+                items.push(item(
+                    fl!(
+                        "menu-rebase-onto",
+                        head = current.as_str(),
+                        name = other.as_str()
+                    ),
+                    Operation::Rebase {
+                        onto: other.clone(),
+                    },
+                ));
+                let commit = self
+                    .refs
+                    .as_ref()
+                    .and_then(|refs| refs.branches.iter().find(|b| b.name == other))
+                    .map(|b| b.target.clone());
+                if let Some(commit) = commit {
+                    let label = fl!(
+                        "menu-interactive-rebase-onto",
+                        head = current.as_str(),
+                        name = other.as_str()
+                    );
+                    let view = view.clone();
+                    items.push(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        let repo = view.read(cx).handle.clone();
+                        super::rebase::open(repo, commit.clone(), window, cx);
+                    }));
+                }
+            }
+            DropTarget::Remote(remote) => {
+                let (view, branch) = (view.clone(), dragged.to_owned());
+                let label = fl!("menu-branch-push", remote = remote.as_str());
+                items.push(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    view.update(cx, |this, cx| {
+                        this.push_branch(branch.clone(), Some(remote.clone()), window, cx)
+                    });
+                }));
+            }
+        }
+        if items.is_empty() {
+            return;
+        }
+        let menu = PopupMenu::build(window, cx, |menu, _, _| {
+            items.into_iter().fold(menu, |menu, item| menu.item(item))
+        });
+        gpui_kit::Focusable::focus_handle(&menu, cx).focus(window, cx);
+        let subscription = cx.subscribe_in(
+            &menu,
+            window,
+            |this, _, _: &gpui_kit::DismissEvent, _, cx| {
+                this.drop_menu = None;
+                cx.notify();
+            },
+        );
+        self.drop_menu = Some((window.mouse_position(), menu, subscription));
+        cx.notify();
     }
 
     /// Fetches quietly if the last fetch is older than `interval` and nothing else runs.
@@ -978,14 +1181,23 @@ impl RepoView {
                     .context_menu(move |menu, _, _| branches_header_menu(menu, &header_view)),
             );
             if !self.collapsed.contains(&Section::Branches) {
+                // Pinned branches come first, by their full name, outside the folders.
+                let marks = branch_view(&self.handle.path, cx);
+                let (pinned, rest): (Vec<_>, Vec<_>) = branches
+                    .iter()
+                    .copied()
+                    .partition(|b| marks.has(BranchMark::Pinned, &local_ref(&b.name)));
                 let tree = crate::ref_tree::rows(
-                    &branches,
+                    &rest,
                     |b| b.name.as_str(),
                     "branch",
                     1,
                     !filter.is_empty(),
                     |key| self.expanded_folders.contains(key),
                 );
+                for branch in &pinned {
+                    list = list.child(self.branch_row(branch, branch.name.clone(), 1, &marks, cx));
+                }
                 for tree_row in tree {
                     let (branch, label, depth) = match tree_row {
                         TreeRow::Folder {
@@ -1001,51 +1213,7 @@ impl RepoView {
                         }
                         TreeRow::Item { item, label, depth } => (item, label, depth),
                     };
-                    let name = branch.name.clone();
-                    let mut suffix = String::new();
-                    if let Some(upstream) = &branch.upstream {
-                        if let Some(ahead) = upstream.ahead.filter(|n| *n > 0) {
-                            suffix.push_str(&format!("↑{ahead}"));
-                        }
-                        if let Some(behind) = upstream.behind.filter(|n| *n > 0) {
-                            suffix.push_str(&format!(" ↓{behind}"));
-                        }
-                    }
-                    let icon = if branch.is_head {
-                        Ph::Check
-                    } else {
-                        Ph::GitBranch
-                    };
-                    let is_head = branch.is_head;
-                    let commit = branch.target.clone();
-                    let menu_name = name.clone();
-                    let row = self
-                        .ref_row(
-                            ElementId::Name(format!("branch-{name}").into()),
-                            icon,
-                            label.to_owned(),
-                            suffix,
-                            is_head,
-                            depth,
-                            cx,
-                        )
-                        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                            if event.click_count() == 1 {
-                                this.reveal(commit.clone(), cx);
-                            } else if !is_head {
-                                this.run(
-                                    Operation::Checkout {
-                                        target: name.clone(),
-                                    },
-                                    window,
-                                    cx,
-                                );
-                            }
-                        }));
-                    let view = cx.entity();
-                    list = list.child(div().child(row).context_menu(move |menu, window, cx| {
-                        branch_menu(menu, &view, &menu_name, is_head, window, cx)
-                    }));
+                    list = list.child(self.branch_row(branch, label.to_owned(), depth, &marks, cx));
                 }
             }
 
@@ -1069,15 +1237,28 @@ impl RepoView {
             );
             if !self.collapsed.contains(&Section::Remotes) {
                 for remote in &refs.remotes {
-                    let row = self.ref_row(
-                        ElementId::Name(format!("remote-{}", remote.name).into()),
-                        Ph::Cloud,
-                        remote.name.clone(),
-                        String::new(),
-                        false,
-                        1,
-                        cx,
-                    );
+                    let target = remote.name.clone();
+                    let row = self
+                        .ref_row(
+                            ElementId::Name(format!("remote-{}", remote.name).into()),
+                            Ph::Cloud,
+                            remote.name.clone(),
+                            String::new(),
+                            false,
+                            1,
+                            cx,
+                        )
+                        .drag_over::<DraggedBranch>(|style, _, _, cx| {
+                            style.bg(cx.theme().drop_target)
+                        })
+                        .on_drop(cx.listener(move |this, drag: &DraggedBranch, window, cx| {
+                            this.branch_dropped(
+                                &drag.0,
+                                DropTarget::Remote(target.clone()),
+                                window,
+                                cx,
+                            )
+                        }));
                     let view = cx.entity();
                     let menu_remote = remote.clone();
                     list =
@@ -1416,7 +1597,10 @@ impl RepoView {
                 .size_3p5(),
             )
             .child(div().flex_1().child(title))
-            .when(count > 0, |this| this.child(count.to_string()))
+            .when(
+                count > 0 && super::diff_settings::get(cx).sidebar_counts,
+                |this| this.child(count.to_string()),
+            )
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if let Some(ix) = this.collapsed.iter().position(|s| *s == section) {
                     this.collapsed.remove(ix);
@@ -1452,6 +1636,99 @@ impl RepoView {
             }
             cx.notify();
         }))
+    }
+
+    /// A local branch in the sidebar, with its marks (pinned, filtered, hidden) and menu.
+    fn branch_row(
+        &self,
+        branch: &tenon_model::BranchInfo,
+        label: String,
+        depth: usize,
+        marks: &BranchView,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let name = branch.name.clone();
+        let mut suffix = String::new();
+        if let Some(upstream) = &branch.upstream {
+            if let Some(ahead) = upstream.ahead.filter(|n| *n > 0) {
+                suffix.push_str(&format!("↑{ahead}"));
+            }
+            if let Some(behind) = upstream.behind.filter(|n| *n > 0) {
+                suffix.push_str(&format!(" ↓{behind}"));
+            }
+        }
+        let icon = if branch.is_head {
+            Ph::Check
+        } else {
+            Ph::GitBranch
+        };
+        let full = local_ref(&name);
+        let shown: Vec<Ph> = [
+            (BranchMark::Pinned, Ph::PushPin),
+            (BranchMark::Filtered, Ph::Funnel),
+            (BranchMark::Hidden, Ph::EyeSlash),
+        ]
+        .into_iter()
+        .filter(|(mark, _)| marks.has(*mark, &full))
+        .map(|(_, icon)| icon)
+        .collect();
+        let is_head = branch.is_head;
+        let commit = branch.target.clone();
+        let menu_name = name.clone();
+        let row = self
+            .ref_row(
+                ElementId::Name(format!("branch-{name}").into()),
+                icon,
+                label,
+                suffix,
+                is_head,
+                depth,
+                cx,
+            )
+            .children(shown.into_iter().map(|icon| {
+                Icon::new(icon)
+                    .size_3()
+                    .flex_none()
+                    .text_color(theme.muted_foreground)
+            }))
+            .on_drag(DraggedBranch(name.clone()), move |drag, _, window, cx| {
+                // The sidebar's width less the row's margins.
+                let width = gpui_kit::rems(sidebar_width(cx)).to_pixels(window.rem_size())
+                    - gpui_kit::px(8.);
+                cx.new(|_| DragPreview {
+                    name: drag.0.clone().into(),
+                    icon,
+                    width,
+                })
+            })
+            .drag_over::<DraggedBranch>(|style, _, _, cx| style.bg(cx.theme().drop_target))
+            .on_drop(cx.listener({
+                let target = name.clone();
+                move |this, drag: &DraggedBranch, window, cx| {
+                    this.branch_dropped(&drag.0, DropTarget::Branch(target.clone()), window, cx)
+                }
+            }))
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if event.click_count() == 1 {
+                    this.reveal(commit.clone(), cx);
+                } else if !is_head {
+                    this.run(
+                        Operation::Checkout {
+                            target: name.clone(),
+                        },
+                        window,
+                        cx,
+                    );
+                }
+            }));
+        let view = cx.entity();
+        div()
+            .child(row)
+            .context_menu(move |menu, window, cx| {
+                branch_menu(menu, &view, &menu_name, is_head, window, cx)
+            })
+            .into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1582,6 +1859,71 @@ impl RepoView {
     }
 }
 
+/// The first row of a branch's menu: its name and the Pin, Filter and Hide toggles,
+/// which leave the menu open.
+fn branch_marks_item(path: String, reference: &str, name: &str) -> PopupMenuItem {
+    let (reference, name) = (reference.to_owned(), SharedString::from(name.to_owned()));
+    let label = name.to_string();
+    PopupMenuItem::element(move |_, cx| {
+        let theme = cx.theme().clone();
+        let marks = branch_view(&path, cx);
+        let toggle = |id: &'static str, mark: BranchMark, icon: Ph, off_icon: Ph, tip: String| {
+            let on = marks.has(mark, &reference);
+            let (path, reference) = (path.clone(), reference.clone());
+            Button::new(id)
+                .xsmall()
+                .ghost()
+                .icon(if on { icon } else { off_icon })
+                .selected(on)
+                .tooltip(tip)
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    update_branch_view(&path, cx, |view| view.toggle(mark, &reference));
+                    window.refresh();
+                })
+        };
+        h_flex()
+            .w_full()
+            .min_w(rems(14.))
+            .gap_1()
+            .child(
+                Icon::new(Ph::GitBranch)
+                    .size_3p5()
+                    .text_color(theme.muted_foreground),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_medium()
+                    .child(name.clone()),
+            )
+            .child(toggle(
+                "mark-pinned",
+                BranchMark::Pinned,
+                Ph::PushPin,
+                Ph::PushPin,
+                fl!("branch-mark-pinned"),
+            ))
+            .child(toggle(
+                "mark-filtered",
+                BranchMark::Filtered,
+                Ph::Funnel,
+                Ph::Funnel,
+                fl!("branch-mark-filtered"),
+            ))
+            .child(toggle(
+                "mark-hidden",
+                BranchMark::Hidden,
+                Ph::EyeSlash,
+                Ph::Eye,
+                fl!("branch-mark-hidden"),
+            ))
+    })
+    .accessibility_label(label)
+}
+
 pub(super) fn branch_menu(
     menu: PopupMenu,
     view: &Entity<RepoView>,
@@ -1597,31 +1939,6 @@ pub(super) fn branch_menu(
         })
     };
     let head = head_name(view.read(cx).refs.as_ref());
-    let mut menu = menu;
-    if !is_head {
-        menu = menu
-            .item(item(
-                fl!("menu-checkout"),
-                Operation::Checkout {
-                    target: name.to_owned(),
-                },
-            ))
-            .item(item(
-                fl!("menu-merge-into-head", head = head.as_str()),
-                Operation::Merge {
-                    rev: name.to_owned(),
-                    no_ff: false,
-                    squash: false,
-                },
-            ))
-            .item(item(
-                fl!("menu-rebase-onto", head = head.as_str(), name = name),
-                Operation::Rebase {
-                    onto: name.to_owned(),
-                },
-            ))
-            .separator();
-    }
     let new_from = {
         let view = view.clone();
         let start = name.to_owned();
@@ -1645,11 +1962,23 @@ pub(super) fn branch_menu(
                 from.clone(),
                 fl!("branch-rename-ok"),
                 move |to, window, cx| {
+                    let to = branch_name(&to);
                     let operation = Operation::RenameBranch {
                         from: from.clone(),
-                        to: branch_name(&to),
+                        to: to.clone(),
                     };
-                    handle.run(operation, window, cx).detach();
+                    let task = handle.run(operation, window, cx);
+                    let (path, from) = (handle.path.to_string(), from.clone());
+                    cx.spawn(async move |cx| {
+                        if task.await {
+                            cx.update(|cx| {
+                                update_branch_view(&path, cx, |view| {
+                                    view.rename(&local_ref(&from), &local_ref(&to))
+                                })
+                            });
+                        }
+                    })
+                    .detach();
                 },
             );
         })
@@ -1689,21 +2018,70 @@ pub(super) fn branch_menu(
             .unwrap_or_default();
         (upstream, remote_branches, fast_forward)
     };
-    if let Some(target) = fast_forward {
-        menu = menu
-            .item(item(
-                fl!(
-                    "menu-branch-fast-forward",
-                    name = name,
-                    upstream = target.as_str()
-                ),
-                Operation::FastForward {
-                    branch: name.to_owned(),
-                    upstream: target.clone(),
-                },
-            ))
-            .separator();
-    }
+    let fast_forward = fast_forward.map(|target| {
+        item(
+            fl!("menu-branch-fast-forward", upstream = target.as_str()),
+            Operation::FastForward {
+                branch: name.to_owned(),
+                upstream: target.clone(),
+            },
+        )
+    });
+    // Where Push sends the branch, and the page that opens a pull request from it.
+    let (push_remote, pull_request) = {
+        let refs = view.read(cx).refs.as_ref();
+        let target = refs.and_then(|refs| crate::sync::push_default_for(refs, name));
+        let url = target.as_ref().and_then(|target| {
+            let remote = refs?
+                .remotes
+                .iter()
+                .find(|remote| remote.name == target.target.remote)?;
+            crate::hosting::pull_request_url(remote.fetch_url.as_deref()?, &target.target.branch)
+        });
+        (target.map(|target| target.target.remote), url)
+    };
+    let pull = is_head.then(|| {
+        let view = view.clone();
+        PopupMenuItem::new(fl!("menu-branch-pull")).on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| this.pull(window, cx));
+        })
+    });
+    let push = push_remote.map(|remote| {
+        let view = view.clone();
+        let branch = name.to_owned();
+        PopupMenuItem::new(fl!("menu-branch-push", remote = remote.as_str())).on_click(
+            move |_, window, cx| {
+                view.update(cx, |this, cx| {
+                    this.push_branch(branch.clone(), None, window, cx)
+                });
+            },
+        )
+    });
+    let pull_request = pull_request.map(|url| {
+        PopupMenuItem::new(fl!("menu-branch-pull-request"))
+            .on_click(move |_, _, cx| cx.open_url(&url))
+    });
+    let interactive = {
+        let view = view.clone();
+        let target = view
+            .read(cx)
+            .refs
+            .as_ref()
+            .and_then(|refs| refs.branches.iter().find(|branch| branch.name == name))
+            .map(|branch| branch.target.clone());
+        PopupMenuItem::new(fl!(
+            "menu-interactive-rebase-onto",
+            head = head.as_str(),
+            name = name
+        ))
+        .disabled(target.is_none())
+        .on_click(move |_, window, cx| {
+            if let Some(target) = target.clone() {
+                let repo = view.read(cx).handle.clone();
+                super::rebase::open(repo, target, window, cx);
+            }
+        })
+    };
     let tracking = {
         let (view, branch) = (view.clone(), name.to_owned());
         move |sub: PopupMenu, _: &mut Window, _: &mut gpui_kit::Context<PopupMenu>| {
@@ -1727,10 +2105,54 @@ pub(super) fn branch_menu(
                 .item(set(fl!("menu-branch-untrack"), None).disabled(upstream.is_none()))
         }
     };
+    // Switch to it, sync it, combine it with the current branch, manage it.
+    let mut menu = menu
+        .item(branch_marks_item(
+            view.read(cx).handle.path.to_string(),
+            &local_ref(name),
+            name,
+        ))
+        .separator();
+    if !is_head {
+        menu = menu
+            .item(item(
+                fl!("menu-checkout"),
+                Operation::Checkout {
+                    target: name.to_owned(),
+                },
+            ))
+            .item(new_worktree)
+            .separator();
+    }
+    let syncing = fast_forward.is_some() || pull.is_some() || push.is_some();
+    menu = menu
+        .when_some(fast_forward, |menu, item| menu.item(item))
+        .when_some(pull, |menu, item| menu.item(item))
+        .when_some(push, |menu, item| menu.item(item))
+        .when_some(pull_request, |menu, item| menu.item(item))
+        .when(syncing, |menu| menu.separator());
+    if !is_head {
+        menu = menu
+            .item(item(
+                fl!("menu-merge-into-head", name = name, head = head.as_str()),
+                Operation::Merge {
+                    rev: name.to_owned(),
+                    no_ff: false,
+                    squash: false,
+                },
+            ))
+            .item(item(
+                fl!("menu-rebase-onto", head = head.as_str(), name = name),
+                Operation::Rebase {
+                    onto: name.to_owned(),
+                },
+            ))
+            .item(interactive)
+            .separator();
+    }
     menu = menu
         .item(new_from)
         .item(rename)
-        .item(new_worktree)
         .submenu(fl!("menu-branch-track"), window, cx, tracking)
         .item(copy_name(name));
     if !is_head {
@@ -1811,7 +2233,11 @@ pub(super) fn remote_branch_menu(
         },
     ))
     .item(run(
-        fl!("menu-merge-into-head", head = head.as_str()),
+        fl!(
+            "menu-merge-into-head",
+            name = full.as_str(),
+            head = head.as_str()
+        ),
         Operation::Merge {
             rev: full.clone(),
             no_ff: false,
@@ -1935,28 +2361,30 @@ fn remote_menu(menu: PopupMenu, view: &Entity<RepoView>, remote: &RemoteInfo) ->
             );
         })
     };
+    let web = remote
+        .fetch_url
+        .as_deref()
+        .and_then(crate::hosting::repo_url);
+    let add = {
+        let view = view.clone();
+        PopupMenuItem::new(fl!("menu-remote-add")).on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| this.add_remote(window, cx));
+        })
+    };
+    // Fetch, change, open on the host, then the address.
     menu.item(
-        PopupMenuItem::new(fl!("menu-remote-fetch", remote = remote.name.clone())).on_click(
-            move |_, window, cx| {
-                let operation = Operation::Fetch {
-                    remote: Some(fetch_name.clone()),
-                    prune: true,
-                };
-                fetch_view.update(cx, |this, cx| this.run(operation, window, cx));
-            },
-        ),
+        PopupMenuItem::new(fl!("menu-fetch")).on_click(move |_, window, cx| {
+            let operation = Operation::Fetch {
+                remote: Some(fetch_name.clone()),
+                prune: true,
+            };
+            fetch_view.update(cx, |this, cx| this.run(operation, window, cx));
+        }),
     )
-    .when_some(url, |menu, url| {
-        menu.item(
-            PopupMenuItem::new(fl!("menu-remote-copy-url")).on_click(move |_, _, cx| {
-                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url.clone()));
-            }),
-        )
-    })
-    .item(edit)
     .separator()
+    .item(edit)
     .item(
-        PopupMenuItem::new(fl!("menu-remote-remove"))
+        PopupMenuItem::new(fl!("menu-delete"))
             .danger()
             .on_click(move |_, window, cx| {
                 let view = remove_view.clone();
@@ -1975,6 +2403,22 @@ fn remote_menu(menu: PopupMenu, view: &Entity<RepoView>, remote: &RemoteInfo) ->
                 );
             }),
     )
+    .separator()
+    .when_some(web, |menu, web| {
+        menu.item(
+            PopupMenuItem::new(fl!("menu-commit-open-in-browser"))
+                .on_click(move |_, _, cx| cx.open_url(&web)),
+        )
+    })
+    .item(add)
+    .when_some(url, |menu, url| {
+        menu.separator()
+            .item(
+                PopupMenuItem::new(fl!("menu-remote-copy-url")).on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url.clone()));
+                }),
+            )
+    })
 }
 
 fn submodule_menu(menu: PopupMenu, view: &Entity<RepoView>, path: &str) -> PopupMenu {
@@ -2116,6 +2560,17 @@ impl Render for RepoView {
                 |this: &mut Self, width| this.sidebar_dragged = Some(width),
                 cx,
             )))
+            .when_some(self.drop_menu.as_ref(), |this, (position, menu, _)| {
+                this.child(
+                    gpui_kit::deferred(
+                        gpui_kit::anchored()
+                            .position(*position)
+                            .snap_to_window_with_margin(gpui_kit::px(8.))
+                            .child(menu.clone()),
+                    )
+                    .with_priority(1),
+                )
+            })
     }
 }
 

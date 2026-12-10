@@ -181,11 +181,18 @@ state-abort = Abort
 ## Branch, tag and stash actions
 
 menu-checkout = Check out
-menu-merge-into-head = Merge into { $head }
-menu-rebase-onto = Rebase { $head } onto { $name }
+menu-merge-into-head = Merge '{ $name }' into '{ $head }'
+menu-rebase-onto = Rebase '{ $head }' onto '{ $name }'
 menu-delete = Delete…
+menu-branch-pull = Pull…
+menu-branch-push = Push to '{ $remote }'…
+menu-branch-pull-request = Create pull request
+branch-mark-pinned = Pin to the top of the list
+branch-mark-filtered = Filter: All Commits shows only filtered branches
+branch-mark-hidden = Hide from All Commits
+menu-interactive-rebase-onto = Interactively rebase '{ $head }' onto '{ $name }'…
 menu-rename = Rename…
-menu-push-tag = Push to { $remote }
+menu-push-tag = Push to '{ $remote }'
 menu-stash-apply = Apply
 menu-stash-pop = Apply and delete
 menu-stash-drop = Delete
@@ -243,6 +250,8 @@ preferences-tab-integrations = Integrations
 preferences-change-signs = Show + and − marks
 preferences-avatars = Avatars
 preferences-gravatar = Load avatars from Gravatar (sends a hash of the email)
+preferences-sidebar = Sidebar
+preferences-sidebar-counts = Show how many items each section holds
 preferences-commit-order = Commit order
 preferences-order-date = By date
 preferences-order-topological = Branches together (topological)
@@ -303,7 +312,7 @@ menu-commit-new-branch = New branch…
 menu-commit-new-tag = New tag…
 menu-commit-cherry-pick = Cherry-pick
 menu-commit-revert = Revert
-menu-commit-reset = Reset { $head } to here
+menu-commit-reset = Reset '{ $head }' to here
 menu-commit-reset-soft = Soft: keep all changes
 menu-commit-reset-mixed = Mixed: keep changes unstaged
 menu-commit-reset-hard = Hard: discard all changes
@@ -425,13 +434,11 @@ menu-submodule-update = Update
 ## Remotes
 
 menu-remote-add = Add remote…
-menu-remote-fetch = Fetch { $remote }
 menu-remote-copy-url = Copy URL
 menu-copy-name = Copy name
 menu-branch-track = Tracking
 menu-branch-untrack = Stop tracking
-menu-branch-fast-forward = Fast-forward { $name } to { $upstream }
-menu-remote-remove = Remove…
+menu-branch-fast-forward = Fast-forward to '{ $upstream }'
 remote-add-title = Add remote
 remote-name = Name
 remote-url = URL
@@ -484,8 +491,8 @@ dialog-close = Close
 
 ## Interactive rebase
 
-menu-commit-merge = Merge into { $head }
-menu-commit-rebase = Rebase { $head } onto this
+menu-commit-merge = Merge into '{ $head }'
+menu-commit-rebase = Rebase '{ $head }' onto this
 menu-commit-interactive-rebase = Interactive rebase…
 rebase-title = Interactive rebase
 rebase-description = { $count ->

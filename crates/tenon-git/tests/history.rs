@@ -154,6 +154,48 @@ fn log_includes_all_refs_but_not_stashes() {
 }
 
 #[test]
+fn log_starts_only_from_filtered_refs_and_skips_hidden_ones() {
+    let dir = init();
+    let p = dir.path();
+    write(p, "a", "1\n");
+    git(p, &["add", "."]);
+    commit_at(p, "base", 1000);
+    git(p, &["checkout", "-q", "-b", "one"]);
+    commit_at(p, "on one", 2000);
+    git(p, &["checkout", "-q", "-b", "two", "master"]);
+    commit_at(p, "on two", 3000);
+    git(p, &["checkout", "-q", "master"]);
+
+    let repo = GitRepo::discover(p).unwrap();
+    let log = |only: &[&str], hidden: &[&str]| -> Vec<String> {
+        let page = repo
+            .log(&LogQuery {
+                limit: 100,
+                only: only.iter().map(|s| s.to_string()).collect(),
+                hidden: hidden.iter().map(|s| s.to_string()).collect(),
+                ..Default::default()
+            })
+            .unwrap();
+        page.commits.into_iter().map(|c| c.summary).collect()
+    };
+    assert_eq!(log(&[], &[]), ["on two", "on one", "base"]);
+    assert_eq!(log(&["refs/heads/one"], &[]), ["on one", "base"]);
+    assert_eq!(
+        log(&["refs/heads/one", "refs/heads/two"], &[]),
+        ["on two", "on one", "base"]
+    );
+    // HEAD (master) stays even when hidden refs are left out.
+    assert_eq!(log(&[], &["refs/heads/two"]), ["on one", "base"]);
+    assert_eq!(
+        log(
+            &[],
+            &["refs/heads/one", "refs/heads/two", "refs/heads/master"]
+        ),
+        ["base"]
+    );
+}
+
+#[test]
 fn log_pages_and_reports_has_more() {
     let dir = init();
     let p = dir.path();
