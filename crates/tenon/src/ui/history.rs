@@ -659,26 +659,10 @@ fn commit_menu(
     let new_branch = {
         let view = view.clone();
         let id = id.clone();
-        let short = short.clone();
         PopupMenuItem::new(fl!("menu-commit-new-branch")).on_click(move |_, window, cx| {
-            let repo = view.read(cx).repo.clone();
-            let start = id.0.clone();
-            dialogs::prompt(
-                window,
-                cx,
-                fl!("branch-new-title"),
-                Some(fl!("branch-new-description", start = short.as_str())),
-                String::new(),
-                fl!("branch-new-ok"),
-                move |name, window, cx| {
-                    let operation = Operation::CreateBranch {
-                        name: name.split_whitespace().collect::<Vec<_>>().join("-"),
-                        start: Some(start.clone()),
-                        checkout: true,
-                    };
-                    repo.run(operation, window, cx).detach();
-                },
-            );
+            let history = view.read(cx);
+            let (repo, refs) = (history.repo.clone(), history.refs.clone());
+            super::branch_dialog::open(repo, refs.as_ref(), Some(id.0.clone()), window, cx);
         })
     };
     let new_tag = {

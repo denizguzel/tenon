@@ -102,9 +102,44 @@ fn build<'a, T>(
     }
 }
 
+/// Whether git accepts `name` as a branch or tag name (the rules of
+/// `git check-ref-format --branch`), so a dialog can refuse it before running git.
+pub(crate) fn valid_ref_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "@"
+        && !name.starts_with('-')
+        && !name.starts_with('/')
+        && !name.ends_with('/')
+        && !name.ends_with('.')
+        && !name.contains("..")
+        && !name.contains("//")
+        && !name.contains("@{")
+        && !name.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+        })
+        && name
+            .split('/')
+            .all(|part| !part.starts_with('.') && !part.ends_with(".lock"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ref_names() {
+        for good in ["main", "feature/login", "fix-1.2", "release/v2", "a@b"] {
+            assert!(valid_ref_name(good), "{good}");
+        }
+        for bad in [
+            "", "@", "-x", "/x", "x/", "x.", "a..b", "a//b", "a@{b", "a b", "a~b", "a^b", "a:b",
+            "a?b", "a*b", "a[b", "a\\b", ".x", "x/.y", "x.lock", "x.lock/y",
+        ] {
+            assert!(!valid_ref_name(bad), "{bad}");
+        }
+    }
 
     fn render(names: &[&str], expand_all: bool, open: &[&str]) -> Vec<String> {
         let items: Vec<&&str> = names.iter().collect();

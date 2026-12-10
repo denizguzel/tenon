@@ -8,6 +8,7 @@ mod blame;
 mod config;
 mod diff;
 mod env;
+mod failure;
 mod ignore;
 mod log;
 mod ops;

@@ -77,6 +77,46 @@ open-in-progress = Opening the repository…
 ## Window and tabs
 
 operation-failed = The operation failed
+git-failed-title = git { $command } failed
+files-and-more = { $files } and { $count } more
+git-failure-local-changes-title = Local changes are in the way
+git-failure-local-changes = Your uncommitted changes would be overwritten. Commit or stash them first, then try again.
+git-failure-local-changes-files = Your uncommitted changes to { $files } would be overwritten. Commit or stash them first, then try again.
+git-failure-untracked-title = Untracked files are in the way
+git-failure-untracked = Untracked files would be overwritten. Move, delete or commit them first, then try again.
+git-failure-untracked-files = Untracked files would be overwritten: { $files }. Move, delete or commit them first, then try again.
+git-failure-conflicts-title = Conflicts to resolve
+git-failure-conflicts = Some changes conflict. Resolve the conflicts in Local Changes, then continue or abort.
+git-failure-conflicts-files = { $count ->
+    [one] { $files } has conflicts.
+   *[other] { $count } files have conflicts: { $files }.
+} Resolve them in Local Changes, then continue or abort.
+git-failure-unresolved-title = Unresolved conflicts
+git-failure-unresolved = Some conflicts are not resolved yet. Resolve them in Local Changes first, or abort.
+git-failure-in-progress-title = Another operation is under way
+git-failure-in-progress = A merge, rebase, cherry-pick or revert has not finished yet. Continue or abort it first.
+git-failure-nothing-to-commit-title = Nothing to commit
+git-failure-nothing-to-commit = There are no staged changes. Stage the changes to commit first.
+git-failure-rejected-title = Push rejected
+git-failure-rejected = The remote branch has commits this branch does not have. Pull first, then push again.
+git-failure-diverged-title = Branches have diverged
+git-failure-diverged = Both this branch and its remote branch have new commits. Pull with merge or rebase to bring them together.
+git-failure-no-upstream-title = No upstream branch
+git-failure-no-upstream = This branch does not track a remote branch. Push it with an upstream, or set one in the branch's menu.
+git-failure-authentication-title = Authentication failed
+git-failure-authentication = The server did not accept your user name, password, token or SSH key.
+git-failure-remote-not-found-title = Repository not found
+git-failure-remote-not-found = The remote repository does not exist, or your account cannot access it.
+git-failure-network-title = Cannot reach the server
+git-failure-network = Check your network connection and the remote's address, then try again.
+git-failure-exists-title = Name already taken
+git-failure-exists = { $name } already exists. Choose another name.
+git-failure-not-merged-title = Branch not merged
+git-failure-not-merged = { $branch } has commits that no other branch has. Merge it first if you want to keep them.
+git-failure-merge-commit-title = Merge commit
+git-failure-merge-commit = This is a merge commit, which needs a parent to compare with. Tenon cannot revert or cherry-pick merge commits yet.
+git-failure-locked-title = Repository is busy
+git-failure-locked = Another git process is working in this repository. Wait for it to finish; if none is running, delete .git/index.lock.
 dialog-cancel = Cancel
 open-dialog-title = Open repository
 open-dialog-description = A folder on Windows (C:\src\project) or in WSL (\\wsl.localhost\Ubuntu\home\me\project).
@@ -198,8 +238,12 @@ menu-stash-apply = Apply
 menu-stash-pop = Apply and delete
 menu-stash-drop = Delete
 branch-new-title = New branch
-branch-new-description = Starts at { $start }.
-branch-new-ok = Create and check out
+branch-new-hint = Use '/' as a path separator to create folders.
+branch-new-name = Name
+branch-new-start = Starting at
+branch-new-checkout = Check out the new branch
+branch-new-create = Create branch
+branch-new-exists = A branch with this name already exists.
 branch-rename-title = Rename branch
 branch-rename-ok = Rename
 branch-delete-title = Delete branch
@@ -294,6 +338,7 @@ history-uncommitted-description = { $count ->
 }
 history-show-local-changes = Show Local Changes
 history-new-tag-title = New tag
+tag-hint = Names a commit, e.g. a release.
 history-new-tag-ok = Create tag
 history-reset-hard-title = Hard reset
 history-reset-hard-description = Reset the current branch to { $commit } and discard all uncommitted changes? This cannot be undone.
@@ -425,6 +470,7 @@ credential-host-trust = Trust and connect
 ## Clone and init
 
 clone-title = Clone
+clone-hint = Copies a remote repository to this computer.
 clone-url = URL
 clone-url-placeholder = https://github.com/owner/repository.git
 clone-folder = Folder
@@ -448,6 +494,7 @@ menu-submodule-add = Add submodule…
 menu-submodules-update = Update all
 menu-submodules-sync = Sync URLs
 submodule-add-title = Add submodule
+submodule-add-hint = Adds another repository inside this one.
 submodule-add-ok = Add
 submodule-path = Path
 submodule-path-description = Where it goes, relative to the repository root.
@@ -534,6 +581,7 @@ menu-commit-merge = Merge into '{ $head }'
 menu-commit-rebase = Rebase '{ $head }' onto this
 menu-commit-interactive-rebase = Interactive rebase…
 rebase-title = Interactive rebase
+rebase-hint = Reorder, squash, reword or drop commits, then replay them.
 rebase-description = { $count ->
     [one] { $count } commit after the selected one, oldest first. Pick what happens to it.
    *[other] { $count } commits after the selected one, oldest first. Pick what happens to each and reorder them.
@@ -580,6 +628,7 @@ worktree-remove-ok = Remove
 ## Pull and push dialogs
 
 pull-title = Pull
+pull-hint = Brings the remote branch's new commits into the current branch.
 pull-ok = Pull
 pull-remote-branch = Remote branch
 pull-choose-branch = Choose a branch
@@ -587,6 +636,7 @@ pull-rebase = Rebase instead of merge
 pull-autostash = Stash and reapply local changes
 pull-no-remote-branches = There are no remote branches to pull from. Fetch first.
 push-title = Push
+push-hint = Sends the local branch's commits to the remote repository.
 push-ok = Push
 push-branch = Branch
 push-to = To

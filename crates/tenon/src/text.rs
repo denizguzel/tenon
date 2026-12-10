@@ -3,7 +3,9 @@
 //! The matches are exhaustive on purpose: adding a variant to a model enum fails to compile
 //! until it gets a message here (and in every locale).
 
-use tenon_model::{ConflictKind, Error, ErrorKind, FileChange, Head, LfsCommand, Operation};
+use tenon_model::{
+    ConflictKind, Error, ErrorKind, FileChange, GitFailure, Head, LfsCommand, Operation,
+};
 
 use crate::i18n::fl;
 
@@ -80,16 +82,162 @@ pub(crate) fn error(error: &Error) -> String {
             fl!("error-agent-start-failed", distro = distro.as_str())
         }
         ErrorKind::AgentDisconnected => fl!("error-agent-disconnected"),
-        ErrorKind::GitFailed { command, message } => fl!(
-            "error-git-failed",
-            command = command.as_str(),
-            message = message.as_str()
-        ),
+        ErrorKind::GitFailed {
+            command,
+            message,
+            reason,
+        } => git_failure(reason)
+            .map(|(_, body)| body)
+            .unwrap_or_else(|| {
+                fl!(
+                    "error-git-failed",
+                    command = command.as_str(),
+                    message = clean_git_output(command, message)
+                )
+            }),
         ErrorKind::GitNotFound => fl!("error-git-not-found"),
         ErrorKind::Cancelled => fl!("error-cancelled"),
         ErrorKind::NotFound { what } => fl!("error-not-found", what = what.as_str()),
         ErrorKind::Internal => fl!("error-internal"),
     }
+}
+
+/// A failed operation as a notification's title and text: what went wrong in a few
+/// words, then why and what to do.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn error_parts(error: &Error) -> (String, String) {
+    match &error.kind {
+        ErrorKind::GitFailed {
+            command,
+            message,
+            reason,
+        } => git_failure(reason).unwrap_or_else(|| {
+            (
+                fl!("git-failed-title", command = command.as_str()),
+                clean_git_output(command, message),
+            )
+        }),
+        _ => (fl!("operation-failed"), self::error(error)),
+    }
+}
+
+/// The title and text for a git failure we recognize.
+fn git_failure(reason: &GitFailure) -> Option<(String, String)> {
+    Some(match reason {
+        GitFailure::LocalChanges { files } => (
+            fl!("git-failure-local-changes-title"),
+            if files.is_empty() {
+                fl!("git-failure-local-changes")
+            } else {
+                fl!("git-failure-local-changes-files", files = file_list(files))
+            },
+        ),
+        GitFailure::UntrackedFiles { files } => (
+            fl!("git-failure-untracked-title"),
+            if files.is_empty() {
+                fl!("git-failure-untracked")
+            } else {
+                fl!("git-failure-untracked-files", files = file_list(files))
+            },
+        ),
+        GitFailure::Conflicts { files } => (
+            fl!("git-failure-conflicts-title"),
+            if files.is_empty() {
+                fl!("git-failure-conflicts")
+            } else {
+                fl!(
+                    "git-failure-conflicts-files",
+                    count = files.len(),
+                    files = file_list(files)
+                )
+            },
+        ),
+        GitFailure::Unresolved => (
+            fl!("git-failure-unresolved-title"),
+            fl!("git-failure-unresolved"),
+        ),
+        GitFailure::InProgress => (
+            fl!("git-failure-in-progress-title"),
+            fl!("git-failure-in-progress"),
+        ),
+        GitFailure::NothingToCommit => (
+            fl!("git-failure-nothing-to-commit-title"),
+            fl!("git-failure-nothing-to-commit"),
+        ),
+        GitFailure::Rejected => (
+            fl!("git-failure-rejected-title"),
+            fl!("git-failure-rejected"),
+        ),
+        GitFailure::Diverged => (
+            fl!("git-failure-diverged-title"),
+            fl!("git-failure-diverged"),
+        ),
+        GitFailure::NoUpstream => (
+            fl!("git-failure-no-upstream-title"),
+            fl!("git-failure-no-upstream"),
+        ),
+        GitFailure::Authentication => (
+            fl!("git-failure-authentication-title"),
+            fl!("git-failure-authentication"),
+        ),
+        GitFailure::RemoteNotFound => (
+            fl!("git-failure-remote-not-found-title"),
+            fl!("git-failure-remote-not-found"),
+        ),
+        GitFailure::Network => (fl!("git-failure-network-title"), fl!("git-failure-network")),
+        GitFailure::AlreadyExists { name } => (
+            fl!("git-failure-exists-title"),
+            fl!("git-failure-exists", name = name.as_str()),
+        ),
+        GitFailure::NotFullyMerged { branch } => (
+            fl!("git-failure-not-merged-title"),
+            fl!("git-failure-not-merged", branch = branch.as_str()),
+        ),
+        GitFailure::MergeCommit => (
+            fl!("git-failure-merge-commit-title"),
+            fl!("git-failure-merge-commit"),
+        ),
+        GitFailure::Locked => (fl!("git-failure-locked-title"), fl!("git-failure-locked")),
+        GitFailure::Other => return None,
+    })
+}
+
+/// Up to three file names, then how many more.
+fn file_list(files: &[String]) -> String {
+    const SHOWN: usize = 3;
+    let shown = files
+        .iter()
+        .take(SHOWN)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    if files.len() > SHOWN {
+        {
+            let more = files.len() - SHOWN;
+            fl!("files-and-more", files = shown, count = more)
+        }
+    } else {
+        shown
+    }
+}
+
+/// git's error output without its `error:`/`fatal:`/`hint:` prefixes, blank lines and the
+/// closing "<command> failed" that only repeats the title.
+fn clean_git_output(command: &str, message: &str) -> String {
+    let mut lines: Vec<&str> = Vec::new();
+    for line in message.lines() {
+        let mut line = line.trim();
+        for prefix in ["error:", "fatal:", "hint:", "warning:", "remote:"] {
+            if let Some(rest) = line.strip_prefix(prefix) {
+                line = rest.trim();
+            }
+        }
+        if line.is_empty() || line == format!("{command} failed") || lines.last() == Some(&line) {
+            continue;
+        }
+        lines.push(line);
+    }
+    lines.join("\n")
 }
 
 pub(crate) fn error_details(error: &Error) -> String {
@@ -193,6 +341,42 @@ mod tests {
         assert_eq!(status_summary(0), "Nothing to commit, working tree clean");
         assert_eq!(status_summary(1), "1 changed file");
         assert_eq!(status_summary(2), "2 changed files");
+    }
+
+    #[test]
+    fn git_failures() {
+        let err = Error::new(
+            ErrorKind::GitFailed {
+                command: "revert".into(),
+                message: "error: your local changes would be overwritten by revert.\n\
+                          hint: commit your changes or stash them to proceed.\n\
+                          fatal: revert failed"
+                    .into(),
+                reason: GitFailure::LocalChanges { files: Vec::new() },
+            },
+            "x",
+        );
+        let (title, body) = error_parts(&err);
+        assert_eq!(title, "Local changes are in the way");
+        assert!(body.contains("stash"), "{body}");
+        let files: Vec<String> = ["a", "b", "c", "d", "e"].map(String::from).into();
+        let (_, body) = git_failure(&GitFailure::Conflicts { files }).unwrap();
+        assert!(
+            body.contains("5 files") && body.contains("2 more"),
+            "{body}"
+        );
+        // Unrecognized: git's words, tidied.
+        let err = Error::new(
+            ErrorKind::GitFailed {
+                command: "revert".into(),
+                message: "error: something odd\nhint: try this\nfatal: revert failed".into(),
+                reason: GitFailure::Other,
+            },
+            "x",
+        );
+        let (title, body) = error_parts(&err);
+        assert_eq!(title, "git revert failed");
+        assert_eq!(body, "something odd\ntry this");
     }
 
     #[test]

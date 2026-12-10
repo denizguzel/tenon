@@ -69,6 +69,46 @@ open-in-progress = Repo açılıyor…
 ## Window and tabs
 
 operation-failed = İşlem başarısız oldu
+git-failed-title = git { $command } başarısız oldu
+files-and-more = { $files } ve { $count } tane daha
+git-failure-local-changes-title = Yerel değişiklikler engel oluyor
+git-failure-local-changes = Commit edilmemiş değişikliklerinizin üzerine yazılacaktı. Önce commit edin ya da stash'e alın, sonra tekrar deneyin.
+git-failure-local-changes-files = Şu dosyalardaki commit edilmemiş değişikliklerinizin üzerine yazılacaktı: { $files }. Önce commit edin ya da stash'e alın, sonra tekrar deneyin.
+git-failure-untracked-title = İzlenmeyen dosyalar engel oluyor
+git-failure-untracked = İzlenmeyen dosyaların üzerine yazılacaktı. Önce taşıyın, silin ya da commit edin, sonra tekrar deneyin.
+git-failure-untracked-files = Şu izlenmeyen dosyaların üzerine yazılacaktı: { $files }. Önce taşıyın, silin ya da commit edin, sonra tekrar deneyin.
+git-failure-conflicts-title = Çözülmesi gereken çakışmalar
+git-failure-conflicts = Bazı değişiklikler çakışıyor. Çakışmaları Local Changes ekranında çözün, sonra devam edin ya da iptal edin.
+git-failure-conflicts-files = { $count ->
+    [one] Çakışan dosya: { $files }.
+   *[other] { $count } dosyada çakışma var: { $files }.
+} Bunları Local Changes ekranında çözün, sonra devam edin ya da iptal edin.
+git-failure-unresolved-title = Çözülmemiş çakışmalar
+git-failure-unresolved = Bazı çakışmalar henüz çözülmedi. Önce Local Changes ekranında çözün ya da iptal edin.
+git-failure-in-progress-title = Süren başka bir işlem var
+git-failure-in-progress = Bir merge, rebase, cherry-pick ya da revert henüz bitmedi. Önce devam ettirin ya da iptal edin.
+git-failure-nothing-to-commit-title = Commit edilecek bir şey yok
+git-failure-nothing-to-commit = Stage edilmiş değişiklik yok. Önce commit edilecek değişiklikleri stage edin.
+git-failure-rejected-title = Push reddedildi
+git-failure-rejected = Uzak branch'te bu branch'te olmayan commitler var. Önce pull yapın, sonra tekrar push edin.
+git-failure-diverged-title = Branch'ler ayrıştı
+git-failure-diverged = Hem bu branch'te hem de uzak branch'inde yeni commitler var. Birleştirmek için merge ya da rebase ile pull yapın.
+git-failure-no-upstream-title = Upstream branch yok
+git-failure-no-upstream = Bu branch bir uzak branch'i takip etmiyor. Upstream ayarlayarak push edin ya da branch'in menüsünden bir upstream seçin.
+git-failure-authentication-title = Kimlik doğrulama başarısız
+git-failure-authentication = Sunucu kullanıcı adınızı, parolanızı, token'ınızı ya da SSH anahtarınızı kabul etmedi.
+git-failure-remote-not-found-title = Repo bulunamadı
+git-failure-remote-not-found = Uzak repo yok ya da hesabınızın ona erişimi yok.
+git-failure-network-title = Sunucuya ulaşılamıyor
+git-failure-network = Ağ bağlantınızı ve uzak reponun adresini kontrol edip tekrar deneyin.
+git-failure-exists-title = Bu ad kullanılıyor
+git-failure-exists = Bu ad zaten var: { $name }. Başka bir ad seçin.
+git-failure-not-merged-title = Branch birleştirilmemiş
+git-failure-not-merged = Şu branch'te başka hiçbir branch'te olmayan commitler var: { $branch }. Bunları korumak istiyorsanız önce birleştirin.
+git-failure-merge-commit-title = Merge commit
+git-failure-merge-commit = Bu bir merge commit; karşılaştırılacak parent'ın seçilmesi gerekiyor. Tenon merge commitleri henüz revert ya da cherry-pick edemiyor.
+git-failure-locked-title = Repo meşgul
+git-failure-locked = Bu repoda başka bir git işlemi çalışıyor. Bitmesini bekleyin; çalışan yoksa .git/index.lock dosyasını silin.
 dialog-cancel = Vazgeç
 open-dialog-title = Repo aç
 open-dialog-description = Windows'ta (C:\src\proje) ya da WSL'de (\\wsl.localhost\Ubuntu\home\ben\proje) bir klasör.
@@ -190,8 +230,12 @@ menu-stash-apply = Uygula
 menu-stash-pop = Uygula ve sil
 menu-stash-drop = Sil
 branch-new-title = Yeni branch
-branch-new-description = Başlangıç noktası: { $start }
-branch-new-ok = Oluştur ve checkout yap
+branch-new-hint = Klasör oluşturmak için ayraç olarak '/' kullanın.
+branch-new-name = Ad
+branch-new-start = Başlangıç
+branch-new-checkout = Yeni branch'e checkout yap
+branch-new-create = Branch oluştur
+branch-new-exists = Bu adda bir branch zaten var.
 branch-rename-title = Branch'i yeniden adlandır
 branch-rename-ok = Yeniden adlandır
 branch-delete-title = Branch'i sil
@@ -361,6 +405,7 @@ history-uncommitted-description = { $count ->
 }
 history-show-local-changes = Yerel Değişiklikleri Göster
 history-new-tag-title = Yeni tag
+tag-hint = Bir commit'e ad verir, ör. bir sürüm.
 history-new-tag-ok = Tag oluştur
 history-reset-hard-title = Hard reset
 history-reset-hard-description = Mevcut branch { $commit } commit'ine sıfırlansın ve commit edilmemiş tüm değişiklikler silinsin mi? Bu işlem geri alınamaz.
@@ -417,6 +462,7 @@ credential-host-trust = Güven ve bağlan
 ## Clone and init
 
 clone-title = Clone
+clone-hint = Uzak bir depoyu bu bilgisayara kopyalar.
 clone-url = URL
 clone-url-placeholder = https://github.com/sahip/repo.git
 clone-folder = Klasör
@@ -440,6 +486,7 @@ menu-submodule-add = Submodule ekle…
 menu-submodules-update = Tümünü güncelle
 menu-submodules-sync = URL'leri eşitle
 submodule-add-title = Submodule ekle
+submodule-add-hint = Bu deponun içine başka bir depo ekler.
 submodule-add-ok = Ekle
 submodule-path = Yol
 submodule-path-description = Repo köküne göre nereye konacağı.
@@ -526,6 +573,7 @@ menu-commit-merge = '{ $head }' branch'ine merge et
 menu-commit-rebase = '{ $head }' branch'ini bu commit üzerine rebase et
 menu-commit-interactive-rebase = Interactive rebase…
 rebase-title = Interactive rebase
+rebase-hint = Commitleri yeniden sırala, birleştir, mesajını değiştir ya da at; sonra yeniden uygula.
 rebase-description = { $count ->
     [one] Seçilenden sonraki { $count } commit, en eskisi önce. Ne olacağını seçin.
    *[other] Seçilenden sonraki { $count } commit, en eskisi önce. Her birine ne olacağını seçin ve sıralarını değiştirin.
@@ -572,6 +620,7 @@ worktree-remove-ok = Kaldır
 ## Pull and push dialogs
 
 pull-title = Pull
+pull-hint = Uzak branch'teki yeni commitleri geçerli branch'e getirir.
 pull-ok = Pull
 pull-remote-branch = Remote branch
 pull-choose-branch = Bir branch seçin
@@ -579,6 +628,7 @@ pull-rebase = Merge yerine rebase yap
 pull-autostash = Yerel değişiklikleri stash'le ve geri uygula
 pull-no-remote-branches = Pull yapılacak remote branch yok. Önce fetch yapın.
 push-title = Push
+push-hint = Yerel branch'in commitlerini uzak depoya gönderir.
 push-ok = Push
 push-branch = Branch
 push-to = Hedef

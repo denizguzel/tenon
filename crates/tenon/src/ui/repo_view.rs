@@ -894,25 +894,7 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let handle = self.handle.clone();
-        dialogs::prompt(
-            window,
-            cx,
-            fl!("branch-new-title"),
-            start
-                .as_ref()
-                .map(|start| fl!("branch-new-description", start = start.as_str())),
-            String::new(),
-            fl!("branch-new-ok"),
-            move |name, window, cx| {
-                let operation = Operation::CreateBranch {
-                    name: branch_name(&name),
-                    start: start.clone(),
-                    checkout: true,
-                };
-                handle.run(operation, window, cx).detach();
-            },
-        );
+        super::branch_dialog::open(self.handle.clone(), self.refs.as_ref(), start, window, cx);
     }
 
     pub(super) fn stash(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2722,7 +2704,7 @@ pub(super) fn repo_title(path: &str) -> String {
 }
 
 /// Spaces in branch names become dashes.
-fn branch_name(name: &str) -> String {
+pub(super) fn branch_name(name: &str) -> String {
     name.trim().replace(char::is_whitespace, "-")
 }
 

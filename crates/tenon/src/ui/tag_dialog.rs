@@ -6,19 +6,16 @@ use std::rc::Rc;
 
 use gpui_kit::component::{
     WindowExt as _,
-    button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
-    dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
     input::{Input, InputState, Textarea, TextareaState},
 };
 use gpui_kit::{
-    App, AppContext as _, Axis, Focusable as _, ParentElement as _, Styled as _, Window,
+    App, AppContext as _, Axis, Focusable as _, ParentElement as _, Window,
     prelude::FluentBuilder as _,
 };
 use tenon_model::Operation;
 
-use super::dialogs::slot;
 use super::repo::RepoHandle;
 use crate::i18n::fl;
 
@@ -33,6 +30,7 @@ pub(super) fn open(
     cx: &mut App,
 ) {
     let name = cx.new(|cx| InputState::new(window, cx));
+    super::dialogs::follow_input(&name, window, cx);
     let message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6));
     let push = Rc::new(Cell::new(false));
     let initial_focus = Cell::new(true);
@@ -41,6 +39,7 @@ pub(super) fn open(
             name.focus_handle(cx).focus(window, cx);
         }
         let toggle = Rc::clone(&push);
+        let valid = crate::ref_tree::valid_ref_name(&tag_name(&name.read(cx).value()));
         let ok = (
             name.clone(),
             message.clone(),
@@ -50,8 +49,12 @@ pub(super) fn open(
             remote.clone(),
         );
         dialog
-            .title(fl!("history-new-tag-title"))
-            .w_112()
+            .title(super::dialogs::heading(
+                fl!("history-new-tag-title"),
+                Some(fl!("tag-hint").into()),
+                cx,
+            ))
+            .w(super::dialogs::width(cx))
             .child(
                 Form::new()
                     .label_layout(Axis::Horizontal)
@@ -78,24 +81,15 @@ pub(super) fn open(
                         )
                     }),
             )
-            .footer(
-                DialogFooter::new()
-                    .child(slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
-                    )))
-                    .child(slot(DialogAction::new().child(
-                        Button::new("ok").label(fl!("history-new-tag-ok")).primary(),
-                    ))),
-            )
+            .footer(super::dialogs::footer(
+                fl!("history-new-tag-ok"),
+                valid,
+                false,
+            ))
             .on_ok(move |_, window, cx| {
                 let (name, message, push, repo, target, remote) = &ok;
-                let name = name
-                    .read(cx)
-                    .value()
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join("-");
-                if name.is_empty() || name.starts_with('-') {
+                let name = tag_name(&name.read(cx).value());
+                if !crate::ref_tree::valid_ref_name(&name) {
                     return false;
                 }
                 let message = message.read(cx).value().trim().to_owned();
@@ -122,4 +116,9 @@ pub(super) fn open(
                 true
             })
     });
+}
+
+/// The tag name for what was typed: spaces become dashes.
+fn tag_name(typed: &str) -> String {
+    typed.split_whitespace().collect::<Vec<_>>().join("-")
 }

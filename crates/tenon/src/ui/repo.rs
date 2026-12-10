@@ -9,7 +9,6 @@ use gpui_kit::{App, SharedString, Task, Window};
 use tenon_backend::Backend;
 use tenon_model::{ErrorKind, OpId, Operation, RepoId, Result};
 
-use crate::i18n::fl;
 use crate::text;
 
 /// Cheap to clone. Dropping it does not close the repository; [`super::repo_view::RepoView`]
@@ -74,10 +73,7 @@ impl RepoHandle {
                 if error.kind != ErrorKind::Cancelled {
                     tracing::warn!("operation failed: {error}");
                     let _ = cx.update(|window, cx| {
-                        let note = super::toast::error(text::error(&error))
-                            .title(fl!("operation-failed"))
-                            .autohide(false);
-                        window.push_notification(note, cx);
+                        window.push_notification(super::toast::failure(&error), cx);
                     });
                 }
                 false

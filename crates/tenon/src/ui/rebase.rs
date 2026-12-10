@@ -5,7 +5,6 @@ use crate::ui::icons::Ph;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
-    dialog::{DialogAction, DialogClose, DialogFooter},
     h_flex,
     input::{Textarea, TextareaState},
     menu::{DropdownMenu as _, PopupMenuItem},
@@ -90,9 +89,7 @@ pub(super) fn open(repo: RepoHandle, onto: CommitId, window: &mut Window, cx: &m
                     window.push_notification(fl!("rebase-nothing"), cx);
                 }
                 Ok(commits) => show(repo, onto, commits, window, cx),
-                Err(error) => {
-                    window.push_notification(super::toast::error(crate::text::error(&error)), cx)
-                }
+                Err(error) => window.push_notification(super::toast::failure(&error), cx),
             });
         })
         .detach();
@@ -120,19 +117,14 @@ fn show(
     window.open_dialog(cx, move |dialog, _, cx| {
         let ok_plan = plan.clone();
         dialog
-            .title(fl!("rebase-title"))
+            .title(super::dialogs::heading(
+                fl!("rebase-title"),
+                Some(fl!("rebase-hint").into()),
+                cx,
+            ))
             .w(super::theme::zoomed(760., cx))
             .child(plan.clone())
-            .footer(
-                DialogFooter::new()
-                    .child(super::dialogs::slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
-                    )))
-                    .child(super::dialogs::slot(
-                        DialogAction::new()
-                            .child(Button::new("ok").label(fl!("rebase-start")).primary()),
-                    )),
-            )
+            .footer(super::dialogs::footer(fl!("rebase-start"), true, false))
             .on_ok(move |_, window, cx| {
                 let plan = ok_plan.read(cx);
                 if plan.problem().is_some() {
@@ -436,7 +428,7 @@ pub(super) fn quick(
             };
             let _ = cx.update(|window, cx| {
                 let failed = |error: &tenon_model::Error, window: &mut Window, cx: &mut App| {
-                    window.push_notification(super::toast::error(crate::text::error(error)), cx);
+                    window.push_notification(super::toast::failure(error), cx);
                 };
                 let commits = match commits {
                     Ok(commits) => commits,

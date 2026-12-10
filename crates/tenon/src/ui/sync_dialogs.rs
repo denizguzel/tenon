@@ -3,9 +3,8 @@
 
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
+    button::Button,
     checkbox::Checkbox,
-    dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
     h_flex,
     input::{Input, InputState},
@@ -72,23 +71,18 @@ pub(super) fn open_pull(
         rebase: preferences.rebase,
         autostash: preferences.autostash,
     });
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let ok_form = form.clone();
         let view = view.clone();
         dialog
-            .title(fl!("pull-title"))
-            .w_112()
+            .title(super::dialogs::heading(
+                fl!("pull-title"),
+                Some(fl!("pull-hint").into()),
+                cx,
+            ))
+            .w(super::dialogs::width(cx))
             .child(form.clone())
-            .footer(
-                DialogFooter::new()
-                    .child(super::dialogs::slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
-                    )))
-                    .child(super::dialogs::slot(
-                        DialogAction::new()
-                            .child(Button::new("ok").label(fl!("pull-ok")).primary()),
-                    )),
-            )
+            .footer(super::dialogs::footer(fl!("pull-ok"), true, false))
             .on_ok(move |_, window, cx| {
                 let form = ok_form.read(cx);
                 let Some(target) = form.target.clone() else {
@@ -228,23 +222,18 @@ pub(super) fn open_push(
         tags: false,
         force: false,
     });
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let ok_form = form.clone();
         let view = view.clone();
         dialog
-            .title(fl!("push-title"))
-            .w_112()
+            .title(super::dialogs::heading(
+                fl!("push-title"),
+                Some(fl!("push-hint").into()),
+                cx,
+            ))
+            .w(super::dialogs::width(cx))
             .child(form.clone())
-            .footer(
-                DialogFooter::new()
-                    .child(super::dialogs::slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
-                    )))
-                    .child(super::dialogs::slot(
-                        DialogAction::new()
-                            .child(Button::new("ok").label(fl!("push-ok")).primary()),
-                    )),
-            )
+            .footer(super::dialogs::footer(fl!("push-ok"), true, false))
             .on_ok(move |_, window, cx| {
                 let form = ok_form.read(cx);
                 let remote_branch = form.branch.read(cx).value().trim().to_owned();

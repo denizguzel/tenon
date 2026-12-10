@@ -7,6 +7,7 @@
 
 mod app_menu;
 mod avatars;
+mod branch_dialog;
 mod clone;
 mod code_view;
 mod compare;

@@ -432,13 +432,20 @@ step builds on the ones before it, and each is committed and pushed when it is d
     - Done (2026-12-11): the kit's diff list keeps its scroll position to itself, so
       the details fold instead (`ui/fold_scroll.rs`): the wheel scrolls them away
       before the files, and back once the files stop moving at their top.
-19. **Dialog polish** (the user's request, 2026-12-11): our dialogs need a general pass,
+19. ✅ **Dialog polish** (the user's request, 2026-12-11): our dialogs need a general pass,
     modeled on other clients' (e.g. Create Branch): the app icon on the left; a bold title with a
     one-line hint under it ("Use '/' as a path separator to create folders"); a form of
     right-aligned labels and fields with icons inside them (branch icon in the name
     field, the base shown as icon + name); options as checkboxes under the fields; the
     primary button disabled until the input is valid, then Cancel, bottom right; a close
     button top right; consistent widths, spacing and Enter/Esc everywhere.
+    - Done (2026-12-11): `dialogs::{heading, footer, width, follow_input}` give every
+      form and confirmation dialog the app icon, a bold title with a hint, one width,
+      and the action (off until the input is valid) before Cancel. New branch is its
+      own dialog (name with a branch icon, "Starting at" as icon + name, "Check out"
+      option, refuses names git would reject or that exist). Confirmations use the same
+      frame instead of the kit's alert. Preferences, Compare, file views and the update
+      window are views, not forms, and keep their plain title.
 20. **Repository tab tooltip** (the user's request, 2026-12-11): hovering a repository tab
     shows its full path as opened (e.g. `\\wsl.localhost\Ubuntu\home\ada\src\app`),
    .
@@ -458,6 +465,13 @@ step builds on the ones before it, and each is committed and pushed when it is d
     "Shuffle" or a small gallery of seeds next to their own avatar (Preferences, or a
     right click on an avatar), remembered per email as a seed override (`seed=<hash>-<n>`)
     in the settings; an avatar from Gravatar stays as it is.
+25. ✅ **Readable git failures** (the user's report, 2026-12-11): a failed operation
+    showed git's raw output ("error: … hint: … fatal: revert failed"). `tenon-git`
+    now reads it into a `GitFailure` (local changes or untracked files in the way,
+    conflicts, unresolved conflicts, an operation under way, nothing to commit, push
+    rejected, diverged, no upstream, authentication, repository not found, network, name
+    taken, branch not merged, merge commit, locked index), and the notification says what
+    happened and what to do; anything else shows git's words without the prefixes.
 
 #### Working notes for M8
 

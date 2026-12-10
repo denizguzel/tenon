@@ -3,12 +3,10 @@
 
 use gpui_kit::component::{
     WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
     input::{Input, InputState},
 };
-use gpui_kit::{App, AppContext as _, Axis, ParentElement as _, Styled as _, Window};
+use gpui_kit::{App, AppContext as _, Axis, ParentElement as _, Window};
 use tenon_model::{ConfigValue, Operation};
 
 use super::repo::RepoHandle;
@@ -51,13 +49,17 @@ fn show(repo: RepoHandle, values: Vec<ConfigValue>, window: &mut Window, cx: &mu
             })
         })
         .collect();
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let save_inputs = inputs.clone();
         let save_values = values.clone();
         let repo = repo.clone();
         dialog
-            .title(fl!("repo-settings-title"))
-            .w_128()
+            .title(super::dialogs::heading(
+                fl!("repo-settings-title"),
+                None,
+                cx,
+            ))
+            .w(super::dialogs::width(cx))
             .child(
                 Form::new()
                     .label_layout(Axis::Horizontal)
@@ -73,15 +75,7 @@ fn show(repo: RepoHandle, values: Vec<ConfigValue>, window: &mut Window, cx: &mu
                             .description(fl!("repo-settings-identity-description")),
                     ),
             )
-            .footer(
-                DialogFooter::new()
-                    .child(super::dialogs::slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
-                    )))
-                    .child(super::dialogs::slot(DialogAction::new().child(
-                        Button::new("ok").label(fl!("preferences-save")).primary(),
-                    ))),
-            )
+            .footer(super::dialogs::footer(fl!("preferences-save"), true, false))
             .on_ok(move |_, window, cx| {
                 for (input, old) in save_inputs.iter().zip(&save_values) {
                     let text = input.read(cx).value().trim().to_owned();

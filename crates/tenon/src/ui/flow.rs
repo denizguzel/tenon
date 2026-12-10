@@ -6,9 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::{
     WindowExt as _,
-    button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
-    dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
     input::{Input, InputState},
     menu::{PopupMenu, PopupMenuItem},
@@ -19,7 +17,6 @@ use gpui_kit::{
 };
 use tenon_model::{FlowConfig, FlowKind, Operation};
 
-use super::dialogs::slot;
 use super::repo::RepoHandle;
 use crate::i18n::fl;
 
@@ -129,8 +126,8 @@ fn open_init(flow: FlowContext, window: &mut Window, cx: &mut App) {
         let submit = inputs.clone();
         let flow = flow.clone();
         dialog
-            .title(title.clone())
-            .w_112()
+            .title(super::dialogs::heading(title.clone(), None, cx))
+            .w(super::dialogs::width(cx))
             .child(
                 Form::new()
                     .label_layout(Axis::Horizontal)
@@ -139,16 +136,7 @@ fn open_init(flow: FlowContext, window: &mut Window, cx: &mut App) {
                         Field::new().label(label.clone()).child(Input::new(input))
                     })),
             )
-            .footer(
-                DialogFooter::new()
-                    .child(slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
-                    )))
-                    .child(slot(
-                        DialogAction::new()
-                            .child(Button::new("ok").label(fl!("flow-init-ok")).primary()),
-                    )),
-            )
+            .footer(super::dialogs::footer(fl!("flow-init-ok"), true, false))
             .on_ok(move |_, window, cx| {
                 let values: Vec<String> = submit
                     .iter()
@@ -192,6 +180,7 @@ fn open_start(
     cx: &mut App,
 ) {
     let input = cx.new(|cx| InputState::new(window, cx));
+    super::dialogs::follow_input(&input, window, cx);
     let initial_focus = Cell::new(true);
     let (title, label) = match kind {
         FlowKind::Feature => (fl!("flow-start-feature-title"), fl!("flow-feature-name")),
@@ -207,6 +196,8 @@ fn open_start(
             .value()
             .trim()
             .replace(char::is_whitespace, "-");
+        let valid =
+            !name.is_empty() && crate::ref_tree::valid_ref_name(&config.branch(kind, &name));
         let branch = config.branch(kind, if name.is_empty() { "…" } else { &name });
         let description = fl!(
             "flow-start-description",
@@ -216,8 +207,8 @@ fn open_start(
         let submit = input.clone();
         let repo = repo.clone();
         dialog
-            .title(title.clone())
-            .w_112()
+            .title(super::dialogs::heading(title.clone(), None, cx))
+            .w(super::dialogs::width(cx))
             .child(
                 Form::new()
                     .label_layout(Axis::Horizontal)
@@ -229,15 +220,7 @@ fn open_start(
                             .child(Input::new(&input)),
                     ),
             )
-            .footer(
-                DialogFooter::new()
-                    .child(slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
-                    )))
-                    .child(slot(DialogAction::new().child(
-                        Button::new("ok").label(fl!("flow-start-ok")).primary(),
-                    ))),
-            )
+            .footer(super::dialogs::footer(fl!("flow-start-ok"), valid, false))
             .on_ok(move |_, window, cx| {
                 let name = submit
                     .read(cx)
@@ -290,8 +273,12 @@ fn open_finish(
             name.clone(),
         );
         dialog
-            .title(fl!("flow-finish-title", branch = branch.as_str()))
-            .w_112()
+            .title(super::dialogs::heading(
+                fl!("flow-finish-title", branch = branch.as_str()),
+                None,
+                cx,
+            ))
+            .w(super::dialogs::width(cx))
             .child(
                 Form::new()
                     .label_layout(Axis::Horizontal)
@@ -316,15 +303,7 @@ fn open_finish(
                         ),
                     ),
             )
-            .footer(
-                DialogFooter::new()
-                    .child(slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
-                    )))
-                    .child(slot(DialogAction::new().child(
-                        Button::new("ok").label(fl!("flow-finish-ok")).primary(),
-                    ))),
-            )
+            .footer(super::dialogs::footer(fl!("flow-finish-ok"), true, false))
             .on_ok(move |_, window, cx| {
                 let (message, keep, repo, name) = &ok;
                 let message = message.read(cx).value().trim().to_owned();

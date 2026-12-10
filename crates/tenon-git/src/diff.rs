@@ -178,6 +178,7 @@ impl GitRepo {
                 ErrorKind::GitFailed {
                     command: "diff".into(),
                     message: finished.stderr.trim().to_owned(),
+                    reason: crate::failure::classify(&finished.stderr),
                 },
                 format!("git diff exited with {:?}", finished.code),
             ));

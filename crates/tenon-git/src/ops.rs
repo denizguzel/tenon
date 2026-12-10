@@ -48,14 +48,18 @@ impl Finished {
 
     /// The error for a failed `subcommand`: stderr, or stdout when stderr is empty.
     pub(crate) fn into_error(self, subcommand: &str) -> Error {
+        let stdout = String::from_utf8_lossy(&self.stdout);
         let mut message = self.stderr.trim().to_owned();
         if message.is_empty() {
-            message = String::from_utf8_lossy(&self.stdout).trim().to_owned();
+            message = stdout.trim().to_owned();
         }
+        // Conflicts are named on stdout even when stderr has the error.
+        let reason = crate::failure::classify(&format!("{}\n{stdout}", self.stderr));
         Error::new(
             ErrorKind::GitFailed {
                 command: subcommand.to_owned(),
                 message,
+                reason,
             },
             format!("git {subcommand} exited with {:?}", self.code),
         )

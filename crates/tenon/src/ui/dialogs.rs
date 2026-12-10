@@ -5,17 +5,18 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::component::{
-    ActiveTheme as _, WindowExt as _,
+    ActiveTheme as _, Disableable as _, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
     dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
-    input::{Input, InputState, Textarea, TextareaState},
+    h_flex,
+    input::{Input, InputEvent, InputState, Textarea, TextareaState},
     scroll::ScrollableElement as _,
     v_flex,
 };
 use gpui_kit::{
-    App, AppContext as _, Axis, Focusable as _, InteractiveElement as _, ParentElement as _,
-    PathPromptOptions, SharedString, Styled as _, Window, div,
+    App, AppContext as _, Axis, Focusable as _, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, PathPromptOptions, SharedString, Styled as _, Window, div,
 };
 
 use tenon_model::CredentialRequest;
@@ -59,6 +60,7 @@ pub(super) fn prompt(
     on_ok: impl Fn(String, &mut Window, &mut App) + 'static,
 ) {
     let input = cx.new(|cx| InputState::new(window, cx).default_value(initial));
+    follow_input(&input, window, cx);
     let initial_focus = Cell::new(true);
     let on_ok = Rc::new(on_ok);
     let title = SharedString::from(title);
@@ -70,24 +72,12 @@ pub(super) fn prompt(
         }
         let submit_input = input.clone();
         let on_ok = Rc::clone(&on_ok);
+        let filled = !input.read(cx).value().trim().is_empty();
         dialog
-            .title(title.clone())
-            .child(
-                v_flex()
-                    .gap_2()
-                    .children(description.clone().map(|text| div().text_sm().child(text)))
-                    .child(Input::new(&input)),
-            )
-            .footer(
-                DialogFooter::new()
-                    .child(slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
-                    )))
-                    .child(slot(
-                        DialogAction::new()
-                            .child(Button::new("ok").label(ok_text.clone()).primary()),
-                    )),
-            )
+            .title(heading(title.clone(), description.clone(), cx))
+            .w(width(cx))
+            .child(Input::new(&input))
+            .footer(footer(ok_text.clone(), filled, false))
             .on_ok(move |_, window, cx| {
                 let value = submit_input.read(cx).value().trim().to_owned();
                 if value.is_empty() {
@@ -125,19 +115,10 @@ pub(super) fn prompt_message(
         let submit_input = input.clone();
         let on_ok = Rc::clone(&on_ok);
         dialog
-            .title(title.clone())
-            .w_128()
+            .title(heading(title.clone(), None, cx))
+            .w(width(cx))
             .child(Textarea::new(&input))
-            .footer(
-                DialogFooter::new()
-                    .child(slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
-                    )))
-                    .child(slot(
-                        DialogAction::new()
-                            .child(Button::new("ok").label(ok_text.clone()).primary()),
-                    )),
-            )
+            .footer(footer(ok_text.clone(), true, false))
             .on_ok(move |_, window, cx| {
                 let value = submit_input.read(cx).value().trim_end().to_owned();
                 if value.trim().is_empty() {
@@ -168,6 +149,9 @@ pub(super) fn prompt_fields(
             )
         })
         .collect();
+    for (_, input) in &inputs {
+        follow_input(input, window, cx);
+    }
     let initial_focus = Cell::new(true);
     let on_ok = Rc::new(on_ok);
     let title = SharedString::from(title);
@@ -181,9 +165,12 @@ pub(super) fn prompt_fields(
         let submit: Vec<gpui_kit::Entity<InputState>> =
             inputs.iter().map(|(_, input)| input.clone()).collect();
         let on_ok = Rc::clone(&on_ok);
+        let filled = submit
+            .iter()
+            .all(|input| !input.read(cx).value().trim().is_empty());
         dialog
-            .title(title.clone())
-            .w_112()
+            .title(heading(title.clone(), None, cx))
+            .w(width(cx))
             .child(
                 Form::new()
                     .label_layout(Axis::Horizontal)
@@ -192,16 +179,7 @@ pub(super) fn prompt_fields(
                         Field::new().label(label.clone()).child(Input::new(input))
                     })),
             )
-            .footer(
-                DialogFooter::new()
-                    .child(slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
-                    )))
-                    .child(slot(
-                        DialogAction::new()
-                            .child(Button::new("ok").label(ok_text.clone()).primary()),
-                    )),
-            )
+            .footer(footer(ok_text.clone(), filled, false))
             .on_ok(move |_, window, cx| {
                 let values: Vec<String> = submit
                     .iter()
@@ -230,19 +208,12 @@ pub(super) fn confirm(
     let description = SharedString::from(description);
     let ok_text = SharedString::from(ok_text);
     let on_ok = Rc::new(on_ok);
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let on_ok = Rc::clone(&on_ok);
-        alert
-            .title(title.clone())
-            .description(description.clone())
-            .show_cancel(true)
-            .cancel_text(fl!("dialog-cancel"))
-            .ok_text(ok_text.clone())
-            .ok_variant(if danger {
-                ButtonVariant::Danger
-            } else {
-                ButtonVariant::Primary
-            })
+        dialog
+            .title(heading(title.clone(), Some(description.clone()), cx))
+            .w(width(cx))
+            .footer(footer(ok_text.clone(), true, danger))
             .on_ok(move |_, window, cx| {
                 on_ok(window, cx);
                 true
@@ -267,17 +238,19 @@ pub(super) fn credential(
     if request.prompt.contains("(yes/no") {
         let ok_answered = Rc::clone(&answered);
         let ok_answer = Rc::clone(&on_answer);
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let ok_answered = Rc::clone(&ok_answered);
             let ok_answer = Rc::clone(&ok_answer);
             let close_answered = Rc::clone(&answered);
             let close_answer = Rc::clone(&on_answer);
-            alert
-                .title(fl!("credential-host-title"))
-                .description(prompt.clone())
-                .show_cancel(true)
-                .cancel_text(fl!("dialog-cancel"))
-                .ok_text(fl!("credential-host-trust"))
+            dialog
+                .title(heading(
+                    fl!("credential-host-title"),
+                    Some(prompt.clone()),
+                    cx,
+                ))
+                .w(width(cx))
+                .footer(footer(fl!("credential-host-trust"), true, false))
                 .on_ok(move |_, _, cx| {
                     ok_answered.set(true);
                     ok_answer(Some("yes".into()), cx);
@@ -310,23 +283,10 @@ pub(super) fn credential(
         let close_answered = Rc::clone(&answered);
         let close_answer = Rc::clone(&on_answer);
         dialog
-            .title(fl!("credential-title"))
-            .w_112()
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(div().text_sm().child(prompt.clone()))
-                    .child(field),
-            )
-            .footer(
-                DialogFooter::new()
-                    .child(slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
-                    )))
-                    .child(slot(DialogAction::new().child(
-                        Button::new("ok").label(fl!("credential-ok")).primary(),
-                    ))),
-            )
+            .title(heading(fl!("credential-title"), Some(prompt.clone()), cx))
+            .w(width(cx))
+            .child(field)
+            .footer(footer(fl!("credential-ok"), true, false))
             .on_ok(move |_, _, cx| {
                 // Passwords are passed as typed; only a trailing newline would break them.
                 let value = ok_input.read(cx).value().to_string();
@@ -360,7 +320,7 @@ pub(super) fn output(
     window.open_dialog(cx, move |dialog, _, cx| {
         let theme = cx.theme().clone();
         dialog
-            .title(title.clone())
+            .title(heading(title.clone(), None, cx))
             .w(super::theme::zoomed(720., cx))
             .child(
                 v_flex()
@@ -395,6 +355,77 @@ pub(super) fn output(
                 DialogClose::new().child(Button::new("close").label(fl!("dialog-close")).primary()),
             )))
     });
+}
+
+/// The width most dialogs share.
+pub(super) fn width(cx: &App) -> gpui_kit::Pixels {
+    super::theme::zoomed(520., cx)
+}
+
+/// The top of a dialog: the app icon, then the title in bold with a one-line
+/// hint under it.
+pub(super) fn heading(
+    title: impl Into<SharedString>,
+    hint: Option<SharedString>,
+    cx: &App,
+) -> gpui_kit::AnyElement {
+    let muted = cx.theme().muted_foreground;
+    h_flex()
+        .gap_3()
+        .items_center()
+        .pr_6()
+        .child(
+            gpui_kit::img(super::icons::APP_ICON)
+                .flex_none()
+                .size(super::theme::zoomed(40., cx)),
+        )
+        .child(
+            v_flex()
+                .min_w_0()
+                .gap_0p5()
+                .child(div().text_base().font_semibold().child(title.into()))
+                .children(hint.map(|hint| {
+                    div()
+                        .text_sm()
+                        .font_weight(gpui_kit::FontWeight::NORMAL)
+                        .text_color(muted)
+                        .child(hint)
+                })),
+        )
+        .into_any_element()
+}
+
+/// A dialog's buttons at the bottom right: the action, disabled until `enabled`, then
+/// Cancel. `danger` marks a destructive action.
+pub(super) fn footer(ok: impl Into<SharedString>, enabled: bool, danger: bool) -> DialogFooter {
+    let ok = Button::new("ok")
+        .label(ok.into())
+        .with_variant(if danger {
+            ButtonVariant::Danger
+        } else {
+            ButtonVariant::Primary
+        })
+        .disabled(!enabled);
+    DialogFooter::new()
+        .child(slot(DialogAction::new().child(ok)))
+        .child(slot(DialogClose::new().child(
+            Button::new("cancel").label(fl!("dialog-cancel")).outline(),
+        )))
+}
+
+/// Draws the dialog again whenever `input` changes, so its buttons follow what is typed.
+pub(super) fn follow_input(
+    input: &gpui_kit::Entity<InputState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    window
+        .subscribe(input, cx, |_, event: &InputEvent, window, _| {
+            if matches!(event, InputEvent::Change) {
+                window.refresh();
+            }
+        })
+        .detach();
 }
 
 /// Keeps a footer button (`DialogClose`, `DialogAction`) at its natural width; on their own

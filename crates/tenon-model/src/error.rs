@@ -47,8 +47,13 @@ pub enum ErrorKind {
     ProtocolMismatch { ours: u32, theirs: u32 },
     /// The agent process exited or its pipe broke.
     AgentDisconnected,
-    /// A git command failed. `message` is git's own error output (not localized by us).
-    GitFailed { command: String, message: String },
+    /// A git command failed. `message` is git's own error output (not localized by us);
+    /// `reason` is what it means, when git said something we recognize.
+    GitFailed {
+        command: String,
+        message: String,
+        reason: GitFailure,
+    },
     /// The git executable was not found.
     GitNotFound,
     /// The operation was cancelled by the user.
@@ -57,4 +62,46 @@ pub enum ErrorKind {
     NotFound { what: String },
     /// Anything without a more specific kind. See `Error::detail`.
     Internal,
+}
+
+/// Why a git command failed, as far as its output tells. The UI explains each and says
+/// what to do; `Other` shows git's own words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum GitFailure {
+    /// Uncommitted changes to tracked files would be overwritten. `files` when git named
+    /// them.
+    LocalChanges { files: Vec<String> },
+    /// Untracked files would be overwritten or removed.
+    UntrackedFiles { files: Vec<String> },
+    /// The operation stopped with conflicts in `files`, to be resolved and continued.
+    Conflicts { files: Vec<String> },
+    /// Conflicts from earlier are still unresolved.
+    Unresolved,
+    /// A merge, rebase, cherry-pick or revert is already under way.
+    InProgress,
+    /// There is nothing to commit.
+    NothingToCommit,
+    /// The remote has commits the local branch lacks (push rejected).
+    Rejected,
+    /// Local and remote branches have both moved on; pull needs merge or rebase.
+    Diverged,
+    /// The branch has no upstream to pull from or push to.
+    NoUpstream,
+    /// The server refused the credentials or the SSH key.
+    Authentication,
+    /// The remote repository does not exist or cannot be read.
+    RemoteNotFound,
+    /// The server could not be reached.
+    Network,
+    /// A branch or tag with this name already exists.
+    AlreadyExists { name: String },
+    /// The branch has commits no other branch has (delete without force).
+    NotFullyMerged { branch: String },
+    /// A merge commit was picked or reverted without choosing a parent.
+    MergeCommit,
+    /// Another git process holds the repository's lock (`index.lock`).
+    Locked,
+    /// Nothing we recognize.
+    #[default]
+    Other,
 }

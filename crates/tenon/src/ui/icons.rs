@@ -84,8 +84,16 @@ fn svg(icon: Ph) -> Option<&'static [u8]> {
 /// (only the window buttons are still drawn from those).
 pub(crate) struct TenonAssets;
 
+/// The app icon, as dialogs show it.
+pub(super) const APP_ICON: &str = "tenon.png";
+
 impl AssetSource for TenonAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == APP_ICON {
+            return Ok(Some(Cow::Borrowed(include_bytes!(
+                "../../assets/tenon.png"
+            ))));
+        }
         if let Some((_, _, bytes)) = Ph::ALL.iter().find(|(_, ph_path, _)| *ph_path == path) {
             return Ok(Some(Cow::Borrowed(bytes)));
         }

@@ -47,6 +47,7 @@ impl GitRepo {
                 Error::new(
                     ErrorKind::GitFailed {
                         command: "blame".into(),
+                        reason: crate::failure::classify(&message),
                         message,
                     },
                     "git blame failed",

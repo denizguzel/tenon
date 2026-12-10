@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use tenon_git::{CancelToken, GitRepo};
-use tenon_model::{CommitId, ErrorKind, Operation as Op, ResetMode, Result};
+use tenon_model::{CommitId, ErrorKind, GitFailure, Operation as Op, ResetMode, Result};
 
 fn run(dir: &Path, op: Op) -> Result<()> {
     GitRepo::discover(dir)
@@ -161,9 +161,14 @@ fn commit_and_amend() {
     )
     .unwrap_err();
     match err.kind {
-        ErrorKind::GitFailed { command, message } => {
+        ErrorKind::GitFailed {
+            command,
+            message,
+            reason,
+        } => {
             assert_eq!(command, "commit");
             assert!(message.contains("nothing to commit"), "{message}");
+            assert_eq!(reason, GitFailure::NothingToCommit);
         }
         other => panic!("{other:?}"),
     }
@@ -524,7 +529,10 @@ fn fetch_pull_push_against_a_local_remote() {
     )
     .unwrap_err();
     assert!(
-        matches!(err.kind, ErrorKind::GitFailed { ref command, .. } if command == "push"),
+        matches!(
+            err.kind,
+            ErrorKind::GitFailed { ref command, reason: GitFailure::Rejected, .. } if command == "push"
+        ),
         "{err}"
     );
     ok(
@@ -560,8 +568,12 @@ fn merge_conflict_then_abort_and_continue() {
     )
     .unwrap_err();
     assert!(
-        matches!(err.kind, ErrorKind::GitFailed { ref command, .. } if command == "merge"),
-        "{err}"
+        matches!(
+            &err.kind,
+            ErrorKind::GitFailed { command, reason: GitFailure::Conflicts { files }, .. }
+                if command == "merge" && files == &["a.txt".to_owned()]
+        ),
+        "{err:?}"
     );
     assert!(dir.join(".git/MERGE_HEAD").exists());
     ok(dir, Op::Abort);

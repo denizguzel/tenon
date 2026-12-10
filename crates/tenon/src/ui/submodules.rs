@@ -6,14 +6,10 @@ use std::rc::Rc;
 
 use gpui_kit::component::{
     WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
     input::{Input, InputEvent, InputState},
 };
-use gpui_kit::{
-    App, AppContext as _, Axis, Entity, Focusable as _, ParentElement as _, Styled as _, Window,
-};
+use gpui_kit::{App, AppContext as _, Axis, Entity, Focusable as _, ParentElement as _, Window};
 use tenon_model::Operation;
 
 use super::repo_view::RepoView;
@@ -51,15 +47,23 @@ pub(super) fn open_add(view: Entity<RepoView>, window: &mut Window, cx: &mut App
         .detach();
     }
 
+    super::dialogs::follow_input(&url, window, cx);
+    super::dialogs::follow_input(&path, window, cx);
     let initial_focus = Cell::new(true);
     window.open_dialog(cx, move |dialog, window, cx| {
         if initial_focus.replace(false) {
             url.focus_handle(cx).focus(window, cx);
         }
         let ok = (url.clone(), path.clone(), branch.clone(), view.clone());
+        let filled =
+            !url.read(cx).value().trim().is_empty() && !path.read(cx).value().trim().is_empty();
         dialog
-            .title(fl!("submodule-add-title"))
-            .w_128()
+            .title(super::dialogs::heading(
+                fl!("submodule-add-title"),
+                Some(fl!("submodule-add-hint").into()),
+                cx,
+            ))
+            .w(super::dialogs::width(cx))
             .child(
                 Form::new()
                     .label_layout(Axis::Horizontal)
@@ -76,15 +80,11 @@ pub(super) fn open_add(view: Entity<RepoView>, window: &mut Window, cx: &mut App
                             .child(Input::new(&branch)),
                     ),
             )
-            .footer(
-                DialogFooter::new()
-                    .child(super::dialogs::slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
-                    )))
-                    .child(super::dialogs::slot(DialogAction::new().child(
-                        Button::new("ok").label(fl!("submodule-add-ok")).primary(),
-                    ))),
-            )
+            .footer(super::dialogs::footer(
+                fl!("submodule-add-ok"),
+                filled,
+                false,
+            ))
             .on_ok(move |_, window, cx| {
                 let (url, path, branch, view) = &ok;
                 let url = url.read(cx).value().trim().to_owned();

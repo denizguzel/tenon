@@ -6,9 +6,8 @@ use std::rc::Rc;
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
     WindowExt as _,
-    button::{Button, ButtonVariants as _},
+    button::Button,
     checkbox::Checkbox,
-    dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
     h_flex,
     input::{Input, InputEvent, InputState},
@@ -65,6 +64,8 @@ pub(super) fn open(
         .detach();
     }
 
+    super::dialogs::follow_input(&url, window, cx);
+    super::dialogs::follow_input(&folder, window, cx);
     let initial_focus = Cell::new(true);
     window.open_dialog(cx, move |dialog, window, cx| {
         if initial_focus.replace(false) {
@@ -79,9 +80,15 @@ pub(super) fn open(
         );
         let workspace = workspace.clone();
         let toggle = Rc::clone(&recursive);
+        let filled =
+            !url.read(cx).value().trim().is_empty() && !folder.read(cx).value().trim().is_empty();
         dialog
-            .title(fl!("clone-title"))
-            .w_128()
+            .title(super::dialogs::heading(
+                fl!("clone-title"),
+                Some(fl!("clone-hint").into()),
+                cx,
+            ))
+            .w(super::dialogs::width(cx))
             .child(
                 Form::new()
                     .label_layout(Axis::Horizontal)
@@ -116,16 +123,7 @@ pub(super) fn open(
                         ),
                     ),
             )
-            .footer(
-                DialogFooter::new()
-                    .child(super::dialogs::slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
-                    )))
-                    .child(super::dialogs::slot(
-                        DialogAction::new()
-                            .child(Button::new("ok").label(fl!("clone-ok")).primary()),
-                    )),
-            )
+            .footer(super::dialogs::footer(fl!("clone-ok"), filled, false))
             .on_ok(move |_, window, cx| {
                 let (url, folder, name, recursive) = &ok;
                 let url = url.read(cx).value().trim().to_owned();
