@@ -279,6 +279,17 @@ pub(super) fn open(
         window,
         cx,
     );
+    let avatar_style = choice(
+        crate::avatar::AvatarStyle::ALL
+            .iter()
+            .map(|style| SharedString::from(avatar_style_label(*style)))
+            .collect(),
+        crate::avatar::AvatarStyle::ALL
+            .iter()
+            .position(|s| *s == settings.diff.avatar_style),
+        window,
+        cx,
+    );
     let order = choice(
         vec![
             fl!("preferences-order-date").into(),
@@ -330,7 +341,13 @@ pub(super) fn open(
         let label = super::theme::zoomed(150., cx);
         let page = match tab {
             0 => general_page(&language, &folders, &fetch, label),
-            1 => appearance_page(&draft, &font_size, &date_style, &clock_style, label, cx),
+            1 => appearance_page(
+                &draft,
+                &font_size,
+                [&date_style, &clock_style, &avatar_style],
+                label,
+                cx,
+            ),
             2 => git_page(&order, &environments, label, cx),
             _ => integrations_page(&commands, &hosting, cx),
         };
@@ -359,6 +376,7 @@ pub(super) fn open(
             font_size: font_size.clone(),
             date_style: date_style.clone(),
             clock_style: clock_style.clone(),
+            avatar_style: avatar_style.clone(),
             order: order.clone(),
             folders: folders.clone(),
             commands: commands.clone(),
@@ -401,6 +419,22 @@ pub(super) fn open(
                 }
             })
     });
+}
+
+fn avatar_style_label(style: crate::avatar::AvatarStyle) -> String {
+    use crate::avatar::AvatarStyle;
+    match style {
+        AvatarStyle::Initials => fl!("avatar-style-initials"),
+        AvatarStyle::Glass => fl!("avatar-style-glass"),
+        AvatarStyle::Shapes => fl!("avatar-style-shapes"),
+        AvatarStyle::Rings => fl!("avatar-style-rings"),
+        AvatarStyle::Identicon => fl!("avatar-style-identicon"),
+        AvatarStyle::Thumbs => fl!("avatar-style-thumbs"),
+        AvatarStyle::NotionistsNeutral => fl!("avatar-style-notionists"),
+        AvatarStyle::LoreleiNeutral => fl!("avatar-style-lorelei"),
+        AvatarStyle::BotttsNeutral => fl!("avatar-style-bottts"),
+        AvatarStyle::FunEmoji => fl!("avatar-style-fun-emoji"),
+    }
 }
 
 fn choice(
@@ -459,8 +493,7 @@ fn general_page(
 fn appearance_page(
     draft: &Entity<Draft>,
     font_size: &Entity<Choice>,
-    date_style: &Entity<Choice>,
-    clock_style: &Entity<Choice>,
+    [date_style, clock_style, avatar_style]: [&Entity<Choice>; 3],
     label: Pixels,
     cx: &App,
 ) -> AnyElement {
@@ -543,6 +576,12 @@ fn appearance_page(
             view.gravatar,
             |draft, on| draft.gravatar = on,
         )))
+        .child(
+            Field::new()
+                .label(fl!("preferences-avatar-style"))
+                .child(Select::new(avatar_style).id("pref-avatar-style"))
+                .description(fl!("preferences-avatar-style-description")),
+        )
         .child(Field::new().label(fl!("preferences-sidebar")).child(check(
             "pref-sidebar-counts",
             fl!("preferences-sidebar-counts"),
@@ -689,6 +728,7 @@ struct OkState {
     font_size: Entity<Choice>,
     date_style: Entity<Choice>,
     clock_style: Entity<Choice>,
+    avatar_style: Entity<Choice>,
     order: Entity<Choice>,
     folders: Entity<InputState>,
     commands: Entity<TextareaState>,
@@ -716,6 +756,9 @@ impl OkState {
         let topological = selected(&self.order, cx) == Some(1);
         let date_style = selected(&self.date_style, cx)
             .and_then(|ix| crate::commits::DateStyle::ALL.get(ix).copied())
+            .unwrap_or_default();
+        let avatar_style = selected(&self.avatar_style, cx)
+            .and_then(|ix| crate::avatar::AvatarStyle::ALL.get(ix).copied())
             .unwrap_or_default();
         let clock_style = selected(&self.clock_style, cx)
             .and_then(|ix| crate::commits::ClockStyle::ALL.get(ix).copied())
@@ -753,6 +796,7 @@ impl OkState {
             p.code_font_size = code_font_size;
             p.date_style = date_style;
             p.clock_style = clock_style;
+            p.avatar_style = avatar_style;
         });
         let _ = self.workspace.update(cx, |workspace, cx| {
             workspace.apply_preferences(

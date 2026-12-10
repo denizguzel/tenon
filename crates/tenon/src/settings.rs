@@ -95,6 +95,8 @@ pub(crate) struct DiffPreferences {
     pub(crate) entire_file: bool,
     /// Authors get their Gravatar picture (only the email's hash is sent).
     pub(crate) gravatar: bool,
+    /// The picture for authors without a Gravatar.
+    pub(crate) avatar_style: crate::avatar::AvatarStyle,
     /// The sidebar shows how many branches, remotes, tags… each section holds.
     pub(crate) sidebar_counts: bool,
     pub(crate) date_style: crate::commits::DateStyle,
@@ -115,6 +117,7 @@ impl Default for DiffPreferences {
             change_signs: true,
             entire_file: false,
             gravatar: true,
+            avatar_style: crate::avatar::AvatarStyle::Glass,
             sidebar_counts: false,
             date_style: crate::commits::DateStyle::Iso,
             clock_style: crate::commits::ClockStyle::TwentyFourHour,

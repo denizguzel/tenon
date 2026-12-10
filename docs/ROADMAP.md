@@ -402,7 +402,7 @@ step builds on the ones before it, and each is committed and pushed when it is d
     The code view (blame) had no highlighting at all; it now colors lines with the
     same highlighter in the background (`code_view::syntax_styles`, the language from
     `paths::syntax_language`).
-17. **Better default avatars** (the user's report, 2026-12-11): Gravatar's identicons
+17. ✅ **Better default avatars** (the user's report, 2026-12-11): Gravatar's identicons
     (`d=identicon`) look noisy. Ask Gravatar with `d=404` and remember a 404 like a
     download (so offline and "no Gravatar" behave the same), and draw our own default
     locally: initials on a color seeded by the email hash (as now), or a calm generated
@@ -415,6 +415,14 @@ step builds on the ones before it, and each is committed and pushed when it is d
       is still to be chosen with the user; then either its HTTP API
       (`api.dicebear.com/9.x/<style>/svg?seed=<hash>`, cached like Gravatar) or the
       style's SVG parts drawn locally, so it works offline.
+    - Done (2026-12-11): Gravatar is asked with `d=404`; a 404 leaves a `.no-gravatar`
+      marker, and the picture then comes from DiceBear's PNG API
+      (`api.dicebear.com/9.x/<style>/png?seed=<hash>&size=96`), cached per style.
+      Preferences > Appearance > Default avatar picks the style (Glass by default; also
+      Shapes, Rings, Identicon, Thumbs, Notionists, Lorelei, Bots, Emoji, or Initials,
+      which downloads nothing). Gravatar is a separate checkbox: with it off, every
+      author gets the chosen style. Changing either swaps the avatars at once. GitHub noreply
+      pictures are not done yet.
 18. **Commit tab scrolls as one:** the details and message are always shown in full
     (since 2026-12-11 they keep their full height, and only shrink and scroll when the
     pane is too short). The whole tab (details, message, the changed files

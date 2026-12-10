@@ -1,8 +1,11 @@
-//! Author avatars from Gravatar, cached on disk; without one (offline, or Gravatar
-//! turned off) the UI draws the author's initials on a color derived from the email.
+//! Author avatars, cached on disk: the author's Gravatar picture, otherwise a generated
+//! one from DiceBear in the style chosen in Preferences. Offline, with downloads turned
+//! off or with the "Initials" style, the UI draws the author's initials on a color
+//! derived from the email.
 //!
-//! Gravatar is asked for the SHA-256 of the trimmed, lowercased email, with `d=identicon`
-//! so every address gets a picture. Only that hash leaves the machine.
+//! Gravatar is asked for the SHA-256 of the trimmed, lowercased email with `d=404`, so
+//! an address without a picture is a 404 (remembered like a download); DiceBear gets the
+//! same hash as its seed. Only that hash leaves the machine.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -23,7 +26,60 @@ pub(crate) fn email_hash(email: &str) -> String {
 }
 
 pub(crate) fn gravatar_url(hash: &str) -> String {
-    format!("https://www.gravatar.com/avatar/{hash}?s={SIZE}&d=identicon")
+    format!("https://www.gravatar.com/avatar/{hash}?s={SIZE}&d=404")
+}
+
+/// The picture for authors without a Gravatar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum AvatarStyle {
+    /// Initials on a color, drawn locally; nothing is downloaded.
+    Initials,
+    #[default]
+    Glass,
+    Shapes,
+    Rings,
+    Identicon,
+    Thumbs,
+    NotionistsNeutral,
+    LoreleiNeutral,
+    BotttsNeutral,
+    FunEmoji,
+}
+
+impl AvatarStyle {
+    pub(crate) const ALL: [AvatarStyle; 10] = [
+        AvatarStyle::Glass,
+        AvatarStyle::Shapes,
+        AvatarStyle::Rings,
+        AvatarStyle::Identicon,
+        AvatarStyle::Thumbs,
+        AvatarStyle::NotionistsNeutral,
+        AvatarStyle::LoreleiNeutral,
+        AvatarStyle::BotttsNeutral,
+        AvatarStyle::FunEmoji,
+        AvatarStyle::Initials,
+    ];
+
+    /// DiceBear's name for the style; `None` for the local initials.
+    pub(crate) fn dicebear(self) -> Option<&'static str> {
+        Some(match self {
+            AvatarStyle::Initials => return None,
+            AvatarStyle::Glass => "glass",
+            AvatarStyle::Shapes => "shapes",
+            AvatarStyle::Rings => "rings",
+            AvatarStyle::Identicon => "identicon",
+            AvatarStyle::Thumbs => "thumbs",
+            AvatarStyle::NotionistsNeutral => "notionists-neutral",
+            AvatarStyle::LoreleiNeutral => "lorelei-neutral",
+            AvatarStyle::BotttsNeutral => "bottts-neutral",
+            AvatarStyle::FunEmoji => "fun-emoji",
+        })
+    }
+}
+
+pub(crate) fn dicebear_url(style: &str, hash: &str) -> String {
+    format!("https://api.dicebear.com/9.x/{style}/png?seed={hash}&size={SIZE}")
 }
 
 /// Where avatars are kept: `%LOCALAPPDATA%\tenon\avatars` on Windows,
@@ -43,31 +99,106 @@ pub(crate) fn cache_dir() -> Option<PathBuf> {
     base.map(|base| base.join("tenon").join("avatars"))
 }
 
-/// The cached file for `hash` in `dir`, if it is there and fresh enough.
-pub(crate) fn cached(dir: &Path, hash: &str) -> Option<PathBuf> {
-    let path = dir.join(format!("{hash}.img"));
-    let modified = std::fs::metadata(&path).ok()?.modified().ok()?;
+fn fresh(path: &Path) -> bool {
+    let Some(modified) = std::fs::metadata(path).and_then(|m| m.modified()).ok() else {
+        return false;
+    };
     let age = SystemTime::now()
         .duration_since(modified)
         .unwrap_or_default();
-    (age < MAX_AGE).then_some(path)
+    age < MAX_AGE
 }
 
-/// Downloads the avatar for `hash` into `dir`. Blocking; call it off the UI thread.
-pub(crate) fn download(dir: &Path, hash: &str) -> Result<PathBuf, String> {
+fn gravatar_file(dir: &Path, hash: &str) -> PathBuf {
+    dir.join(format!("{hash}.gravatar"))
+}
+
+/// Marks an email Gravatar has no picture for.
+fn no_gravatar_file(dir: &Path, hash: &str) -> PathBuf {
+    dir.join(format!("{hash}.no-gravatar"))
+}
+
+fn generated_file(dir: &Path, hash: &str, style: &str) -> PathBuf {
+    dir.join(format!("{hash}.{style}"))
+}
+
+/// What the cache knows about `hash` in `dir`, if it is fresh enough.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Cached {
+    /// A picture to show.
+    Picture(PathBuf),
+    /// No Gravatar, and the style draws initials locally.
+    Initials,
+}
+
+/// `gravatar` says whether Gravatar may be asked; without it the style decides alone.
+pub(crate) fn cached(dir: &Path, hash: &str, gravatar: bool, style: AvatarStyle) -> Option<Cached> {
+    if gravatar {
+        let picture = gravatar_file(dir, hash);
+        if fresh(&picture) {
+            return Some(Cached::Picture(picture));
+        }
+        if !fresh(&no_gravatar_file(dir, hash)) {
+            return None;
+        }
+    }
+    match style.dicebear() {
+        None => Some(Cached::Initials),
+        Some(style) => {
+            let generated = generated_file(dir, hash, style);
+            fresh(&generated).then_some(Cached::Picture(generated))
+        }
+    }
+}
+
+/// Downloads the avatar for `hash` into `dir`: the Gravatar picture when `gravatar`
+/// allows it and there is one, otherwise the generated one in `style`. Blocking; call it
+/// off the UI thread.
+pub(crate) fn download(
+    dir: &Path,
+    hash: &str,
+    gravatar: bool,
+    style: AvatarStyle,
+) -> Result<Cached, String> {
+    if !gravatar && style.dicebear().is_none() {
+        return Ok(Cached::Initials);
+    }
     std::fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
-    let path = dir.join(format!("{hash}.img"));
-    // Into a temporary file first, so a reader never sees half an image.
-    let partial = dir.join(format!("{hash}.part"));
-    crate::net::fetch(
-        &gravatar_url(hash),
-        Some(&partial),
-        15,
-        1_000_000,
-        &["User-Agent: tenon"],
-    )?;
-    std::fs::rename(&partial, &path).map_err(|err| format!("{}: {err}", path.display()))?;
-    Ok(path)
+    let no_gravatar = no_gravatar_file(dir, hash);
+    if gravatar && !fresh(&no_gravatar) {
+        match save(&gravatar_url(hash), dir, &gravatar_file(dir, hash)) {
+            Ok(path) => return Ok(Cached::Picture(path)),
+            // `curl --fail` reports the status: Gravatar has no picture for this email.
+            Err(error) if error.contains("404") => {
+                std::fs::write(&no_gravatar, b"")
+                    .map_err(|err| format!("{}: {err}", no_gravatar.display()))?;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    match style.dicebear() {
+        None => Ok(Cached::Initials),
+        Some(style) => save(
+            &dicebear_url(style, hash),
+            dir,
+            &generated_file(dir, hash, style),
+        )
+        .map(Cached::Picture),
+    }
+}
+
+/// Downloads `url` to `path`, through a temporary file so a reader never sees half an
+/// image.
+fn save(url: &str, dir: &Path, path: &Path) -> Result<PathBuf, String> {
+    let partial = dir.join(format!(
+        "{}.part",
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("avatar")
+    ));
+    crate::net::fetch(url, Some(&partial), 15, 1_000_000, &["User-Agent: tenon"])?;
+    std::fs::rename(&partial, path).map_err(|err| format!("{}: {err}", path.display()))?;
+    Ok(path.to_owned())
 }
 
 /// Up to two letters for the fallback: the first letters of the first and last words of
@@ -121,9 +252,43 @@ mod tests {
     #[test]
     fn cache_freshness() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(cached(dir.path(), "abc").is_none());
-        std::fs::write(dir.path().join("abc.img"), b"x").unwrap();
-        assert_eq!(cached(dir.path(), "abc"), Some(dir.path().join("abc.img")));
+        let path = dir.path();
+        assert!(cached(path, "abc", true, AvatarStyle::Glass).is_none());
+        // Without Gravatar the style decides at once.
+        assert_eq!(
+            cached(path, "abc", false, AvatarStyle::Initials),
+            Some(Cached::Initials)
+        );
+        // No Gravatar: the generated picture once it is there, or the local initials.
+        std::fs::write(path.join("abc.no-gravatar"), b"").unwrap();
+        assert!(cached(path, "abc", true, AvatarStyle::Glass).is_none());
+        assert_eq!(
+            cached(path, "abc", true, AvatarStyle::Initials),
+            Some(Cached::Initials)
+        );
+        std::fs::write(path.join("abc.glass"), b"x").unwrap();
+        assert_eq!(
+            cached(path, "abc", true, AvatarStyle::Glass),
+            Some(Cached::Picture(path.join("abc.glass")))
+        );
+        // A Gravatar wins over every style, but only while Gravatar is allowed.
+        std::fs::write(path.join("abc.gravatar"), b"x").unwrap();
+        assert_eq!(
+            cached(path, "abc", true, AvatarStyle::Initials),
+            Some(Cached::Picture(path.join("abc.gravatar")))
+        );
+        assert_eq!(
+            cached(path, "abc", false, AvatarStyle::Glass),
+            Some(Cached::Picture(path.join("abc.glass")))
+        );
+        assert_eq!(
+            cached(path, "abc", false, AvatarStyle::Initials),
+            Some(Cached::Initials)
+        );
+        assert!(
+            dicebear_url("glass", "ab")
+                .starts_with("https://api.dicebear.com/9.x/glass/png?seed=ab")
+        );
         assert!((0.0..360.0).contains(&hue("ffffff")));
     }
 }
