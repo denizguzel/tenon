@@ -115,6 +115,16 @@ pub(super) struct Workspace {
     _subscriptions: Vec<Subscription>,
 }
 
+/// What the Preferences dialog saves into the settings.
+pub(super) struct AppliedPreferences {
+    pub(super) theme: ThemePreference,
+    pub(super) language: Option<String>,
+    pub(super) source_folders: Vec<String>,
+    pub(super) auto_fetch_minutes: u32,
+    pub(super) custom_commands: Vec<crate::custom::CustomCommand>,
+    pub(super) hosting: Vec<crate::hosting::HostService>,
+}
+
 impl Workspace {
     pub(super) fn new(
         router: Arc<Router>,
@@ -727,18 +737,16 @@ impl Workspace {
 
     pub(super) fn apply_preferences(
         &mut self,
-        theme: ThemePreference,
-        language: Option<String>,
-        source_folders: Vec<String>,
-        auto_fetch_minutes: u32,
-        custom_commands: Vec<crate::custom::CustomCommand>,
+        applied: AppliedPreferences,
         cx: &mut Context<Self>,
     ) {
-        self.settings.custom_commands = custom_commands;
-        self.settings.theme = theme;
-        self.settings.language = language;
-        self.settings.source_folders = source_folders;
-        self.settings.auto_fetch_minutes = auto_fetch_minutes;
+        cx.set_global(super::HostServices(applied.hosting.clone()));
+        self.settings.hosting = applied.hosting;
+        self.settings.custom_commands = applied.custom_commands;
+        self.settings.theme = applied.theme;
+        self.settings.language = applied.language;
+        self.settings.source_folders = applied.source_folders;
+        self.settings.auto_fetch_minutes = applied.auto_fetch_minutes;
         self.save(cx);
         cx.notify();
     }
@@ -1333,7 +1341,7 @@ fn tab_menu(
         TabState::Open(view) => Some(view.clone()),
         _ => None,
     };
-    let web_url = view.as_ref().and_then(|view| view.read(cx).web_url());
+    let web_url = view.as_ref().and_then(|view| view.read(cx).web_url(cx));
     let has_right = this.tabs.last().is_some_and(|last| last.key != key);
     let has_others = this.tabs.len() > 1;
 

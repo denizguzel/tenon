@@ -767,7 +767,11 @@ fn commit_menu(
             .iter()
             .find(|remote| remote.name == "origin")
             .or(refs.remotes.first())?;
-        crate::hosting::commit_url(remote.fetch_url.as_deref()?, &id.0)
+        crate::hosting::commit_url(
+            remote.fetch_url.as_deref()?,
+            &id.0,
+            super::host_services(cx),
+        )
     });
     let open_in_browser = web_url.map(|url| {
         PopupMenuItem::new(fl!("menu-commit-open-in-browser"))

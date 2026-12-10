@@ -485,6 +485,19 @@ quick-launch-custom = Custom commands
 preferences-commands = Custom commands
 preferences-commands-placeholder = Last week = log --oneline --since="1 week ago"
 preferences-commands-description = One per line: a name, "=", then git's arguments. ${"{"}branch{"}"} is the current branch, ${"{"}head{"}"} the current commit. Run them from Quick Launch (Ctrl+P).
+preferences-hosting = Hosting services
+preferences-hosting-description = Add self-hosted servers, such as a company GitLab or Bitbucket Server, so Open in browser and Create pull request lead to the right pages. Fill in the web address only if the site is not at https://host.
+preferences-hosting-host = Host
+preferences-hosting-host-placeholder = git.example.com
+preferences-hosting-kind = Service
+preferences-hosting-web = Web address
+preferences-hosting-web-placeholder = Optional
+preferences-hosting-add = Add server
+preferences-hosting-remove = Remove
+hosting-kind-github = GitHub, Gitea or Forgejo
+hosting-kind-gitlab = GitLab
+hosting-kind-bitbucket = Bitbucket Cloud
+hosting-kind-bitbucket-server = Bitbucket Server / Data Center
 custom-command-invalid = The command has an unclosed quote.
 custom-command-no-output = The command printed nothing.
 dialog-close = Close

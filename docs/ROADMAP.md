@@ -330,8 +330,17 @@ step builds on the ones before it, and each is committed and pushed when it is d
       Filter and Hide exclude each other. Marked branches show the marks' icons. Stored
       per repository path in the settings (`branch_views`); marks follow a rename, and
       refs that no longer exist are ignored. Local branches only for now.
-12. **Hosting services on custom servers:** map a host (e.g. a company Bitbucket Server)
+12. ✅ **Hosting services on custom servers:** map a host (e.g. a company Bitbucket Server)
     to its kind, so "Open in browser" and pull request links work for it.
+    - Done 2026-12-11: Preferences > Integrations > Hosting services, a list of rows
+      (Host, Service as a dropdown: GitHub/Gitea/Forgejo, GitLab, Bitbucket Cloud,
+      Bitbucket Server / Data Center, and an optional Web address) with Add server and a
+      remove button per row; a pasted remote or web URL in Host keeps only the host. A
+      `:port` on the host matches only that port; the web address covers SSH hosts that
+      differ from the web host and Bitbucket context paths. Stored as `hosting` in the
+      settings and used by every page link (repository, commit, pull request). Without
+      a mapping the old guesses stay, and Bitbucket Server HTTP URLs under a context
+      path (`/bitbucket/scm/…`) are now recognized too.
 13. **Submodules:** check that the existing support covers adding, init/update, sync,
     removing and opening, and fill the gaps.
 - ✅ **Repository tab menu** (the user's request): right-click on a tab offers Copy
@@ -390,6 +399,9 @@ step builds on the ones before it, and each is committed and pushed when it is d
     field, the base shown as icon + name); options as checkboxes under the fields; the
     primary button disabled until the input is valid, then Cancel, bottom right; a close
     button top right; consistent widths, spacing and Enter/Esc everywhere.
+20. **Repository tab tooltip** (the user's request, 2026-12-11): hovering a repository tab
+    shows its full path as opened (e.g. `\\wsl.localhost\Ubuntu\home\ada\src\app`),
+   .
 
 #### Working notes for M8
 

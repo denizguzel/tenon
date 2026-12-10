@@ -1,6 +1,6 @@
 //! The preferences dialog, in tabs: General (language, source folders, automatic
 //! fetch), Appearance (theme, code font, diffs), Git (commit order, the global identity of
-//! each environment) and Integrations (custom commands).
+//! each environment) and Integrations (custom commands, hosting services).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -28,6 +28,7 @@ use gpui_kit::{
 use tenon_backend::Router;
 
 use super::workspace::Workspace;
+use crate::hosting::{HostService, ServiceKind};
 use crate::i18n::{self, fl};
 use crate::settings::{Settings, ThemePreference};
 use crate::ui::icons::Ph;
@@ -52,6 +53,114 @@ struct Draft {
     change_signs: bool,
     gravatar: bool,
     sidebar_counts: bool,
+}
+
+/// One server in Integrations > Hosting services.
+struct HostRow {
+    host: Entity<InputState>,
+    kind: Entity<Choice>,
+    web: Entity<InputState>,
+}
+
+/// The hosting service rows being edited.
+struct HostRows(Vec<HostRow>);
+
+fn host_row(service: Option<&HostService>, window: &mut Window, cx: &mut App) -> HostRow {
+    let kinds = ServiceKind::ALL
+        .iter()
+        .map(|kind| SharedString::from(kind_label(*kind)))
+        .collect();
+    let kind = service
+        .and_then(|service| ServiceKind::ALL.iter().position(|k| *k == service.kind))
+        .unwrap_or(0);
+    HostRow {
+        host: cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(fl!("preferences-hosting-host-placeholder"))
+                .default_value(service.map(|s| s.host.clone()).unwrap_or_default())
+        }),
+        kind: choice(kinds, Some(kind), window, cx),
+        web: cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(fl!("preferences-hosting-web-placeholder"))
+                .default_value(service.and_then(|s| s.web.clone()).unwrap_or_default())
+        }),
+    }
+}
+
+fn kind_label(kind: ServiceKind) -> String {
+    match kind {
+        ServiceKind::Github => fl!("hosting-kind-github"),
+        ServiceKind::Gitlab => fl!("hosting-kind-gitlab"),
+        ServiceKind::Bitbucket => fl!("hosting-kind-bitbucket"),
+        ServiceKind::BitbucketServer => fl!("hosting-kind-bitbucket-server"),
+    }
+}
+
+/// The hosting service rows: host, kind and web address, each with a remove button, and
+/// an Add button below.
+fn host_rows(rows: &Entity<HostRows>, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let list = rows.read(cx);
+    let mut column = v_flex().gap_1p5();
+    if !list.0.is_empty() {
+        column = column.child(
+            h_flex()
+                .gap_2()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(div().flex_1().child(fl!("preferences-hosting-host")))
+                .child(div().w(rems(15.)).child(fl!("preferences-hosting-kind")))
+                .child(div().flex_1().child(fl!("preferences-hosting-web")))
+                .child(div().w(rems(1.75))),
+        );
+    }
+    for (ix, row) in list.0.iter().enumerate() {
+        let remove = {
+            let rows = rows.clone();
+            Button::new(("pref-host-remove", ix))
+                .icon(Ph::Trash)
+                .ghost()
+                .small()
+                .tooltip(fl!("preferences-hosting-remove"))
+                .on_click(move |_, _, cx| {
+                    rows.update(cx, |rows, cx| {
+                        if ix < rows.0.len() {
+                            rows.0.remove(ix);
+                        }
+                        cx.notify();
+                    });
+                })
+        };
+        column = column.child(
+            h_flex()
+                .gap_2()
+                .child(div().flex_1().child(Input::new(&row.host).small()))
+                .child(
+                    div()
+                        .w(rems(15.))
+                        .child(Select::new(&row.kind).small().id(("pref-host-kind", ix))),
+                )
+                .child(div().flex_1().child(Input::new(&row.web).small()))
+                .child(remove),
+        );
+    }
+    let add = {
+        let rows = rows.clone();
+        Button::new("pref-host-add")
+            .icon(Ph::Plus)
+            .label(fl!("preferences-hosting-add"))
+            .outline()
+            .small()
+            .on_click(move |_, window, cx| {
+                let row = host_row(None, window, cx);
+                rows.update(cx, |rows, cx| {
+                    rows.0.push(row);
+                    cx.notify();
+                });
+            })
+    };
+    column.child(h_flex().child(add)).into_any_element()
 }
 
 /// A place with its own global git config: Windows, or a WSL distribution.
@@ -151,6 +260,12 @@ pub(super) fn open(
             .placeholder(fl!("preferences-commands-placeholder"))
             .default_value(crate::custom::to_lines(&settings.custom_commands))
     });
+    let hosting_rows = settings
+        .hosting
+        .iter()
+        .map(|service| host_row(Some(service), window, cx))
+        .collect();
+    let hosting = cx.new(|_| HostRows(hosting_rows));
 
     // Windows first, then every WSL distribution with a repository open or listed.
     let environments: Rc<Vec<Environment>> = Rc::new(
@@ -178,7 +293,7 @@ pub(super) fn open(
             0 => general_page(&language, &folders, &fetch, label),
             1 => appearance_page(&draft, &font_size, label, cx),
             2 => git_page(&order, &environments, label, cx),
-            _ => integrations_page(&commands),
+            _ => integrations_page(&commands, &hosting, cx),
         };
         let tabs = {
             let draft = draft.clone();
@@ -206,6 +321,7 @@ pub(super) fn open(
             order: order.clone(),
             folders: folders.clone(),
             commands: commands.clone(),
+            hosting: hosting.clone(),
             environments: Rc::clone(&environments),
             router: Arc::clone(&router),
             workspace: workspace.clone(),
@@ -436,7 +552,11 @@ fn git_page(
     page.into_any_element()
 }
 
-fn integrations_page(commands: &Entity<TextareaState>) -> AnyElement {
+fn integrations_page(
+    commands: &Entity<TextareaState>,
+    hosting: &Entity<HostRows>,
+    cx: &App,
+) -> AnyElement {
     Form::new()
         .label_layout(Axis::Vertical)
         .child(
@@ -444,6 +564,12 @@ fn integrations_page(commands: &Entity<TextareaState>) -> AnyElement {
                 .label(fl!("preferences-commands"))
                 .child(Textarea::new(commands).small())
                 .description(fl!("preferences-commands-description")),
+        )
+        .child(
+            Field::new()
+                .label(fl!("preferences-hosting"))
+                .child(host_rows(hosting, cx))
+                .description(fl!("preferences-hosting-description")),
         )
         .into_any_element()
 }
@@ -505,6 +631,7 @@ struct OkState {
     order: Entity<Choice>,
     folders: Entity<InputState>,
     commands: Entity<TextareaState>,
+    hosting: Entity<HostRows>,
     environments: Rc<Vec<Environment>>,
     router: Arc<Router>,
     workspace: WeakEntity<Workspace>,
@@ -536,6 +663,20 @@ impl OkState {
             .map(str::to_owned)
             .collect();
         let commands = crate::custom::parse_lines(&self.commands.read(cx).value());
+        let hosting = self
+            .hosting
+            .read(cx)
+            .0
+            .iter()
+            .filter_map(|row| {
+                let kind = selected(&row.kind, cx).unwrap_or(0);
+                crate::hosting::HostService::new(
+                    &row.host.read(cx).value(),
+                    ServiceKind::ALL[kind.min(ServiceKind::ALL.len() - 1)],
+                    &row.web.read(cx).value(),
+                )
+            })
+            .collect();
         super::diff_settings::update(cx, |p| {
             p.syntax_highlight = syntax_highlight;
             p.change_signs = change_signs;
@@ -545,7 +686,17 @@ impl OkState {
             p.code_font_size = code_font_size;
         });
         let _ = self.workspace.update(cx, |workspace, cx| {
-            workspace.apply_preferences(theme, language, folders, fetch, commands, cx);
+            workspace.apply_preferences(
+                super::workspace::AppliedPreferences {
+                    theme,
+                    language,
+                    source_folders: folders,
+                    auto_fetch_minutes: fetch,
+                    custom_commands: commands,
+                    hosting,
+                },
+                cx,
+            );
         });
         for environment in self.environments.iter() {
             save_identity(environment, &self.router, window, cx);

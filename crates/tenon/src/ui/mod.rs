@@ -42,6 +42,16 @@ use gpui_kit::{
 };
 use tenon_backend::Router;
 
+/// The servers the user mapped to a hosting service kind (Preferences > Integrations).
+pub(super) struct HostServices(pub(super) Vec<crate::hosting::HostService>);
+
+impl gpui_kit::Global for HostServices {}
+
+pub(super) fn host_services(cx: &gpui_kit::App) -> &[crate::hosting::HostService] {
+    cx.try_global::<HostServices>()
+        .map_or(&[], |services| services.0.as_slice())
+}
+
 use crate::settings::Settings;
 use workspace::Workspace;
 
@@ -62,6 +72,7 @@ pub(crate) fn run(
             sync_dialogs::init(settings.pull, cx);
             cx.set_global(repo_view::SidebarWidth(settings.sidebar_width));
             cx.set_global(repo_view::BranchViews(settings.branch_views.clone()));
+            cx.set_global(HostServices(settings.hosting.clone()));
             cx.bind_keys(workspace::key_bindings());
             cx.bind_keys(app_menu::key_bindings());
             cx.bind_keys(history::key_bindings());

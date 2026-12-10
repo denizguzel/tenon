@@ -549,7 +549,7 @@ impl RepoView {
     }
 
     /// The repository's page on its hosting service, from the default remote.
-    pub(super) fn web_url(&self) -> Option<String> {
+    pub(super) fn web_url(&self, cx: &gpui_kit::App) -> Option<String> {
         let name = self.default_remote()?;
         let remote = self
             .refs
@@ -557,7 +557,7 @@ impl RepoView {
             .remotes
             .iter()
             .find(|r| r.name == name)?;
-        crate::hosting::repo_url(remote.fetch_url.as_deref()?)
+        crate::hosting::repo_url(remote.fetch_url.as_deref()?, super::host_services(cx))
     }
 
     /// The remote of the current branch's upstream, else `origin`, else the first remote.
@@ -1261,10 +1261,9 @@ impl RepoView {
                         }));
                     let view = cx.entity();
                     let menu_remote = remote.clone();
-                    list =
-                        list.child(div().child(row).context_menu(move |menu, _, _| {
-                            remote_menu(menu, &view, &menu_remote)
-                        }));
+                    list = list.child(div().child(row).context_menu(move |menu, _, cx| {
+                        remote_menu(menu, &view, &menu_remote, cx)
+                    }));
                     let remote_branches: Vec<_> = refs
                         .remote_branches
                         .iter()
@@ -2036,7 +2035,11 @@ pub(super) fn branch_menu(
                 .remotes
                 .iter()
                 .find(|remote| remote.name == target.target.remote)?;
-            crate::hosting::pull_request_url(remote.fetch_url.as_deref()?, &target.target.branch)
+            crate::hosting::pull_request_url(
+                remote.fetch_url.as_deref()?,
+                &target.target.branch,
+                super::host_services(cx),
+            )
         });
         (target.map(|target| target.target.remote), url)
     };
@@ -2326,7 +2329,12 @@ fn stash_menu(menu: PopupMenu, view: &Entity<RepoView>, index: u32) -> PopupMenu
     .item(item(fl!("menu-stash-drop"), Operation::StashDrop { index }).danger())
 }
 
-fn remote_menu(menu: PopupMenu, view: &Entity<RepoView>, remote: &RemoteInfo) -> PopupMenu {
+fn remote_menu(
+    menu: PopupMenu,
+    view: &Entity<RepoView>,
+    remote: &RemoteInfo,
+    cx: &gpui_kit::App,
+) -> PopupMenu {
     let fetch_view = view.clone();
     let fetch_name = remote.name.clone();
     let remove_view = view.clone();
@@ -2364,7 +2372,7 @@ fn remote_menu(menu: PopupMenu, view: &Entity<RepoView>, remote: &RemoteInfo) ->
     let web = remote
         .fetch_url
         .as_deref()
-        .and_then(crate::hosting::repo_url);
+        .and_then(|url| crate::hosting::repo_url(url, super::host_services(cx)));
     let add = {
         let view = view.clone();
         PopupMenuItem::new(fl!("menu-remote-add")).on_click(move |_, window, cx| {

@@ -477,6 +477,19 @@ quick-launch-custom = Özel komutlar
 preferences-commands = Özel komutlar
 preferences-commands-placeholder = Geçen hafta = log --oneline --since="1 week ago"
 preferences-commands-description = Her satıra bir tane: bir ad, "=", ardından git argümanları. ${"{"}branch{"}"} geçerli branch, ${"{"}head{"}"} geçerli commit'tir. Hızlı Başlat'tan (Ctrl+P) çalıştırılır.
+preferences-hosting = Hosting servisleri
+preferences-hosting-description = Şirket içi GitLab ya da Bitbucket Server gibi kendi sunucularını ekle; böylece Tarayıcıda aç ve Pull request oluştur doğru sayfaları açar. Web adresini yalnızca site https://host adresinde değilse doldur.
+preferences-hosting-host = Host
+preferences-hosting-host-placeholder = git.example.com
+preferences-hosting-kind = Servis
+preferences-hosting-web = Web adresi
+preferences-hosting-web-placeholder = İsteğe bağlı
+preferences-hosting-add = Sunucu ekle
+preferences-hosting-remove = Kaldır
+hosting-kind-github = GitHub, Gitea ya da Forgejo
+hosting-kind-gitlab = GitLab
+hosting-kind-bitbucket = Bitbucket Cloud
+hosting-kind-bitbucket-server = Bitbucket Server / Data Center
 custom-command-invalid = Komutta kapanmamış bir tırnak var.
 custom-command-no-output = Komut hiçbir şey yazdırmadı.
 dialog-close = Kapat

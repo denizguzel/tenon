@@ -40,6 +40,8 @@ pub(crate) struct Settings {
     pub(crate) pull: PullPreferences,
     /// Run from Quick Launch in the active repository.
     pub(crate) custom_commands: Vec<crate::custom::CustomCommand>,
+    /// Servers mapped to the kind of hosting service they run, for web page links.
+    pub(crate) hosting: Vec<crate::hosting::HostService>,
     pub(crate) window: Option<WindowGeometry>,
     /// The window's zoom (View > Zoom In/Out, Ctrl+= / Ctrl+-), 1 = 100%.
     pub(crate) zoom: f32,
@@ -63,6 +65,7 @@ impl Default for Settings {
             diff: DiffPreferences::default(),
             pull: PullPreferences::default(),
             custom_commands: Vec::new(),
+            hosting: Vec::new(),
             window: None,
             zoom: 1.,
             sidebar_width: 16.,
