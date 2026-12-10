@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, Theme, WindowExt as _,
-    diff::{Diff, DiffFile, DiffState},
+    diff::{DiffFile, DiffState},
     h_flex,
     tab::{Tab, TabBar},
     tooltip::Tooltip,
@@ -13,15 +13,17 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, Entity,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
-    StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle, Window, div,
-    prelude::FluentBuilder as _, px, rems, uniform_list,
+    StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
+    div, prelude::FluentBuilder as _, px, rems, uniform_list,
 };
 use tenon_model::{
-    Blame, CommitId, CommitSummary, DiffContent, DiffTarget, Error, ErrorKind, LogQuery,
+    Blame, CommitId, CommitSummary, DiffContent, DiffOptions, DiffTarget, Error, ErrorKind,
+    LogQuery,
 };
 
 use super::code_view::{CodeText, CodeView, Margin};
 use super::diff_settings;
+use super::diff_view;
 use super::repo::RepoHandle;
 use crate::blame::{self, LineMeta};
 use crate::commits;
@@ -90,6 +92,9 @@ pub(super) struct FileView {
     reveal: Option<CommitId>,
     diff: Entity<DiffState>,
     diff_shown: DiffShown,
+    /// The options the shown diff was made with.
+    diff_options: DiffOptions,
+    _settings: Subscription,
 
     blamed: Load<Blamed>,
     blame_scroll: UniformListScrollHandle,
@@ -127,7 +132,15 @@ impl FileView {
         tab: FileTab,
         cx: &mut Context<Self>,
     ) -> Self {
-        let diff = cx.new(|cx| DiffState::new(Vec::<DiffFile>::new(), cx));
+        let diff = diff_view::new_state(cx);
+        let settings = cx.observe_global::<diff_settings::DiffSettings>(|this, cx| {
+            if diff_view::follow_settings(&this.diff, &mut this.diff_options, cx)
+                && let Some(id) = this.selected.clone()
+            {
+                this.select(id, cx);
+            }
+            cx.notify();
+        });
         let mut this = Self {
             repo,
             path,
@@ -139,6 +152,8 @@ impl FileView {
             reveal: None,
             diff,
             diff_shown: DiffShown::Idle,
+            diff_options: diff_settings::options(cx),
+            _settings: settings,
             blamed: Load::Idle,
             blame_scroll: UniformListScrollHandle::new(),
         };
@@ -275,7 +290,7 @@ impl FileView {
             id: id.clone(),
             path: path.unwrap_or_else(|| self.path.clone()),
         };
-        let options = diff_settings::options(cx);
+        let options = self.diff_options.clone();
         let task = self
             .repo
             .call(cx, move |backend, repo| backend.diff(repo, target, options));
@@ -432,16 +447,28 @@ impl FileView {
                 &self.history_scroll,
             ),
         };
+        // The selected commit and the file's path in it (it differs before a rename).
+        let selected = match (&self.history, &self.selected) {
+            (Load::Ready(list), Some(id)) => list.rows.iter().find(|row| &row.summary.id == id),
+            _ => None,
+        };
+        let title = h_flex()
+            .min_w_0()
+            .gap_2()
+            .text_sm()
+            .children(selected.map(|row| {
+                div()
+                    .flex_none()
+                    .font_family(theme.mono_font_family.clone())
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(row.summary.id.short(7).to_owned())
+            }))
+            .children(selected.map(|row| div().min_w_0().truncate().child(row.path.clone())));
         let right = match &self.diff_shown {
             DiffShown::Idle => centered_text(fl!("file-history-select"), theme),
             DiffShown::Loading => div().into_any_element(),
-            DiffShown::Text => Diff::new(&self.diff)
-                .change_indicator(diff_settings::change_indicator(cx))
-                .syntax_highlight(diff_settings::get(cx).syntax_highlight)
-                .header_visible(false)
-                .soft_wrap(diff_settings::get(cx).wrap_lines)
-                .size_full()
-                .into_any_element(),
+            DiffShown::Text => diff_view::diff(&self.diff, cx).into_any_element(),
             DiffShown::Binary => centered_text(fl!("commit-detail-binary"), theme),
             DiffShown::TooLarge => centered_text(fl!("diff-too-large-title"), theme),
             DiffShown::Unchanged => centered_text(fl!("commit-detail-unchanged"), theme),
@@ -458,7 +485,14 @@ impl FileView {
                     .border_color(theme.border)
                     .child(list),
             )
-            .child(div().flex_1().min_w_0().h_full().child(right))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(diff_view::header(title, None, &self.diff, cx))
+                    .child(div().flex_1().min_h_0().child(right)),
+            )
             .into_any_element()
     }
 

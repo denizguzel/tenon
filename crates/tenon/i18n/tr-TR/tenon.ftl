@@ -454,6 +454,7 @@ conflict-missing-description = Dosyanın kalıp kalmayacağını seç.
 diff-ignore-whitespace = Boşlukları yok say
 diff-less-context = Daha az bağlam satırı
 diff-more-context = Daha fazla bağlam satırı
+diff-entire-file = Tüm dosyayı göster
 
 ## Repository settings
 

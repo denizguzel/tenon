@@ -6,7 +6,7 @@ use crate::ui::icons::Ph;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
-    diff::{Diff, DiffFile},
+    diff::DiffFile,
     h_flex,
     menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
     scroll::ScrollableElement as _,
@@ -19,8 +19,8 @@ use gpui_kit::{
     prelude::FluentBuilder as _, rems, uniform_list,
 };
 use tenon_model::{
-    CommitDetails, CommitId, DiffContent, DiffOptions, DiffTarget, FileChange, FileContent,
-    Signature, TreeEntry, TreeEntryKind,
+    CommitDetails, CommitId, DiffContent, DiffTarget, FileChange, FileContent, Signature,
+    TreeEntry, TreeEntryKind,
 };
 
 use super::paint::ref_badges;
@@ -32,6 +32,7 @@ use crate::ui::code_view::{CodeText, CodeView};
 use crate::ui::file_view::{self, FileTab};
 use crate::ui::repo::RepoHandle;
 use crate::ui::theme::TenonColors;
+use crate::ui::{diff_settings, diff_view};
 
 pub(super) struct Details {
     pub(super) id: CommitId,
@@ -40,6 +41,60 @@ pub(super) struct Details {
     file: Option<String>,
     diff: DiffShown,
     tree: TreeState,
+    /// The Changes tab's rows: the files, with their folders between them in the tree
+    /// view.
+    lines: Vec<FileLine>,
+    lines_tree: bool,
+}
+
+enum FileLine {
+    Folder { name: String, depth: usize },
+    File { ix: usize, depth: usize },
+}
+
+impl Details {
+    /// Lays out the Changes tab's rows as a list or a folder tree.
+    pub(super) fn arrange_files(&mut self, tree: bool) {
+        self.lines_tree = tree;
+        let Loadable::Ready(data) = &self.data else {
+            self.lines.clear();
+            return;
+        };
+        if !tree {
+            self.lines = (0..data.files.len())
+                .map(|ix| FileLine::File { ix, depth: 0 })
+                .collect();
+            return;
+        }
+        let items: Vec<(usize, &str)> = data
+            .files
+            .iter()
+            .enumerate()
+            .map(|(ix, file)| (ix, file.path.as_str()))
+            .collect();
+        let refs: Vec<&(usize, &str)> = items.iter().collect();
+        self.lines = crate::ref_tree::rows(&refs, |item| item.1, "", 0, true, |_| true)
+            .into_iter()
+            .map(|row| match row {
+                crate::ref_tree::TreeRow::Folder { name, depth, .. } => FileLine::Folder {
+                    name: name.to_owned(),
+                    depth,
+                },
+                crate::ref_tree::TreeRow::Item { item, depth, .. } => {
+                    FileLine::File { ix: item.0, depth }
+                }
+            })
+            .collect();
+    }
+
+    pub(super) fn lines_tree(&self) -> bool {
+        self.lines_tree
+    }
+
+    /// The file whose diff the Changes tab shows.
+    pub(super) fn selected_file(&self) -> Option<String> {
+        self.file.clone()
+    }
 }
 
 enum DiffShown {
@@ -133,6 +188,8 @@ impl HistoryView {
             file: None,
             diff: DiffShown::Idle,
             tree: TreeState::default(),
+            lines: Vec::new(),
+            lines_tree: false,
         });
         let query = id.clone();
         let task = self
@@ -148,6 +205,7 @@ impl HistoryView {
                     Ok(data) => Loadable::Ready(data),
                     Err(error) => Loadable::Failed(error),
                 };
+                details.arrange_files(crate::ui::diff_settings::get(cx).changes_tree);
                 this.prepare_tab(cx);
                 cx.notify();
             });
@@ -184,7 +242,7 @@ impl HistoryView {
         }
     }
 
-    fn select_file(&mut self, path: String, cx: &mut Context<Self>) {
+    pub(super) fn select_file(&mut self, path: String, cx: &mut Context<Self>) {
         let Some(details) = self.details.as_mut() else {
             return;
         };
@@ -195,9 +253,10 @@ impl HistoryView {
             id: id.clone(),
             path: path.clone(),
         };
-        let task = self.repo.call(cx, move |backend, repo| {
-            backend.diff(repo, target, DiffOptions::default())
-        });
+        let options = self.diff_options.clone();
+        let task = self
+            .repo
+            .call(cx, move |backend, repo| backend.diff(repo, target, options));
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -560,7 +619,7 @@ impl HistoryView {
             crate::ui::scroll::with_scrollbar(
                 uniform_list(
                     "history-files",
-                    data.files.len(),
+                    details.lines.len(),
                     cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
                         this.render_file_rows(range, cx)
                     }),
@@ -570,15 +629,10 @@ impl HistoryView {
                 &self.files_scroll,
             )
         };
-        let right = match &details.diff {
+        let body = match &details.diff {
             DiffShown::Idle => centered_text(fl!("commit-detail-select-file"), &theme),
             DiffShown::Loading => div().into_any_element(),
-            DiffShown::Text => Diff::new(&self.diff)
-                .change_indicator(crate::ui::diff_settings::change_indicator(cx))
-                .syntax_highlight(crate::ui::diff_settings::get(cx).syntax_highlight)
-                .header_visible(false)
-                .size_full()
-                .into_any_element(),
+            DiffShown::Text => diff_view::diff(&self.diff, cx).into_any_element(),
             DiffShown::Binary => centered_text(fl!("commit-detail-binary"), &theme),
             DiffShown::TooLarge(size) => {
                 centered_text(fl!("commit-detail-too-large", size = bytes(*size)), &theme)
@@ -586,6 +640,16 @@ impl HistoryView {
             DiffShown::Unchanged => centered_text(fl!("commit-detail-unchanged"), &theme),
             DiffShown::Failed(error) => centered_text(text::error(error), &theme),
         };
+        let title = div()
+            .min_w_0()
+            .truncate()
+            .text_sm()
+            .children(details.file.clone());
+        let right = v_flex()
+            .size_full()
+            .child(diff_view::header(title, None, &self.diff, cx))
+            .child(div().flex_1().min_h_0().child(body));
+        let tree = diff_settings::get(cx).changes_tree;
         h_flex()
             .size_full()
             .child(
@@ -596,18 +660,34 @@ impl HistoryView {
                     .border_r_1()
                     .border_color(theme.border)
                     .child(
-                        div()
+                        h_flex()
                             .flex_none()
                             .h_7()
                             .px_2()
-                            .flex()
-                            .items_center()
                             .border_b_1()
                             .border_color(theme.border)
                             .text_xs()
                             .font_medium()
                             .text_color(theme.muted_foreground)
-                            .child(fl!("commit-detail-files", count = data.files.len())),
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .child(fl!("commit-detail-files", count = data.files.len())),
+                            )
+                            .child(
+                                Button::new("history-files-tree")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(if tree { Ph::TreeStructure } else { Ph::List })
+                                    .tooltip(if tree {
+                                        fl!("changes-view-list")
+                                    } else {
+                                        fl!("changes-view-tree")
+                                    })
+                                    .on_click(move |_, _, cx| {
+                                        diff_settings::update(cx, |p| p.changes_tree = !tree);
+                                    }),
+                            ),
                     )
                     .child(div().flex_1().min_h_0().child(list)),
             )
@@ -630,13 +710,37 @@ impl HistoryView {
         };
         let focused = true;
         range
-            .filter_map(|ix| {
+            .filter_map(|line_ix| {
+                let (ix, depth) = match details.lines.get(line_ix)? {
+                    FileLine::File { ix, depth } => (*ix, *depth),
+                    FileLine::Folder { name, depth } => {
+                        return Some(
+                            h_flex()
+                                .h_6()
+                                .px_2()
+                                .gap_1p5()
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(div().flex_none().w(rems(*depth as f32)))
+                                .child(div().flex_none().w_4())
+                                .child(Icon::new(Ph::FolderOpen).size_3p5())
+                                .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+                                .into_any_element(),
+                        );
+                    }
+                };
                 let file = data.files.get(ix)?;
                 let selected = details.file.as_deref() == Some(file.path.as_str());
                 let (letter, color) = status_letter(&file.change, &colors);
                 let (dir, name) = match file.path.rsplit_once('/') {
                     Some((dir, name)) => (dir.to_owned(), name.to_owned()),
                     None => (String::new(), file.path.clone()),
+                };
+                // The tree shows the folder above the file.
+                let dir = if details.lines_tree {
+                    String::new()
+                } else {
+                    dir
                 };
                 let path = file.path.clone();
                 let deleted = file.change == FileChange::Deleted;
@@ -669,6 +773,7 @@ impl HistoryView {
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                     this.select_file(path.clone(), cx);
                                 }))
+                                .child(div().flex_none().w(rems(depth as f32)))
                                 .child(
                                     div()
                                         .w_4()

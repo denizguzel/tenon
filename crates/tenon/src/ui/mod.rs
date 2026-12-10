@@ -11,6 +11,7 @@ mod code_view;
 mod compare;
 mod dialogs;
 mod diff_settings;
+mod diff_view;
 mod file_view;
 mod flow;
 mod history;

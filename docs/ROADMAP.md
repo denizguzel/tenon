@@ -65,9 +65,9 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
   offer it in a dialog with its notes (Update and restart, or Later, which leaves an
   Update badge in the title bar). Quick Launch has "Check for updates".
 - **In progress:** M8, the user's UI feedback after using the first releases (below).
-  Steps 1 to 7 (icons, window shell, UI zoom, folder pickers, scrollbars, Local Changes
-  polish, Preferences in tabs) are done, plus a menu on repository tabs; step 8 (one diff
-  component) is next.
+  Steps 1 to 8 (icons, window shell, UI zoom, folder pickers, scrollbars, Local Changes
+  polish, Preferences in tabs, one diff component) are done, plus a menu on repository
+  tabs and one code view; step 9 (the Commit tab with avatars) is next.
 
 ### M0: Foundations (short)
 
@@ -249,11 +249,19 @@ step builds on the ones before it, and each is committed and pushed when it is d
      (`git config --global`, through the agent for WSL; `Router::environment` picks the
      backend). Only changed keys are written; an empty field unsets the key.
 
-8. **One diff component:**
+8. ✅ **One diff component:**
    - The diff toolbar of Local Changes (its icons and options) is reused in History's
      Changes tab.
    - "Show entire file".
    - The Changes tab gets the folder view.
+   - Done: `ui/diff_view.rs` draws every diff (Local Changes, History's Changes tab,
+     file history, Compare) with the preferences applied and gives them one header and
+     toolbar: previous/next change, ignore whitespace, fewer/more context lines, show
+     entire file (git with a context larger than any file), wrap, side by side. The
+     options are shared preferences, so every open diff follows a change (and reloads
+     when git's options changed). The kit's own three-line folding is off, so the
+     context buttons now really change what is shown. The Changes tab has the list /
+     tree toggle (the same preference as Local Changes, built with `ref_tree`).
 9. **Commit tab, with avatars:**
    - Author with avatar, name, email and date; refs, SHA (copy) and parents (click to
      jump).
@@ -304,6 +312,11 @@ step builds on the ones before it, and each is committed and pushed when it is d
       from the log, not in the UI.
 15. **Reordering repository tabs** (the user's request): drag a tab left or right to move
     it, with a marker where it will land; the order is saved with the open tabs.
+16. **Syntax highlighting that works** (the user's report, 2026-12-11): diffs show plain
+    text even with the preference on (e.g. Rust files in Local Changes). Find out why
+    the kit's highlighter gives nothing (language detection from the path, grammars
+    not bundled, the background preparation, the theme's highlight colors) and fix
+    it for every diff and the code view.
 
 #### Working notes for M8
 

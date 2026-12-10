@@ -462,6 +462,7 @@ conflict-missing-description = Choose whether to keep the file or delete it.
 diff-ignore-whitespace = Ignore whitespace
 diff-less-context = Fewer context lines
 diff-more-context = More context lines
+diff-entire-file = Show entire file
 
 ## Repository settings
 

@@ -10,6 +10,10 @@ use crate::settings::DiffPreferences;
 /// The fewest and most unchanged lines shown around a change.
 const CONTEXT_RANGE: (u32, u32) = (0, 50);
 
+/// Context lines that show a whole file (more than any file git diffs as text; a
+/// larger number risks overflowing git's `int` arithmetic).
+const ENTIRE_FILE_CONTEXT: u32 = 1_000_000;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DiffSettings(pub(crate) DiffPreferences);
 
@@ -47,7 +51,11 @@ pub(crate) fn change_indicator(cx: &App) -> DiffChangeIndicator {
 pub(crate) fn options(cx: &App) -> DiffOptions {
     let preferences = get(cx);
     DiffOptions {
-        context_lines: preferences.context_lines,
+        context_lines: if preferences.entire_file {
+            ENTIRE_FILE_CONTEXT
+        } else {
+            preferences.context_lines
+        },
         ignore_whitespace: preferences.ignore_whitespace,
     }
 }

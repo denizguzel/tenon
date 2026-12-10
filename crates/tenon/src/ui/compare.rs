@@ -3,15 +3,17 @@
 
 use gpui_kit::component::{
     ActiveTheme as _, WindowExt as _,
-    diff::{Diff, DiffFile, DiffState},
+    diff::{DiffFile, DiffState},
+    v_flex,
 };
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Window, div, px,
+    SharedString, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
-use tenon_model::CommitId;
+use tenon_model::{CommitId, DiffOptions};
 
 use super::diff_settings;
+use super::diff_view;
 use super::repo::{RepoHandle, next_op_id};
 use crate::i18n::fl;
 use crate::text;
@@ -67,13 +69,39 @@ enum Shown {
 }
 
 struct CompareView {
+    repo: RepoHandle,
+    id: CommitId,
+    with: CompareWith,
     diff: Entity<DiffState>,
     shown: Shown,
+    /// The options the shown diff was made with.
+    options: DiffOptions,
+    _settings: Subscription,
 }
 
 impl CompareView {
     fn new(repo: RepoHandle, id: CommitId, with: CompareWith, cx: &mut Context<Self>) -> Self {
-        let options = diff_settings::options(cx);
+        let settings = cx.observe_global::<diff_settings::DiffSettings>(|this, cx| {
+            if diff_view::follow_settings(&this.diff, &mut this.options, cx) {
+                this.load(cx);
+            }
+            cx.notify();
+        });
+        let mut this = Self {
+            repo,
+            id,
+            with,
+            diff: diff_view::new_state(cx),
+            shown: Shown::Loading,
+            options: diff_settings::options(cx),
+            _settings: settings,
+        };
+        this.load(cx);
+        this
+    }
+
+    fn load(&mut self, cx: &mut Context<Self>) {
+        let options = &self.options;
         let mut args: Vec<String> = ["diff", "--no-color", "--no-ext-diff", "--find-renames"]
             .map(str::to_owned)
             .into();
@@ -81,15 +109,17 @@ impl CompareView {
         if options.ignore_whitespace {
             args.push("--ignore-all-space".to_owned());
         }
-        args.push(id.0.clone());
-        match with {
+        args.push(self.id.0.clone());
+        match &self.with {
             CompareWith::Head => args.push("HEAD".to_owned()),
             CompareWith::WorkingTree => {}
-            CompareWith::Commit(other) => args.push(other.0),
+            CompareWith::Commit(other) => args.push(other.0.clone()),
         }
         args.push("--".to_owned());
         let op = next_op_id();
-        let task = repo.call(cx, move |backend, repo| backend.run_git(repo, op, args));
+        let task = self
+            .repo
+            .call(cx, move |backend, repo| backend.run_git(repo, op, args));
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -109,10 +139,6 @@ impl CompareView {
             });
         })
         .detach();
-        Self {
-            diff: cx.new(|cx| DiffState::new(Vec::<DiffFile>::new(), cx)),
-            shown: Shown::Loading,
-        }
     }
 }
 
@@ -131,17 +157,26 @@ impl Render for CompareView {
                 .child(message)
                 .into_any_element()
         };
-        match &self.shown {
+        let body = match &self.shown {
             Shown::Loading => div().into_any_element(),
-            Shown::Text => Diff::new(&self.diff)
-                .change_indicator(diff_settings::change_indicator(cx))
-                .syntax_highlight(diff_settings::get(cx).syntax_highlight)
-                .soft_wrap(diff_settings::get(cx).wrap_lines)
-                .size_full()
+            // Several files: their headers stay.
+            Shown::Text => diff_view::diff(&self.diff, cx)
+                .header_visible(true)
                 .into_any_element(),
             Shown::Same => centered(fl!("compare-same")),
             Shown::TooLarge => centered(fl!("diff-too-large-title")),
             Shown::Failed(message) => centered(message.clone()),
-        }
+        };
+        let files = self.diff.read(cx).files().len();
+        let title = div()
+            .text_xs()
+            .text_color(muted)
+            .when(matches!(self.shown, Shown::Text), |this| {
+                this.child(fl!("commit-detail-files", count = files))
+            });
+        v_flex()
+            .size_full()
+            .child(diff_view::header(title, None, &self.diff, cx))
+            .child(div().flex_1().min_h_0().child(body))
     }
 }

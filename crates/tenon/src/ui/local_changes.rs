@@ -15,7 +15,7 @@ use gpui_kit::component::{
     checkbox::Checkbox,
     diff::{
         Diff, DiffDecoration, DiffEvent, DiffFile, DiffGutterMarker, DiffLinePosition,
-        DiffLineRange, DiffMode, DiffSide, DiffState,
+        DiffLineRange, DiffSide, DiffState,
     },
     h_flex,
     input::{Input, InputEvent, InputState, Textarea, TextareaState},
@@ -40,6 +40,7 @@ use tenon_model::{
 
 use super::dialogs;
 use super::diff_settings;
+use super::diff_view;
 use super::file_view::{self, FileTab};
 use super::repo::RepoHandle;
 use super::theme::TenonColors;
@@ -270,8 +271,6 @@ pub(super) struct LocalChangesView {
     /// Bumped for every diff request; older answers are dropped.
     diff_revision: u64,
     selected_lines: Option<DiffLineRange>,
-    wrap: bool,
-    split: bool,
 
     subject: Entity<InputState>,
     description: Entity<TextareaState>,
@@ -297,7 +296,7 @@ pub(super) struct LocalChangesView {
 
 impl LocalChangesView {
     pub(super) fn new(repo: RepoHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let diff_state = cx.new(|cx| DiffState::new(Vec::<DiffFile>::new(), cx));
+        let diff_state = diff_view::new_state(cx);
         let subject =
             cx.new(|cx| InputState::new(window, cx).placeholder(fl!("commit-subject-placeholder")));
         let description = cx.new(|cx| {
@@ -307,6 +306,7 @@ impl LocalChangesView {
         });
         let subscriptions = vec![
             cx.observe_global::<diff_settings::DiffSettings>(|this, cx| {
+                diff_view::sync_mode(&this.diff_state, cx);
                 this.rearrange(cx);
                 this.load_diff(cx);
             }),
@@ -357,8 +357,6 @@ impl LocalChangesView {
             diff_state,
             diff_revision: 0,
             selected_lines: None,
-            wrap: diff_settings::get(cx).wrap_lines,
-            split: diff_settings::get(cx).side_by_side,
             subject,
             description,
             amend: false,
@@ -1863,12 +1861,7 @@ impl LocalChangesView {
                 cx,
             ),
             DiffPane::Conflict(_) => {
-                let diff = Diff::new(&self.diff_state)
-                    .change_indicator(diff_settings::change_indicator(cx))
-                    .syntax_highlight(diff_settings::get(cx).syntax_highlight)
-                    .header_visible(false)
-                    .soft_wrap(self.wrap)
-                    .size_full();
+                let diff = diff_view::diff(&self.diff_state, cx);
                 div()
                     .flex_1()
                     .min_h_0()
@@ -1906,12 +1899,7 @@ impl LocalChangesView {
             DiffPane::Text(loaded) => {
                 let actions_allowed = !loaded.conflicted;
                 let section = loaded.section;
-                let mut diff = Diff::new(&self.diff_state)
-                    .change_indicator(diff_settings::change_indicator(cx))
-                    .syntax_highlight(diff_settings::get(cx).syntax_highlight)
-                    .header_visible(false)
-                    .soft_wrap(self.wrap)
-                    .size_full();
+                let mut diff = diff_view::diff(&self.diff_state, cx);
                 let patch = loaded.patch.clone().filter(|_| actions_allowed);
                 let hovered = self.hovered_hunk.filter(|_| patch.is_some());
                 if let Some(patch) = &patch {
@@ -2124,14 +2112,9 @@ impl LocalChangesView {
                     this.patch_selected_lines(action, window, cx);
                 }))
         };
-        h_flex()
-            .flex_none()
-            .h_7()
-            .px_2()
+        let title = h_flex()
+            .min_w_0()
             .gap_1p5()
-            .border_b_1()
-            .border_color(theme.border)
-            .bg(theme.background)
             .child(
                 div()
                     .min_w_0()
@@ -2154,132 +2137,35 @@ impl LocalChangesView {
                             .text_color(colors.deleted)
                             .child(format!("\u{2212}{}", loaded.deletions)),
                     ),
-            )
-            .child(div().flex_1())
-            .child(match section {
-                Section::Unstaged => h_flex()
-                    .gap_0p5()
-                    .child(line_action(
-                        "stage-lines",
-                        Ph::Plus,
-                        fl!("diff-stage-lines"),
-                        PatchAction::Stage,
-                        cx,
-                    ))
-                    .child(line_action(
-                        "discard-lines",
-                        Ph::ArrowCounterClockwise,
-                        fl!("diff-discard-lines"),
-                        PatchAction::Discard,
-                        cx,
-                    ))
-                    .into_any_element(),
-                Section::Staged => line_action(
-                    "unstage-lines",
-                    Ph::Minus,
-                    fl!("diff-unstage-lines"),
-                    PatchAction::Unstage,
+            );
+        let actions = match section {
+            Section::Unstaged => h_flex()
+                .gap_0p5()
+                .child(line_action(
+                    "stage-lines",
+                    Ph::Plus,
+                    fl!("diff-stage-lines"),
+                    PatchAction::Stage,
                     cx,
-                )
+                ))
+                .child(line_action(
+                    "discard-lines",
+                    Ph::ArrowCounterClockwise,
+                    fl!("diff-discard-lines"),
+                    PatchAction::Discard,
+                    cx,
+                ))
                 .into_any_element(),
-            })
-            .child(
-                h_flex()
-                    .gap_0p5()
-                    .child(
-                        Button::new("previous-change")
-                            .ghost()
-                            .xsmall()
-                            .icon(Ph::ArrowUp)
-                            .tooltip(fl!("diff-previous-change"))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.diff_state
-                                    .update(cx, |state, cx| state.previous_change(cx));
-                            })),
-                    )
-                    .child(
-                        Button::new("next-change")
-                            .ghost()
-                            .xsmall()
-                            .icon(Ph::ArrowDown)
-                            .tooltip(fl!("diff-next-change"))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.diff_state
-                                    .update(cx, |state, cx| state.next_change(cx));
-                            })),
-                    )
-                    .child(
-                        Button::new("whitespace")
-                            .ghost()
-                            .xsmall()
-                            .icon(Ph::Paragraph)
-                            .toggled(diff_settings::get(cx).ignore_whitespace)
-                            .tooltip(fl!("diff-ignore-whitespace"))
-                            .on_click(|_, _, cx| {
-                                diff_settings::update(cx, |diff| {
-                                    diff.ignore_whitespace = !diff.ignore_whitespace;
-                                });
-                            }),
-                    )
-                    .child(
-                        Button::new("less-context")
-                            .ghost()
-                            .xsmall()
-                            .icon(Ph::ArrowsInLineVertical)
-                            .tooltip(fl!("diff-less-context"))
-                            .on_click(|_, _, cx| {
-                                diff_settings::update(cx, |diff| {
-                                    diff.context_lines = diff.context_lines.saturating_sub(1);
-                                });
-                            }),
-                    )
-                    .child(
-                        Button::new("more-context")
-                            .ghost()
-                            .xsmall()
-                            .icon(Ph::ArrowsOutLineVertical)
-                            .tooltip(fl!("diff-more-context"))
-                            .on_click(|_, _, cx| {
-                                diff_settings::update(cx, |diff| diff.context_lines += 1);
-                            }),
-                    )
-                    .child(
-                        Button::new("wrap")
-                            .ghost()
-                            .xsmall()
-                            .icon(Ph::ArrowUDownLeft)
-                            .toggled(self.wrap)
-                            .tooltip(fl!("diff-wrap-lines"))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.wrap = !this.wrap;
-                                let wrap = this.wrap;
-                                diff_settings::update(cx, |diff| diff.wrap_lines = wrap);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Button::new("split")
-                            .ghost()
-                            .xsmall()
-                            .icon(Ph::Columns)
-                            .toggled(self.split)
-                            .tooltip(fl!("diff-side-by-side"))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.split = !this.split;
-                                let split = this.split;
-                                diff_settings::update(cx, |diff| diff.side_by_side = split);
-                                let mode = if this.split {
-                                    DiffMode::Split
-                                } else {
-                                    DiffMode::Unified
-                                };
-                                this.diff_state
-                                    .update(cx, |state, cx| state.set_mode(mode, cx));
-                                cx.notify();
-                            })),
-                    ),
+            Section::Staged => line_action(
+                "unstage-lines",
+                Ph::Minus,
+                fl!("diff-unstage-lines"),
+                PatchAction::Unstage,
+                cx,
             )
-            .into_any_element()
+            .into_any_element(),
+        };
+        diff_view::header(title, Some(actions), &self.diff_state, cx).into_any_element()
     }
 
     fn render_conflict_header(

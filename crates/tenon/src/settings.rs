@@ -82,6 +82,8 @@ pub(crate) struct DiffPreferences {
     pub(crate) code_font_size: u32,
     /// Diffs mark added and removed lines with `+` and `−`.
     pub(crate) change_signs: bool,
+    /// Diffs show the whole file instead of `context_lines` around each change.
+    pub(crate) entire_file: bool,
 }
 
 impl Default for DiffPreferences {
@@ -96,6 +98,7 @@ impl Default for DiffPreferences {
             topological: false,
             code_font_size: 13,
             change_signs: true,
+            entire_file: false,
         }
     }
 }

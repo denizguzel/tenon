@@ -151,6 +151,8 @@ pub(super) struct HistoryView {
     tab: DetailTab,
     details: Option<details::Details>,
     diff: Entity<gpui_kit::component::diff::DiffState>,
+    /// The options the shown diff was made with.
+    diff_options: tenon_model::DiffOptions,
     /// The order the rows were loaded in.
     order: LogOrder,
     _subscriptions: Vec<Subscription>,
@@ -177,7 +179,7 @@ impl HistoryView {
                 _ => {}
             },
         );
-        let diff = cx.new(|cx| gpui_kit::component::diff::DiffState::new([], cx));
+        let diff = super::diff_view::new_state(cx);
         let mut this = Self {
             repo,
             focus: cx.focus_handle(),
@@ -209,12 +211,25 @@ impl HistoryView {
             tab: DetailTab::Commit,
             details: None,
             diff,
+            diff_options: super::diff_settings::options(cx),
             _subscriptions: vec![
                 search_events,
                 cx.observe_global::<super::diff_settings::DiffSettings>(|this, cx| {
                     if this.order != log_order(cx) {
                         this.reload(cx);
                     }
+                    let tree = super::diff_settings::get(cx).changes_tree;
+                    if let Some(details) = this.details.as_mut()
+                        && details.lines_tree() != tree
+                    {
+                        details.arrange_files(tree);
+                    }
+                    if super::diff_view::follow_settings(&this.diff, &mut this.diff_options, cx)
+                        && let Some(path) = this.details.as_ref().and_then(|d| d.selected_file())
+                    {
+                        this.select_file(path, cx);
+                    }
+                    cx.notify();
                 }),
             ],
         };
