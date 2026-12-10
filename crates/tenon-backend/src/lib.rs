@@ -29,7 +29,7 @@ pub use wsl::{BundledAgent, WslLauncher};
 use tenon_model::{
     Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffTarget,
     FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent, RepoId,
-    RepoInfo, RepoStatus, Result, TreeEntry,
+    RepoInfo, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry,
 };
 
 /// Access to git repositories, wherever they live.
@@ -92,6 +92,19 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
 
     /// Creates a new repository in `path`, creating the directory if needed.
     fn init_repo(&self, path: String) -> Result<()>;
+
+    /// A summary of the repository at `path` for the Repository Manager, read without
+    /// opening (and watching) it.
+    fn overview(&self, path: String) -> Result<RepoOverview>;
+
+    /// Commits by author and month in the history of `HEAD` of the repository at `path`,
+    /// authored between `since` and `until` (Unix seconds, inclusive).
+    fn statistics(
+        &self,
+        path: String,
+        since: Option<i64>,
+        until: Option<i64>,
+    ) -> Result<RepoStatistics>;
 
     /// The user's global git config values of `keys` (as `effective`), on this backend's
     /// side: Windows' `~/.gitconfig` for the local backend, the distribution's for an agent.

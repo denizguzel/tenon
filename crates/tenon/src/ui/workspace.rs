@@ -25,6 +25,7 @@ use tenon_backend::{Backend, Router};
 use tenon_model::{Error, ErrorKind, LfsCommand, OpId, OpProgress, RepoEvent, RepoId};
 
 use super::clone::CloneRequest;
+use super::manager::{ManagerEvent, ManagerView};
 use super::quick_launch::QuickCommand;
 use super::repo::next_op_id;
 use super::repo_view::{Mode, OpenedRepo, RepoView, RepoViewEvent, linux_path, repo_title};
@@ -39,6 +40,7 @@ actions!(
     tenon,
     [
         OpenRepository,
+        OpenRepositoryManager,
         CloneRepository,
         InitRepository,
         CloseTab,
@@ -57,7 +59,7 @@ pub(super) fn key_bindings() -> Vec<gpui_kit::KeyBinding> {
     use gpui_kit::KeyBinding;
     let context = Some("Workspace");
     vec![
-        KeyBinding::new("ctrl-t", OpenRepository, context),
+        KeyBinding::new("ctrl-t", OpenRepositoryManager, context),
         KeyBinding::new("ctrl-o", OpenRepository, context),
         KeyBinding::new("ctrl-n", CloneRepository, context),
         KeyBinding::new("ctrl-shift-n", InitRepository, context),
@@ -77,6 +79,8 @@ enum TabState {
     Opening,
     Failed(Error),
     Open(Entity<RepoView>),
+    /// The Repository Manager; its tab has an empty path and is not saved.
+    Manager(Entity<ManagerView>),
 }
 
 /// A clone running for a tab; the repository opens in the tab when it is done.
@@ -106,8 +110,9 @@ pub(super) struct Workspace {
     closed: Vec<String>,
     next_key: u64,
     focus_handle: FocusHandle,
-    /// Repositories found in the source folders, refreshed whenever Quick Launch opens.
-    found: Vec<String>,
+    /// Source folders and the repositories found in them, refreshed whenever Quick Launch
+    /// or the Repository Manager opens.
+    found: Vec<(String, Vec<String>)>,
     pub(super) updates: Updates,
     menu_bar: Entity<AppMenuBar>,
     _update_checks: Task<()>,
@@ -278,7 +283,105 @@ impl Workspace {
         }
         self.settings.remember(&path);
         self.save(cx);
+        self.refresh_managers(cx);
         cx.notify();
+    }
+
+    /// Opens the Repository Manager, or switches to it if a tab shows it already.
+    fn open_manager(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(ix) = self
+            .tabs
+            .iter()
+            .position(|tab| matches!(tab.state, TabState::Manager(_)))
+        {
+            self.activate(ix, cx);
+            self.rescan(cx);
+            return;
+        }
+        let (router, recent) = (Arc::clone(&self.router), self.settings.recent.clone());
+        let folders = self.found.clone();
+        let manager = cx.new(|cx| ManagerView::new(router, recent, folders, cx));
+        let key = self.next_key;
+        self.next_key += 1;
+        cx.subscribe_in(
+            &manager,
+            window,
+            move |this, _, event: &ManagerEvent, window, cx| match event {
+                ManagerEvent::Open(path) => this.open_from_manager(key, path.clone(), cx),
+                ManagerEvent::PickFolder => this.pick_repository(window, cx),
+                ManagerEvent::Forget(path) => {
+                    this.settings.recent.retain(|recent| recent != path);
+                    this.save(cx);
+                    this.refresh_managers(cx);
+                }
+                ManagerEvent::Rescan => this.rescan(cx),
+            },
+        )
+        .detach();
+        self.tabs.push(Tab {
+            key,
+            path: String::new(),
+            title: fl!("manager-title").into(),
+            state: TabState::Manager(manager),
+            _task: Task::ready(()),
+        });
+        self.active = self.tabs.len() - 1;
+        self.save(cx);
+        self.rescan(cx);
+        cx.notify();
+    }
+
+    /// Opens `path` in place of the manager tab `key`; switches to its tab
+    /// instead if it is open already.
+    fn open_from_manager(&mut self, key: u64, path: String, cx: &mut Context<Self>) {
+        let existing = self.tabs.iter().any(|tab| tab.path == path.trim());
+        self.open(path, true, cx);
+        if existing {
+            return;
+        }
+        let Some(manager) = self.tabs.iter().position(|tab| tab.key == key) else {
+            return;
+        };
+        if let Some(opened) = self.tabs.pop() {
+            self.tabs[manager] = opened;
+            self.active = manager;
+        }
+        self.save(cx);
+        cx.notify();
+    }
+
+    /// Looks through the source folders again, off the UI thread (folders on WSL can be
+    /// slow over 9P), and shows the result in Quick Launch and the Repository Manager.
+    fn rescan(&mut self, cx: &mut Context<Self>) {
+        let folders = self.settings.source_folders.clone();
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_spawn(async move {
+                    folders
+                        .into_iter()
+                        .map(|folder| {
+                            let repos = quick_launch::scan(&folder);
+                            (folder, repos)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.found = found;
+                this.refresh_managers(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Shows the current recent list and source folders in the manager tabs.
+    fn refresh_managers(&mut self, cx: &mut Context<Self>) {
+        for tab in &self.tabs {
+            if let TabState::Manager(manager) = &tab.state {
+                let (recent, folders) = (self.settings.recent.clone(), self.found.clone());
+                manager.update(cx, |manager, cx| manager.set_lists(recent, folders, cx));
+            }
+        }
     }
 
     /// Shows the result of opening the repository of tab `key`.
@@ -409,6 +512,7 @@ impl Workspace {
         self.active = self.tabs.len() - 1;
         self.settings.remember(&path);
         self.save(cx);
+        self.refresh_managers(cx);
         cx.notify();
     }
 
@@ -518,7 +622,9 @@ impl Workspace {
             return;
         }
         let tab = self.tabs.remove(ix);
-        self.closed.push(tab.path);
+        if !tab.path.is_empty() {
+            self.closed.push(tab.path);
+        }
         if self.active > ix || self.active >= self.tabs.len() {
             self.active = self.active.saturating_sub(1);
         }
@@ -537,7 +643,7 @@ impl Workspace {
         self.tabs.retain(|tab| {
             let stays = ix == keep || (right_only && ix < keep);
             ix += 1;
-            if !stays {
+            if !stays && !tab.path.is_empty() {
                 closed.push(tab.path.clone());
             }
             stays
@@ -636,28 +742,21 @@ impl Workspace {
         } else {
             Vec::new()
         };
+        let found: Vec<String> = self
+            .found
+            .iter()
+            .flat_map(|(_, repos)| repos.iter().cloned())
+            .collect();
         quick_launch::open(
             cx.weak_entity(),
             &self.settings.recent,
-            &self.found,
+            &found,
             commands,
             window,
             cx,
         );
-        // Rescan for the next opening; folders on WSL can be slow over 9P.
-        let folders = self.settings.source_folders.clone();
-        cx.spawn(async move |this, cx| {
-            let found = cx
-                .background_spawn(async move {
-                    folders
-                        .iter()
-                        .flat_map(|folder| quick_launch::scan(folder))
-                        .collect::<Vec<_>>()
-                })
-                .await;
-            let _ = this.update(cx, |this, _| this.found = found);
-        })
-        .detach();
+        // Rescan for the next opening.
+        self.rescan(cx);
     }
 
     pub(super) fn quick_launch(
@@ -761,8 +860,15 @@ impl Workspace {
     /// Writes the settings with the current tabs. Failures are logged, not shown: losing
     /// the tab list is not worth interrupting the user.
     fn save(&mut self, _cx: &mut Context<Self>) {
-        self.settings.open_tabs = self.tabs.iter().map(|tab| tab.path.clone()).collect();
-        self.settings.active_tab = self.active;
+        // Manager tabs are not saved; the active tab is counted among the others.
+        let saved = |tab: &&Tab| !tab.path.is_empty();
+        self.settings.open_tabs = self
+            .tabs
+            .iter()
+            .filter(saved)
+            .map(|tab| tab.path.clone())
+            .collect();
+        self.settings.active_tab = self.tabs.iter().take(self.active).filter(saved).count();
         if let Some(path) = &self.settings_path
             && let Err(err) = self.settings.save(path)
         {
@@ -868,7 +974,7 @@ impl Workspace {
                         .icon(Ph::Plus)
                         .tooltip(fl!("tab-new-tooltip"))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                            this.pick_repository(window, cx)
+                            this.open_manager(window, cx)
                         })),
                 ),
         )
@@ -997,6 +1103,7 @@ impl Workspace {
         let centered = || v_flex().size_full().items_center().justify_center().gap_2();
         match &tab.state {
             TabState::Open(view) => view.clone().into_any_element(),
+            TabState::Manager(manager) => manager.clone().into_any_element(),
             TabState::Cloning(cloning) => {
                 let phase = cloning
                     .progress
@@ -1216,6 +1323,9 @@ impl Render for Workspace {
                     this.pick_repository(window, cx)
                 }),
             )
+            .on_action(cx.listener(|this, _: &OpenRepositoryManager, window, cx| {
+                this.open_manager(window, cx)
+            }))
             .on_action(cx.listener(|this, _: &CloseTab, _, cx| this.close(this.active, cx)))
             .on_action(cx.listener(|this, _: &ReopenClosedTab, _, cx| {
                 if let Some(path) = this.closed.pop() {
@@ -1365,9 +1475,12 @@ fn tab_menu(
             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
         })
     };
-    let mut menu = menu.item(copy(fl!("tab-menu-copy-path"), path.clone()));
-    if let Some(linux) = linux_path(&path) {
-        menu = menu.item(copy(fl!("tab-menu-copy-linux-path"), linux));
+    let mut menu = menu;
+    if !path.is_empty() {
+        menu = menu.item(copy(fl!("tab-menu-copy-path"), path.clone()));
+        if let Some(linux) = linux_path(&path) {
+            menu = menu.item(copy(fl!("tab-menu-copy-linux-path"), linux));
+        }
     }
     if let Some(view) = view {
         let console = view.clone();

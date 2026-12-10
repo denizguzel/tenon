@@ -9,7 +9,8 @@ use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
     Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffTarget, Error,
     ErrorKind, FileContent, FileDiff, LogPage, LogQuery, OpId, OpProgress, Operation,
-    RefreshTiming, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoStatus, Result, TreeEntry,
+    RefreshTiming, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoOverview, RepoStatistics,
+    RepoStatus, Result, TreeEntry,
 };
 use tenon_watch::{RepoWatcher, WatchConfig, WatchSignal};
 
@@ -387,6 +388,19 @@ impl Backend for LocalBackend {
 
     fn init_repo(&self, path: String) -> Result<()> {
         tenon_git::init_repository(Path::new(&path))
+    }
+
+    fn overview(&self, path: String) -> Result<RepoOverview> {
+        GitRepo::discover(Path::new(&path))?.overview()
+    }
+
+    fn statistics(
+        &self,
+        path: String,
+        since: Option<i64>,
+        until: Option<i64>,
+    ) -> Result<RepoStatistics> {
+        GitRepo::discover(Path::new(&path))?.statistics(since, until)
     }
 
     fn answer_credential(&self, id: u64, answer: Option<String>) -> Result<()> {

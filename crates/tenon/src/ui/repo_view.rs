@@ -2708,7 +2708,7 @@ pub(super) fn linux_path(path: &str) -> Option<String> {
     }
 }
 
-fn spawn_detached(program: &str, args: &[&str]) {
+pub(super) fn spawn_detached(program: &str, args: &[&str]) {
     if let Err(err) = std::process::Command::new(program).args(args).spawn() {
         tracing::warn!("cannot start {program}: {err}");
     }

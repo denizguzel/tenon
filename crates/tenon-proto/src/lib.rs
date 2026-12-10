@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use tenon_model::{
     Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffTarget, Error,
     FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent, RepoId,
-    RepoInfo, RepoStatus, TreeEntry,
+    RepoInfo, RepoOverview, RepoStatistics, RepoStatus, TreeEntry,
 };
 
 /// Stays at 1 until the first release; from then on, bump it on every incompatible change
@@ -116,6 +116,15 @@ pub enum Call {
     InitRepo {
         path: String,
     },
+    /// [`Backend::overview`] of the repository at `path`, without opening it.
+    Overview {
+        path: String,
+    },
+    Statistics {
+        path: String,
+        since: Option<i64>,
+        until: Option<i64>,
+    },
     /// The user's global git config, outside any repository.
     GlobalConfig {
         keys: Vec<String>,
@@ -158,5 +167,7 @@ pub enum Reply {
     File(FileContent),
     Blame(Blame),
     Diff(FileDiff),
+    Overview(RepoOverview),
+    Statistics(RepoStatistics),
     Done,
 }

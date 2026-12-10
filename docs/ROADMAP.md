@@ -357,7 +357,7 @@ step builds on the ones before it, and each is committed and pushed when it is d
   repository path, Copy Linux path (WSL), Open in File Explorer, Open in Console, Open in
   browser (the hosting service's page of the default remote, `hosting::repo_url`), Close
   tab, Close other tabs and Close tabs to the right.
-14. **Repository Manager** (the user's request; other clients opens it from the tab bar's "+"):
+14. ✅ **Repository Manager** (the user's request; other clients opens it from the tab bar's "+"):
     a tab of its own instead of a folder dialog.
     - Left: "Repository Manager" title, a Recent group (recently opened) and a
       Repositories group (everything found in the source folders, as a folder tree).
@@ -376,6 +376,16 @@ step builds on the ones before it, and each is committed and pushed when it is d
       the File menu). Its data comes through the backend per repository, so WSL
       repositories are read by their agent; statistics are computed in the backend
       from the log, not in the UI.
+    - Done (2026-12-11): `ui/manager.rs`, a tab of its own (not saved with the open
+      tabs) opened by "+", Ctrl+T and File > Repository Manager; Ctrl+O keeps the folder
+      dialog. `Backend::overview` / `statistics` (`tenon-git/src/overview.rs`) feed the
+      info box, the Branches / Tags / Latest commits cards, commits per month per author
+      (top five), all contributors and a donut of the top contributors, with All time /
+      last year / 6 months / 30 days. Double-click or Open replaces the manager tab with
+      the repository. Row menu: Open, Open in File Explorer, Copy path (and Linux path),
+      Remove from Recent, Rescan. Not done: Move to Workspace, Rename, color labels and
+      the menu's shortcuts (no workspaces or labels yet); source folders are listed one
+      level deep, not as a nested tree.
 15. **Reordering repository tabs** (the user's request): drag a tab left or right to move
     it, with a marker where it will land; the order is saved with the open tabs.
 16. **Syntax highlighting that works** (the user's report, 2026-12-11): diffs show plain
@@ -412,6 +422,14 @@ step builds on the ones before it, and each is committed and pushed when it is d
 20. **Repository tab tooltip** (the user's request, 2026-12-11): hovering a repository tab
     shows its full path as opened (e.g. `\\wsl.localhost\Ubuntu\home\ada\src\app`),
    .
+21. **Bigger detail tabs** (the user's request, 2026-12-11): the Commit / Changes / File
+    Tree tabs under History (and similar underline tab bars) are small; give them more
+    height, padding and a slightly larger font so they read as tabs.
+22. **Folder tree alignment** (the user's report, 2026-12-11): in the Local Changes folder
+    tree the folder and file icons do not line up per depth: a folder's icon sits at a
+    different x than the file icons of the same depth (file rows reserve the status letter
+    column, folder rows do not), so `src` looks indented further than its own files. Give
+    folder and file rows the same columns so icons at one depth share a left edge.
 
 #### Working notes for M8
 

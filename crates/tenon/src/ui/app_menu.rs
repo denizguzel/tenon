@@ -8,7 +8,8 @@ use gpui_kit::{App, KeyBinding, Menu, MenuItem, actions};
 use crate::i18n::fl;
 use crate::ui::workspace::{
     CloneRepository, CloseTab, InitRepository, NextTab, OpenPreferences, OpenRepository,
-    PreviousTab, QuickLaunch, ReopenClosedTab, ShowHistory, ShowLocalChanges,
+    OpenRepositoryManager, PreviousTab, QuickLaunch, ReopenClosedTab, ShowHistory,
+    ShowLocalChanges,
 };
 
 actions!(
@@ -72,6 +73,7 @@ fn menus() -> Vec<Menu> {
             MenuItem::action(fl!("menu-init"), InitRepository),
             MenuItem::action(fl!("menu-clone"), CloneRepository),
             MenuItem::action(fl!("menu-open"), OpenRepository),
+            MenuItem::action(fl!("menu-repository-manager"), OpenRepositoryManager),
             MenuItem::action(fl!("menu-quick-launch"), QuickLaunch),
             MenuItem::separator(),
             MenuItem::action(fl!("menu-close-tab"), CloseTab),

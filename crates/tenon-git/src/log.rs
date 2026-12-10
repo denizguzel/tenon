@@ -312,7 +312,7 @@ fn commit_matches(commit: &gix::Commit<'_>, hex: &str, needle: &str) -> Result<b
         || author.email.to_str_lossy().to_lowercase().contains(needle))
 }
 
-fn summary(commit: &gix::Commit<'_>) -> Result<CommitSummary> {
+pub(crate) fn summary(commit: &gix::Commit<'_>) -> Result<CommitSummary> {
     let decoded = commit.decode().map_err(Error::internal)?;
     let first_line = decoded
         .message

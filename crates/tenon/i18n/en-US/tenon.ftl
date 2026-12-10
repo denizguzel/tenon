@@ -80,7 +80,7 @@ operation-failed = The operation failed
 dialog-cancel = Cancel
 open-dialog-title = Open repository
 open-dialog-description = A folder on Windows (C:\src\project) or in WSL (\\wsl.localhost\Ubuntu\home\me\project).
-tab-new-tooltip = Open repository (Ctrl+T)
+tab-new-tooltip = Repository Manager (Ctrl+T)
 tab-menu-copy-path = Copy repository path
 tab-menu-copy-linux-path = Copy Linux path
 tab-menu-open-web = Open in browser
@@ -103,6 +103,7 @@ menu-file = File
 menu-init = Init New Repository…
 menu-clone = Clone…
 menu-open = Open Repository…
+menu-repository-manager = Repository Manager
 menu-quick-launch = Quick Launch…
 menu-close-tab = Close Tab
 menu-reopen-tab = Restore Closed Tab
@@ -693,3 +694,61 @@ state-hint-conflicts = Resolve the conflicts in Local Changes, stage them, then 
 state-hint-rebase-stopped = Stopped at { $commit }. Change what you need, amend the commit, then Continue.
 rebase-squash-title = Squash into parent
 rebase-squash-ok = Squash
+
+## Repository Manager
+
+manager-title = Repository Manager
+manager-open-folder = Open a folder… (Ctrl+O)
+manager-no-repositories = No repositories yet. Open one, or add source folders in Preferences.
+manager-recent = Recent
+manager-repositories = Repositories
+manager-select = Select a repository on the left.
+manager-open = Open
+manager-menu-forget = Remove from Recent
+manager-menu-rescan = Rescan repositories
+manager-tab-summary = Summary
+manager-tab-statistics = Statistics
+manager-uncommitted = Uncommitted files
+manager-commits = Commits
+manager-first-commit = Initial commit
+manager-last-commit = Last commit
+manager-remotes = Remotes
+manager-none = None
+manager-branches = Branches
+manager-tags = Tags
+manager-recent-commits = Latest commits
+manager-commit-by = { $author }, { $age }
+manager-range-all = All time
+manager-range-year = Last year
+manager-range-half-year = Last 6 months
+manager-range-month = Last 30 days
+manager-no-commits = No commits in this period.
+manager-commits-per-month = Commits per month
+manager-all-contributors = All contributors
+manager-top-contributors = Top contributors
+manager-others = Others
+manager-author-commits = { $count ->
+    [one] { $count } commit
+   *[other] { $count } commits
+}
+age-just-now = just now
+age-minutes = { $count ->
+    [one] { $count } minute ago
+   *[other] { $count } minutes ago
+}
+age-hours = { $count ->
+    [one] { $count } hour ago
+   *[other] { $count } hours ago
+}
+age-days = { $count ->
+    [one] { $count } day ago
+   *[other] { $count } days ago
+}
+age-months = { $count ->
+    [one] { $count } month ago
+   *[other] { $count } months ago
+}
+age-years = { $count ->
+    [one] { $count } year ago
+   *[other] { $count } years ago
+}

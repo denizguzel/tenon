@@ -18,6 +18,7 @@ mod flow;
 mod history;
 mod icons;
 mod local_changes;
+mod manager;
 mod patch;
 mod preferences;
 mod quick_launch;

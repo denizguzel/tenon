@@ -72,7 +72,7 @@ operation-failed = İşlem başarısız oldu
 dialog-cancel = Vazgeç
 open-dialog-title = Repo aç
 open-dialog-description = Windows'ta (C:\src\proje) ya da WSL'de (\\wsl.localhost\Ubuntu\home\ben\proje) bir klasör.
-tab-new-tooltip = Repo aç (Ctrl+T)
+tab-new-tooltip = Repo Yöneticisi (Ctrl+T)
 tab-menu-copy-path = Repo yolunu kopyala
 tab-menu-copy-linux-path = Linux yolunu kopyala
 tab-menu-open-web = Tarayıcıda aç
@@ -95,6 +95,7 @@ menu-file = Dosya
 menu-init = Yeni Repo Oluştur…
 menu-clone = Clone…
 menu-open = Repo Aç…
+menu-repository-manager = Repo Yöneticisi
 menu-quick-launch = Hızlı Başlat…
 menu-close-tab = Sekmeyi Kapat
 menu-reopen-tab = Kapatılan Sekmeyi Geri Aç
@@ -685,3 +686,55 @@ state-hint-conflicts = Çakışmaları Local Changes'ta çözüp stage'leyin, so
 state-hint-rebase-stopped = Durulan commit: { $commit }. Gerekeni değiştirip commit'i amend edin, sonra Continue'ya basın.
 rebase-squash-title = Üstteki commit'e kat (squash)
 rebase-squash-ok = Squash
+
+## Repository Manager
+
+manager-title = Repo Yöneticisi
+manager-open-folder = Klasör aç… (Ctrl+O)
+manager-no-repositories = Henüz repo yok. Bir repo açın ya da Tercihler'den kaynak klasör ekleyin.
+manager-recent = Son açılanlar
+manager-repositories = Repolar
+manager-select = Soldan bir repo seçin.
+manager-open = Aç
+manager-menu-forget = Son açılanlardan kaldır
+manager-menu-rescan = Repoları yeniden tara
+manager-tab-summary = Özet
+manager-tab-statistics = İstatistikler
+manager-uncommitted = Commit edilmemiş dosyalar
+manager-commits = Commit'ler
+manager-first-commit = İlk commit
+manager-last-commit = Son commit
+manager-remotes = Remote'lar
+manager-none = Yok
+manager-branches = Branch'ler
+manager-tags = Tag'ler
+manager-recent-commits = Son commit'ler
+manager-commit-by = { $author }, { $age }
+manager-range-all = Tüm zamanlar
+manager-range-year = Son 1 yıl
+manager-range-half-year = Son 6 ay
+manager-range-month = Son 30 gün
+manager-no-commits = Bu dönemde commit yok.
+manager-commits-per-month = Aylık commit'ler
+manager-all-contributors = Tüm katkıda bulunanlar
+manager-top-contributors = En çok katkıda bulunanlar
+manager-others = Diğerleri
+manager-author-commits = { $count ->
+   *[other] { $count } commit
+}
+age-just-now = az önce
+age-minutes = { $count ->
+   *[other] { $count } dakika önce
+}
+age-hours = { $count ->
+   *[other] { $count } saat önce
+}
+age-days = { $count ->
+   *[other] { $count } gün önce
+}
+age-months = { $count ->
+   *[other] { $count } ay önce
+}
+age-years = { $count ->
+   *[other] { $count } yıl önce
+}

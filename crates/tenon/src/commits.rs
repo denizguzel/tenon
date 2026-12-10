@@ -173,6 +173,37 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
+/// How long ago something happened, in the largest whole unit, for "3 days ago".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Age {
+    JustNow,
+    Minutes(u64),
+    Hours(u64),
+    Days(u64),
+    Months(u64),
+    Years(u64),
+}
+
+/// The age of `time` at `now` (both Unix seconds); times in the future are "just now".
+pub(crate) fn age(time: i64, now: i64) -> Age {
+    let seconds = now.saturating_sub(time).max(0) as u64;
+    let (minutes, hours, days) = (seconds / 60, seconds / 3600, seconds / 86_400);
+    match () {
+        _ if minutes == 0 => Age::JustNow,
+        _ if hours == 0 => Age::Minutes(minutes),
+        _ if days == 0 => Age::Hours(hours),
+        _ if days < 30 => Age::Days(days),
+        _ if days < 365 => Age::Months(days / 30),
+        _ => Age::Years(days / 365),
+    }
+}
+
+/// `"2024-03"` for [`tenon_git::month_index`]-style months since January 1970.
+pub(crate) fn month_label(month: i32) -> String {
+    let year = 1970 + month.div_euclid(12);
+    format!("{year:04}-{:02}", month.rem_euclid(12) + 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,5 +325,21 @@ mod tests {
         assert_eq!(format_date(&sig(-1, 0)), "1969-12-31 23:59");
         assert_eq!(format_offset(&sig(0, -(5 * 3600 + 1800))), "-0530");
         assert_eq!(format_offset(&sig(0, 3600)), "+0100");
+    }
+
+    #[test]
+    fn ages_and_months() {
+        use super::{Age, age, month_label};
+        let now = 1_000_000_000;
+        assert_eq!(age(now - 30, now), Age::JustNow);
+        assert_eq!(age(now + 500, now), Age::JustNow);
+        assert_eq!(age(now - 125, now), Age::Minutes(2));
+        assert_eq!(age(now - 3 * 3600, now), Age::Hours(3));
+        assert_eq!(age(now - 3 * 86_400, now), Age::Days(3));
+        assert_eq!(age(now - 65 * 86_400, now), Age::Months(2));
+        assert_eq!(age(now - 800 * 86_400, now), Age::Years(2));
+        assert_eq!(month_label(0), "1970-01");
+        assert_eq!(month_label(650), "2024-03");
+        assert_eq!(month_label(-1), "1969-12");
     }
 }

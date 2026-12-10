@@ -820,3 +820,68 @@ fn topological_order_keeps_a_branch_together() {
     assert_eq!(topo[main + 1], "main 1", "{topo:?}");
     assert_eq!(topo.last().map(String::as_str), Some("base"));
 }
+
+#[test]
+fn overview_and_statistics() {
+    let dir = init();
+    let p = dir.path();
+    let empty = GitRepo::discover(p).unwrap();
+    assert_eq!(empty.overview().unwrap().commits, 0);
+    assert!(empty.statistics(None, None).unwrap().authors.is_empty());
+
+    // 2024-01-15, 2024-01-20 and 2024-03-02 (UTC), by two authors.
+    let commit = |message: &str, time: i64, name: &str, email: &str| {
+        let date = format!("@{time} +0000");
+        let out = command(p, &["commit", "-q", "--allow-empty", "-m", message])
+            .env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date)
+            .env("GIT_AUTHOR_NAME", name)
+            .env("GIT_AUTHOR_EMAIL", email)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    commit("one", 1_705_276_800, "Ada Lovelace", "ada@example.com");
+    commit("two", 1_705_708_800, "Grace Hopper", "grace@example.com");
+    git(p, &["tag", "v1"]);
+    commit("three", 1_709_337_600, "Ada Lovelace", "ADA@example.com");
+    git(p, &["branch", "old", "HEAD~2"]);
+    write(p, "dirty.txt", "x\n");
+
+    let repo = GitRepo::discover(p).unwrap();
+    let overview = repo.overview().unwrap();
+    assert_eq!(overview.commits, 3);
+    assert_eq!(overview.uncommitted, 1);
+    assert_eq!(overview.first_commit, Some(1_705_276_800));
+    assert_eq!(overview.last_commit, Some(1_709_337_600));
+    let recent: Vec<_> = overview.recent.iter().map(|c| c.summary.as_str()).collect();
+    assert_eq!(recent, ["three", "two", "one"]);
+    let branches: Vec<_> = overview.branches.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(branches, ["master", "old"]);
+    assert_eq!(overview.tags[0].name, "v1");
+    assert_eq!(overview.tags[0].commit.summary, "two");
+
+    let stats = repo.statistics(None, None).unwrap();
+    let authors: Vec<_> = stats
+        .authors
+        .iter()
+        .map(|a| (a.name.as_str(), a.commits))
+        .collect();
+    assert_eq!(authors, [("Ada Lovelace", 2), ("Grace Hopper", 1)]);
+    let jan = tenon_git::month_index(1_705_276_800);
+    let monthly: Vec<_> = stats
+        .monthly
+        .iter()
+        .map(|m| (m.month - jan, m.author, m.commits))
+        .collect();
+    assert_eq!(monthly, [(0, 0, 1), (0, 1, 1), (2, 0, 1)]);
+
+    // Only February and later.
+    let march = repo.statistics(Some(1_706_745_600), None).unwrap();
+    assert_eq!(march.authors.len(), 1);
+    assert_eq!(march.authors[0].commits, 1);
+}

@@ -9,6 +9,7 @@ mod event;
 mod flow;
 mod history;
 mod ops;
+mod overview;
 mod refs;
 mod repo;
 mod status;
@@ -25,6 +26,7 @@ pub use ops::{
     ConflictResolution, CredentialRequest, LfsCommand, OpId, OpProgress, Operation, PatchTarget,
     RebaseAction, RebaseStep, ResetMode,
 };
+pub use overview::{AuthorCommits, MonthlyCommits, RefSummary, RepoOverview, RepoStatistics};
 pub use refs::{
     BranchInfo, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState, StashInfo, SubmoduleInfo,
     TagInfo, Upstream, WorktreeInfo,
