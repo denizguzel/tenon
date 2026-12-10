@@ -166,9 +166,27 @@ pub enum Operation {
         new_name: String,
         url: String,
     },
+    /// `git submodule update`: checks out the recorded commits of the submodules at
+    /// `paths` (all of them when empty), initializing them first if `init` is set.
     SubmoduleUpdate {
         init: bool,
         recursive: bool,
+        paths: Vec<String>,
+    },
+    /// `git submodule add`: clones `url` into `path` (relative to the worktree) and stages
+    /// it with its `.gitmodules` entry; `branch` is recorded as the one to follow.
+    SubmoduleAdd {
+        url: String,
+        path: String,
+        branch: Option<String>,
+    },
+    /// `git submodule sync --recursive`: copies the URLs in `.gitmodules` into the
+    /// configuration, after they changed there.
+    SubmoduleSync,
+    /// Deinitializes the submodule at `path` and removes it from the worktree, the index
+    /// and `.gitmodules` (`git submodule deinit -f` + `git rm -f`); the removal is staged.
+    SubmoduleRemove {
+        path: String,
     },
     /// `git worktree add`: checks out `branch` at `path` (backend syntax), creating the
     /// branch from `HEAD` first if `create` is set.

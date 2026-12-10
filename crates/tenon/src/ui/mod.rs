@@ -27,6 +27,7 @@ mod repo_settings;
 mod repo_view;
 mod scroll;
 mod split;
+mod submodules;
 mod sync_dialogs;
 mod tag_dialog;
 mod theme;

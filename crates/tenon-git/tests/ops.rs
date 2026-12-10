@@ -765,9 +765,102 @@ fn submodule_update_init() {
         Op::SubmoduleUpdate {
             init: true,
             recursive: true,
+            paths: vec![],
         },
     );
     assert!(dir.join("vendor/a.txt").exists());
+}
+
+#[test]
+fn submodule_add_update_one_sync_and_remove() {
+    let lib = repo_with_commit();
+    let other = repo_with_commit();
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    // Cloning over the `file` transport is refused by default, so the clone is made here
+    // (the helper allows it) and the operation registers the repository found at the path.
+    let url = lib.path().to_str().unwrap().to_owned();
+    git(dir, &["clone", "-q", &url, "libs/lib"]);
+    ok(
+        dir,
+        Op::SubmoduleAdd {
+            url: url.clone(),
+            path: "libs/lib".into(),
+            branch: None,
+        },
+    );
+    git(
+        dir,
+        &[
+            "submodule",
+            "add",
+            "-q",
+            other.path().to_str().unwrap(),
+            "libs/other",
+        ],
+    );
+    assert!(dir.join("libs/lib/a.txt").exists());
+    let gitmodules = std::fs::read_to_string(dir.join(".gitmodules")).unwrap();
+    assert!(gitmodules.contains("path = libs/lib"), "{gitmodules}");
+    commit_all(dir, "add submodules");
+
+    // Updating one leaves the other deinitialized.
+    git(dir, &["submodule", "deinit", "-q", "-f", "--all"]);
+    ok(
+        dir,
+        Op::SubmoduleUpdate {
+            init: true,
+            recursive: false,
+            paths: paths(&["libs/lib"]),
+        },
+    );
+    assert!(dir.join("libs/lib/a.txt").exists());
+    assert!(!dir.join("libs/other/a.txt").exists());
+
+    // Sync copies a changed URL from .gitmodules into the configuration.
+    git(
+        dir,
+        &[
+            "config",
+            "-f",
+            ".gitmodules",
+            "submodule.libs/lib.url",
+            "https://example.com/moved.git",
+        ],
+    );
+    ok(dir, Op::SubmoduleSync);
+    assert_eq!(
+        git_out(dir, &["config", "submodule.libs/lib.url"]).trim(),
+        "https://example.com/moved.git"
+    );
+    // git refuses to remove while .gitmodules has unstaged edits.
+    commit_all(dir, "move lib");
+
+    ok(
+        dir,
+        Op::SubmoduleRemove {
+            path: "libs/lib".into(),
+        },
+    );
+    assert!(!dir.join("libs/lib").exists());
+    let gitmodules = std::fs::read_to_string(dir.join(".gitmodules")).unwrap();
+    assert!(!gitmodules.contains("libs/lib\""), "{gitmodules}");
+    assert!(gitmodules.contains("libs/other"), "{gitmodules}");
+    let staged = status(dir);
+    assert!(staged.contains("D  libs/lib"), "{staged}");
+
+    // Options are not taken from the branch name.
+    assert!(
+        run(
+            dir,
+            Op::SubmoduleAdd {
+                url,
+                path: "x".into(),
+                branch: Some("--evil".into()),
+            },
+        )
+        .is_err()
+    );
 }
 
 #[test]

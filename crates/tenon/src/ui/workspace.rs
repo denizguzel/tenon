@@ -1280,6 +1280,21 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &app_menu::NewBranch, window, cx| {
                 this.with_repo(cx, |repo, cx| repo.new_branch(None, window, cx));
             }))
+            .on_action(cx.listener(|this, _: &app_menu::AddSubmodule, window, cx| {
+                this.with_repo(cx, |repo, cx| repo.add_submodule(window, cx));
+            }))
+            .on_action(
+                cx.listener(|this, _: &app_menu::UpdateSubmodules, window, cx| {
+                    this.with_repo(cx, |repo, cx| {
+                        repo.update_submodules(Vec::new(), window, cx)
+                    });
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &app_menu::SyncSubmodules, window, cx| {
+                    this.with_repo(cx, |repo, cx| repo.sync_submodules(window, cx));
+                }),
+            )
             .on_action(cx.listener(|this, _: &app_menu::OpenInExplorer, _, cx| {
                 this.with_repo(cx, |repo, _| repo.open_in_explorer());
             }))

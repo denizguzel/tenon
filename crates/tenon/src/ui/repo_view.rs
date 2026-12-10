@@ -782,7 +782,30 @@ impl RepoView {
         .detach();
     }
 
-    fn run(&self, operation: Operation, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn add_submodule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        super::submodules::open_add(cx.entity(), window, cx);
+    }
+
+    /// Initializes and checks out the submodules at `paths` (all when empty), recursively.
+    pub(super) fn update_submodules(
+        &mut self,
+        paths: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let operation = Operation::SubmoduleUpdate {
+            init: true,
+            recursive: true,
+            paths,
+        };
+        self.run(operation, window, cx);
+    }
+
+    pub(super) fn sync_submodules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run(Operation::SubmoduleSync, window, cx);
+    }
+
+    pub(super) fn run(&self, operation: Operation, window: &mut Window, cx: &mut Context<Self>) {
         self.handle.run(operation, window, cx).detach();
     }
 
@@ -1397,12 +1420,17 @@ impl RepoView {
                 .filter(|s| matches(&s.path))
                 .collect();
             if !refs.submodules.is_empty() {
-                list = list.child(self.section_header(
-                    Section::Submodules,
-                    fl!("sidebar-submodules"),
-                    submodules.len(),
-                    cx,
-                ));
+                let header_view = cx.entity();
+                list = list.child(
+                    div()
+                        .child(self.section_header(
+                            Section::Submodules,
+                            fl!("sidebar-submodules"),
+                            submodules.len(),
+                            cx,
+                        ))
+                        .context_menu(move |menu, _, _| submodules_menu(menu, &header_view)),
+                );
             }
             if !self.collapsed.contains(&Section::Submodules) {
                 for submodule in submodules {
@@ -1431,11 +1459,10 @@ impl RepoView {
                             }
                         }));
                     let view = cx.entity();
-                    list = list.child(
-                        div()
-                            .child(row)
-                            .context_menu(move |menu, _, _| submodule_menu(menu, &view, &path)),
-                    );
+                    let relative = submodule.path.clone();
+                    list = list.child(div().child(row).context_menu(move |menu, _, _| {
+                        submodule_menu(menu, &view, &path, &relative)
+                    }));
                 }
             }
 
@@ -2429,29 +2456,85 @@ fn remote_menu(
     })
 }
 
-fn submodule_menu(menu: PopupMenu, view: &Entity<RepoView>, path: &str) -> PopupMenu {
-    let open_view = view.clone();
-    let open_path = path.to_owned();
-    let update_view = view.clone();
-    menu.item(
+/// A submodule's menu: open it in a tab, update just it, copy its path, remove it.
+fn submodule_menu(
+    menu: PopupMenu,
+    view: &Entity<RepoView>,
+    path: &str,
+    relative: &str,
+) -> PopupMenu {
+    let open = {
+        let (view, path) = (view.clone(), path.to_owned());
         PopupMenuItem::new(fl!("menu-submodule-open")).on_click(move |_, _, cx| {
-            open_view.update(cx, |_, cx| cx.emit(RepoViewEvent::Open(open_path.clone())));
-        }),
-    )
-    .item(
+            view.update(cx, |_, cx| cx.emit(RepoViewEvent::Open(path.clone())));
+        })
+    };
+    let update = {
+        let (view, relative) = (view.clone(), relative.to_owned());
         PopupMenuItem::new(fl!("menu-submodule-update")).on_click(move |_, window, cx| {
-            update_view.update(cx, |this, cx| {
-                this.run(
-                    Operation::SubmoduleUpdate {
-                        init: true,
-                        recursive: true,
-                    },
+            view.update(cx, |this, cx| {
+                this.update_submodules(vec![relative.clone()], window, cx)
+            });
+        })
+    };
+    let copy = {
+        let path = path.to_owned();
+        PopupMenuItem::new(fl!("changes-menu-copy-path")).on_click(move |_, _, cx| {
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(path.clone()));
+        })
+    };
+    let remove = {
+        let (view, relative) = (view.clone(), relative.to_owned());
+        PopupMenuItem::new(fl!("menu-submodule-remove"))
+            .danger()
+            .on_click(move |_, window, cx| {
+                let (view, relative) = (view.clone(), relative.clone());
+                dialogs::confirm(
                     window,
                     cx,
+                    fl!("submodule-remove-title"),
+                    fl!("submodule-remove-description", path = relative.as_str()),
+                    fl!("submodule-remove-ok"),
+                    true,
+                    move |window, cx| {
+                        let operation = Operation::SubmoduleRemove {
+                            path: relative.clone(),
+                        };
+                        view.update(cx, |this, cx| this.run(operation, window, cx));
+                    },
                 );
+            })
+    };
+    menu.item(open)
+        .item(update)
+        .item(copy)
+        .separator()
+        .item(remove)
+}
+
+/// The Submodules header's menu (also under Repository > Submodules).
+fn submodules_menu(menu: PopupMenu, view: &Entity<RepoView>) -> PopupMenu {
+    let add = {
+        let view = view.clone();
+        PopupMenuItem::new(fl!("menu-submodule-add")).on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| this.add_submodule(window, cx));
+        })
+    };
+    let update = {
+        let view = view.clone();
+        PopupMenuItem::new(fl!("menu-submodules-update")).on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| {
+                this.update_submodules(Vec::new(), window, cx)
             });
-        }),
-    )
+        })
+    };
+    let sync = {
+        let view = view.clone();
+        PopupMenuItem::new(fl!("menu-submodules-sync")).on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| this.sync_submodules(window, cx));
+        })
+    };
+    menu.item(add).separator().item(update).item(sync)
 }
 
 fn branches_header_menu(menu: PopupMenu, view: &Entity<RepoView>) -> PopupMenu {

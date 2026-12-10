@@ -341,8 +341,18 @@ step builds on the ones before it, and each is committed and pushed when it is d
       settings and used by every page link (repository, commit, pull request). Without
       a mapping the old guesses stay, and Bitbucket Server HTTP URLs under a context
       path (`/bitbucket/scm/…`) are now recognized too.
-13. **Submodules:** check that the existing support covers adding, init/update, sync,
+13. ✅ **Submodules:** check that the existing support covers adding, init/update, sync,
     removing and opening, and fill the gaps.
+    - Done 2026-12-11. There already was the sidebar section (not initialized /
+      modified marks), opening by double click and one Update that updated all of them.
+      Added: Add submodule… (URL, path that follows the URL's name, optional branch;
+      `git submodule add`), Update for just that submodule (`SubmoduleUpdate::paths`),
+      Update all, Sync URLs (`git submodule sync --recursive`), Copy path and Remove…
+      (`deinit -f` + `git rm -f`, staged, after a confirmation). The Submodules header
+      has Add / Update all / Sync, and Repository > Submodules offers the same, so a
+      repository without submodules can add one. Checked on screen with a real clone.
+    - Not done: `.git/modules/<name>` stays after Remove (git keeps it too; adding the
+      same name again then needs `--force`).
 - ✅ **Repository tab menu** (the user's request): right-click on a tab offers Copy
   repository path, Copy Linux path (WSL), Open in File Explorer, Open in Console, Open in
   browser (the hosting service's page of the default remote, `hosting::repo_url`), Close

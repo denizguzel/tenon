@@ -430,6 +430,19 @@ submodule-not-initialized = not initialized
 submodule-modified = modified
 menu-submodule-open = Open
 menu-submodule-update = Update
+menu-submodule-remove = Remove…
+menu-submodule-add = Add submodule…
+menu-submodules-update = Update all
+menu-submodules-sync = Sync URLs
+submodule-add-title = Add submodule
+submodule-add-ok = Add
+submodule-path = Path
+submodule-path-description = Where it goes, relative to the repository root.
+submodule-branch = Branch
+submodule-branch-placeholder = Optional: the branch to follow
+submodule-remove-title = Remove submodule
+submodule-remove-description = Remove the submodule “{ $path }” from the working tree, the index and .gitmodules? The removal is staged; commit it to finish.
+submodule-remove-ok = Remove
 
 ## Remotes
 

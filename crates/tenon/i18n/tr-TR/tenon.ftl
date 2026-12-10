@@ -422,6 +422,19 @@ submodule-not-initialized = başlatılmamış
 submodule-modified = değişmiş
 menu-submodule-open = Aç
 menu-submodule-update = Güncelle
+menu-submodule-remove = Kaldır…
+menu-submodule-add = Submodule ekle…
+menu-submodules-update = Tümünü güncelle
+menu-submodules-sync = URL'leri eşitle
+submodule-add-title = Submodule ekle
+submodule-add-ok = Ekle
+submodule-path = Yol
+submodule-path-description = Repo köküne göre nereye konacağı.
+submodule-branch = Branch
+submodule-branch-placeholder = İsteğe bağlı: izlenecek branch
+submodule-remove-title = Submodule'ü kaldır
+submodule-remove-description = “{ $path }” submodule'ü çalışma ağacından, index'ten ve .gitmodules'tan kaldırılsın mı? Kaldırma stage'lenir; bitirmek için commit et.
+submodule-remove-ok = Kaldır
 
 ## Remotes
 

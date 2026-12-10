@@ -876,10 +876,31 @@ impl GitRepo {
                 plan.push(inv(["remote", "set-url", plain(new_name)?, plain(url)?]));
                 plan
             }
-            Op::SubmoduleUpdate { init, recursive } => vec![
-                inv(["submodule", "update"])
+            Op::SubmoduleUpdate {
+                init,
+                recursive,
+                paths,
+            } => {
+                let update = inv(["submodule", "update"])
                     .flag(*init, "--init")
-                    .flag(*recursive, "--recursive"),
+                    .flag(*recursive, "--recursive");
+                vec![if paths.is_empty() {
+                    update
+                } else {
+                    update.paths(paths)
+                }]
+            }
+            Op::SubmoduleAdd { url, path, branch } => {
+                let mut add = inv(["submodule", "add"]);
+                if let Some(branch) = branch {
+                    add = add.arg("-b").arg(plain(branch)?);
+                }
+                vec![add.arg("--").arg(url.clone()).arg(path.clone())]
+            }
+            Op::SubmoduleSync => vec![inv(["submodule", "sync", "--recursive"])],
+            Op::SubmoduleRemove { path } => vec![
+                inv(["submodule", "deinit", "-f"]).paths(std::slice::from_ref(path)),
+                inv(["rm", "-f", "-q"]).paths(std::slice::from_ref(path)),
             ],
             Op::AddWorktree {
                 path,

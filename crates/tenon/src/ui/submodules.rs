@@ -1,0 +1,111 @@
+//! The Add submodule dialog: the URL, where it goes in the worktree (following the URL's
+//! name until edited) and, optionally, the branch to follow.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui_kit::component::{
+    WindowExt as _,
+    button::{Button, ButtonVariants as _},
+    dialog::{DialogAction, DialogClose, DialogFooter},
+    form::{Field, Form},
+    input::{Input, InputEvent, InputState},
+};
+use gpui_kit::{
+    App, AppContext as _, Axis, Entity, Focusable as _, ParentElement as _, Styled as _, Window,
+};
+use tenon_model::Operation;
+
+use super::repo_view::RepoView;
+use crate::i18n::fl;
+use crate::paths;
+
+pub(super) fn open_add(view: Entity<RepoView>, window: &mut Window, cx: &mut App) {
+    let url = cx.new(|cx| InputState::new(window, cx).placeholder(fl!("clone-url-placeholder")));
+    let path = cx.new(|cx| InputState::new(window, cx));
+    let branch =
+        cx.new(|cx| InputState::new(window, cx).placeholder(fl!("submodule-branch-placeholder")));
+    // The path follows the URL until the user edits it.
+    let path_edited = Rc::new(Cell::new(false));
+    {
+        let path = path.clone();
+        let path_edited = Rc::clone(&path_edited);
+        window
+            .subscribe(&url, cx, move |url, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::Change) && !path_edited.get() {
+                    let derived =
+                        paths::repo_name_from_url(&url.read(cx).value()).unwrap_or_default();
+                    // `set_value` emits no change event, so this does not count as an edit.
+                    path.update(cx, |path, cx| path.set_value(derived, window, cx));
+                }
+            })
+            .detach();
+    }
+    {
+        let path_edited = Rc::clone(&path_edited);
+        cx.subscribe(&path, move |_, event: &InputEvent, _| {
+            if matches!(event, InputEvent::Change) {
+                path_edited.set(true);
+            }
+        })
+        .detach();
+    }
+
+    let initial_focus = Cell::new(true);
+    window.open_dialog(cx, move |dialog, window, cx| {
+        if initial_focus.replace(false) {
+            url.focus_handle(cx).focus(window, cx);
+        }
+        let ok = (url.clone(), path.clone(), branch.clone(), view.clone());
+        dialog
+            .title(fl!("submodule-add-title"))
+            .w_128()
+            .child(
+                Form::new()
+                    .label_layout(Axis::Horizontal)
+                    .child(Field::new().label(fl!("clone-url")).child(Input::new(&url)))
+                    .child(
+                        Field::new()
+                            .label(fl!("submodule-path"))
+                            .child(Input::new(&path))
+                            .description(fl!("submodule-path-description")),
+                    )
+                    .child(
+                        Field::new()
+                            .label(fl!("submodule-branch"))
+                            .child(Input::new(&branch)),
+                    ),
+            )
+            .footer(
+                DialogFooter::new()
+                    .child(super::dialogs::slot(DialogClose::new().child(
+                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
+                    )))
+                    .child(super::dialogs::slot(DialogAction::new().child(
+                        Button::new("ok").label(fl!("submodule-add-ok")).primary(),
+                    ))),
+            )
+            .on_ok(move |_, window, cx| {
+                let (url, path, branch, view) = &ok;
+                let url = url.read(cx).value().trim().to_owned();
+                let path = path
+                    .read(cx)
+                    .value()
+                    .trim()
+                    .replace('\\', "/")
+                    .trim_matches('/')
+                    .to_owned();
+                let branch = branch.read(cx).value().trim().to_owned();
+                if url.is_empty() || path.is_empty() {
+                    return false;
+                }
+                let operation = Operation::SubmoduleAdd {
+                    url,
+                    path,
+                    branch: (!branch.is_empty()).then_some(branch),
+                };
+                view.update(cx, |this, cx| this.run(operation, window, cx));
+                true
+            })
+    });
+}
