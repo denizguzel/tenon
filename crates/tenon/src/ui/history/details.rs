@@ -696,16 +696,22 @@ impl HistoryView {
                 this.expand_all(!expanded, cx);
             }))
             .into_any_element();
+        // The details keep their full height; only when they would leave the files less
+        // than a few rows do they shrink and scroll.
         let top = div()
             .id("history-commit-info")
-            .size_full()
+            .w_full()
+            .flex_shrink(1.)
+            .min_h_0()
             .overflow_y_scrollbar()
             .p_3()
             .border_b_1()
             .border_color(theme.border)
             .child(info);
         let bottom = v_flex()
-            .size_full()
+            .w_full()
+            .flex_1()
+            .min_h(rems(10.))
             .child(diff_view::header(
                 title,
                 Some(expand),
@@ -713,20 +719,11 @@ impl HistoryView {
                 cx,
             ))
             .child(div().flex_1().min_h_0().child(files));
-        // The details and the files share the height; the divider between them moves.
-        crate::ui::split::vertical(
-            crate::ui::split::Vertical {
-                id: "history-commit-split",
-                fraction: self.commit_split,
-                min_rems: 3.,
-                snap_middle: false,
-            },
-            top,
-            bottom,
-            |this: &mut Self, split| this.commit_split = split,
-            cx,
-        )
-        .into_any_element()
+        v_flex()
+            .size_full()
+            .child(top)
+            .child(bottom)
+            .into_any_element()
     }
 
     /// Opens or folds every file of the Commit tab's diff.

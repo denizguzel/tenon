@@ -113,6 +113,9 @@ enum ListState {
 
 pub(super) struct HistoryView {
     repo: RepoHandle,
+    /// The repository view around this one; the commit menu offers the sidebar's menus
+    /// for the refs on a commit.
+    pub(super) repo_view: gpui_kit::WeakEntity<super::repo_view::RepoView>,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
     /// The commit details' Changes list, File Tree list and file content.
@@ -153,8 +156,6 @@ pub(super) struct HistoryView {
     diff: Entity<gpui_kit::component::diff::DiffState>,
     /// The Commit tab's diff of the whole commit.
     commit_diff: Entity<gpui_kit::component::diff::DiffState>,
-    /// The share of the Commit tab's height the details take above the files.
-    commit_split: f32,
     /// The options the shown diff was made with.
     diff_options: tenon_model::DiffOptions,
     /// The order the rows were loaded in.
@@ -186,6 +187,7 @@ impl HistoryView {
         let diff = super::diff_view::new_state(cx);
         let mut this = Self {
             repo,
+            repo_view: gpui_kit::WeakEntity::new_invalid(),
             focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
             files_scroll: UniformListScrollHandle::new(),
@@ -216,7 +218,6 @@ impl HistoryView {
             details: None,
             diff,
             commit_diff: super::diff_view::new_state(cx),
-            commit_split: 0.4,
             diff_options: super::diff_settings::options(cx),
             _subscriptions: vec![
                 search_events,
@@ -360,6 +361,13 @@ impl HistoryView {
         self.show_skeleton = false;
         match result {
             Ok(page) => {
+                // Where the selected commit was, in case a rewrite (rebase, amend) replaced it.
+                let listed = |rows: &[CommitRow], selected: &Option<Selected>| match selected {
+                    Some(Selected::Commit(id)) => rows.iter().position(|row| &row.summary.id == id),
+                    _ => None,
+                };
+                let old_index = listed(&self.rows, &self.selected);
+                let previous_listed = listed(&self.rows, &self.previous).is_some();
                 self.rows.clear();
                 self.graph = GraphLayout::new(8);
                 self.max_lanes = 1;
@@ -367,6 +375,21 @@ impl HistoryView {
                 self.query = search;
                 self.state = ListState::Ready;
                 self.append(page.commits);
+                if previous_listed && listed(&self.rows, &self.previous).is_none() {
+                    self.previous = None;
+                }
+                if let Some(index) = old_index
+                    && listed(&self.rows, &self.selected).is_none()
+                {
+                    // Gone from the list: select what took its place, which after a reword
+                    // or edit is the rewritten commit.
+                    self.selected = None;
+                    if let Some(row) = self.rows.get(index.min(self.rows.len().saturating_sub(1))) {
+                        let id = row.summary.id.clone();
+                        self.select(Selected::Commit(id), cx);
+                        self.previous = None;
+                    }
+                }
                 if self.selected.is_none()
                     && let Some(first) = self.rows.first()
                 {
@@ -557,6 +580,24 @@ fn log_order(cx: &App) -> LogOrder {
     }
 }
 
+/// `text` with the matches of the search `query` marked by a `mark` background.
+fn marked(text: &str, query: Option<&str>, mark: gpui_kit::Hsla) -> gpui_kit::StyledText {
+    let ranges = query.map_or_else(Vec::new, |query| commits::find_matches(text, query));
+    let styled = gpui_kit::StyledText::new(text.to_owned());
+    if ranges.is_empty() {
+        return styled;
+    }
+    styled.with_highlights(ranges.into_iter().map(|range| {
+        (
+            range,
+            gpui_kit::HighlightStyle {
+                background_color: Some(mark),
+                ..Default::default()
+            },
+        )
+    }))
+}
+
 fn commit_menu(
     menu: PopupMenu,
     id: CommitId,
@@ -646,10 +687,15 @@ fn commit_menu(
     let interactive_rebase = {
         let view = view.clone();
         let id = id.clone();
-        PopupMenuItem::new(fl!("menu-commit-interactive-rebase")).on_click(move |_, window, cx| {
-            let repo = view.read(cx).repo.clone();
-            super::rebase::open(repo, id.clone(), window, cx);
-        })
+        move || {
+            let (view, id) = (view.clone(), id.clone());
+            PopupMenuItem::new(fl!("menu-commit-interactive-rebase")).on_click(
+                move |_, window, cx| {
+                    let repo = view.read(cx).repo.clone();
+                    super::rebase::open(repo, id.clone(), window, cx);
+                },
+            )
+        }
     };
     let save_patch = {
         let view = view.clone();
@@ -709,27 +755,6 @@ fn commit_menu(
             cx.write_to_clipboard(ClipboardItem::new_string(id.0.clone()));
         })
     };
-    // Only `HEAD`'s message can be changed in place; older ones go through a rebase.
-    let reword = (view.read(cx).head_commit.as_ref() == Some(&id)).then(|| {
-        let view = view.clone();
-        let id = id.clone();
-        PopupMenuItem::new(fl!("menu-commit-reword")).on_click(move |_, window, cx| {
-            let history = view.read(cx);
-            let repo = history.repo.clone();
-            let initial = history.message_of(&id).unwrap_or_default();
-            super::dialogs::prompt_message(
-                window,
-                cx,
-                fl!("commit-reword-title"),
-                initial,
-                fl!("commit-reword-ok"),
-                move |message, window, cx| {
-                    repo.run(Operation::RewordHead { message }, window, cx)
-                        .detach();
-                },
-            );
-        })
-    });
     let copy_message = {
         let view = view.clone();
         let id = id.clone();
@@ -739,53 +764,260 @@ fn commit_menu(
             }
         })
     };
-    menu.item(operation_item(
-        fl!("menu-commit-checkout"),
-        Operation::Checkout {
-            target: id.0.clone(),
-        },
-    ))
-    .item(new_branch)
-    .item(new_tag)
-    .when_some(reword, |menu, item| menu.item(item))
-    .separator()
-    .item(operation_item(
-        fl!("menu-commit-merge"),
-        Operation::Merge {
-            rev: id.0.clone(),
-            no_ff: false,
-            squash: false,
-        },
-    ))
-    .item(operation_item(
-        fl!("menu-commit-rebase"),
-        Operation::Rebase { onto: id.0.clone() },
-    ))
-    .item(interactive_rebase)
-    .separator()
-    .item(operation_item(
-        fl!("menu-commit-cherry-pick"),
-        Operation::CherryPick { id: id.clone() },
-    ))
-    .item(operation_item(
-        fl!("menu-commit-revert"),
-        Operation::Revert { id: id.clone() },
-    ))
-    .submenu(fl!("menu-commit-reset"), window, cx, move |sub, _, _| {
-        sub.item(reset_item(fl!("menu-commit-reset-soft"), ResetMode::Soft))
-            .item(reset_item(fl!("menu-commit-reset-mixed"), ResetMode::Mixed))
+    let rebase_menu = rebase_submenu(view, &id, cx);
+    let head = super::repo_view::head_name(view.read(cx).refs.as_ref());
+    let is_head_commit = view.read(cx).head_commit.as_ref() == Some(&id);
+    let menu = ref_submenus(menu, view, &id, window, cx);
+    menu.item(new_branch)
+        .item(new_tag)
+        .submenu(
+            fl!("menu-commit-interactive-rebase-submenu"),
+            window,
+            cx,
+            move |sub, _, _| rebase_menu(sub.item(interactive_rebase())),
+        )
+        .separator()
+        .item(operation_item(
+            fl!("menu-commit-checkout"),
+            Operation::Checkout {
+                target: id.0.clone(),
+            },
+        ))
+        // Merging or rebasing the current branch onto its own tip does nothing.
+        .when(!is_head_commit, |menu| {
+            menu.item(operation_item(
+                fl!("menu-commit-merge", head = head.as_str()),
+                Operation::Merge {
+                    rev: id.0.clone(),
+                    no_ff: false,
+                    squash: false,
+                },
+            ))
+            .item(operation_item(
+                fl!("menu-commit-rebase", head = head.as_str()),
+                Operation::Rebase { onto: id.0.clone() },
+            ))
+        })
+        .item(operation_item(
+            fl!("menu-commit-cherry-pick"),
+            Operation::CherryPick { id: id.clone() },
+        ))
+        .item(operation_item(
+            fl!("menu-commit-revert"),
+            Operation::Revert { id: id.clone() },
+        ))
+        .submenu(
+            fl!("menu-commit-reset", head = head.as_str()),
+            window,
+            cx,
+            move |sub, _, _| {
+                sub.item(reset_item(fl!("menu-commit-reset-soft"), ResetMode::Soft))
+                    .item(reset_item(fl!("menu-commit-reset-mixed"), ResetMode::Mixed))
+                    .separator()
+                    .item(reset_item(fl!("menu-commit-reset-hard"), ResetMode::Hard).danger())
+            },
+        )
+        .separator()
+        .item(save_patch)
+        .item(compare_worktree)
+        .item(compare_head)
+        .when_some(compare_selected, |menu, item| menu.item(item))
+        .separator()
+        .item(copy_sha)
+        .item(copy_message)
+        .when_some(open_in_browser, |menu, item| menu.item(item))
+}
+
+/// The refs on commit `id` (branches, remote branches, tags), each a submenu with what
+/// the sidebar offers for it, followed by a separator; nothing when there are none.
+fn ref_submenus(
+    mut menu: PopupMenu,
+    view: &Entity<HistoryView>,
+    id: &CommitId,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let history = view.read(cx);
+    let Some(repo_view) = history.repo_view.upgrade() else {
+        return menu;
+    };
+    let Some(refs) = history.refs.clone() else {
+        return menu;
+    };
+    let labels = history.labels.get(id).cloned().unwrap_or_default();
+    let head_branch = match &refs.head {
+        tenon_model::Head::Branch(name) => Some(name.clone()),
+        _ => None,
+    };
+    let remotes: Vec<String> = refs.remotes.iter().map(|r| r.name.clone()).collect();
+    let mut any = false;
+    for label in labels {
+        // A local branch's badge also stands for its remote branch at the same commit.
+        let names: Vec<(commits::RefKind, String)> = match label.kind {
+            commits::RefKind::Head | commits::RefKind::Branch => {
+                let mut names = Vec::new();
+                if refs.branches.iter().any(|branch| branch.name == label.name) {
+                    names.push((commits::RefKind::Branch, label.name.clone()));
+                }
+                names.extend(
+                    label
+                        .in_sync_remote
+                        .iter()
+                        .map(|remote| (commits::RefKind::Remote, remote.clone())),
+                );
+                names
+            }
+            commits::RefKind::Remote | commits::RefKind::Tag => vec![(label.kind, label.name)],
+            commits::RefKind::Stash => Vec::new(),
+        };
+        for (kind, name) in names {
+            let repo_view = repo_view.clone();
+            any = true;
+            match kind {
+                commits::RefKind::Branch => {
+                    let is_head = head_branch.as_deref() == Some(name.as_str());
+                    let icon = Some(gpui_kit::component::Icon::new(Ph::GitBranch));
+                    menu = menu.submenu_with_icon(
+                        icon,
+                        name.clone(),
+                        window,
+                        cx,
+                        move |sub, window, cx| {
+                            super::repo_view::branch_menu(
+                                sub, &repo_view, &name, is_head, window, cx,
+                            )
+                        },
+                    );
+                }
+                commits::RefKind::Remote => {
+                    let Some(branch) = refs
+                        .remote_branches
+                        .iter()
+                        .find(|branch| format!("{}/{}", branch.remote, branch.name) == name)
+                    else {
+                        continue;
+                    };
+                    let (remote, branch) = (branch.remote.clone(), branch.name.clone());
+                    let icon = Some(gpui_kit::component::Icon::new(Ph::Cloud));
+                    menu = menu.submenu_with_icon(
+                        icon,
+                        name.clone(),
+                        window,
+                        cx,
+                        move |sub, _, cx| {
+                            super::repo_view::remote_branch_menu(
+                                sub, &repo_view, &remote, &branch, cx,
+                            )
+                        },
+                    );
+                }
+                _ => {
+                    let remotes = remotes.clone();
+                    let icon = Some(gpui_kit::component::Icon::new(Ph::Tag));
+                    menu =
+                        menu.submenu_with_icon(icon, name.clone(), window, cx, move |sub, _, _| {
+                            super::repo_view::tag_menu(sub, &repo_view, &name, &remotes)
+                        });
+                }
+            }
+        }
+    }
+    if any { menu.separator() } else { menu }
+}
+
+/// The quick actions of the Interactive Rebase submenu for commit `id`, after the item
+/// that opens the dialog. Merge and root commits get none: a rebase would flatten or
+/// cannot reach them.
+fn rebase_submenu(
+    view: &Entity<HistoryView>,
+    id: &CommitId,
+    cx: &App,
+) -> impl Fn(PopupMenu) -> PopupMenu + 'static {
+    let history = view.read(cx);
+    let parents = |id: &CommitId| {
+        history
+            .rows
+            .iter()
+            .find(|row| &row.summary.id == id)
+            .map(|row| row.summary.parents.clone())
+    };
+    // `None` outside: a merge (a rebase would flatten it) or a commit not loaded.
+    // `Some(None)` is the root commit.
+    let parent: Option<Option<CommitId>> =
+        parents(id).and_then(|parents| match parents.as_slice() {
+            [] => Some(None),
+            [parent] => Some(Some(parent.clone())),
+            _ => None,
+        });
+    // Melding into the parent needs the parent to be an ordinary commit too;
+    // `Some(None)` is a parent that is the root commit.
+    let grandparent: Option<Option<CommitId>> = parent.clone().flatten().and_then(|parent| {
+        parents(&parent).and_then(|parents| match parents.as_slice() {
+            [] => Some(None),
+            [grandparent] => Some(Some(grandparent.clone())),
+            _ => None,
+        })
+    });
+    let is_head = history.head_commit.as_ref() == Some(id);
+    let view = view.clone();
+    let id = id.clone();
+    move |menu: PopupMenu| {
+        let Some(parent) = parent.clone() else {
+            return menu;
+        };
+        let melds = grandparent.is_some();
+        let item = |label: String, quick: super::rebase::Quick, enabled: bool| {
+            let view = view.clone();
+            let id = id.clone();
+            let parent = parent.clone();
+            let grandparent = grandparent.clone();
+            PopupMenuItem::new(label)
+                .disabled(!enabled)
+                .on_click(move |_, window, cx| {
+                    let history = view.read(cx);
+                    let repo = history.repo.clone();
+                    let message = history.message_of(&id).unwrap_or_default();
+                    if quick == super::rebase::Quick::Reword && is_head {
+                        // `HEAD`'s message changes in place, with local changes around.
+                        super::dialogs::prompt_message(
+                            window,
+                            cx,
+                            fl!("commit-reword-title"),
+                            message,
+                            fl!("commit-reword-ok"),
+                            move |message, window, cx| {
+                                repo.run(Operation::RewordHead { message }, window, cx)
+                                    .detach();
+                            },
+                        );
+                        return;
+                    }
+                    let target = super::rebase::QuickTarget {
+                        commit: id.clone(),
+                        parent: parent.clone(),
+                        grandparent: grandparent.clone().flatten(),
+                        message,
+                    };
+                    super::rebase::quick(repo, target, quick, window, cx);
+                })
+        };
+        use super::rebase::Quick;
+        menu.separator()
+            .item(item(fl!("menu-commit-quick-reword"), Quick::Reword, true))
+            .item(item(fl!("menu-commit-quick-edit"), Quick::Edit, true))
+            .item(item(
+                fl!("menu-commit-quick-squash"),
+                Quick::SquashIntoParent,
+                melds,
+            ))
+            .item(item(
+                fl!("menu-commit-quick-fixup"),
+                Quick::FixupIntoParent,
+                melds,
+            ))
             .separator()
-            .item(reset_item(fl!("menu-commit-reset-hard"), ResetMode::Hard).danger())
-    })
-    .separator()
-    .item(compare_head)
-    .item(compare_worktree)
-    .when_some(compare_selected, |menu, item| menu.item(item))
-    .item(save_patch)
-    .separator()
-    .item(copy_sha)
-    .item(copy_message)
-    .when_some(open_in_browser, |menu, item| menu.item(item))
+            .item(item(fl!("menu-commit-quick-drop"), Quick::Drop, true).danger())
+    }
 }
 
 impl HistoryView {
@@ -808,6 +1040,9 @@ impl HistoryView {
         let selected_ix = self.selected_index();
         let uncommitted = self.has_uncommitted_row();
         let view = cx.entity();
+        // Rows found by a search show where the text matched.
+        let query = self.query.as_deref();
+        let mark = theme.warning.opacity(0.35);
 
         range
             .map(|ix| {
@@ -930,7 +1165,7 @@ impl HistoryView {
                                     .min_w_0()
                                     .truncate()
                                     .when(is_head, |this| this.font_medium())
-                                    .child(row.summary.summary.clone()),
+                                    .child(marked(&row.summary.summary, query, mark)),
                             ),
                     )
                     .child(
@@ -950,7 +1185,7 @@ impl HistoryView {
                                     .min_w_0()
                                     .truncate()
                                     .text_color(theme.muted_foreground)
-                                    .child(row.summary.author.name.clone()),
+                                    .child(marked(&row.summary.author.name, query, mark)),
                             ),
                     )
                     .child(
@@ -961,7 +1196,14 @@ impl HistoryView {
                             .font_family(theme.mono_font_family.clone())
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child(row.sha.clone()),
+                            .child(marked(
+                                &row.sha,
+                                // The search matches ids by their start only.
+                                query.filter(|query| {
+                                    row.sha.starts_with(&query.trim().to_lowercase())
+                                }),
+                                mark,
+                            )),
                     )
                     .child(
                         div()

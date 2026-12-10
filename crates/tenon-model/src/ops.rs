@@ -99,9 +99,10 @@ pub enum Operation {
         resolution: ConflictResolution,
     },
     /// Rewrites the commits after `onto` up to `HEAD` as `steps` say, oldest first. Steps
-    /// come from `Backend::rebase_commits`, possibly reordered.
+    /// come from `Backend::rebase_commits`, possibly reordered. `onto: None` rewrites from
+    /// the root commit on (`git rebase --root`).
     InteractiveRebase {
-        onto: CommitId,
+        onto: Option<CommitId>,
         steps: Vec<RebaseStep>,
     },
     CherryPick {

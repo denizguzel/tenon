@@ -954,7 +954,7 @@ fn interactive_rebase_rewords_squashes_reorders_and_drops() {
     }
     let repo = GitRepo::discover(dir).unwrap();
     let onto = CommitId(git_out(dir, &["rev-parse", "HEAD~4"]).trim().to_owned());
-    let commits = repo.rebase_commits(&onto).unwrap();
+    let commits = repo.rebase_commits(Some(&onto)).unwrap();
     let subjects: Vec<&str> = commits.iter().map(|c| c.summary.as_str()).collect();
     assert_eq!(subjects, ["b", "c", "d", "e"]);
 
@@ -965,7 +965,7 @@ fn interactive_rebase_rewords_squashes_reorders_and_drops() {
     ok(
         dir,
         Op::InteractiveRebase {
-            onto,
+            onto: Some(onto),
             steps: vec![
                 // e moves first, b gets a new message and c melds into it, d goes away.
                 step(3, RebaseAction::Pick),
@@ -1008,11 +1008,11 @@ fn interactive_rebase_stops_at_edit_and_continues() {
     }
     let repo = GitRepo::discover(dir).unwrap();
     let onto = CommitId(git_out(dir, &["rev-parse", "HEAD~2"]).trim().to_owned());
-    let commits = repo.rebase_commits(&onto).unwrap();
+    let commits = repo.rebase_commits(Some(&onto)).unwrap();
     ok(
         dir,
         Op::InteractiveRebase {
-            onto,
+            onto: Some(onto),
             steps: vec![
                 RebaseStep {
                     id: commits[0].id.clone(),
@@ -1035,6 +1035,50 @@ fn interactive_rebase_stops_at_edit_and_continues() {
         tenon_model::RepoState::Clean
     );
     assert_eq!(git_out(dir, &["log", "--format=%s"]).lines().count(), 3);
+}
+
+#[test]
+fn interactive_rebase_from_the_root() {
+    use tenon_model::{RebaseAction, RebaseStep};
+    let tmp = init();
+    let dir = tmp.path();
+    for name in ["a", "b", "c"] {
+        write(dir, &format!("{name}.txt"), name);
+        commit_all(dir, name);
+    }
+    let commits = GitRepo::discover(dir)
+        .unwrap()
+        .rebase_commits(None)
+        .unwrap();
+    let subjects: Vec<&str> = commits.iter().map(|c| c.summary.as_str()).collect();
+    assert_eq!(subjects, ["a", "b", "c"]);
+    // b melds into the root commit under a message of its own, as a squash from the
+    // commit menu does.
+    ok(
+        dir,
+        Op::InteractiveRebase {
+            onto: None,
+            steps: vec![
+                RebaseStep {
+                    id: commits[0].id.clone(),
+                    action: RebaseAction::Reword {
+                        message: "a and b".into(),
+                    },
+                },
+                RebaseStep {
+                    id: commits[1].id.clone(),
+                    action: RebaseAction::Fixup,
+                },
+                RebaseStep {
+                    id: commits[2].id.clone(),
+                    action: RebaseAction::Pick,
+                },
+            ],
+        },
+    );
+    let log = git_out(dir, &["log", "--format=%s"]);
+    assert_eq!(log.lines().collect::<Vec<_>>(), ["c", "a and b"]);
+    assert!(dir.join("b.txt").exists());
 }
 
 /// A repository in the middle of a merge with conflicts in `a.txt` (both changed) and

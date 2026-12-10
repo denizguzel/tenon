@@ -55,7 +55,7 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
     fn commit_details(&self, repo: RepoId, id: CommitId) -> Result<CommitDetails>;
 
     /// The commits an interactive rebase onto `onto` would rewrite, oldest first.
-    fn rebase_commits(&self, repo: RepoId, onto: CommitId) -> Result<Vec<CommitSummary>>;
+    fn rebase_commits(&self, repo: RepoId, onto: Option<CommitId>) -> Result<Vec<CommitSummary>>;
 
     /// Entries of directory `dir` (empty for the root) in the tree of commit `id`.
     fn tree(&self, repo: RepoId, id: CommitId, dir: String) -> Result<Vec<TreeEntry>>;

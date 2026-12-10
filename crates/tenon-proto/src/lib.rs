@@ -105,7 +105,7 @@ pub enum Call {
     },
     RebaseCommits {
         repo: RepoId,
-        onto: CommitId,
+        onto: Option<CommitId>,
     },
     CloneRepo {
         op: OpId,

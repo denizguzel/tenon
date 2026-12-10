@@ -180,15 +180,12 @@ state-abort = Abort
 
 ## Branch, tag and stash actions
 
-menu-checkout = Check out { $name }
-menu-merge-into-head = Merge { $name } into the current branch
-menu-rebase-onto = Rebase the current branch onto { $name }
-menu-new-branch-from = New branch from { $name }…
+menu-checkout = Check out
+menu-merge-into-head = Merge into { $head }
+menu-rebase-onto = Rebase { $head } onto { $name }
+menu-delete = Delete…
 menu-rename = Rename…
-menu-delete-branch = Delete { $name }…
-menu-delete-remote-branch = Delete { $name } from the remote…
 menu-push-tag = Push to { $remote }
-menu-delete-tag = Delete tag { $name }
 menu-stash-apply = Apply
 menu-stash-pop = Apply and delete
 menu-stash-drop = Delete
@@ -301,17 +298,16 @@ commit-detail-select-tree-file = Select a file to see its content.
 commit-detail-binary = This is a binary file; there is no preview.
 commit-detail-too-large = This file is too large to show ({ $size } bytes).
 commit-detail-unchanged = The content did not change.
-menu-commit-checkout = Check out this commit
-menu-commit-new-branch = New branch here…
-menu-commit-new-tag = New tag here…
+menu-commit-checkout = Check out
+menu-commit-new-branch = New branch…
+menu-commit-new-tag = New tag…
 menu-commit-cherry-pick = Cherry-pick
 menu-commit-revert = Revert
-menu-commit-reset = Reset current branch to here
-menu-commit-reset-soft = Soft (keep staged and local changes)
-menu-commit-reset-mixed = Mixed (keep local changes)
-menu-commit-reset-hard = Hard (discard all changes)
+menu-commit-reset = Reset { $head } to here
+menu-commit-reset-soft = Soft: keep all changes
+menu-commit-reset-mixed = Mixed: keep changes unstaged
+menu-commit-reset-hard = Hard: discard all changes
 menu-commit-copy-sha = Copy SHA
-menu-commit-reword = Edit message…
 commit-reword-title = Edit commit message
 commit-reword-ok = Save
 menu-commit-open-in-browser = Open in browser
@@ -432,7 +428,7 @@ menu-remote-add = Add remote…
 menu-remote-fetch = Fetch { $remote }
 menu-remote-copy-url = Copy URL
 menu-copy-name = Copy name
-menu-branch-track = Track remote branch
+menu-branch-track = Tracking
 menu-branch-untrack = Stop tracking
 menu-branch-fast-forward = Fast-forward { $name } to { $upstream }
 menu-remote-remove = Remove…
@@ -488,9 +484,9 @@ dialog-close = Close
 
 ## Interactive rebase
 
-menu-commit-merge = Merge into the current branch
-menu-commit-rebase = Rebase the current branch onto this commit
-menu-commit-interactive-rebase = Interactive rebase from here…
+menu-commit-merge = Merge into { $head }
+menu-commit-rebase = Rebase { $head } onto this
+menu-commit-interactive-rebase = Interactive rebase…
 rebase-title = Interactive rebase
 rebase-description = { $count ->
     [one] { $count } commit after the selected one, oldest first. Pick what happens to it.
@@ -635,7 +631,7 @@ commit-recent-messages = Recent commit messages
 ## Comparing
 
 menu-commit-compare-head = Compare with HEAD
-menu-commit-compare-worktree = Compare with the working tree
+menu-commit-compare-worktree = Compare with local changes
 compare-head-title = { $commit } → HEAD
 compare-worktree-title = { $commit } → working tree
 compare-same = No differences.
@@ -648,3 +644,19 @@ changes-menu-stash = Stash…
 menu-remote-edit = Edit…
 remote-edit-title = Edit remote
 remote-edit-ok = Save
+
+# The commit menu: the refs on the commit and the interactive rebase quick actions.
+menu-commit-interactive-rebase-submenu = Interactive rebase
+menu-commit-quick-reword = Reword…
+menu-commit-quick-edit = Edit
+menu-commit-quick-squash = Squash into parent
+menu-commit-quick-fixup = Fixup into parent
+menu-commit-quick-drop = Drop…
+rebase-quick-not-on-branch = This commit is not on the current branch's first-parent line, so it cannot be rebased here.
+rebase-drop-title = Drop commit
+rebase-drop-description = Remove { $commit } “{ $subject }” from the current branch? Its changes are lost.
+rebase-drop-ok = Drop
+state-hint-conflicts = Resolve the conflicts in Local Changes, stage them, then Continue.
+state-hint-rebase-stopped = Stopped at { $commit }. Change what you need, amend the commit, then Continue.
+rebase-squash-title = Squash into parent
+rebase-squash-ok = Squash

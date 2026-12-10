@@ -78,7 +78,9 @@ pub(super) struct RebasePlan {
 pub(super) fn open(repo: RepoHandle, onto: CommitId, window: &mut Window, cx: &mut App) {
     let task = {
         let onto = onto.clone();
-        repo.call(cx, move |backend, id| backend.rebase_commits(id, onto))
+        repo.call(cx, move |backend, id| {
+            backend.rebase_commits(id, Some(onto))
+        })
     };
     window
         .spawn(cx, async move |cx| {
@@ -181,7 +183,7 @@ impl RebasePlan {
             })
             .collect();
         Operation::InteractiveRebase {
-            onto: self.onto.clone(),
+            onto: Some(self.onto.clone()),
             steps,
         }
     }
@@ -361,4 +363,194 @@ impl Render for RebasePlan {
                 this.child(div().text_sm().text_color(theme.danger).child(problem))
             })
     }
+}
+
+/// A one-commit change from the commit menu, done as an interactive rebase that picks
+/// every other commit as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Quick {
+    Reword,
+    Edit,
+    SquashIntoParent,
+    FixupIntoParent,
+    Drop,
+}
+
+impl Quick {
+    /// Squash and fixup meld the commit into its parent.
+    fn melds(self) -> bool {
+        matches!(self, Quick::SquashIntoParent | Quick::FixupIntoParent)
+    }
+}
+
+/// The commit a [`Quick`] action is for.
+pub(super) struct QuickTarget {
+    pub commit: CommitId,
+    /// `None` for the root commit.
+    pub parent: Option<CommitId>,
+    /// The parent's parent, `None` when the parent is the root commit. Squash and fixup
+    /// rebase from it, the rest from `parent`; `None` rebases from the root.
+    pub grandparent: Option<CommitId>,
+    /// The current message, offered for rewording.
+    pub message: String,
+}
+
+/// Runs `quick` on `target.commit`.
+pub(super) fn quick(
+    repo: RepoHandle,
+    target: QuickTarget,
+    quick: Quick,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let QuickTarget {
+        commit,
+        parent,
+        grandparent,
+        message,
+    } = target;
+    let onto = if quick.melds() {
+        if parent.is_none() {
+            return;
+        }
+        grandparent
+    } else {
+        parent.clone()
+    };
+    let commits = {
+        let onto = onto.clone();
+        repo.call(cx, move |backend, id| backend.rebase_commits(id, onto))
+    };
+    // A squash offers both messages to edit, the parent's in full.
+    let parent_message = match (quick, parent) {
+        (Quick::SquashIntoParent, Some(parent)) => Some(repo.call(cx, move |backend, id| {
+            backend
+                .commit_details(id, parent)
+                .map(|details| details.message)
+        })),
+        _ => None,
+    };
+    window
+        .spawn(cx, async move |cx| {
+            let commits = commits.await;
+            let parent_message = match parent_message {
+                Some(task) => Some(task.await),
+                None => None,
+            };
+            let _ = cx.update(|window, cx| {
+                let failed = |error: &tenon_model::Error, window: &mut Window, cx: &mut App| {
+                    window.push_notification(
+                        gpui_kit::component::notification::Notification::error(crate::text::error(
+                            error,
+                        )),
+                        cx,
+                    );
+                };
+                let commits = match commits {
+                    Ok(commits) => commits,
+                    Err(error) => return failed(&error, window, cx),
+                };
+                let parent_message = match parent_message.transpose() {
+                    Ok(message) => message,
+                    Err(error) => return failed(&error, window, cx),
+                };
+                // The commit (and for melding, its parent right before it) has to be on
+                // the current branch.
+                let position = commits.iter().position(|summary| summary.id == commit);
+                let Some(ix) = position.filter(|&ix| !quick.melds() || ix > 0) else {
+                    window.push_notification(fl!("rebase-quick-not-on-branch"), cx);
+                    return;
+                };
+                let subject = commits[ix].summary.clone();
+                // Every commit picked as it is, except the ones `change` sets.
+                let plan = move |change: &dyn Fn(usize) -> Option<RebaseAction>| -> Operation {
+                    Operation::InteractiveRebase {
+                        onto: onto.clone(),
+                        steps: commits
+                            .iter()
+                            .enumerate()
+                            .map(|(i, summary)| RebaseStep {
+                                id: summary.id.clone(),
+                                action: change(i).unwrap_or(RebaseAction::Pick),
+                            })
+                            .collect(),
+                    }
+                };
+                let only =
+                    move |action: RebaseAction| move |i: usize| (i == ix).then(|| action.clone());
+                match quick {
+                    Quick::Reword => super::dialogs::prompt_message(
+                        window,
+                        cx,
+                        fl!("commit-reword-title"),
+                        message.clone(),
+                        fl!("commit-reword-ok"),
+                        move |message, window, cx| {
+                            if message.trim().is_empty() {
+                                return;
+                            }
+                            let operation = plan(&only(RebaseAction::Reword { message }));
+                            repo.run(operation, window, cx).detach();
+                        },
+                    ),
+                    Quick::SquashIntoParent => {
+                        let parent_message = parent_message.unwrap_or_default();
+                        let combined =
+                            format!("{}\n\n{}", parent_message.trim_end(), message.trim());
+                        super::dialogs::prompt_message(
+                            window,
+                            cx,
+                            fl!("rebase-squash-title"),
+                            combined,
+                            fl!("rebase-squash-ok"),
+                            move |message, window, cx| {
+                                if message.trim().is_empty() {
+                                    return;
+                                }
+                                // The parent takes the new message, then the commit melds
+                                // into it keeping that message.
+                                let operation = plan(&|i: usize| {
+                                    if i + 1 == ix {
+                                        Some(RebaseAction::Reword {
+                                            message: message.clone(),
+                                        })
+                                    } else {
+                                        (i == ix).then_some(RebaseAction::Fixup)
+                                    }
+                                });
+                                repo.run(operation, window, cx).detach();
+                            },
+                        );
+                    }
+                    Quick::Drop => {
+                        let short = commit.short(7).to_owned();
+                        super::dialogs::confirm(
+                            window,
+                            cx,
+                            fl!("rebase-drop-title"),
+                            fl!(
+                                "rebase-drop-description",
+                                commit = short.as_str(),
+                                subject = subject.as_str()
+                            ),
+                            fl!("rebase-drop-ok"),
+                            true,
+                            move |window, cx| {
+                                let operation = plan(&only(RebaseAction::Drop));
+                                repo.run(operation, window, cx).detach();
+                            },
+                        );
+                    }
+                    Quick::Edit => {
+                        repo.run(plan(&only(RebaseAction::Edit)), window, cx)
+                            .detach();
+                    }
+                    Quick::FixupIntoParent => {
+                        repo.run(plan(&only(RebaseAction::Fixup)), window, cx)
+                            .detach();
+                    }
+                }
+            });
+        })
+        .detach();
 }

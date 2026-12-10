@@ -108,6 +108,38 @@ pub(crate) fn ref_labels(refs: &RefsSnapshot) -> CommitRefs {
 }
 
 /// `YYYY-MM-DD HH:MM` in the signer's own time zone; locale-neutral.
+/// Where `query` occurs in `text`, ignoring case, as byte ranges into `text`; the
+/// matches do not overlap. Empty for an empty query.
+pub(crate) fn find_matches(text: &str, query: &str) -> Vec<std::ops::Range<usize>> {
+    let needle: Vec<char> = query.trim().chars().flat_map(char::to_lowercase).collect();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut found = Vec::new();
+    let mut start = 0;
+    while start < chars.len() {
+        // Walk on while each character's lowercase form continues the needle.
+        let (mut used, mut end) = (0, start);
+        while used < needle.len() && end < chars.len() {
+            let lower: Vec<char> = chars[end].1.to_lowercase().collect();
+            if needle.get(used..used + lower.len()) != Some(&lower[..]) {
+                break;
+            }
+            used += lower.len();
+            end += 1;
+        }
+        if used == needle.len() {
+            let to = chars.get(end).map_or(text.len(), |&(at, _)| at);
+            found.push(chars[start].0..to);
+            start = end;
+        } else {
+            start += 1;
+        }
+    }
+    found
+}
+
 pub(crate) fn format_date(signature: &Signature) -> String {
     let local = signature.time + i64::from(signature.offset);
     let days = local.div_euclid(86_400);
@@ -144,6 +176,17 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_matches_ignoring_case() {
+        assert_eq!(find_matches("Fix the FIX", "fix"), vec![0..3, 8..11]);
+        assert_eq!(find_matches("aaaa", "aa"), vec![0..2, 2..4]);
+        assert!(find_matches("abc", "").is_empty());
+        assert!(find_matches("abc", "abcd").is_empty());
+        // Byte ranges stay on character boundaries.
+        assert_eq!(find_matches("Çiçek ÇİÇEK", "çi"), vec![0..3]);
+        assert_eq!(find_matches("ağaç Ağaç", "ĞA"), vec![1..4, 8..11]);
+    }
     use tenon_model::{BranchInfo, RemoteBranchInfo, RepoState, StashInfo, TagInfo, Upstream};
 
     fn id(name: &str) -> CommitId {

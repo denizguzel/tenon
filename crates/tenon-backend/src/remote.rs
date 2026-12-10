@@ -256,7 +256,7 @@ impl Backend for RemoteBackend {
         }
     }
 
-    fn rebase_commits(&self, repo: RepoId, onto: CommitId) -> Result<Vec<CommitSummary>> {
+    fn rebase_commits(&self, repo: RepoId, onto: Option<CommitId>) -> Result<Vec<CommitSummary>> {
         match self.call(Call::RebaseCommits { repo, onto })? {
             Reply::Commits(commits) => Ok(commits),
             other => Err(unexpected(&other)),

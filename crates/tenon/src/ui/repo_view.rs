@@ -24,8 +24,8 @@ use gpui_kit::{
 };
 use tenon_backend::{Backend, Router};
 use tenon_model::{
-    CommitId, Error, ErrorKind, Head, LfsCommand, OpId, OpProgress, Operation, RefsSnapshot,
-    RemoteInfo, RepoEvent, RepoInfo, RepoState, RepoStatus, Result, WorktreeInfo,
+    CommitId, Error, ErrorKind, FileChange, Head, LfsCommand, OpId, OpProgress, Operation,
+    RefsSnapshot, RemoteInfo, RepoEvent, RepoInfo, RepoState, RepoStatus, Result, WorktreeInfo,
 };
 
 use super::dialogs;
@@ -208,8 +208,10 @@ impl RepoView {
             }
             view
         });
+        let repo_view = cx.weak_entity();
         let history = cx.new(|cx| {
             let mut view = HistoryView::new(handle.clone(), window, cx);
+            view.repo_view = repo_view;
             view.set_status(&status, cx);
             if let Some(refs) = &refs {
                 view.set_refs(refs, cx);
@@ -1140,8 +1142,8 @@ impl RepoView {
                                 }
                             }));
                         let view = cx.entity();
-                        list = list.child(div().child(row).context_menu(move |menu, _, _| {
-                            remote_branch_menu(menu, &view, &menu_remote, &menu_branch)
+                        list = list.child(div().child(row).context_menu(move |menu, _, cx| {
+                            remote_branch_menu(menu, &view, &menu_remote, &menu_branch, cx)
                         }));
                     }
                 }
@@ -1516,6 +1518,22 @@ impl RepoView {
             RepoState::Clean => return div().into_any_element(),
         };
         let can_continue = !matches!(state, RepoState::Bisecting);
+        // What to do next: resolve conflicts, or (a rebase stopped without any) amend the
+        // commit it stopped at.
+        let conflicted = self.status.entries.iter().any(|entry| {
+            matches!(entry.unstaged, Some(FileChange::Conflicted(_)))
+                || matches!(entry.staged, Some(FileChange::Conflicted(_)))
+        });
+        let hint = if conflicted {
+            Some(fl!("state-hint-conflicts"))
+        } else if state == RepoState::Rebasing {
+            self.refs
+                .as_ref()
+                .and_then(|refs| refs.head_commit.as_ref())
+                .map(|id| fl!("state-hint-rebase-stopped", commit = id.short(7)))
+        } else {
+            None
+        };
         v_flex()
             .m_2()
             .p_2()
@@ -1530,6 +1548,12 @@ impl RepoView {
                     .child(Icon::new(Ph::Warning).size_4().text_color(theme.warning))
                     .child(label),
             )
+            .children(hint.map(|hint| {
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(hint)
+            }))
             .child(
                 h_flex()
                     .gap_1()
@@ -1558,7 +1582,7 @@ impl RepoView {
     }
 }
 
-fn branch_menu(
+pub(super) fn branch_menu(
     menu: PopupMenu,
     view: &Entity<RepoView>,
     name: &str,
@@ -1572,17 +1596,18 @@ fn branch_menu(
             view.update(cx, |this, cx| this.run(operation.clone(), window, cx));
         })
     };
+    let head = head_name(view.read(cx).refs.as_ref());
     let mut menu = menu;
     if !is_head {
         menu = menu
             .item(item(
-                fl!("menu-checkout", name = name),
+                fl!("menu-checkout"),
                 Operation::Checkout {
                     target: name.to_owned(),
                 },
             ))
             .item(item(
-                fl!("menu-merge-into-head", name = name),
+                fl!("menu-merge-into-head", head = head.as_str()),
                 Operation::Merge {
                     rev: name.to_owned(),
                     no_ff: false,
@@ -1590,7 +1615,7 @@ fn branch_menu(
                 },
             ))
             .item(item(
-                fl!("menu-rebase-onto", name = name),
+                fl!("menu-rebase-onto", head = head.as_str(), name = name),
                 Operation::Rebase {
                     onto: name.to_owned(),
                 },
@@ -1600,13 +1625,11 @@ fn branch_menu(
     let new_from = {
         let view = view.clone();
         let start = name.to_owned();
-        PopupMenuItem::new(fl!("menu-new-branch-from", name = name)).on_click(
-            move |_, window, cx| {
-                view.update(cx, |this, cx| {
-                    this.new_branch(Some(start.clone()), window, cx)
-                });
-            },
-        )
+        PopupMenuItem::new(fl!("menu-new-branch")).on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| {
+                this.new_branch(Some(start.clone()), window, cx)
+            });
+        })
     };
     let rename = {
         let view = view.clone();
@@ -1713,10 +1736,10 @@ fn branch_menu(
     if !is_head {
         let view = view.clone();
         let name = name.to_owned();
-        menu = menu.separator().item(
-            PopupMenuItem::new(fl!("menu-delete-branch", name = name.as_str()))
-                .danger()
-                .on_click(move |_, window, cx| {
+        menu = menu
+            .separator()
+            .item(PopupMenuItem::new(fl!("menu-delete")).danger().on_click(
+                move |_, window, cx| {
                     let handle = view.read(cx).handle.clone();
                     let name = name.clone();
                     dialogs::confirm(
@@ -1734,17 +1757,18 @@ fn branch_menu(
                             handle.run(operation, window, cx).detach();
                         },
                     );
-                }),
-        );
+                },
+            ));
     }
     menu
 }
 
-fn remote_branch_menu(
+pub(super) fn remote_branch_menu(
     menu: PopupMenu,
     view: &Entity<RepoView>,
     remote: &str,
     branch: &str,
+    cx: &gpui_kit::App,
 ) -> PopupMenu {
     let full = format!("{remote}/{branch}");
     let run = |label: String, operation: Operation| {
@@ -1757,7 +1781,7 @@ fn remote_branch_menu(
         let view = view.clone();
         let (remote, branch) = (remote.to_owned(), branch.to_owned());
         let full = full.clone();
-        PopupMenuItem::new(fl!("menu-delete-remote-branch", name = full.as_str()))
+        PopupMenuItem::new(fl!("menu-delete"))
             .danger()
             .on_click(move |_, window, cx| {
                 let handle = view.read(cx).handle.clone();
@@ -1779,14 +1803,15 @@ fn remote_branch_menu(
                 );
             })
     };
+    let head = head_name(view.read(cx).refs.as_ref());
     menu.item(run(
-        fl!("menu-checkout", name = full.as_str()),
+        fl!("menu-checkout"),
         Operation::Checkout {
             target: full.clone(),
         },
     ))
     .item(run(
-        fl!("menu-merge-into-head", name = full.as_str()),
+        fl!("menu-merge-into-head", head = head.as_str()),
         Operation::Merge {
             rev: full.clone(),
             no_ff: false,
@@ -1794,12 +1819,24 @@ fn remote_branch_menu(
         },
     ))
     .item(run(
-        fl!("menu-rebase-onto", name = full.as_str()),
+        fl!(
+            "menu-rebase-onto",
+            head = head.as_str(),
+            name = full.as_str()
+        ),
         Operation::Rebase { onto: full.clone() },
     ))
     .item(copy_name(&full))
     .separator()
     .item(delete)
+}
+
+/// The checked-out branch's name for menu items that change it; `HEAD` when detached.
+pub(super) fn head_name(refs: Option<&RefsSnapshot>) -> String {
+    match refs.map(|refs| &refs.head) {
+        Some(Head::Branch(name) | Head::Unborn(name)) => name.clone(),
+        _ => "HEAD".to_owned(),
+    }
 }
 
 /// "Copy name" for a branch, remote branch or tag.
@@ -1810,7 +1847,12 @@ fn copy_name(name: &str) -> PopupMenuItem {
     })
 }
 
-fn tag_menu(menu: PopupMenu, view: &Entity<RepoView>, name: &str, remotes: &[String]) -> PopupMenu {
+pub(super) fn tag_menu(
+    menu: PopupMenu,
+    view: &Entity<RepoView>,
+    name: &str,
+    remotes: &[String],
+) -> PopupMenu {
     let mut menu = menu;
     for remote in remotes {
         let view = view.clone();
@@ -1831,7 +1873,7 @@ fn tag_menu(menu: PopupMenu, view: &Entity<RepoView>, name: &str, remotes: &[Str
         name: name.to_owned(),
     };
     menu.item(copy_name(name)).separator().item(
-        PopupMenuItem::new(fl!("menu-delete-tag", name = name))
+        PopupMenuItem::new(fl!("menu-delete"))
             .danger()
             .on_click(move |_, window, cx| {
                 view.update(cx, |this, cx| this.run(operation.clone(), window, cx));

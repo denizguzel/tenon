@@ -172,15 +172,12 @@ state-abort = İptal et
 
 ## Branch, tag and stash actions
 
-menu-checkout = Checkout: { $name }
-menu-merge-into-head = Mevcut branch'e merge et: { $name }
-menu-rebase-onto = Mevcut branch'i rebase et, hedef: { $name }
-menu-new-branch-from = Buradan yeni branch: { $name }…
+menu-checkout = Checkout
+menu-merge-into-head = { $head } branch'ine merge et
+menu-rebase-onto = { $head } branch'ini { $name } üzerine rebase et
+menu-delete = Sil…
 menu-rename = Yeniden adlandır…
-menu-delete-branch = Sil: { $name }…
-menu-delete-remote-branch = Remote'tan sil: { $name }…
 menu-push-tag = Push et, remote: { $remote }
-menu-delete-tag = Tag'i sil: { $name }
 menu-stash-apply = Uygula
 menu-stash-pop = Uygula ve sil
 menu-stash-drop = Sil
@@ -368,17 +365,16 @@ commit-detail-select-tree-file = İçeriği görmek için bir dosya seçin.
 commit-detail-binary = Bu bir ikili dosya; önizleme yok.
 commit-detail-too-large = Bu dosya göstermek için çok büyük ({ $size } bayt).
 commit-detail-unchanged = İçerik değişmedi.
-menu-commit-checkout = Bu commit'e checkout yap
-menu-commit-new-branch = Buradan yeni branch…
-menu-commit-new-tag = Buraya yeni tag…
+menu-commit-checkout = Checkout
+menu-commit-new-branch = Yeni branch…
+menu-commit-new-tag = Yeni tag…
 menu-commit-cherry-pick = Cherry-pick
 menu-commit-revert = Revert
-menu-commit-reset = Mevcut branch'i buraya sıfırla
-menu-commit-reset-soft = Soft (hazırlanan ve yerel değişiklikler kalır)
-menu-commit-reset-mixed = Mixed (yerel değişiklikler kalır)
-menu-commit-reset-hard = Hard (tüm değişiklikler silinir)
+menu-commit-reset = { $head } branch'ini buraya sıfırla
+menu-commit-reset-soft = Soft: tüm değişiklikler kalır
+menu-commit-reset-mixed = Mixed: değişiklikler unstaged kalır
+menu-commit-reset-hard = Hard: tüm değişiklikler silinir
 menu-commit-copy-sha = SHA'yı kopyala
-menu-commit-reword = Mesajı düzenle…
 commit-reword-title = Commit mesajını düzenle
 commit-reword-ok = Kaydet
 menu-commit-open-in-browser = Tarayıcıda aç
@@ -424,7 +420,7 @@ menu-remote-add = Remote ekle…
 menu-remote-fetch = Fetch: { $remote }
 menu-remote-copy-url = URL'yi kopyala
 menu-copy-name = Adı kopyala
-menu-branch-track = Uzak dalı izle
+menu-branch-track = Takip edilen uzak branch
 menu-branch-untrack = İzlemeyi bırak
 menu-branch-fast-forward = { $name } dalını ileri sar: { $upstream }
 menu-remote-remove = Kaldır…
@@ -480,9 +476,9 @@ dialog-close = Kapat
 
 ## Interactive rebase
 
-menu-commit-merge = Geçerli branch'e merge et
-menu-commit-rebase = Geçerli branch'i bu commit'in üzerine rebase et
-menu-commit-interactive-rebase = Buradan interactive rebase…
+menu-commit-merge = { $head } branch'ine merge et
+menu-commit-rebase = { $head } branch'ini bu commit üzerine rebase et
+menu-commit-interactive-rebase = Interactive rebase…
 rebase-title = Interactive rebase
 rebase-description = { $count ->
     [one] Seçilenden sonraki { $count } commit, en eskisi önce. Ne olacağını seçin.
@@ -627,7 +623,7 @@ commit-recent-messages = Son commit mesajları
 ## Comparing
 
 menu-commit-compare-head = HEAD ile karşılaştır
-menu-commit-compare-worktree = Çalışma ağacıyla karşılaştır
+menu-commit-compare-worktree = Yerel değişikliklerle karşılaştır
 compare-head-title = { $commit } → HEAD
 compare-worktree-title = { $commit } → çalışma ağacı
 compare-same = Fark yok.
@@ -640,3 +636,19 @@ changes-menu-stash = Stash'le…
 menu-remote-edit = Düzenle…
 remote-edit-title = Remote'u düzenle
 remote-edit-ok = Kaydet
+
+# The commit menu: the refs on the commit and the interactive rebase quick actions.
+menu-commit-interactive-rebase-submenu = Interactive rebase
+menu-commit-quick-reword = Mesajı düzenle (reword)…
+menu-commit-quick-edit = Düzenle (edit)
+menu-commit-quick-squash = Üstteki commit'e kat (squash)
+menu-commit-quick-fixup = Üstteki commit'e kat, mesajı at (fixup)
+menu-commit-quick-drop = Commit'i at (drop)…
+rebase-quick-not-on-branch = Bu commit geçerli branch'in birinci-ebeveyn hattında değil, burada rebase edilemez.
+rebase-drop-title = Commit'i at
+rebase-drop-description = { $commit } “{ $subject }” geçerli branch'ten çıkarılsın mı? Değişiklikleri kaybolur.
+rebase-drop-ok = At
+state-hint-conflicts = Çakışmaları Local Changes'ta çözüp stage'leyin, sonra Continue'ya basın.
+state-hint-rebase-stopped = Durulan commit: { $commit }. Gerekeni değiştirip commit'i amend edin, sonra Continue'ya basın.
+rebase-squash-title = Üstteki commit'e kat (squash)
+rebase-squash-ok = Squash

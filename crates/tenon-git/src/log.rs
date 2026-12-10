@@ -145,9 +145,16 @@ impl GitRepo {
     /// Looks up a commit by its full hex id.
     /// The commits `git rebase -i <onto>` would list, oldest first: those reachable from
     /// `HEAD` but not from `onto`, without merges.
-    pub fn rebase_commits(&self, onto: &CommitId) -> Result<Vec<CommitSummary>> {
-        self.find_commit(onto)?;
-        let range = format!("{}..HEAD", onto.0);
+    /// The commits an interactive rebase onto `onto` rewrites, oldest first; with `None`,
+    /// every commit up to `HEAD` (a rebase from the root).
+    pub fn rebase_commits(&self, onto: Option<&CommitId>) -> Result<Vec<CommitSummary>> {
+        let range = match onto {
+            Some(onto) => {
+                self.find_commit(onto)?;
+                format!("{}..HEAD", onto.0)
+            }
+            None => "HEAD".to_owned(),
+        };
         let out = self.query(
             &[
                 "rev-list",

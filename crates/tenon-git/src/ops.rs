@@ -765,7 +765,11 @@ impl GitRepo {
             }
             Op::InteractiveRebase { onto, steps } => {
                 let editor = self.write_rebase_todo(steps)?;
-                vec![inv(["rebase", "-i", plain(&onto.0)?]).env("GIT_SEQUENCE_EDITOR", editor)]
+                let base = match onto {
+                    Some(onto) => plain(&onto.0)?,
+                    None => "--root",
+                };
+                vec![inv(["rebase", "-i", base]).env("GIT_SEQUENCE_EDITOR", editor)]
             }
             Op::CherryPick { id } => vec![inv(["cherry-pick", plain(&id.0)?])],
             Op::Revert { id } => vec![inv(["revert", "--no-edit", plain(&id.0)?])],

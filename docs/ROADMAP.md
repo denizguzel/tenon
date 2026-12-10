@@ -67,8 +67,8 @@ Ordered by dependency and daily value; each one leaves Tenon more useful than be
 - **In progress:** M8, the user's UI feedback after using the first releases (below).
   Steps 1 to 8 (icons, window shell, UI zoom, folder pickers, scrollbars, Local Changes
   polish, Preferences in tabs, one diff component) are done, plus a menu on repository
-  tabs and one code view; step 9 (the Commit tab with avatars) is done too, step 10
-  (History context menus and search highlight) is next.
+  tabs and one code view; steps 9 (the Commit tab with avatars) and 10 (History context
+  menus and search highlight) are done too, step 11 (Sidebar) is next.
 
 ### M0: Foundations (short)
 
@@ -269,7 +269,8 @@ step builds on the ones before it, and each is committed and pushed when it is d
    - The message, then the changed files with diffs that expand inline (Expand All).
    - Gravatar avatars (identicon fallback, cached) here and in the commit list.
    - Done: the top of the tab (author with a large avatar, "committed by" when it is
-     someone else, refs, SHA, parents, message) scrolls; below it the whole commit (against its first parent) is one diff with a
+     someone else, refs, SHA, parents, message) keeps its full height (it only shrinks
+     and scrolls when the files would get less than 10 rem); below it the whole commit (against its first parent) is one diff with a
      header per file, folded until opened, with Expand all / Collapse all next to the
      shared diff toolbar. Avatars: `avatar.rs` (SHA-256 of the email, `d=identicon`,
      downloaded with the system curl through the new `net.rs`, cached for 7 days in
@@ -282,7 +283,7 @@ step builds on the ones before it, and each is committed and pushed when it is d
      Unstaged/Staged lists, the Commit tab's details over its files (no longer capped
      at half the height), and the repository sidebar's right edge (12 to 32 rem; the
      width is saved in the settings when the drag ends and shared by every tab).
-10. **History context menus and search highlight:**
+10. ✅ **History context menus and search highlight:**
     - The commit menu: the commit's refs as submenus (branch: fast-forward,
       pull, push, rename, copy; remote branch: checkout, checkout as worktree, delete,
       copy; tag), then New Branch, New Tag, and Interactive Rebase with its quick
@@ -290,6 +291,20 @@ step builds on the ones before it, and each is committed and pushed when it is d
     - Then Checkout, Cherry-pick, Revert, Save as Patch, Compare to Local Changes, Copy
       SHA and Copy Commit Info.
     - The filter text is highlighted in matching commits.
+    - Done: the commit menu starts with the commit's refs (icon and name: `main`,
+      `origin/main`, `v1.0`), each a submenu with the sidebar's own menu for it. Labels
+      are short and name the current branch where it changes (Merge into main, Reset
+      main to here); merge and rebase are hidden on `HEAD` itself. An Interactive rebase submenu holds the dialog and quick actions (reword,
+      edit, squash or fixup into the parent, drop…) that run as an interactive rebase
+      picking every other commit (from the root with `--root` when needed); merge
+      commits get none, and melding needs an ordinary parent. Squash offers both messages
+      to edit; Drop names the commit. Rewording `HEAD` still edits it in place. After a
+      rewrite the selection moves to the commit that took the old one's place, and a
+      stopped rebase says what to do next (resolve conflicts, or amend and Continue). Then checkout, merge,
+      rebase, cherry-pick, revert, reset ▸, save as patch, compare, copy SHA/message,
+      open in browser. Search matches are marked in the message and author (and the
+      SHA when it starts with the text). Not yet: other clients' branch submenu items Pull and
+      Push, Checkout as Worktree for remote branches, and Copy Commit Info.
 11. **Sidebar:**
     - Drag and drop: a branch onto another branch merges or rebases, onto a remote
       pushes.
@@ -298,6 +313,12 @@ step builds on the ones before it, and each is committed and pushed when it is d
       Delete, Copy.
     - The remote menu: Fetch, Edit, Delete, Fetch Automatically, View on
       host, Add New Remote, Copy Address.
+    - The counts next to the section headers (Branches 1, Remotes 1, Tags 2) are
+      hidden by default; a preference shows them.
+    - A branch's menu (in the sidebar and in the commit menu's ref submenus) starts with
+      a header: the branch name and three toggles, Pin (keep it at the top of
+      Branches), Filter (show only this branch's commits in History) and Hide (leave its
+      commits out of the graph). Remembered per repository.
 12. **Hosting services on custom servers:** map a host (e.g. a company Bitbucket Server)
     to its kind, so "Open in browser" and pull request links work for it.
 13. **Submodules:** check that the existing support covers adding, init/update, sync,
@@ -332,6 +353,21 @@ step builds on the ones before it, and each is committed and pushed when it is d
     the kit's highlighter gives nothing (language detection from the path, grammars
     not bundled, the background preparation, the theme's highlight colors) and fix
     it for every diff and the code view.
+17. **Better default avatars** (the user's report, 2026-12-11): Gravatar's identicons
+    (`d=identicon`) look noisy. Ask Gravatar with `d=404` and remember a 404 like a
+    download (so offline and "no Gravatar" behave the same), and draw our own default
+    locally: initials on a color seeded by the email hash (as now), or a calm generated
+    shape in the style of Boring Avatars / DiceBear (seeded by the hash, drawn with
+    GPUI paths, no network). GitHub noreply emails (`<id>+<user>@users.noreply.github.com`)
+    can use `https://avatars.githubusercontent.com/u/<id>`, which is the person's real
+    picture. References: Gravatar's `d=` options (docs.gravatar.com/sdk/images), Gogs
+    replacing Gravatar with generated avatars (gogs/gogs#8693), DiceBear styles.
+18. **Commit tab scrolls as one:** the details and message are always shown in full
+    (since 2026-12-11 they keep their full height, and only shrink and scroll when the
+    pane is too short). The whole tab (details, message, the changed files
+    and their diffs) should scroll together, so a long message never pushes the files
+    out of reach; this needs the files' diff to sit inside the tab's scroll instead of
+    filling a fixed height.
 
 #### Working notes for M8
 

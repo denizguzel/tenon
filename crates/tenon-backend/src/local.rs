@@ -270,8 +270,8 @@ impl Backend for LocalBackend {
         self.git(repo)?.log(&query)
     }
 
-    fn rebase_commits(&self, repo: RepoId, onto: CommitId) -> Result<Vec<CommitSummary>> {
-        self.git(repo)?.rebase_commits(&onto)
+    fn rebase_commits(&self, repo: RepoId, onto: Option<CommitId>) -> Result<Vec<CommitSummary>> {
+        self.git(repo)?.rebase_commits(onto.as_ref())
     }
 
     fn commit_details(&self, repo: RepoId, id: CommitId) -> Result<CommitDetails> {
