@@ -450,9 +450,12 @@ step builds on the ones before it, and each is committed and pushed when it is d
     shows its full path as opened (e.g. `\\wsl.localhost\Ubuntu\home\ada\src\app`),
    . Done: the tab's tooltip is the path it was opened with;
     the manager tab has none.
-21. **Bigger detail tabs** (the user's request, 2026-12-11): the Commit / Changes / File
+21. ✅ **Bigger detail tabs** (the user's request, 2026-12-11): the Commit / Changes / File
     Tree tabs under History (and similar underline tab bars) are small; give them more
     height, padding and a slightly larger font so they read as tabs.
+    Done: History's detail tabs and the file view's History / Blame tabs use the kit's
+    large underline size (44 px, base font) instead of small; the Preferences and
+    repository manager tabs were already the regular size.
 22. **Folder tree alignment** (the user's report, 2026-12-11): in the Local Changes folder
     tree the folder and file icons do not line up per depth: a folder's icon sits at a
     different x than the file icons of the same depth (file rows reserve the status letter

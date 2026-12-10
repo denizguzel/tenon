@@ -412,7 +412,7 @@ impl Render for FileView {
         };
         let tabs = TabBar::new("file-tabs")
             .underline()
-            .small()
+            .large()
             .selected_index(selected_tab)
             .on_click(move |ix, _, cx| {
                 let tab = if *ix == 0 {

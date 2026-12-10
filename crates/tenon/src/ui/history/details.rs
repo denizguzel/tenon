@@ -456,7 +456,7 @@ impl HistoryView {
         let tabs = TabBar::new("history-tabs")
             .underline()
             .prefix(div().w_2())
-            .small()
+            .large()
             .selected_index(selected_tab)
             .on_click(move |ix, _, cx| {
                 let tab = match ix {
