@@ -13,7 +13,6 @@ use gpui_kit::component::{
     h_flex,
     input::{Input, InputEvent, InputState},
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
-    notification::Notification,
     scroll::ScrollableElement as _,
     tooltip::Tooltip,
     v_flex,
@@ -947,7 +946,7 @@ impl RepoView {
                 .filter(|args| !args.is_empty())
         else {
             window.push_notification(
-                Notification::error(fl!("custom-command-invalid")).title(command.name.clone()),
+                super::toast::error(fl!("custom-command-invalid")).title(command.name.clone()),
                 cx,
             );
             return;
@@ -964,7 +963,7 @@ impl RepoView {
                 Ok(output) => dialogs::output(window, cx, name, title, output),
                 Err(error) if error.kind == ErrorKind::Cancelled => {}
                 Err(error) => window
-                    .push_notification(Notification::error(text::error(&error)).title(name), cx),
+                    .push_notification(super::toast::error(text::error(&error)).title(name), cx),
             });
         })
         .detach();

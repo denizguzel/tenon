@@ -97,6 +97,8 @@ pub(crate) struct DiffPreferences {
     pub(crate) gravatar: bool,
     /// The sidebar shows how many branches, remotes, tags… each section holds.
     pub(crate) sidebar_counts: bool,
+    pub(crate) date_style: crate::commits::DateStyle,
+    pub(crate) clock_style: crate::commits::ClockStyle,
 }
 
 impl Default for DiffPreferences {
@@ -114,6 +116,8 @@ impl Default for DiffPreferences {
             entire_file: false,
             gravatar: true,
             sidebar_counts: false,
+            date_style: crate::commits::DateStyle::Iso,
+            clock_style: crate::commits::ClockStyle::TwentyFourHour,
         }
     }
 }

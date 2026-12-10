@@ -90,12 +90,9 @@ pub(super) fn open(repo: RepoHandle, onto: CommitId, window: &mut Window, cx: &m
                     window.push_notification(fl!("rebase-nothing"), cx);
                 }
                 Ok(commits) => show(repo, onto, commits, window, cx),
-                Err(error) => window.push_notification(
-                    gpui_kit::component::notification::Notification::error(crate::text::error(
-                        &error,
-                    )),
-                    cx,
-                ),
+                Err(error) => {
+                    window.push_notification(super::toast::error(crate::text::error(&error)), cx)
+                }
             });
         })
         .detach();
@@ -439,12 +436,7 @@ pub(super) fn quick(
             };
             let _ = cx.update(|window, cx| {
                 let failed = |error: &tenon_model::Error, window: &mut Window, cx: &mut App| {
-                    window.push_notification(
-                        gpui_kit::component::notification::Notification::error(crate::text::error(
-                            error,
-                        )),
-                        cx,
-                    );
+                    window.push_notification(super::toast::error(crate::text::error(error)), cx);
                 };
                 let commits = match commits {
                     Ok(commits) => commits,

@@ -99,6 +99,22 @@ pub(crate) fn error_details(error: &Error) -> String {
 /// What to say when `operation` succeeded, for operations whose result does not show
 /// anywhere else (a fetch with nothing new, a push of a tag, an LFS download). `None` for
 /// those that change what the window shows.
+/// `text` cut to at most `max` characters by dropping its middle, so both ends of a
+/// path (the drive or server, and the folder name) stay readable.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn shorten_middle(text: &str, max: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max || max < 3 {
+        return text.to_owned();
+    }
+    let tail = (max - 1) / 2;
+    let head = max - 1 - tail;
+    let mut shortened: String = chars[..head].iter().collect();
+    shortened.push('…');
+    shortened.extend(&chars[chars.len() - tail..]);
+    shortened
+}
+
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn operation_done(operation: &Operation) -> Option<String> {
     Some(match operation {
@@ -129,6 +145,16 @@ pub(crate) fn operation_done(operation: &Operation) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortens_in_the_middle() {
+        assert_eq!(shorten_middle("short", 10), "short");
+        assert_eq!(shorten_middle("abcdefghij", 5), "ab…ij");
+        let path = r"\\wsl.localhost\Ubuntu\home\ada\tmp\sub-demo\libs\lib";
+        let shown = shorten_middle(path, 30);
+        assert_eq!(shown.chars().count(), 30);
+        assert!(shown.starts_with(r"\\wsl.localhost") && shown.ends_with(r"libs\lib"));
+    }
 
     #[test]
     fn only_invisible_results_are_announced() {

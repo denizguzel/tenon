@@ -10,7 +10,6 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     h_flex,
     menu::{AppMenuBar, ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
-    notification::Notification,
     spinner::Spinner,
     tag::Tag,
     v_flex,
@@ -372,7 +371,7 @@ impl Workspace {
     /// found, or that there are no source folders to look in.
     fn rescan_and_report(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings.source_folders.is_empty() {
-            window.push_notification(Notification::warning(fl!("manager-rescan-no-folders")), cx);
+            window.push_notification(super::toast::warning(fl!("manager-rescan-no-folders")), cx);
             return;
         }
         let folders = self.settings.source_folders.clone();
@@ -387,7 +386,7 @@ impl Workspace {
                 this.set_managers_scanning(false, cx);
                 this.refresh_managers(cx);
                 window.push_notification(
-                    Notification::success(fl!("manager-rescan-done", count = count)),
+                    super::toast::success(fl!("manager-rescan-done", count = count)),
                     cx,
                 );
             });
@@ -637,7 +636,7 @@ impl Workspace {
                 Ok(()) => this.open(path, true, cx),
                 Err(error) => {
                     window.push_notification(
-                        Notification::error(text::error(&error)).title(fl!("init-failed")),
+                        super::toast::error(text::error(&error)).title(fl!("init-failed")),
                         cx,
                     );
                 }

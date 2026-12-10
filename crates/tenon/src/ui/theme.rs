@@ -110,6 +110,21 @@ pub(crate) fn apply_font_sizes(cx: &mut App) {
     if cx.theme().scrollbar_mode != ScrollbarMode::Always {
         Theme::update(cx, |theme| theme.scrollbar_mode = ScrollbarMode::Always);
     }
+    // Notifications at the bottom right, just above the status bar, out of the way of
+    // the toolbar and the tabs.
+    let bottom = px(36. * zoom);
+    let notifications = &cx.theme().notification;
+    let width = px(420. * zoom);
+    if notifications.placement != gpui_kit::Anchor::BottomRight
+        || notifications.margins.bottom != bottom
+        || notifications.width != width
+    {
+        Theme::update(cx, |theme| {
+            theme.notification.placement = gpui_kit::Anchor::BottomRight;
+            theme.notification.margins.bottom = bottom;
+            theme.notification.width = width;
+        });
+    }
 }
 
 /// Call when the window's appearance changes; follows it if the preference is "System".

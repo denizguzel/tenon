@@ -140,16 +140,94 @@ pub(crate) fn find_matches(text: &str, query: &str) -> Vec<std::ops::Range<usize
     found
 }
 
+/// How dates are written (Preferences > Appearance).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum DateStyle {
+    /// 2026-08-02
+    #[default]
+    Iso,
+    /// 02.08.2026
+    DayMonthYear,
+    /// 02/08/2026
+    DayMonthYearSlash,
+    /// 08/02/2026
+    MonthDayYear,
+}
+
+impl DateStyle {
+    pub(crate) const ALL: [DateStyle; 4] = [
+        DateStyle::Iso,
+        DateStyle::DayMonthYear,
+        DateStyle::DayMonthYearSlash,
+        DateStyle::MonthDayYear,
+    ];
+}
+
+/// How times are written: 14:25 or 2:25 PM.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ClockStyle {
+    #[default]
+    TwentyFourHour,
+    TwelveHour,
+}
+
+impl ClockStyle {
+    pub(crate) const ALL: [ClockStyle; 2] = [ClockStyle::TwentyFourHour, ClockStyle::TwelveHour];
+}
+
+/// The chosen styles, for [`format_date`]; set from the preferences.
+static DATE_FORMAT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub(crate) fn set_date_format(date: DateStyle, clock: ClockStyle) {
+    let date = DateStyle::ALL.iter().position(|d| *d == date).unwrap_or(0);
+    let clock = ClockStyle::ALL
+        .iter()
+        .position(|c| *c == clock)
+        .unwrap_or(0);
+    DATE_FORMAT.store(
+        (date * 2 + clock) as u8,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// The date and time of `signature` in its own time zone, in the chosen styles.
 pub(crate) fn format_date(signature: &Signature) -> String {
+    let stored = usize::from(DATE_FORMAT.load(std::sync::atomic::Ordering::Relaxed));
+    let date = DateStyle::ALL.get(stored / 2).copied().unwrap_or_default();
+    let clock = ClockStyle::ALL.get(stored % 2).copied().unwrap_or_default();
+    format_date_as(signature, date, clock)
+}
+
+pub(crate) fn format_date_as(signature: &Signature, date: DateStyle, clock: ClockStyle) -> String {
     let local = signature.time + i64::from(signature.offset);
     let days = local.div_euclid(86_400);
     let seconds = local.rem_euclid(86_400);
     let (year, month, day) = civil_from_days(days);
-    format!(
-        "{year:04}-{month:02}-{day:02} {:02}:{:02}",
-        seconds / 3600,
-        seconds % 3600 / 60
-    )
+    let date = match date {
+        DateStyle::Iso => format!("{year:04}-{month:02}-{day:02}"),
+        DateStyle::DayMonthYear => format!("{day:02}.{month:02}.{year:04}"),
+        DateStyle::DayMonthYearSlash => format!("{day:02}/{month:02}/{year:04}"),
+        DateStyle::MonthDayYear => format!("{month:02}/{day:02}/{year:04}"),
+    };
+    let (hour, minute) = (seconds / 3600, seconds % 3600 / 60);
+    let time = match clock {
+        ClockStyle::TwentyFourHour => format!("{hour:02}:{minute:02}"),
+        ClockStyle::TwelveHour => {
+            let suffix = if hour < 12 {
+                crate::i18n::fl!("time-am")
+            } else {
+                crate::i18n::fl!("time-pm")
+            };
+            let hour = match hour % 12 {
+                0 => 12,
+                hour => hour,
+            };
+            format!("{hour}:{minute:02} {suffix}")
+        }
+    };
+    format!("{date} {time}")
 }
 
 /// `+0200` style offset of a signature's time zone.
@@ -323,6 +401,23 @@ mod tests {
             "2024-03-01 02:30"
         );
         assert_eq!(format_date(&sig(-1, 0)), "1969-12-31 23:59");
+        let afternoon = sig(1_709_249_400 - 9 * 3600, 0);
+        assert_eq!(
+            format_date_as(&afternoon, DateStyle::DayMonthYear, ClockStyle::TwelveHour),
+            "29.02.2024 2:30 PM"
+        );
+        assert_eq!(
+            format_date_as(&sig(0, 0), DateStyle::MonthDayYear, ClockStyle::TwelveHour),
+            "01/01/1970 12:00 AM"
+        );
+        assert_eq!(
+            format_date_as(
+                &sig(0, 0),
+                DateStyle::DayMonthYearSlash,
+                ClockStyle::TwentyFourHour
+            ),
+            "01/01/1970 00:00"
+        );
         assert_eq!(format_offset(&sig(0, -(5 * 3600 + 1800))), "-0530");
         assert_eq!(format_offset(&sig(0, 3600)), "+0100");
     }

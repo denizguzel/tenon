@@ -233,6 +233,10 @@ impl HistoryView {
                     if this.order != log_order(cx) {
                         this.reload(cx);
                     }
+                    // The date format may have changed.
+                    for row in &mut this.rows {
+                        row.date = commits::format_date(&row.summary.author).into();
+                    }
                     let tree = super::diff_settings::get(cx).changes_tree;
                     if let Some(details) = this.details.as_mut()
                         && details.lines_tree() != tree

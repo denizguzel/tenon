@@ -15,7 +15,6 @@ use gpui_kit::component::{
     form::{Field, Form},
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
-    notification::Notification,
     radio::RadioGroup,
     select::{Select, SelectState},
     tab::{Tab, TabBar},
@@ -240,6 +239,46 @@ pub(super) fn open(
         window,
         cx,
     );
+    // Each style shown by an example, the last day of February at half past two.
+    let example = tenon_model::Signature {
+        name: String::new(),
+        email: String::new(),
+        time: 1_709_217_000,
+        offset: 0,
+    };
+    let date_style = choice(
+        crate::commits::DateStyle::ALL
+            .iter()
+            .map(|style| {
+                let shown = crate::commits::format_date_as(&example, *style, Default::default());
+                SharedString::from(shown.split(' ').next().unwrap_or_default().to_owned())
+            })
+            .collect(),
+        crate::commits::DateStyle::ALL
+            .iter()
+            .position(|s| *s == settings.diff.date_style),
+        window,
+        cx,
+    );
+    let clock_style = choice(
+        crate::commits::ClockStyle::ALL
+            .iter()
+            .map(|style| {
+                let shown = crate::commits::format_date_as(&example, Default::default(), *style);
+                SharedString::from(
+                    shown
+                        .split_once(' ')
+                        .map_or("", |(_, time)| time)
+                        .to_owned(),
+                )
+            })
+            .collect(),
+        crate::commits::ClockStyle::ALL
+            .iter()
+            .position(|s| *s == settings.diff.clock_style),
+        window,
+        cx,
+    );
     let order = choice(
         vec![
             fl!("preferences-order-date").into(),
@@ -291,7 +330,7 @@ pub(super) fn open(
         let label = super::theme::zoomed(150., cx);
         let page = match tab {
             0 => general_page(&language, &folders, &fetch, label),
-            1 => appearance_page(&draft, &font_size, label, cx),
+            1 => appearance_page(&draft, &font_size, &date_style, &clock_style, label, cx),
             2 => git_page(&order, &environments, label, cx),
             _ => integrations_page(&commands, &hosting, cx),
         };
@@ -318,6 +357,8 @@ pub(super) fn open(
             languages: languages.clone(),
             fetch: fetch.clone(),
             font_size: font_size.clone(),
+            date_style: date_style.clone(),
+            clock_style: clock_style.clone(),
             order: order.clone(),
             folders: folders.clone(),
             commands: commands.clone(),
@@ -418,6 +459,8 @@ fn general_page(
 fn appearance_page(
     draft: &Entity<Draft>,
     font_size: &Entity<Choice>,
+    date_style: &Entity<Choice>,
+    clock_style: &Entity<Choice>,
     label: Pixels,
     cx: &App,
 ) -> AnyElement {
@@ -459,6 +502,22 @@ fn appearance_page(
             Field::new()
                 .label(fl!("preferences-code-font-size"))
                 .child(Select::new(font_size).id("pref-font-size")),
+        )
+        .child(
+            Field::new().label(fl!("preferences-date-format")).child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .w_40()
+                            .child(Select::new(date_style).id("pref-date-style")),
+                    )
+                    .child(
+                        div()
+                            .w_32()
+                            .child(Select::new(clock_style).id("pref-clock-style")),
+                    ),
+            ),
         )
         .child(
             Field::new().label(fl!("preferences-diff")).child(
@@ -628,6 +687,8 @@ struct OkState {
     languages: Vec<Option<String>>,
     fetch: Entity<Choice>,
     font_size: Entity<Choice>,
+    date_style: Entity<Choice>,
+    clock_style: Entity<Choice>,
     order: Entity<Choice>,
     folders: Entity<InputState>,
     commands: Entity<TextareaState>,
@@ -653,6 +714,12 @@ impl OkState {
         let fetch = FETCH_MINUTES[selected(&self.fetch, cx).unwrap_or(2).min(3)];
         let code_font_size = CODE_FONT_SIZES[selected(&self.font_size, cx).unwrap_or(2).min(4)];
         let topological = selected(&self.order, cx) == Some(1);
+        let date_style = selected(&self.date_style, cx)
+            .and_then(|ix| crate::commits::DateStyle::ALL.get(ix).copied())
+            .unwrap_or_default();
+        let clock_style = selected(&self.clock_style, cx)
+            .and_then(|ix| crate::commits::ClockStyle::ALL.get(ix).copied())
+            .unwrap_or_default();
         let folders: Vec<String> = self
             .folders
             .read(cx)
@@ -684,6 +751,8 @@ impl OkState {
             p.sidebar_counts = sidebar_counts;
             p.topological = topological;
             p.code_font_size = code_font_size;
+            p.date_style = date_style;
+            p.clock_style = clock_style;
         });
         let _ = self.workspace.update(cx, |workspace, cx| {
             workspace.apply_preferences(
@@ -744,7 +813,7 @@ fn save_identity(
             if let Err(error) = result {
                 let _ = cx.update(|window, cx| {
                     window.push_notification(
-                        Notification::error(crate::text::error(&error))
+                        super::toast::error(crate::text::error(&error))
                             .title(fl!("preferences-identity-failed")),
                         cx,
                     );

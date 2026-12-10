@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use gpui_kit::component::{WindowExt as _, notification::Notification};
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::{App, SharedString, Task, Window};
 use tenon_backend::Backend;
 use tenon_model::{ErrorKind, OpId, Operation, RepoId, Result};
@@ -65,7 +65,7 @@ impl RepoHandle {
                 // Say so when nothing else in the window would show that it worked.
                 if let Some(done) = done {
                     let _ = cx.update(|window, cx| {
-                        window.push_notification(Notification::success(done), cx);
+                        window.push_notification(super::toast::success(done), cx);
                     });
                 }
                 true
@@ -74,7 +74,7 @@ impl RepoHandle {
                 if error.kind != ErrorKind::Cancelled {
                     tracing::warn!("operation failed: {error}");
                     let _ = cx.update(|window, cx| {
-                        let note = Notification::error(text::error(&error))
+                        let note = super::toast::error(text::error(&error))
                             .title(fl!("operation-failed"))
                             .autohide(false);
                         window.push_notification(note, cx);

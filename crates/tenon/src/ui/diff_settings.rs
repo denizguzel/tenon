@@ -20,6 +20,7 @@ pub(crate) struct DiffSettings(pub(crate) DiffPreferences);
 impl Global for DiffSettings {}
 
 pub(crate) fn init(preferences: DiffPreferences, cx: &mut App) {
+    crate::commits::set_date_format(preferences.date_style, preferences.clock_style);
     cx.set_global(DiffSettings(preferences));
 }
 
@@ -36,6 +37,7 @@ pub(crate) fn update(cx: &mut App, change: impl FnOnce(&mut DiffPreferences)) {
     preferences.context_lines = preferences
         .context_lines
         .clamp(CONTEXT_RANGE.0, CONTEXT_RANGE.1);
+    crate::commits::set_date_format(preferences.date_style, preferences.clock_style);
     cx.set_global(DiffSettings(preferences));
 }
 

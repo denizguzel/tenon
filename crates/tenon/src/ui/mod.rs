@@ -32,6 +32,7 @@ mod submodules;
 mod sync_dialogs;
 mod tag_dialog;
 mod theme;
+mod toast;
 mod updates;
 mod workspace;
 
@@ -62,15 +63,10 @@ pub(super) fn copy_to_clipboard(
 ) {
     use gpui_kit::component::{WindowExt as _, notification::Notification};
     struct Copied;
-    let first_line = text.lines().next().unwrap_or_default();
-    let mut shown: String = first_line.chars().take(80).collect();
-    if shown.len() < text.len() {
-        shown.push('…');
-    }
+    let shown = crate::text::shorten_middle(text.lines().next().unwrap_or_default(), 52);
     cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
     window.push_notification(
-        Notification::success(shown)
-            .title(crate::i18n::fl!("copied-to-clipboard"))
+        Notification::from(toast::success(shown).title(crate::i18n::fl!("copied-to-clipboard")))
             .id::<Copied>(),
         cx,
     );
@@ -83,12 +79,12 @@ pub(super) fn launch(
     window: &mut gpui_kit::Window,
     cx: &mut gpui_kit::App,
 ) {
-    use gpui_kit::component::{WindowExt as _, notification::Notification};
+    use gpui_kit::component::WindowExt as _;
     if let Err(error) = command.spawn() {
         let program = command.get_program().to_string_lossy().into_owned();
         tracing::warn!("cannot start {program}: {error}");
         window.push_notification(
-            Notification::error(error.to_string())
+            toast::error(error.to_string())
                 .title(crate::i18n::fl!("launch-failed", program = program)),
             cx,
         );

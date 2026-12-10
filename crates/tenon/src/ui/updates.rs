@@ -9,7 +9,6 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     dialog::{DialogAction, DialogClose, DialogFooter},
-    notification::Notification,
     scroll::ScrollableElement as _,
     text::TextView,
     v_flex,
@@ -102,7 +101,7 @@ impl Workspace {
             Err(error) => {
                 tracing::warn!("update check failed: {error}");
                 if manual {
-                    window.push_notification(Notification::error(fl!("update-failed")), cx);
+                    window.push_notification(super::toast::error(fl!("update-failed")), cx);
                 }
             }
         }
@@ -218,7 +217,7 @@ impl Workspace {
                         tracing::warn!("update failed: {error}");
                         this.updates.installing = false;
                         window.push_notification(
-                            Notification::error(fl!("update-install-failed")),
+                            super::toast::error(fl!("update-install-failed")),
                             cx,
                         );
                         cx.notify();
