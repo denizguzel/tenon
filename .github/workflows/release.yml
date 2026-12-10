@@ -31,6 +31,10 @@ env:
 jobs:
   check:
     name: Check the tag
+    # A release commit reaches master together with its tag, whose run builds the same
+    # commit; the master run would only duplicate it. Every other job needs this one, so
+    # skipping it skips the run.
+    if: github.ref_type == 'tag' || !startsWith(github.event.head_commit.message, 'Release v')
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.v.outputs.version }}
@@ -66,6 +70,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - uses: Swatinem/rust-cache@v2
         with:
+          # The job names match ci.yml's, which would give both workflows the same cache
+          # key: this one would then restore CI's debug build, compile every dependency
+          # in release, and never save it (rust-cache does not save after an exact hit).
+          key: release
           # Only master's caches can be restored elsewhere (tags, pull requests); saving
           # anywhere else costs minutes for nothing.
           save-if: ${{ github.ref == 'refs/heads/master' }}
@@ -87,6 +95,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
+          # The job names match ci.yml's, which would give both workflows the same cache
+          # key: this one would then restore CI's debug build, compile every dependency
+          # in release, and never save it (rust-cache does not save after an exact hit).
+          key: release
           # Only master's caches can be restored elsewhere (tags, pull requests); saving
           # anywhere else costs minutes for nothing.
           save-if: ${{ github.ref == 'refs/heads/master' }}

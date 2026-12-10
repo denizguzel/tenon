@@ -27,6 +27,30 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
+# The checks above run on Linux, where the window (GPUI) is not built; CI also checks it on
+# Windows. HEAD must be on GitHub and covered by a green CI run: the last one on master,
+# with only documentation changed since (CI skips such commits).
+echo "== CI"
+head=$(git rev-parse HEAD)
+git fetch -q origin master
+if [ "$(git rev-parse origin/master)" != "$head" ]; then
+  echo "push master first: CI checks what is on GitHub" >&2
+  exit 1
+fi
+green=$(gh run list --workflow ci.yml --branch master --status success -L 1 --json headSha --jq '.[0].headSha // ""')
+if [ -z "$green" ] || ! git merge-base --is-ancestor "$green" "$head"; then
+  echo "no green CI run on master leads to $head" >&2
+  exit 1
+fi
+unchecked=$(git diff --name-only "$green" "$head" | grep -v -E '\.md$|^docs/|^LICENSE' || true)
+if [ -n "$unchecked" ]; then
+  echo "CI has not passed for ${head%"${head#???????}"} yet (last green: ${green%"${green#???????}"})." >&2
+  echo "Changed since: $(echo "$unchecked" | tr '\n' ' ')" >&2
+  echo "Wait for it: gh run watch \$(gh run list --workflow ci.yml -L 1 --json databaseId --jq '.[0].databaseId')" >&2
+  exit 1
+fi
+echo "CI passed for ${green%"${green#???????}"}"
+
 echo "== version $v"
 current=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 if [ "$current" != "$v" ]; then
