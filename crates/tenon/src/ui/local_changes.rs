@@ -26,9 +26,9 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, ClickEvent, ClipboardItem, Context, ElementId,
-    Entity, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, ScrollStrategy, SharedString,
+    Anchor, AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, Entity, FocusHandle,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
+    MouseDownEvent, ParentElement as _, Pixels, Render, ScrollStrategy, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
     anchored, canvas, deferred, div, point, prelude::FluentBuilder as _, px, uniform_list,
 };
@@ -771,22 +771,23 @@ impl LocalChangesView {
     }
 
     /// Opens the file with its default application.
-    fn open_file(&self, path: &str) {
+    fn open_file(&self, path: &str, window: &mut Window, cx: &mut App) {
         let full = self.full_path(path);
-        if let Err(error) = std::process::Command::new("explorer.exe").arg(full).spawn() {
-            tracing::warn!("cannot start explorer.exe: {error}");
-        }
+        super::launch(
+            std::process::Command::new("explorer.exe").arg(full),
+            window,
+            cx,
+        );
     }
 
-    fn show_in_explorer(&self, path: &str) {
+    fn show_in_explorer(&self, path: &str, window: &mut Window, cx: &mut App) {
         use std::os::windows::process::CommandExt as _;
         let full = self.full_path(path);
-        if let Err(error) = std::process::Command::new("explorer.exe")
-            .raw_arg(format!("/select,\"{full}\""))
-            .spawn()
-        {
-            tracing::warn!("cannot start explorer.exe: {error}");
-        }
+        super::launch(
+            std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{full}\"")),
+            window,
+            cx,
+        );
     }
 
     // ----- The diff -------------------------------------------------------------------
@@ -2345,20 +2346,21 @@ fn change_menu(
     };
     let copy = {
         let path = path.to_owned();
-        PopupMenuItem::new(fl!("changes-menu-copy-path")).on_click(move |_, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
+        PopupMenuItem::new(fl!("changes-menu-copy-path")).on_click(move |_, window, cx| {
+            super::copy_to_clipboard(path.clone(), window, cx);
         })
     };
     let explorer = {
         let (view, path) = (view.clone(), path.to_owned());
-        PopupMenuItem::new(fl!("changes-menu-show-in-explorer")).on_click(move |_, _, cx| {
-            view.read(cx).show_in_explorer(&path);
+        PopupMenuItem::new(fl!("changes-menu-show-in-explorer")).on_click(move |_, window, cx| {
+            view.update(cx, |view, cx| view.show_in_explorer(&path, window, cx));
         })
     };
     let open = {
         let (view, path) = (view.clone(), path.to_owned());
-        PopupMenuItem::new(fl!("changes-menu-open"))
-            .on_click(move |_, _, cx| view.read(cx).open_file(&path))
+        PopupMenuItem::new(fl!("changes-menu-open")).on_click(move |_, window, cx| {
+            view.update(cx, |view, cx| view.open_file(&path, window, cx))
+        })
     };
     let file_item = |label: String, tab: FileTab| {
         let (view, path) = (view.clone(), path.to_owned());
@@ -2531,14 +2533,14 @@ fn folder_menu(
     };
     let copy = {
         let folder = folder.to_owned();
-        PopupMenuItem::new(fl!("changes-menu-copy-path")).on_click(move |_, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(folder.clone()));
+        PopupMenuItem::new(fl!("changes-menu-copy-path")).on_click(move |_, window, cx| {
+            super::copy_to_clipboard(folder.clone(), window, cx);
         })
     };
     let explorer = {
         let (view, folder) = (view.clone(), folder.to_owned());
-        PopupMenuItem::new(fl!("changes-menu-show-in-explorer")).on_click(move |_, _, cx| {
-            view.read(cx).show_in_explorer(&folder);
+        PopupMenuItem::new(fl!("changes-menu-show-in-explorer")).on_click(move |_, window, cx| {
+            view.update(cx, |view, cx| view.show_in_explorer(&folder, window, cx));
         })
     };
     let mut menu = menu
@@ -2589,14 +2591,14 @@ fn conflict_menu(
     };
     let copy = {
         let path = path.to_owned();
-        PopupMenuItem::new(fl!("changes-menu-copy-path")).on_click(move |_, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
+        PopupMenuItem::new(fl!("changes-menu-copy-path")).on_click(move |_, window, cx| {
+            super::copy_to_clipboard(path.clone(), window, cx);
         })
     };
     let explorer = {
         let (view, path) = (view.clone(), path.to_owned());
-        PopupMenuItem::new(fl!("changes-menu-show-in-explorer")).on_click(move |_, _, cx| {
-            view.read(cx).show_in_explorer(&path);
+        PopupMenuItem::new(fl!("changes-menu-show-in-explorer")).on_click(move |_, window, cx| {
+            view.update(cx, |view, cx| view.show_in_explorer(&path, window, cx));
         })
     };
     menu.item(choice(fl!("conflict-take-ours"), ConflictResolution::Ours))

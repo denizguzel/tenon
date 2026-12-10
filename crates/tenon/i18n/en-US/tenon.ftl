@@ -752,3 +752,26 @@ age-years = { $count ->
     [one] { $count } year ago
    *[other] { $count } years ago
 }
+
+## Feedback for actions without a visible result
+
+copied-to-clipboard = Copied to the clipboard
+manager-rescan-done = { $count ->
+    [one] Found { $count } repository in the source folders
+   *[other] Found { $count } repositories in the source folders
+}
+manager-rescan-no-folders = No source folders to look in. Add them in Preferences > General.
+op-done-fetch = Fetch finished
+op-done-pull = Pull finished
+op-done-push = Push finished
+op-done-push-tag = Tag pushed: { $name } → { $remote }
+op-done-submodule-update = Submodules updated
+op-done-submodule-sync = Submodule URLs synced
+op-done-lfs-install = Git LFS set up for this repository
+op-done-lfs-fetch = LFS objects downloaded
+op-done-lfs-pull = LFS files downloaded and checked out
+op-done-lfs-push = LFS objects uploaded
+op-done-lfs-prune = Old LFS objects removed
+op-done-lfs-lock = Locked: { $path }
+op-done-lfs-unlock = Unlocked: { $path }
+launch-failed = Cannot start { $program }

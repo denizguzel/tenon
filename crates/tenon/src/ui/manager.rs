@@ -14,16 +14,17 @@ use gpui_kit::component::{
     scroll::ScrollableElement as _,
     spinner::Spinner,
     tab::{Tab, TabBar},
+    tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, ClipboardItem, Context, ElementId, EventEmitter,
-    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, EventEmitter, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Task, Window, div, prelude::FluentBuilder as _,
     px,
 };
 use tenon_backend::Router;
-use tenon_model::{CommitSummary, Error, RefSummary, RepoOverview, RepoStatistics};
+use tenon_model::{CommitSummary, Error, RefSummary, RepoOverview, RepoStatistics, Signature};
 
 use super::icons::Ph;
 use super::repo_view::{linux_path, repo_title};
@@ -93,6 +94,8 @@ pub(super) struct ManagerView {
     statistics: Option<(String, Range, Load<RepoStatistics>)>,
     tab: usize,
     range: Range,
+    /// The source folders are being looked through.
+    scanning: bool,
     _overview_task: Task<()>,
     _statistics_task: Task<()>,
 }
@@ -115,6 +118,7 @@ impl ManagerView {
             statistics: None,
             tab: 0,
             range: Range::All,
+            scanning: false,
             _overview_task: Task::ready(()),
             _statistics_task: Task::ready(()),
         };
@@ -150,6 +154,11 @@ impl ManagerView {
                 }
             },
         }
+        cx.notify();
+    }
+
+    pub(super) fn set_scanning(&mut self, scanning: bool, cx: &mut Context<Self>) {
+        self.scanning = scanning;
         cx.notify();
     }
 
@@ -239,6 +248,7 @@ impl ManagerView {
 
     fn render_list(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
+        let scanning = self.scanning;
         let header = |label: String| {
             div()
                 .px_3()
@@ -264,7 +274,12 @@ impl ManagerView {
                     .justify_between()
                     .border_b_1()
                     .border_color(theme.border)
-                    .child(div().text_sm().font_semibold().child(fl!("manager-title")))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(div().text_sm().font_semibold().child(fl!("manager-title")))
+                            .when(scanning, |this| this.child(Spinner::new().xsmall())),
+                    )
                     .child(
                         Button::new("manager-pick")
                             .ghost()
@@ -509,16 +524,20 @@ fn repo_menu(
         })
     };
     let copy = |label: String, text: String| {
-        PopupMenuItem::new(label).on_click(move |_, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            super::copy_to_clipboard(text.clone(), window, cx);
         })
     };
     let explorer_path = path.to_owned();
     let mut menu = menu
         .item(item(fl!("manager-open"), ManagerEvent::Open))
         .item(
-            PopupMenuItem::new(fl!("menu-open-explorer")).on_click(move |_, _, _| {
-                super::repo_view::spawn_detached("explorer.exe", &[explorer_path.as_str()]);
+            PopupMenuItem::new(fl!("menu-open-explorer")).on_click(move |_, window, cx| {
+                super::launch(
+                    std::process::Command::new("explorer.exe").arg(&explorer_path),
+                    window,
+                    cx,
+                );
             }),
         )
         .separator()
@@ -537,6 +556,19 @@ fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs() as i64)
+}
+
+/// A tooltip with the exact time of `signature` in its own zone, for a relative date.
+fn exact_date(
+    signature: &Signature,
+) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + use<> {
+    let text: SharedString = format!(
+        "{} {}",
+        commits::format_date(signature),
+        commits::format_offset(signature)
+    )
+    .into();
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
 }
 
 /// "3 days ago".
@@ -579,8 +611,12 @@ fn info_box(overview: &RepoOverview, cx: &App) -> impl IntoElement + use<> {
             )
             .child(div().flex_1().min_w_0().child(value))
     };
-    let date = |time: Option<i64>| match time {
-        Some(time) => div().child(age_text(time)).into_any_element(),
+    let date = |id: &'static str, signature: Option<&Signature>| match signature {
+        Some(signature) => div()
+            .id(id)
+            .child(age_text(signature.time))
+            .tooltip(exact_date(signature))
+            .into_any_element(),
         None => div()
             .text_color(theme.muted_foreground)
             .child(fl!("manager-none"))
@@ -641,9 +677,12 @@ fn info_box(overview: &RepoOverview, cx: &App) -> impl IntoElement + use<> {
         ))
         .child(row(
             fl!("manager-first-commit"),
-            date(overview.first_commit),
+            date("manager-first-commit", overview.first_commit.as_ref()),
         ))
-        .child(row(fl!("manager-last-commit"), date(overview.last_commit)))
+        .child(row(
+            fl!("manager-last-commit"),
+            date("manager-last-commit", overview.last_commit.as_ref()),
+        ))
         .child(row(fl!("manager-remotes"), remotes))
 }
 
@@ -665,6 +704,7 @@ fn summary(overview: &RepoOverview, cx: &App) -> AnyElement {
         .items_start()
         .gap_3()
         .child(card(
+            "manager-branches",
             fl!("manager-branches"),
             overview.branches.len(),
             Ph::GitBranch,
@@ -672,6 +712,7 @@ fn summary(overview: &RepoOverview, cx: &App) -> AnyElement {
             cx,
         ))
         .child(card(
+            "manager-tags",
             fl!("manager-tags"),
             overview.tags.len(),
             Ph::Tag,
@@ -679,6 +720,7 @@ fn summary(overview: &RepoOverview, cx: &App) -> AnyElement {
             cx,
         ))
         .child(card(
+            "manager-recent-commits",
             fl!("manager-recent-commits"),
             overview.recent.len(),
             Ph::GitCommit,
@@ -691,6 +733,7 @@ fn summary(overview: &RepoOverview, cx: &App) -> AnyElement {
 /// A card of refs (or commits, without a name): the name, then the commit's subject,
 /// author and age.
 fn card(
+    id: &'static str,
     title: String,
     total: usize,
     icon: Ph,
@@ -707,7 +750,7 @@ fn card(
                 .child(fl!("manager-none")),
         );
     }
-    for (name, commit) in rows {
+    for (ix, (name, commit)) in rows.into_iter().enumerate() {
         list = list.child(
             v_flex()
                 .min_w_0()
@@ -730,9 +773,11 @@ fn card(
                 .child(div().min_w_0().truncate().child(commit.summary.clone()))
                 .child(
                     div()
+                        .id((id, ix))
                         .min_w_0()
                         .truncate()
                         .text_xs()
+                        .tooltip(exact_date(&commit.author))
                         .text_color(theme.muted_foreground)
                         .child(fl!(
                             "manager-commit-by",

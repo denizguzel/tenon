@@ -56,11 +56,20 @@ impl RepoHandle {
     ) -> Task<bool> {
         let backend = Arc::clone(&self.backend);
         let id = self.id;
+        let done = text::operation_done(&operation);
         let result = cx
             .background_executor()
             .spawn(async move { backend.run(id, op, operation) });
         window.spawn(cx, async move |cx| match result.await {
-            Ok(()) => true,
+            Ok(()) => {
+                // Say so when nothing else in the window would show that it worked.
+                if let Some(done) = done {
+                    let _ = cx.update(|window, cx| {
+                        window.push_notification(Notification::success(done), cx);
+                    });
+                }
+                true
+            }
             Err(error) => {
                 if error.kind != ErrorKind::Cancelled {
                     tracing::warn!("operation failed: {error}");

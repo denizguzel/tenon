@@ -56,17 +56,24 @@ impl GitRepo {
             .trim()
             .parse()
             .unwrap_or(0);
-        overview.first_commit = text(&["log", "--max-parents=0", "--format=%at", "HEAD"])?
+        // A history can have several roots (merged unrelated histories): take the oldest.
+        let first = text(&["log", "--max-parents=0", "--format=%at %H", "HEAD"])?
             .lines()
-            .filter_map(|line| line.trim().parse::<i64>().ok())
+            .filter_map(|line| {
+                let (time, id) = line.trim().split_once(' ')?;
+                Some((time.parse::<i64>().ok()?, id.to_owned()))
+            })
             .min();
+        if let Some((_, id)) = first {
+            overview.first_commit = Some(summary(&CommitId(id))?.author);
+        }
         let max = RECENT.to_string();
         overview.recent = text(&["rev-list", "--max-count", &max, "HEAD"])?
             .lines()
             .filter(|line| !line.is_empty())
             .map(|line| summary(&CommitId(line.to_owned())))
             .collect::<Result<_>>()?;
-        overview.last_commit = overview.recent.first().map(|c| c.author.time);
+        overview.last_commit = overview.recent.first().map(|c| c.author.clone());
         Ok(overview)
     }
 

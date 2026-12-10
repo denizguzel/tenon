@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CommitSummary, RemoteInfo};
+use crate::{CommitSummary, RemoteInfo, Signature};
 
 /// A repository at a glance.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -11,9 +11,9 @@ pub struct RepoOverview {
     pub uncommitted: u32,
     /// Commits reachable from `HEAD`.
     pub commits: u64,
-    /// Author times (seconds since the Unix epoch) of the oldest root commit and of `HEAD`.
-    pub first_commit: Option<i64>,
-    pub last_commit: Option<i64>,
+    /// Authors (with their time and zone) of the oldest root commit and of `HEAD`.
+    pub first_commit: Option<Signature>,
+    pub last_commit: Option<Signature>,
     pub remotes: Vec<RemoteInfo>,
     /// Local branches, the most recently committed first.
     pub branches: Vec<RefSummary>,

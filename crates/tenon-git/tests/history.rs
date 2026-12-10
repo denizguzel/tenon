@@ -856,8 +856,8 @@ fn overview_and_statistics() {
     let overview = repo.overview().unwrap();
     assert_eq!(overview.commits, 3);
     assert_eq!(overview.uncommitted, 1);
-    assert_eq!(overview.first_commit, Some(1_705_276_800));
-    assert_eq!(overview.last_commit, Some(1_709_337_600));
+    assert_eq!(overview.first_commit.map(|s| s.time), Some(1_705_276_800));
+    assert_eq!(overview.last_commit.map(|s| s.time), Some(1_709_337_600));
     let recent: Vec<_> = overview.recent.iter().map(|c| c.summary.as_str()).collect();
     assert_eq!(recent, ["three", "two", "one"]);
     let branches: Vec<_> = overview.branches.iter().map(|b| b.name.as_str()).collect();

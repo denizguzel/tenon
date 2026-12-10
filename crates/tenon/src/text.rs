@@ -3,7 +3,7 @@
 //! The matches are exhaustive on purpose: adding a variant to a model enum fails to compile
 //! until it gets a message here (and in every locale).
 
-use tenon_model::{ConflictKind, Error, ErrorKind, FileChange, Head};
+use tenon_model::{ConflictKind, Error, ErrorKind, FileChange, Head, LfsCommand, Operation};
 
 use crate::i18n::fl;
 
@@ -96,9 +96,59 @@ pub(crate) fn error_details(error: &Error) -> String {
     fl!("error-details", detail = error.detail.as_str())
 }
 
+/// What to say when `operation` succeeded, for operations whose result does not show
+/// anywhere else (a fetch with nothing new, a push of a tag, an LFS download). `None` for
+/// those that change what the window shows.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn operation_done(operation: &Operation) -> Option<String> {
+    Some(match operation {
+        Operation::Fetch { .. } => fl!("op-done-fetch"),
+        Operation::Pull { .. } => fl!("op-done-pull"),
+        Operation::Push { .. } => fl!("op-done-push"),
+        Operation::PushTag { remote, name } => fl!(
+            "op-done-push-tag",
+            name = name.as_str(),
+            remote = remote.as_str()
+        ),
+        Operation::SubmoduleUpdate { .. } => fl!("op-done-submodule-update"),
+        Operation::SubmoduleSync => fl!("op-done-submodule-sync"),
+        Operation::Lfs(command) => match command {
+            LfsCommand::Install => fl!("op-done-lfs-install"),
+            LfsCommand::Fetch => fl!("op-done-lfs-fetch"),
+            LfsCommand::Pull => fl!("op-done-lfs-pull"),
+            LfsCommand::Push { .. } => fl!("op-done-lfs-push"),
+            LfsCommand::Prune => fl!("op-done-lfs-prune"),
+            LfsCommand::Lock { path } => fl!("op-done-lfs-lock", path = path.as_str()),
+            LfsCommand::Unlock { path, .. } => fl!("op-done-lfs-unlock", path = path.as_str()),
+            LfsCommand::Track { .. } | LfsCommand::Untrack { .. } => return None,
+        },
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_invisible_results_are_announced() {
+        assert_eq!(
+            operation_done(&Operation::PushTag {
+                remote: "origin".into(),
+                name: "v1".into()
+            })
+            .as_deref(),
+            Some("Tag pushed: v1 → origin")
+        );
+        assert!(operation_done(&Operation::SubmoduleSync).is_some());
+        assert!(
+            operation_done(&Operation::Lfs(LfsCommand::Track {
+                pattern: "*.psd".into()
+            }))
+            .is_none()
+        );
+        assert!(operation_done(&Operation::DeleteTag { name: "v1".into() }).is_none());
+    }
 
     // The global loader only ever holds the fallback language in tests: nothing calls
     // `i18n::init`, so these strings are English.

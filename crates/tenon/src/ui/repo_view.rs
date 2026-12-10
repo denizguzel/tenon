@@ -974,17 +974,27 @@ impl RepoView {
         super::repo_settings::open(self.handle.clone(), window, cx);
     }
 
-    pub(super) fn open_in_explorer(&self) {
-        spawn_detached("explorer.exe", &[self.handle.path.as_ref()]);
+    pub(super) fn open_in_explorer(&self, window: &mut Window, cx: &mut gpui_kit::App) {
+        let path: &str = self.handle.path.as_ref();
+        super::launch(
+            std::process::Command::new("explorer.exe").arg(path),
+            window,
+            cx,
+        );
     }
 
-    pub(super) fn open_terminal(&self) {
+    pub(super) fn open_terminal(&self, window: &mut Window, cx: &mut gpui_kit::App) {
+        let mut command = std::process::Command::new("wt.exe");
         match (&self.handle.distro, linux_path(&self.handle.path)) {
             (Some(distro), Some(path)) => {
-                spawn_detached("wt.exe", &["wsl.exe", "-d", distro, "--cd", &path]);
+                command.args(["wsl.exe", "-d", distro, "--cd", &path]);
             }
-            _ => spawn_detached("wt.exe", &["-d", self.handle.path.as_ref()]),
+            _ => {
+                let path: &str = self.handle.path.as_ref();
+                command.args(["-d", path]);
+            }
         }
+        super::launch(&mut command, window, cx);
     }
 
     /// The toolbar above the tabs: buttons with the icon over the label, the
@@ -1137,7 +1147,11 @@ impl RepoView {
                     fl!("toolbar-explorer-label"),
                 )
                 .tooltip(fl!("toolbar-explorer"))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.open_in_explorer())),
+                .on_click(
+                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.open_in_explorer(window, cx)
+                    }),
+                ),
             )
             .child(
                 tool_button(
@@ -1146,7 +1160,9 @@ impl RepoView {
                     fl!("toolbar-terminal-label"),
                 )
                 .tooltip(fl!("toolbar-terminal"))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.open_terminal())),
+                .on_click(
+                    cx.listener(|this, _: &ClickEvent, window, cx| this.open_terminal(window, cx)),
+                ),
             )
             .child(
                 tool_button(
@@ -2298,8 +2314,8 @@ pub(super) fn head_name(refs: Option<&RefsSnapshot>) -> String {
 /// "Copy name" for a branch, remote branch or tag.
 fn copy_name(name: &str) -> PopupMenuItem {
     let name = name.to_owned();
-    PopupMenuItem::new(fl!("menu-copy-name")).on_click(move |_, _, cx| {
-        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(name.clone()));
+    PopupMenuItem::new(fl!("menu-copy-name")).on_click(move |_, window, cx| {
+        super::copy_to_clipboard(name.clone(), window, cx);
     })
 }
 
@@ -2449,8 +2465,8 @@ fn remote_menu(
     .when_some(url, |menu, url| {
         menu.separator()
             .item(
-                PopupMenuItem::new(fl!("menu-remote-copy-url")).on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url.clone()));
+                PopupMenuItem::new(fl!("menu-remote-copy-url")).on_click(move |_, window, cx| {
+                    super::copy_to_clipboard(url.clone(), window, cx);
                 }),
             )
     })
@@ -2479,8 +2495,8 @@ fn submodule_menu(
     };
     let copy = {
         let path = path.to_owned();
-        PopupMenuItem::new(fl!("changes-menu-copy-path")).on_click(move |_, _, cx| {
-            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(path.clone()));
+        PopupMenuItem::new(fl!("changes-menu-copy-path")).on_click(move |_, window, cx| {
+            super::copy_to_clipboard(path.clone(), window, cx);
         })
     };
     let remove = {
@@ -2705,11 +2721,5 @@ pub(super) fn linux_path(path: &str) -> Option<String> {
     match tenon_backend::locate(path) {
         tenon_backend::Location::Wsl { path, .. } => Some(path),
         tenon_backend::Location::Local(_) => None,
-    }
-}
-
-pub(super) fn spawn_detached(program: &str, args: &[&str]) {
-    if let Err(err) = std::process::Command::new(program).args(args).spawn() {
-        tracing::warn!("cannot start {program}: {err}");
     }
 }

@@ -20,11 +20,11 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, ClipboardItem, Context, ElementId, Entity,
-    EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyBinding,
-    MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, UniformListScrollHandle, Window, actions, div,
-    prelude::FluentBuilder as _, rems, uniform_list,
+    AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, Entity, EventEmitter,
+    FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyBinding, MouseButton,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Task, UniformListScrollHandle, Window, actions, div, prelude::FluentBuilder as _,
+    rems, uniform_list,
 };
 use tenon_model::{
     CommitId, CommitSummary, Error, LogOrder, LogPage, LogQuery, Operation, RefsSnapshot,
@@ -787,16 +787,16 @@ fn commit_menu(
     );
     let copy_sha = {
         let id = id.clone();
-        PopupMenuItem::new(fl!("menu-commit-copy-sha")).on_click(move |_, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(id.0.clone()));
+        PopupMenuItem::new(fl!("menu-commit-copy-sha")).on_click(move |_, window, cx| {
+            super::copy_to_clipboard(id.0.clone(), window, cx);
         })
     };
     let copy_message = {
         let view = view.clone();
         let id = id.clone();
-        PopupMenuItem::new(fl!("menu-commit-copy-message")).on_click(move |_, _, cx| {
+        PopupMenuItem::new(fl!("menu-commit-copy-message")).on_click(move |_, window, cx| {
             if let Some(message) = view.read(cx).message_of(&id) {
-                cx.write_to_clipboard(ClipboardItem::new_string(message));
+                super::copy_to_clipboard(message, window, cx);
             }
         })
     };

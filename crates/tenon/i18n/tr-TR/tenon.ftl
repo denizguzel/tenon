@@ -738,3 +738,25 @@ age-months = { $count ->
 age-years = { $count ->
    *[other] { $count } yıl önce
 }
+
+## Görünür sonucu olmayan işlemler için geri bildirim
+
+copied-to-clipboard = Panoya kopyalandı
+manager-rescan-done = { $count ->
+   *[other] Kaynak klasörlerde { $count } repo bulundu
+}
+manager-rescan-no-folders = Aranacak kaynak klasör yok. Tercihler > Genel'den ekleyin.
+op-done-fetch = Fetch tamamlandı
+op-done-pull = Pull tamamlandı
+op-done-push = Push tamamlandı
+op-done-push-tag = Tag push'landı: { $name } → { $remote }
+op-done-submodule-update = Submodule'ler güncellendi
+op-done-submodule-sync = Submodule URL'leri eşitlendi
+op-done-lfs-install = Bu repo için Git LFS kuruldu
+op-done-lfs-fetch = LFS nesneleri indirildi
+op-done-lfs-pull = LFS dosyaları indirildi ve çıkarıldı
+op-done-lfs-push = LFS nesneleri yüklendi
+op-done-lfs-prune = Eski LFS nesneleri silindi
+op-done-lfs-lock = Kilitlendi: { $path }
+op-done-lfs-unlock = Kilit kaldırıldı: { $path }
+launch-failed = Başlatılamadı: { $program }

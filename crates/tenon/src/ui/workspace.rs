@@ -314,7 +314,7 @@ impl Workspace {
                     this.save(cx);
                     this.refresh_managers(cx);
                 }
-                ManagerEvent::Rescan => this.rescan(cx),
+                ManagerEvent::Rescan => this.rescan_and_report(window, cx),
             },
         )
         .detach();
@@ -354,24 +354,53 @@ impl Workspace {
     /// slow over 9P), and shows the result in Quick Launch and the Repository Manager.
     fn rescan(&mut self, cx: &mut Context<Self>) {
         let folders = self.settings.source_folders.clone();
+        self.set_managers_scanning(true, cx);
         cx.spawn(async move |this, cx| {
             let found = cx
-                .background_spawn(async move {
-                    folders
-                        .into_iter()
-                        .map(|folder| {
-                            let repos = quick_launch::scan(&folder);
-                            (folder, repos)
-                        })
-                        .collect::<Vec<_>>()
-                })
+                .background_spawn(async move { scan_folders(folders) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.found = found;
+                this.set_managers_scanning(false, cx);
                 this.refresh_managers(cx);
             });
         })
         .detach();
+    }
+
+    /// "Rescan repositories" from the manager: like [`Self::rescan`], then says what it
+    /// found, or that there are no source folders to look in.
+    fn rescan_and_report(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.source_folders.is_empty() {
+            window.push_notification(Notification::warning(fl!("manager-rescan-no-folders")), cx);
+            return;
+        }
+        let folders = self.settings.source_folders.clone();
+        self.set_managers_scanning(true, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let found = cx
+                .background_spawn(async move { scan_folders(folders) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let count: usize = found.iter().map(|(_, repos)| repos.len()).sum();
+                this.found = found;
+                this.set_managers_scanning(false, cx);
+                this.refresh_managers(cx);
+                window.push_notification(
+                    Notification::success(fl!("manager-rescan-done", count = count)),
+                    cx,
+                );
+            });
+        })
+        .detach();
+    }
+
+    fn set_managers_scanning(&mut self, scanning: bool, cx: &mut Context<Self>) {
+        for tab in &self.tabs {
+            if let TabState::Manager(manager) = &tab.state {
+                manager.update(cx, |manager, cx| manager.set_scanning(scanning, cx));
+            }
+        }
     }
 
     /// Shows the current recent list and source folders in the manager tabs.
@@ -1410,12 +1439,20 @@ impl Render for Workspace {
                     this.with_repo(cx, |repo, cx| repo.sync_submodules(window, cx));
                 }),
             )
-            .on_action(cx.listener(|this, _: &app_menu::OpenInExplorer, _, cx| {
-                this.with_repo(cx, |repo, _| repo.open_in_explorer());
-            }))
-            .on_action(cx.listener(|this, _: &app_menu::OpenInConsole, _, cx| {
-                this.with_repo(cx, |repo, _| repo.open_terminal());
-            }))
+            .on_action(
+                cx.listener(|this, _: &app_menu::OpenInExplorer, window, cx| {
+                    if let Some(repo) = this.active_repo().cloned() {
+                        repo.update(cx, |repo, cx| repo.open_in_explorer(window, cx));
+                    }
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &app_menu::OpenInConsole, window, cx| {
+                    if let Some(repo) = this.active_repo().cloned() {
+                        repo.update(cx, |repo, cx| repo.open_terminal(window, cx));
+                    }
+                }),
+            )
             .on_action(
                 cx.listener(|this, _: &app_menu::RepositorySettings, window, cx| {
                     this.with_repo(cx, |repo, cx| repo.open_settings(window, cx));
@@ -1455,6 +1492,17 @@ impl Render for Workspace {
     }
 }
 
+/// The repositories directly inside each of `folders`.
+fn scan_folders(folders: Vec<String>) -> Vec<(String, Vec<String>)> {
+    folders
+        .into_iter()
+        .map(|folder| {
+            let repos = quick_launch::scan(&folder);
+            (folder, repos)
+        })
+        .collect()
+}
+
 /// The menu of a repository tab: its paths, where to open it, and closing tabs.
 fn tab_menu(
     menu: PopupMenu,
@@ -1476,8 +1524,8 @@ fn tab_menu(
     let has_others = this.tabs.len() > 1;
 
     let copy = |label: String, text: String| {
-        PopupMenuItem::new(label).on_click(move |_, _, cx| {
-            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
+        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            super::copy_to_clipboard(text.clone(), window, cx);
         })
     };
     let mut menu = menu;
@@ -1492,12 +1540,14 @@ fn tab_menu(
         menu = menu
             .separator()
             .item(
-                PopupMenuItem::new(fl!("menu-open-explorer"))
-                    .on_click(move |_, _, cx| view.read(cx).open_in_explorer()),
+                PopupMenuItem::new(fl!("menu-open-explorer")).on_click(move |_, window, cx| {
+                    view.update(cx, |view, cx| view.open_in_explorer(window, cx))
+                }),
             )
             .item(
-                PopupMenuItem::new(fl!("menu-open-console"))
-                    .on_click(move |_, _, cx| console.read(cx).open_terminal()),
+                PopupMenuItem::new(fl!("menu-open-console")).on_click(move |_, window, cx| {
+                    console.update(cx, |view, cx| view.open_terminal(window, cx))
+                }),
             );
         if let Some(url) = web_url {
             menu = menu.item(

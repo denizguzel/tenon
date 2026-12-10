@@ -54,6 +54,47 @@ pub(super) fn host_services(cx: &gpui_kit::App) -> &[crate::hosting::HostService
         .map_or(&[], |services| services.0.as_slice())
 }
 
+/// Copies `text` and says so, with what was copied (shortened to one line).
+pub(super) fn copy_to_clipboard(
+    text: String,
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::App,
+) {
+    use gpui_kit::component::{WindowExt as _, notification::Notification};
+    struct Copied;
+    let first_line = text.lines().next().unwrap_or_default();
+    let mut shown: String = first_line.chars().take(80).collect();
+    if shown.len() < text.len() {
+        shown.push('…');
+    }
+    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+    window.push_notification(
+        Notification::success(shown)
+            .title(crate::i18n::fl!("copied-to-clipboard"))
+            .id::<Copied>(),
+        cx,
+    );
+}
+
+/// Starts `command` without waiting for it (Explorer, a terminal, a file's application);
+/// if it cannot start, says so instead of doing nothing.
+pub(super) fn launch(
+    command: &mut std::process::Command,
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::App,
+) {
+    use gpui_kit::component::{WindowExt as _, notification::Notification};
+    if let Err(error) = command.spawn() {
+        let program = command.get_program().to_string_lossy().into_owned();
+        tracing::warn!("cannot start {program}: {error}");
+        window.push_notification(
+            Notification::error(error.to_string())
+                .title(crate::i18n::fl!("launch-failed", program = program)),
+            cx,
+        );
+    }
+}
+
 use crate::settings::Settings;
 use workspace::Workspace;
 
