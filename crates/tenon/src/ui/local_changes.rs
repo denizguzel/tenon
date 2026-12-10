@@ -1536,8 +1536,12 @@ impl LocalChangesView {
                     this.folder_right_clicked(section, &right, cx);
                 }),
             )
-            .child(div().flex_none().w(gpui_kit::rems(depth as f32)))
+            // Same columns as a file row: the status letter's column stays at the left
+            // edge, and only the icon and name are indented, so icons at one depth line up.
             .child(div().flex_none().w_4())
+            .when(depth > 0, |this| {
+                this.child(div().flex_none().w(gpui_kit::rems(depth as f32)))
+            })
             .child(
                 Icon::new(Ph::FolderOpen)
                     .size_3p5()
@@ -1646,9 +1650,6 @@ impl LocalChangesView {
                     this.row_right_clicked(section, &right_path, cx);
                 }),
             )
-            .when(depth > 0, |this| {
-                this.child(div().flex_none().w(gpui_kit::rems(depth as f32)))
-            })
             .child(
                 // The status letter explains itself on hover ("Renamed (was old.rs)").
                 div()
@@ -1664,6 +1665,10 @@ impl LocalChangesView {
                     })
                     .child(letter),
             )
+            // Indented after the status letter, which keeps one column for the whole list.
+            .when(depth > 0, |this| {
+                this.child(div().flex_none().w(gpui_kit::rems(depth as f32)))
+            })
             .child(
                 Icon::new(Ph::File)
                     .size_3p5()

@@ -456,11 +456,14 @@ step builds on the ones before it, and each is committed and pushed when it is d
     Done: History's detail tabs and the file view's History / Blame tabs use the kit's
     large underline size (44 px, base font) instead of small; the Preferences and
     repository manager tabs were already the regular size.
-22. **Folder tree alignment** (the user's report, 2026-12-11): in the Local Changes folder
+22. ✅ **Folder tree alignment** (the user's report, 2026-12-11): in the Local Changes folder
     tree the folder and file icons do not line up per depth: a folder's icon sits at a
     different x than the file icons of the same depth (file rows reserve the status letter
     column, folder rows do not), so `src` looks indented further than its own files. Give
     folder and file rows the same columns so icons at one depth share a left edge.
+    Done: the status letters keep one column at the left edge and only the
+    icon and name are indented, for files and folders alike; the folder row no longer
+    adds an empty spacer at depth 0, whose gap pushed root folders right of root files.
 23. ✅ **Remember the page per repository** (the user's request, 2026-12-11): each
     repository opens on Local Changes or All Commits, whichever it was left on (saved
     with its branch marks in `branch_views`).
