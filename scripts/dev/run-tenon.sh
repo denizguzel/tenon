@@ -15,6 +15,8 @@
 # Usage: scripts/dev/run-tenon.sh OUT.png [REPO_PATH] [SETTLE_MS]
 #   REPO_PATH as Windows sees it, e.g. '\\wsl.localhost\Ubuntu\home\me\repo'.
 #   SETTLE_MS: how long to wait after the window appears before the screenshot (1500).
+#   TENON_PRETEND_VERSION, when set here, reaches the window: it then offers the releases
+#   newer than that version, to look at the update dialog.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=$1
@@ -60,6 +62,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "
     }
     \$env:TENON_CONFIG_DIR = '$config'
     \$env:TENON_WSL_AGENT = '$agent'
+    \$env:TENON_PRETEND_VERSION = '${TENON_PRETEND_VERSION:-}'
     if ('$repo') { Start-Process -FilePath '$exe' -ArgumentList '$repo' }
     else { Start-Process -FilePath '$exe' }
     & '$(wslpath -w "$here/shot.ps1")' -Name tenon-dev -Timeout 30 -Settle $settle -Maximize \

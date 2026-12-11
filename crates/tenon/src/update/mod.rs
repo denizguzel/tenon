@@ -46,14 +46,15 @@ pub(crate) fn checks_automatically() -> bool {
     RELEASE_BUILD || std::env::var_os("TENON_PRETEND_VERSION").is_some()
 }
 
-/// Asks GitHub whether a release newer than the running one exists. Blocks; call it off
-/// the UI thread.
+/// Asks GitHub whether a release newer than the running one exists, with the notes of
+/// every release since. Blocks; call it off the UI thread.
 pub(crate) fn check() -> Result<Option<Available>, String> {
+    // Newest first; a hundred releases cover anyone who has not updated in a long time.
     let json = fetch(
-        &format!("https://api.github.com/repos/{REPO}/releases/latest"),
+        &format!("https://api.github.com/repos/{REPO}/releases?per_page=100"),
         None,
         20,
-        1_000_000,
+        10_000_000,
     )?;
     release::decide(&current_version(), &json)
 }

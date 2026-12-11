@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     dialog::{DialogAction, DialogClose, DialogFooter},
     scroll::ScrollableElement as _,
@@ -123,7 +123,14 @@ impl Workspace {
         let title = SharedString::from(fl!("update-title", version = found.version.as_str()));
         let current = update::current_version();
         let current = SharedString::from(fl!("update-current", current = current.as_str()));
-        let notes = SharedString::from(found.notes.clone());
+        // Each release's notes under its version, newest first; one release needs no
+        // heading, the title names it.
+        let notes: Vec<(SharedString, SharedString)> = found
+            .notes
+            .iter()
+            .map(|notes| (notes.version.clone().into(), notes.text.clone().into()))
+            .collect();
+        let headings = notes.len() > 1;
         let can_install = found.download.is_some();
         let url = found.url.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
@@ -149,7 +156,30 @@ impl Workspace {
                                     .border_color(theme.border)
                                     .bg(theme.muted)
                                     .text_sm()
-                                    .child(TextView::markdown("update-notes-text", notes.clone())),
+                                    .child(v_flex().gap_4().children(
+                                        notes.iter().enumerate().map(|(ix, (version, text))| {
+                                            v_flex()
+                                                .gap_1()
+                                                .when(ix > 0, |this| {
+                                                    this.pt_4()
+                                                        .border_t_1()
+                                                        .border_color(theme.border)
+                                                })
+                                                .when(headings, |this| {
+                                                    this.child(
+                                                        div()
+                                                            .text_lg()
+                                                            .font_bold()
+                                                            .text_color(theme.primary)
+                                                            .child(version.clone()),
+                                                    )
+                                                })
+                                                .child(TextView::markdown(
+                                                    ("update-notes-text", ix),
+                                                    text.clone(),
+                                                ))
+                                        }),
+                                    )),
                             )
                         })
                         .when(!can_install, |this| {

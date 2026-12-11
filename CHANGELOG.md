@@ -4,6 +4,15 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## Unreleased
+
+Rename this section to the next version (`## X.Y.Z — <date>`) when releasing.
+
+### Changes
+
+- The update dialog shows the notes of **every release since yours**, newest first,
+  not only the latest one's.
+
 ## 0.4.2 — 2026-12-11
 
 ### Changes

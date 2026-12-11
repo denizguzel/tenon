@@ -1,5 +1,6 @@
-//! Reading GitHub's "latest release" answer: whether it is newer, which file is this
-//! platform's update, and the release's checksums.
+//! Reading GitHub's list of releases: whether one is newer, the notes of every release
+//! since the running one, which file is this platform's update, and the release's
+//! checksums.
 
 use std::collections::HashMap;
 use std::io::{self, Read as _};
@@ -9,7 +10,7 @@ use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 
 use super::REPO;
-use super::version::is_newer;
+use super::version::{Version, is_newer};
 
 /// The release's checksum file (`<sha256>  <file>` per line, as `sha256sum` writes it).
 pub(super) const SUMS: &str = "SHA256SUMS";
@@ -21,11 +22,21 @@ pub(crate) struct Available {
     pub(crate) version: String,
     /// The release page.
     pub(crate) url: String,
-    /// The release notes (Markdown).
-    pub(crate) notes: String,
+    /// The notes of every release newer than the running one, newest first, so someone
+    /// skipping versions sees everything that changed.
+    pub(crate) notes: Vec<Notes>,
     /// What the in-app update needs; `None` when the release has no file for this
     /// platform (then the user is sent to the release page).
     pub(crate) download: Option<Download>,
+}
+
+/// One release's notes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Notes {
+    /// The tag without its leading `v`.
+    pub(crate) version: String,
+    /// Markdown; never empty.
+    pub(crate) text: String,
 }
 
 /// The files of an in-app update.
@@ -86,8 +97,9 @@ fn is_download_url(url: &str) -> bool {
     })
 }
 
-/// The newer release in `json`, if there is one. Drafts, pre-releases and pages outside
-/// the repository are ignored.
+/// The newest release in `json` (GitHub's list of releases) that is newer than
+/// `current`, with the notes of every release in between. Drafts, pre-releases and pages
+/// outside the repository are ignored.
 pub(super) fn decide(current: &str, json: &str) -> Result<Option<Available>, String> {
     decide_for(current, json, platform_name)
 }
@@ -99,15 +111,33 @@ fn decide_for(
     json: &str,
     asset_name: impl Fn(&str) -> Option<String>,
 ) -> Result<Option<Available>, String> {
-    let raw: Raw = serde_json::from_str(json).map_err(|err| format!("release answer: {err}"))?;
-    if raw.draft
-        || raw.prerelease
-        || !is_release_url(&raw.html_url)
-        || !is_newer(current, &raw.tag_name)
-    {
+    let raws: Vec<Raw> =
+        serde_json::from_str(json).map_err(|err| format!("release answer: {err}"))?;
+    let mut newer: Vec<(Version, Raw)> = raws
+        .into_iter()
+        .filter(|raw| {
+            !raw.draft
+                && !raw.prerelease
+                && is_release_url(&raw.html_url)
+                && is_newer(current, &raw.tag_name)
+        })
+        .filter_map(|raw| Some((Version::parse(&raw.tag_name)?, raw)))
+        .collect();
+    newer.sort_by(|a, b| b.0.cmp(&a.0));
+    let notes = newer
+        .iter()
+        .filter_map(|(_, raw)| {
+            let text = raw.body.as_deref().unwrap_or_default().trim();
+            (!text.is_empty()).then(|| Notes {
+                version: version_of(&raw.tag_name),
+                text: text.to_owned(),
+            })
+        })
+        .collect();
+    let Some((_, raw)) = newer.into_iter().next() else {
         return Ok(None);
-    }
-    let version = raw.tag_name.trim_start_matches('v').to_owned();
+    };
+    let version = version_of(&raw.tag_name);
     let find = |name: &str| {
         raw.assets
             .iter()
@@ -124,9 +154,14 @@ fn decide_for(
     Ok(Some(Available {
         version,
         url: raw.html_url,
-        notes: raw.body.unwrap_or_default().trim().to_owned(),
+        notes,
         download,
     }))
+}
+
+/// `v0.3.0` → `0.3.0`.
+fn version_of(tag: &str) -> String {
+    tag.trim_start_matches('v').to_owned()
 }
 
 /// File name → lowercase SHA-256, from the text of a `SHA256SUMS` file.
@@ -167,8 +202,21 @@ mod tests {
     const PAGE: &str = "https://github.com/denizguzel/tenon/releases/tag/v0.3.0";
     const BASE: &str = "https://github.com/denizguzel/tenon/releases/download/v0.3.0";
 
-    fn answer(tag: &str, url: &str, extra: &str) -> String {
+    /// One release of GitHub's answer.
+    fn release(tag: &str, url: &str, extra: &str) -> String {
         format!(r#"{{"tag_name":"{tag}","html_url":"{url}","body":" notes "{extra}}}"#)
+    }
+
+    /// GitHub's answer holding just that release.
+    fn answer(tag: &str, url: &str, extra: &str) -> String {
+        format!("[{}]", release(tag, url, extra))
+    }
+
+    fn notes(version: &str, text: &str) -> Notes {
+        Notes {
+            version: version.into(),
+            text: text.into(),
+        }
     }
 
     fn assets(names: &[&str]) -> String {
@@ -191,10 +239,37 @@ mod tests {
             Some(Available {
                 version: "0.3.0".into(),
                 url: PAGE.into(),
-                notes: "notes".into(),
+                notes: vec![notes("0.3.0", "notes")],
                 download: None,
             })
         );
+    }
+
+    #[test]
+    fn every_release_since_the_running_one_brings_its_notes() {
+        let page = |v: &str| format!("https://github.com/denizguzel/tenon/releases/tag/v{v}");
+        let json = format!(
+            "[{},{},{},{},{},{}]",
+            release("v0.4.0", &page("0.4.0"), ""),
+            release("v0.4.2", &page("0.4.2"), ""),
+            r#"{"tag_name":"v0.4.1","html_url":"https://github.com/denizguzel/tenon/releases/tag/v0.4.1","body":"fixes"}"#,
+            r#"{"tag_name":"v0.3.0","html_url":"https://github.com/denizguzel/tenon/releases/tag/v0.3.0","body":"  "}"#,
+            release("v0.5.0", &page("0.5.0"), r#","prerelease":true"#),
+            release("v0.2.1", &page("0.2.1"), ""),
+        );
+        let got = decide("0.2.1", &json).unwrap().unwrap();
+        assert_eq!(got.version, "0.4.2");
+        assert_eq!(got.url, page("0.4.2"));
+        assert_eq!(
+            got.notes,
+            [
+                notes("0.4.2", "notes"),
+                notes("0.4.1", "fixes"),
+                notes("0.4.0", "notes")
+            ]
+        );
+        assert_eq!(decide("0.4.2", &json).unwrap(), None);
+        assert_eq!(decide("0.2.0", "[]").unwrap(), None);
     }
 
     #[test]
@@ -231,6 +306,7 @@ mod tests {
     fn broken_json_is_an_error() {
         assert!(decide("0.2.0", "{not json").is_err());
         assert!(decide("0.2.0", r#"{"message":"Not Found"}"#).is_err());
+        assert!(decide("0.2.0", &release("v0.3.0", PAGE, "")).is_err());
     }
 
     #[test]
