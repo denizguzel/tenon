@@ -565,7 +565,11 @@ impl RepoView {
                 };
                 self.start_remote(kind, operation, window, cx);
             }
-            RunningKind::Pull => sync_dialogs::pull(view, &refs, window, cx),
+            // Started here, not through `view`: this view is being updated already.
+            RunningKind::Pull => match sync_dialogs::direct_pull(&refs, cx) {
+                Some(operation) => self.start_remote(kind, operation, window, cx),
+                None => sync_dialogs::open_pull(view, &refs, window, cx),
+            },
             RunningKind::Push => sync_dialogs::open_push(view, &refs, None, None, window, cx),
         }
     }

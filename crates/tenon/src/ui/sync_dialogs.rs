@@ -46,23 +46,18 @@ struct PullForm {
     autostash: bool,
 }
 
-/// Pulls at once from the current branch's upstream (or the remote branch of its name),
-/// the way Preferences > Git says; asks with the Pull dialog when there is neither.
-pub(super) fn pull(view: Entity<RepoView>, refs: &RefsSnapshot, window: &mut Window, cx: &mut App) {
-    let Some(target) = sync::pull_default(refs) else {
-        open_pull(view, refs, window, cx);
-        return;
-    };
+/// The pull that Pull runs at once: from the current branch's upstream (or the remote
+/// branch of its name), the way Preferences > Git says. `None` when there is neither, and
+/// the Pull dialog has to ask.
+pub(super) fn direct_pull(refs: &RefsSnapshot, cx: &App) -> Option<Operation> {
+    let target = sync::pull_default(refs)?;
     let preferences = pull_preferences(cx);
-    let operation = Operation::Pull {
+    Some(Operation::Pull {
         remote: Some(target.remote),
         branch: Some(target.branch),
         rebase: preferences.rebase,
         autostash: preferences.autostash,
-    };
-    view.update(cx, |view, cx| {
-        view.start_remote(RunningKind::Pull, operation, window, cx);
-    });
+    })
 }
 
 /// Opens the Pull dialog for the repository shown by `view`. Its choices apply to this
