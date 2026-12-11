@@ -4,6 +4,23 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.3.1 — 2026-12-11
+
+### Fixes
+
+- **Pull no longer crashes Tenon.** In 0.3.0 the Pull button closed the app.
+- **Adding a tab to a group** by dropping it on one of the group's tabs works
+  again; the tab gets the group's color. To put a tab between groups, drop it
+  on the left edge of a group's chip (or after the last group's tabs).
+
+### Changes
+
+- **Updates no longer restart Tenon by themselves.** After you click Update,
+  Tenon downloads and installs it while you keep working; the button at the
+  top right then says **Restart to update**. Click it when it suits you, or the
+  new version starts the next time you open Tenon. (This takes effect from the
+  update after 0.3.1.)
+
 ## 0.3.0 — 2026-12-11
 
 ### New
