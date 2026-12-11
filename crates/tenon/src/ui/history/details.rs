@@ -9,6 +9,7 @@ use gpui_kit::component::{
     diff::DiffFile,
     h_flex,
     menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    resizable::{h_resizable, resizable_panel},
     tooltip::Tooltip,
     v_flex,
 };
@@ -525,30 +526,36 @@ impl HistoryView {
                         }),
                 )
             });
-        h_flex()
+        let left = v_flex()
             .size_full()
             .child(
-                v_flex()
-                    .w(rems(24.))
+                div()
+                    .id("history-commit-header")
                     .flex_none()
-                    .h_full()
-                    .border_r_1()
+                    .max_h(gpui_kit::relative(0.6))
+                    .overflow_y_scroll()
+                    .p_3()
+                    .border_b_1()
                     .border_color(theme.border)
-                    .child(
-                        div()
-                            .id("history-commit-header")
-                            .flex_none()
-                            .max_h(gpui_kit::relative(0.6))
-                            .overflow_y_scroll()
-                            .p_3()
-                            .border_b_1()
-                            .border_color(theme.border)
-                            .child(header),
-                    )
-                    .child(files_bar)
-                    .child(div().flex_1().min_h_0().child(list)),
+                    .child(header),
             )
-            .child(div().flex_1().min_w_0().h_full().child(body))
+            .child(files_bar)
+            .child(div().flex_1().min_h_0().child(list));
+        h_resizable("history-detail-columns")
+            .with_state(&self.detail_columns)
+            .child(
+                resizable_panel()
+                    .size(crate::ui::theme::zoomed(384., cx))
+                    .size_range(
+                        crate::ui::theme::zoomed(240., cx)..crate::ui::theme::zoomed(900., cx),
+                    )
+                    .child(left),
+            )
+            // The handle reaches 4px into the diff, whose text selection would take its drag.
+            .child(
+                resizable_panel()
+                    .child(div().size_full().min_w_0().pl(gpui_kit::px(5.)).child(body)),
+            )
             .into_any_element()
     }
 
