@@ -1,6 +1,8 @@
 //! Updates in the window: release builds look for a newer release at start and every 12
 //! hours. A newer one opens a dialog once; declined, it stays offered by a badge in the
-//! title bar that opens the dialog again.
+//! title bar that opens the dialog again. Accepted, it downloads and installs in the
+//! background, and the badge then offers to restart into it; Tenon restarts only on that
+//! click (or runs the new version the next time it starts).
 
 use std::time::Duration;
 
@@ -32,8 +34,10 @@ const RETRY: Duration = Duration::from_secs(60 * 60);
 pub(super) struct Updates {
     /// The newer release found; the badge offers it until it is installed.
     found: Option<Available>,
-    /// Downloading and swapping in; Tenon restarts when it is done.
+    /// Downloading and swapping in.
     installing: bool,
+    /// Installed: the executable to restart into, once the badge is clicked.
+    ready: Option<std::path::PathBuf>,
     /// The version whose dialog already opened by itself (once per version and run).
     offered: Option<String>,
 }
@@ -84,6 +88,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match result {
+            // Installed already; it runs after a restart.
+            Ok(Some(_)) if self.updates.ready.is_some() => {}
             Ok(Some(found)) => {
                 let new = self.updates.offered.as_deref() != Some(found.version.as_str());
                 self.updates.offered = Some(found.version.clone());
@@ -107,7 +113,7 @@ impl Workspace {
         }
     }
 
-    /// The dialog offering the release found: its notes, "Later" and "Update and restart"
+    /// The dialog offering the release found: its notes, "Later" and "Update"
     /// (or the release page when it has no file for this computer).
     pub(super) fn show_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(found) = self.updates.found.clone() else {
@@ -206,36 +212,59 @@ impl Workspace {
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                let restarted = result.and_then(|exe| {
-                    // Saved before the new process reads them (it waits for this one).
-                    this.remember_window(window, cx);
-                    update::restart(&exe).map_err(|err| format!("starting it: {err}"))
-                });
-                match restarted {
-                    Ok(()) => cx.quit(),
+                this.updates.installing = false;
+                match result {
+                    Ok(exe) => {
+                        this.updates.ready = Some(exe);
+                        window.push_notification(fl!("update-ready-toast"), cx);
+                    }
                     Err(error) => {
                         tracing::warn!("update failed: {error}");
-                        this.updates.installing = false;
                         window.push_notification(
                             super::toast::error(fl!("update-install-failed")),
                             cx,
                         );
-                        cx.notify();
                     }
                 }
+                cx.notify();
             });
         })
         .detach();
     }
 
-    /// The title bar badge, while a newer release is waiting.
+    /// Restarts into the installed update (the badge's click once it is ready).
+    fn restart_into_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(exe) = self.updates.ready.clone() else {
+            return;
+        };
+        // Saved before the new process reads them (it waits for this one).
+        self.remember_window(window, cx);
+        match update::restart(&exe) {
+            Ok(()) => cx.quit(),
+            Err(error) => {
+                tracing::warn!("restarting into the update failed: {error}");
+                window.push_notification(super::toast::error(fl!("update-restart-failed")), cx);
+            }
+        }
+    }
+
+    /// The title bar badge, while a newer release is waiting, installing, or installed and
+    /// waiting for a restart.
     pub(super) fn render_update_badge(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let found = self.updates.found.as_ref()?;
         let installing = self.updates.installing;
-        let label = if installing {
+        let ready = self.updates.ready.is_some();
+        let label = if ready {
+            fl!("update-ready")
+        } else if installing {
             fl!("update-installing")
         } else {
             fl!("update-badge")
+        };
+        let tooltip = if ready {
+            fl!("update-ready-tooltip", version = found.version.as_str())
+        } else {
+            fl!("update-badge-tooltip", version = found.version.as_str())
         };
         Some(
             div()
@@ -244,15 +273,22 @@ impl Workspace {
                     Button::new("update-badge")
                         .primary()
                         .xsmall()
-                        .icon(Ph::ArrowLineDown)
+                        .icon(if ready {
+                            Ph::ArrowsClockwise
+                        } else {
+                            Ph::ArrowLineDown
+                        })
                         .label(label)
                         .loading(installing)
                         .disabled(installing)
-                        .tooltip(fl!(
-                            "update-badge-tooltip",
-                            version = found.version.as_str()
-                        ))
-                        .on_click(cx.listener(|this, _, window, cx| this.show_update(window, cx))),
+                        .tooltip(tooltip)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if ready {
+                                this.restart_into_update(window, cx)
+                            } else {
+                                this.show_update(window, cx)
+                            }
+                        })),
                 ),
         )
     }
