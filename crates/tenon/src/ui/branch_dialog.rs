@@ -1,4 +1,4 @@
-//! The New branch dialog like the Create Branch: the name (spaces become dashes),
+//! The New branch dialog: the name (spaces become dashes),
 //! where it starts, and whether to check it out. The button stays off until git would
 //! accept the name and no branch has it yet.
 

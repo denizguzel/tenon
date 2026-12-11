@@ -174,6 +174,11 @@ about-version = Sürüm { $version }
 about-development = { $version } (geliştirme sürümü)
 about-description = Windows ve WSL repolarını değiştikçe güncel tutan bir git istemcisi.
 about-built-with = Rust ile, GPUI ve gpui-kit kullanılarak yazıldı.
+about-license = Apache Lisansı 2.0 ile lisanslanmıştır.
+about-licenses = Açık kaynak lisansları
+licenses-title = Açık kaynak lisansları
+licenses-hint = Tenon'un ve üzerine kurulduğu yazılımların lisansları. Okumak için bir öğeye tıklayın.
+licenses-search = Ada göre ara
 
 ## Toolbar
 

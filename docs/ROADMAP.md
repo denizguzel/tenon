@@ -1,16 +1,15 @@
 # Tenon roadmap
 
-Goal: Tenon replaces other clients completely, with WSL repositories as fast and live as Windows
-ones. Everything other clients does is in scope; there is no separate MVP. This plan is based on the
-user's other clients setup (screenshots, 2026-12-09); the prototype that proves the architecture is
-done (see "Status" in `CLAUDE.md`).
+Goal: a complete desktop git client for daily work, with WSL repositories as fast and live
+as Windows ones. There is no separate MVP: the whole everyday workflow is in scope. The
+prototype that proves the architecture is done (see "Status" in `CLAUDE.md`).
 
-The user's other clients source folder is a folder in WSL (`\\wsl.localhost\Ubuntu\home\<user>\development\`): almost
+The user's source folder is a folder in WSL (`\\wsl.localhost\Ubuntu\home\<user>\development\`): almost
 every repository goes through WSL, so the agent path is the main path, not an edge case.
 
 ## Target layout
 
-Close to other clients', because that is the workflow the user knows:
+The layout the user is used to from desktop git clients:
 
 - **Top:** toolbar (Fetch, Pull, Push, Stash, repository/branch picker, Branch, Open in,
   Console) and repository tabs. A dot marks tabs with uncommitted changes.
@@ -20,7 +19,7 @@ Close to other clients', because that is the workflow the user knows:
   - *Local Changes:* Unstaged and Staged lists, the diff of the selected file, the commit
     box below (subject, description, Amend).
   - *All Commits:* commit list with graph; below it the Commit / Changes / File Tree tabs.
-- **Shortcuts** and browsers: Ctrl+T new tab, Ctrl+W close, Ctrl+Shift+T reopen,
+- **Shortcuts** as in other git clients and browsers: Ctrl+T new tab, Ctrl+W close, Ctrl+Shift+T reopen,
   Ctrl+O open, Ctrl+P Quick Launch, Ctrl+, preferences, Ctrl+Shift+B new branch, F2 rename.
 
 ## Status (2026-12-11)
@@ -30,8 +29,8 @@ branches and remotes, history tools, advanced operations, preferences and distri
 and the first round of the user's UI feedback after using the releases. The details are in
 the git history (`git log --grep "M8 step"` for the feedback round); in short:
 
-- **Shell:** other clients' layout (menu bar in the title bar, a toolbar of icon-over-label buttons,
-  repository tabs on their own row, sidebar, Local Changes and All Commits). Tabs are
+- **Shell:** a menu bar in the title bar, a toolbar of icon-over-label buttons,
+  repository tabs on their own row, sidebar, Local Changes and All Commits. Tabs are
   restored, reordered by dragging, show their full path on hover, have a menu and reopen
   with Ctrl+Shift+T; each repository opens on the page it was left on. "+" and Ctrl+T open
   the Repository Manager (recent and found repositories, an overview and statistics). Quick
@@ -68,9 +67,9 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
 
 ## Not done yet
 
-other clients features and smaller gaps noticed along the way, roughly by value:
+Features still missing and smaller gaps noticed along the way, roughly by value:
 
-- **Toolbar:** other clients' sidebar toggle, Quick Launch, Open in ▾, Appearance ▾ and Work ▾
+- **Toolbar:** a sidebar toggle, Quick Launch, Open in ▾, Appearance ▾ and Work ▾
   buttons.
 - **View menu:** Hide Commit Details, Show HEAD, Hide Tags, Hide Stashes in Commit List,
   Show Lost Commits (reflog), Collapse All Merges (first parent), Filter by Active Branch.
@@ -79,7 +78,7 @@ other clients features and smaller gaps noticed along the way, roughly by value:
 - **File menu:** Configure SSH Keys, Accounts.
 - **Commit menu:** Copy Commit Info (Ctrl+Shift+C); Checkout as Worktree for remote
   branches.
-- **Remotes:** other clients' per-remote "Fetch Automatically" (Tenon's is per repository).
+- **Remotes:** a per-remote "Fetch automatically" (Tenon's is per repository).
 - **Repository Manager:** Move to Workspace, Rename, color labels, the menu's shortcuts;
   source folders as a nested tree.
 - **Avatars:** GitHub noreply emails could use `avatars.githubusercontent.com/u/<id>`.
@@ -106,7 +105,7 @@ other clients features and smaller gaps noticed along the way, roughly by value:
   and file history are `uniform_list`s. Not virtualized: the sidebar
   and the Commit tab, which stay short. Very large files are not diffed at all
   (`DiffContent::TooLarge` in `tenon-git/src/diff.rs`).
-- **Phosphor names** for later steps (checked to exist): git-pull-request, git-fork,
+- **Phosphor names** for later steps (checked to exist): git-pull-request,
   cherries, arrows-merge, magnifying-glass-plus/-minus, lightning, palette,
   cloud-arrow-down/-up, upload-simple, user-circle, globe, link, clipboard, trash,
   pencil-simple, funnel, push-pin, stack, keyboard, question, lock, lock-open. Add them
@@ -130,7 +129,7 @@ other clients features and smaller gaps noticed along the way, roughly by value:
 
 ## Decisions
 
-- 2026-12-09: no MVP cut; all other clients features are in scope. Themes: Light, Dark, System.
+- 2026-12-09: no MVP cut; the whole everyday workflow is in scope. Themes: Light, Dark, System.
 - 2026-12-09: diffs come from the git CLI (`git diff`), not gix: identical output to what
   users know, rename detection and `--no-index` for untracked files for free; gix only
   checks sizes first so huge and binary files never reach the CLI.

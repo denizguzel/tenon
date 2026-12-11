@@ -106,7 +106,7 @@ pub(crate) fn apply_font_sizes(cx: &mut App) {
             theme.mono_font_size = code;
         });
     }
-    // other clients shows its scrollbars all the time; the kit fades them out after scrolling.
+    // Scrollbars stay visible; the kit fades them out after scrolling.
     if cx.theme().scrollbar_mode != ScrollbarMode::Always {
         Theme::update(cx, |theme| theme.scrollbar_mode = ScrollbarMode::Always);
     }

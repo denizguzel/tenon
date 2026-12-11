@@ -1,4 +1,4 @@
-//! git-flow like the Git Flow menu: set it up, start a feature, release or hotfix, and
+//! git-flow: set it up, start a feature, release or hotfix, and
 //! finish the branch that is checked out.
 
 use std::cell::Cell;

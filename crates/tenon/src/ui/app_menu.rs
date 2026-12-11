@@ -1,5 +1,5 @@
 //! The menu bar at the top of the window (File, View, Repository, Window, Help), laid out
-//!. Every item is an action handled by the workspace, so its shortcut shows next
+//! the way desktop git clients do. Every item is an action handled by the workspace, so its shortcut shows next
 //! to it and works without opening the menu.
 
 use gpui_kit::component::GlobalState;
@@ -42,7 +42,7 @@ actions!(
     ]
 );
 
-/// Shortcuts of the menu items that have one beyond the workspace's own; other clients' keys.
+/// Shortcuts of the menu items that have one beyond the workspace's own.
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     let context = Some("Workspace");
     vec![

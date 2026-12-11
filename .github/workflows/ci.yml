@@ -38,6 +38,10 @@ jobs:
           git config --global user.email "ci@tenon.invalid"
           git config --global init.defaultBranch master
       - run: cargo fmt --all --check
+      # THIRD_PARTY_LICENSES.md must list the crates in Cargo.lock; their license files
+      # come from the sources, so fetch those of every platform first.
+      - name: Third-party licenses up to date
+        run: cargo fetch --locked && scripts/third-party-licenses.py --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - uses: taiki-e/install-action@nextest
       # nextest runs every test binary at once; cargo test runs them one after another.

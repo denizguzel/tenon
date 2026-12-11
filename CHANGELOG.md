@@ -10,7 +10,7 @@ Rename this section to the next version (`## 0.2.0 — <date>`) when releasing.
 
 ### New
 
-- **A window like other clients':** a menu bar (File, View, Repository, Window, Help)
+- **A new window layout:** a menu bar (File, View, Repository, Window, Help)
   with shortcuts, a toolbar with labeled buttons, and repository tabs on their
   own row that can be dragged into a new order and show their full path on hover.
 - **Repository Manager** (the **+** tab, Ctrl+T): recent repositories,
@@ -23,7 +23,7 @@ Rename this section to the next version (`## 0.2.0 — <date>`) when releasing.
 - **Syntax highlighting** in every diff and in blame.
 - **One diff toolbar everywhere:** previous/next change, whitespace, context
   lines, the entire file, wrapping, side by side, +/− marks.
-- **Context menus** for commits, branches, remotes and tabs; drag a
+- **Richer context menus** for commits, branches, remotes and tabs; drag a
   branch onto another to merge or rebase, or onto a remote to push.
 - **Pin, filter and hide branches** in the sidebar.
 - **Hosting services on your own servers** (GitHub, GitLab, Bitbucket, Gitea)

@@ -22,6 +22,8 @@ mod graph;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod hosting;
 mod i18n;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod licenses;
 mod logging;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod net;

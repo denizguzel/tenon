@@ -137,7 +137,7 @@ theme-system = System
 location-windows = Windows
 location-wsl = WSL: { $distro }
 
-## Menu bar (other clients' menus; "…" when a dialog follows)
+## Menu bar ("…" when a dialog follows)
 
 menu-file = File
 menu-init = Init New Repository…
@@ -182,6 +182,11 @@ about-version = Version { $version }
 about-development = { $version } (development build)
 about-description = A git client that keeps Windows and WSL repositories up to date as they change.
 about-built-with = Written in Rust with GPUI and gpui-kit.
+about-license = Licensed under the Apache License 2.0.
+about-licenses = Open source licenses
+licenses-title = Open source licenses
+licenses-hint = Tenon's license and those of the software it is built on. Click an entry to read it.
+licenses-search = Search by name
 
 ## Toolbar
 

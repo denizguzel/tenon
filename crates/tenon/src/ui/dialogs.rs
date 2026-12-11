@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, StyledExt as _, WindowExt as _,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
     dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
@@ -391,6 +391,20 @@ pub(super) fn about(window: &mut Window, cx: &mut App) {
                             .text_xs()
                             .text_color(muted)
                             .child(fl!("about-built-with")),
+                    )
+                    .child(
+                        div()
+                            .mt_3()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(fl!("about-license")),
+                    )
+                    .child(
+                        Button::new("about-licenses")
+                            .link()
+                            .small()
+                            .label(fl!("about-licenses"))
+                            .on_click(|_, window, cx| super::licenses::open(window, cx)),
                     ),
             )
             .footer(DialogFooter::new().child(slot(

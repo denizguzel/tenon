@@ -162,7 +162,7 @@ mod tests {
                 },
             ],
             remotes: vec![
-                remote("fork"),
+                remote("mirror"),
                 remote("origin"),
                 remote("team"),
                 remote("team/eu"),

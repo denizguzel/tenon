@@ -1897,7 +1897,7 @@ impl LocalChangesView {
         }
     }
 
-    /// other clients' hunk actions: the hunk under the pointer is tinted and gets Stage and
+    /// Hunk actions: the hunk under the pointer is tinted and gets Stage and
     /// Discard… (or Unstage) buttons at its top right.
     fn hunk_actions(
         &self,

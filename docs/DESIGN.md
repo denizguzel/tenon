@@ -54,7 +54,7 @@ in the UI font.
 +--------------------------------------------------------------------------------+
 ```
 
-- **Title bar** (`TitleBar`, `title_bar` bg, bottom hairline `title_bar_border`) (2026-12-10):
+- **Title bar** (`TitleBar`, `title_bar` bg, bottom hairline `title_bar_border`):
   the menu bar on the left (`AppMenuBar`, every item an action with its shortcut), "Tenon" centered, the
   update badge, the theme toggle and the window buttons on the right. The empty area stays a drag
   region. Minimum window 960 x 600.
@@ -112,8 +112,8 @@ tree 18rem | diff. File Tree tab: tree 18rem | read-only viewer.
 
 | Element | Height | Padding | Notes |
 | --- | --- | --- | --- |
-| File row, tree row, sidebar row, menu item | `h_6` (22.5px) | `px_2`, `gap_1p5` | other clients is ~21.5px |
-| Commit row | `h_7` (26.25px) | `px_2` | other clients is ~25px |
+| File row, tree row, sidebar row, menu item | `h_6` (22.5px) | `px_2`, `gap_1p5` | |
+| Commit row | `h_7` (26.25px) | `px_2` | |
 | Diff line | 1.25rem line height (18.75px) at mono 13 | gutter `px_2` | |
 | Pane header | `h_7` | `px_2` | `text_xs` `font_medium` `muted_foreground`, bottom hairline, `background` |
 | Sidebar section header | `h_6`, `mt_2` | `px_2` | `text_xs` `font_medium` `muted_foreground`, chevron left, no bg |
@@ -171,7 +171,7 @@ Where a theme key exists, read it instead of duplicating the hex.
 | Untracked | ? | #6b6d76 | #8e9099 | `muted_foreground` |
 
 The file name itself stays `foreground` (deleted: `muted_foreground` + strikethrough; conflict: conflict
-color). No filled colored squares like other clients'.
+color). No filled colored squares behind the letters.
 
 **Diff** (backgrounds are alpha so they sit on `background` and under the selection):
 
@@ -205,8 +205,8 @@ hairline `border` between gutter and code.
 Tags and stashes color only their icon (2026-12-09 review: the yellow frame read as a second accent and
 the yellow text on yellow was under 4.5:1 in Light).
 
-A local branch and its in-sync remote merge into one badge (branch icon + cloud icon), as in other clients'
-compact labels. HEAD is the only filled badge on screen.
+A local branch and its in-sync remote merge into one badge (branch icon + cloud icon), to keep
+labels compact. HEAD is the only filled badge on screen.
 
 **Commit graph lanes** (assigned by lane index mod 8; lane 0 is always the first color):
 
@@ -237,9 +237,9 @@ radius = half the row height, no diagonals. Rows outside the active branch filte
 | Disabled | text and icon `muted_foreground` at 50% opacity, no hover, tooltip says why | same |
 | Drop target | `drop_target` fill + 1px `drag_border` | |
 
-- Sidebar: the active view/branch row uses `sidebar_accent` + `font_medium` (neutral, like other clients' grey);
+- Sidebar: the active view/branch row uses `sidebar_accent` + `font_medium` (neutral grey);
   it switches to `list_active` only while the sidebar has keyboard focus.
-- Unlike other clients there is no saturated solid-blue row; selection is a tint so status letters, badges and
+- There is no saturated solid-blue row; selection is a tint so status letters, badges and
   graph colors stay readable on it.
 - **Focus ring:** 1px `ring` on inputs and buttons when focused by keyboard (library default behavior).
   Lists and panes never draw a ring around the whole pane; pane focus is shown by the selection switching

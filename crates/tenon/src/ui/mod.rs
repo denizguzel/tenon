@@ -19,6 +19,7 @@ mod flow;
 mod fold_scroll;
 mod history;
 mod icons;
+mod licenses;
 mod local_changes;
 mod manager;
 mod patch;
