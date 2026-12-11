@@ -81,6 +81,7 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
         Call::Tree { repo, id, dir } => backend.tree(repo, id, dir).map(Reply::Tree),
         Call::FileAt { repo, id, path } => backend.file_at(repo, id, path).map(Reply::File),
         Call::Config { repo, keys } => backend.config(repo, keys).map(Reply::Config),
+        Call::LocalConfig { repo } => backend.local_config(repo).map(Reply::Pairs),
         Call::WorktreeFile { repo, path } => backend.worktree_file(repo, path).map(Reply::File),
         Call::Blame { repo, path, rev } => backend.blame(repo, path, rev).map(Reply::Blame),
         Call::Diff {

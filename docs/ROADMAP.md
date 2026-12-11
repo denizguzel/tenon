@@ -70,8 +70,9 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
   and hide branches; drag a branch onto another to merge or rebase, onto a remote to push;
   pull request and web links, also for hosting services on custom servers.
 - **More git:** stashes, worktrees, submodules (add, update, sync, remove, open), patches,
-  git-flow, Git LFS, custom commands, per-repository identity and the global identity per
-  place (Windows and each WSL distribution).
+  git-flow, Git LFS, custom commands, the repository's own git config (identity and every
+  other entry of `.git/config`: edit, add, remove) and the global identity per place
+  (Windows and each WSL distribution).
 - **Feedback:** failed git commands are read into a reason (`GitFailure`) and shown as "what
   happened, what to do" notifications; notifications stack like Sonner's. Dialogs share one
   frame (a large title with a hint, labels above the fields, Cancel, then the action, off until

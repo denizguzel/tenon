@@ -71,6 +71,9 @@ pub enum Call {
         repo: RepoId,
         keys: Vec<String>,
     },
+    LocalConfig {
+        repo: RepoId,
+    },
     WorktreeFile {
         repo: RepoId,
         path: String,
@@ -165,6 +168,8 @@ pub enum Reply {
     Log(LogPage),
     Commits(Vec<CommitSummary>),
     Config(Vec<ConfigValue>),
+    /// Key and value pairs, in order.
+    Pairs(Vec<(String, String)>),
     /// What a command printed.
     Output(String),
     CommitDetails(CommitDetails),

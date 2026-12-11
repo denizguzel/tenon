@@ -284,6 +284,13 @@ impl Backend for RemoteBackend {
         }
     }
 
+    fn local_config(&self, repo: RepoId) -> Result<Vec<(String, String)>> {
+        match self.call(Call::LocalConfig { repo })? {
+            Reply::Pairs(pairs) => Ok(pairs),
+            other => Err(unexpected(&other)),
+        }
+    }
+
     fn worktree_file(&self, repo: RepoId, path: String) -> Result<FileContent> {
         match self.call(Call::WorktreeFile { repo, path })? {
             Reply::File(file) => Ok(file),

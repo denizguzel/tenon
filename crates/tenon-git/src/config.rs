@@ -20,6 +20,32 @@ impl GitRepo {
             .collect()
     }
 
+    /// Every entry of the repository's own config (`.git/config`), in file order. A key
+    /// set more than once (such as `remote.origin.fetch`) appears once per value.
+    pub fn local_config(&self) -> Result<Vec<(String, String)>> {
+        let args = ["config", "--local", "-z", "--list"].map(str::to_owned);
+        let finished = exec(
+            self.workdir(),
+            &args,
+            None,
+            &[],
+            &CancelToken::default(),
+            &mut |_, _| {},
+        )?;
+        if finished.code != Some(0) {
+            return Err(finished.into_error("config"));
+        }
+        // `-z`: every entry is `key\nvalue\0`; a key without a value has no `\n`.
+        Ok(String::from_utf8_lossy(&finished.stdout)
+            .split('\0')
+            .filter(|entry| !entry.is_empty())
+            .map(|entry| {
+                let (key, value) = entry.split_once('\n').unwrap_or((entry, ""));
+                (key.to_owned(), value.to_owned())
+            })
+            .collect())
+    }
+
     /// `git config [--local] --get <key>`; `None` if unset.
     pub(crate) fn config_get(&self, key: &str, local: bool) -> Result<Option<String>> {
         let mut args: Vec<String> = vec!["config".into()];

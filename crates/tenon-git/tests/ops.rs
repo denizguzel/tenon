@@ -1578,3 +1578,49 @@ fn reword_head_keeps_staged_changes_out() {
     assert_eq!(git_out(dir, &["rev-list", "--count", "HEAD"]).trim(), "1");
     assert_eq!(status(dir), "A  staged.txt\n");
 }
+
+#[test]
+fn local_config_lists_and_edits_the_repository_config() {
+    let repo = init();
+    git(
+        repo.path(),
+        &["config", "--local", "--add", "x.multi", "one"],
+    );
+    git(
+        repo.path(),
+        &["config", "--local", "--add", "x.multi", "two"],
+    );
+    ok(
+        repo.path(),
+        Op::SetConfig {
+            key: "core.hooksPath".into(),
+            value: Some(".githooks".into()),
+        },
+    );
+    let list = GitRepo::discover(repo.path())
+        .unwrap()
+        .local_config()
+        .unwrap();
+    let get = |key: &str| -> Vec<String> {
+        list.iter()
+            .filter(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+            .collect()
+    };
+    assert_eq!(get("x.multi"), ["one", "two"]);
+    // git lowercases the section and the name.
+    assert_eq!(get("core.hookspath"), [".githooks"]);
+
+    ok(
+        repo.path(),
+        Op::SetConfig {
+            key: "x.multi".into(),
+            value: None,
+        },
+    );
+    let list = GitRepo::discover(repo.path())
+        .unwrap()
+        .local_config()
+        .unwrap();
+    assert!(list.iter().all(|(k, _)| k != "x.multi"));
+}

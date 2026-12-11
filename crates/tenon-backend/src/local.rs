@@ -287,6 +287,10 @@ impl Backend for LocalBackend {
         self.git(repo)?.config(&keys)
     }
 
+    fn local_config(&self, repo: RepoId) -> Result<Vec<(String, String)>> {
+        self.git(repo)?.local_config()
+    }
+
     fn worktree_file(&self, repo: RepoId, path: String) -> Result<FileContent> {
         self.git(repo)?.worktree_file(&path)
     }

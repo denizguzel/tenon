@@ -63,6 +63,9 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
     /// The effective and repository-local values of git config `keys`.
     fn config(&self, repo: RepoId, keys: Vec<String>) -> Result<Vec<ConfigValue>>;
 
+    /// Every `(key, value)` of the repository's own config, in file order.
+    fn local_config(&self, repo: RepoId) -> Result<Vec<(String, String)>>;
+
     /// Contents of `path` in the worktree.
     fn worktree_file(&self, repo: RepoId, path: String) -> Result<FileContent>;
 
