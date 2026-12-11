@@ -4,6 +4,34 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.3.0 — 2026-12-11
+
+### New
+
+- **Tab colors and groups:** give a repository tab a color and put tabs in
+  groups (the same colors and groups as on the Start page). A group sits behind
+  a colored chip: click it to collapse or expand the group; its menu renames,
+  recolors, ungroups or closes it. Drag a tab onto a chip to add it to the
+  group, onto a chip's left edge to put it between groups, or drag a chip to
+  move the whole group. On the Start page, drag a repository onto a group.
+- **A Windows installer** (`tenon-0.3.0-windows-x64-setup.exe`): per user, no
+  administrator rights, a Start menu entry, an optional desktop shortcut and an
+  uninstaller. The in-app updater keeps working for both kinds of install.
+- **Pull in one click:** Pull no longer opens a dialog; it pulls from the
+  branch's upstream, merging or rebasing as set in **Preferences > Git > Pull**
+  (and stashing local changes, if you like). **Pull with options…** in the Sync
+  menu still asks.
+- **Old branches and tags in the sidebar:** a click reads the history as far as
+  needed and scrolls to the commit.
+- **Double-click a ref badge** in All Commits to check out that branch, remote
+  branch or tag.
+- **Collapse a remote** in the sidebar with a click.
+
+### Changes
+
+- Ref badges are easier to read: a darker HEAD badge, full-contrast remote
+  branches and a clearer pill around every badge.
+
 ## 0.2.1 — 2026-12-11
 
 ### Changes
