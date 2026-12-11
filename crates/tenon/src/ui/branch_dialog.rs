@@ -70,7 +70,8 @@ pub(super) fn open(
             taken.clone(),
         );
         dialog
-            .title(dialogs::heading(
+            .title(dialogs::heading_with(
+                Ph::GitBranch,
                 fl!("branch-new-title"),
                 Some(fl!("branch-new-hint").into()),
                 cx,
@@ -78,8 +79,7 @@ pub(super) fn open(
             .w(dialogs::width(cx))
             .child(
                 Form::new()
-                    .label_layout(Axis::Horizontal)
-                    .label_width(super::theme::zoomed(96., cx))
+                    .label_layout(Axis::Vertical)
                     .child(
                         Field::new()
                             .label(fl!("branch-new-name"))

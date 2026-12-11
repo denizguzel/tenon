@@ -1,4 +1,4 @@
-//! The Repository Manager: a tab of its own listing recently opened
+//! The Start page: a tab of its own listing recently opened
 //! repositories and those found in the source folders, with an overview and statistics
 //! of the selected one. Everything it shows comes through the repository's backend, so a
 //! WSL repository is read by its agent.
@@ -32,9 +32,9 @@ use crate::commits::{self, Age};
 use crate::i18n::fl;
 use crate::text;
 
-/// What the manager asks the workspace to do.
-pub(super) enum ManagerEvent {
-    /// Open the repository in place of the manager's tab.
+/// What the Start page asks the workspace to do.
+pub(super) enum StartEvent {
+    /// Open the repository in place of the Start page's tab.
     Open(String),
     /// Show the system folder dialog ("Open…").
     PickFolder,
@@ -58,10 +58,10 @@ impl Range {
 
     fn label(self) -> String {
         match self {
-            Range::All => fl!("manager-range-all"),
-            Range::Year => fl!("manager-range-year"),
-            Range::HalfYear => fl!("manager-range-half-year"),
-            Range::Month => fl!("manager-range-month"),
+            Range::All => fl!("start-range-all"),
+            Range::Year => fl!("start-range-year"),
+            Range::HalfYear => fl!("start-range-half-year"),
+            Range::Month => fl!("start-range-month"),
         }
     }
 
@@ -83,7 +83,7 @@ enum Load<T> {
     Failed(Error),
 }
 
-pub(super) struct ManagerView {
+pub(super) struct StartView {
     router: Arc<Router>,
     recent: Vec<String>,
     /// Source folders and the repositories found directly in them.
@@ -100,9 +100,9 @@ pub(super) struct ManagerView {
     _statistics_task: Task<()>,
 }
 
-impl EventEmitter<ManagerEvent> for ManagerView {}
+impl EventEmitter<StartEvent> for StartView {}
 
-impl ManagerView {
+impl StartView {
     pub(super) fn new(
         router: Arc<Router>,
         recent: Vec<String>,
@@ -260,7 +260,7 @@ impl ManagerView {
                 .child(label)
         };
         let mut list = v_flex()
-            .id("manager-list")
+            .id("start-list")
             .flex_none()
             .w(px(280.))
             .h_full()
@@ -277,17 +277,17 @@ impl ManagerView {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(div().text_sm().font_semibold().child(fl!("manager-title")))
+                            .child(div().text_sm().font_semibold().child(fl!("start-title")))
                             .when(scanning, |this| this.child(Spinner::new().xsmall())),
                     )
                     .child(
-                        Button::new("manager-pick")
+                        Button::new("start-pick")
                             .ghost()
                             .xsmall()
                             .icon(Ph::FolderOpen)
-                            .tooltip(fl!("manager-open-folder"))
+                            .tooltip(fl!("start-open-folder"))
                             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
-                                cx.emit(ManagerEvent::PickFolder)
+                                cx.emit(StartEvent::PickFolder)
                             })),
                     ),
             );
@@ -298,17 +298,17 @@ impl ManagerView {
                     .p_3()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child(fl!("manager-no-repositories")),
+                    .child(fl!("start-no-repositories")),
             );
         }
         if !self.recent.is_empty() {
-            body = body.child(header(fl!("manager-recent")));
+            body = body.child(header(fl!("start-recent")));
             for (ix, path) in self.recent.iter().enumerate() {
-                body = body.child(self.repo_row(("manager-recent", ix), path, 0, true, cx));
+                body = body.child(self.repo_row(("start-recent", ix), path, 0, true, cx));
             }
         }
         if self.folders.iter().any(|(_, repos)| !repos.is_empty()) {
-            body = body.child(header(fl!("manager-repositories")));
+            body = body.child(header(fl!("start-repositories")));
             for (folder_ix, (folder, repos)) in self.folders.iter().enumerate() {
                 if repos.is_empty() {
                     continue;
@@ -324,7 +324,7 @@ impl ManagerView {
                         .child(div().min_w_0().truncate().child(repo_title(folder))),
                 );
                 for (ix, path) in repos.iter().enumerate() {
-                    let id = ("manager-found", folder_ix * 10_000 + ix);
+                    let id = ("start-found", folder_ix * 10_000 + ix);
                     body = body.child(self.repo_row(id, path, 1, false, cx));
                 }
             }
@@ -366,7 +366,7 @@ impl ManagerView {
             .child(div().min_w_0().truncate().child(repo_title(path)))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 if event.click_count() >= 2 {
-                    cx.emit(ManagerEvent::Open(open_path.clone()));
+                    cx.emit(StartEvent::Open(open_path.clone()));
                 } else {
                     this.select(select_path.clone(), cx);
                 }
@@ -384,7 +384,7 @@ impl ManagerView {
                 .justify_center()
                 .text_sm()
                 .text_color(theme.muted_foreground)
-                .child(fl!("manager-select"))
+                .child(fl!("start-select"))
                 .into_any_element();
         };
         let open_path = path.clone();
@@ -410,12 +410,12 @@ impl ManagerView {
                     ),
             )
             .child(
-                Button::new("manager-open")
+                Button::new("start-open")
                     .primary()
                     .small()
-                    .label(fl!("manager-open"))
+                    .label(fl!("start-open"))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                        cx.emit(ManagerEvent::Open(open_path.clone()))
+                        cx.emit(StartEvent::Open(open_path.clone()))
                     })),
             );
 
@@ -428,12 +428,12 @@ impl ManagerView {
             Some(Load::Failed(error)) => failure(error, cx),
             Some(Load::Ready(overview)) => {
                 let overview = overview.clone();
-                let tabs = TabBar::new("manager-tabs")
+                let tabs = TabBar::new("start-tabs")
                     .underline()
                     .selected_index(self.tab)
                     .on_click(cx.listener(|this, ix: &usize, _, cx| this.set_tab(*ix, cx)))
-                    .child(Tab::new().label(fl!("manager-tab-summary")))
-                    .child(Tab::new().label(fl!("manager-tab-statistics")));
+                    .child(Tab::new().label(fl!("start-tab-summary")))
+                    .child(Tab::new().label(fl!("start-tab-statistics")));
                 let page = if self.tab == 0 {
                     summary(&overview, cx)
                 } else {
@@ -448,7 +448,7 @@ impl ManagerView {
         };
 
         div()
-            .id("manager-details")
+            .id("start-details")
             .flex_1()
             .min_w_0()
             .h_full()
@@ -470,7 +470,7 @@ impl ManagerView {
         let mut ranges = h_flex().gap_1();
         for (ix, range) in Range::ALL.into_iter().enumerate() {
             ranges = ranges.child(
-                Button::new(("manager-range", ix))
+                Button::new(("start-range", ix))
                     .xsmall()
                     .when(range == current, |this| this.primary())
                     .when(range != current, |this| this.ghost())
@@ -490,7 +490,7 @@ impl ManagerView {
             Some(Load::Ready(statistics)) if statistics.authors.is_empty() => div()
                 .text_sm()
                 .text_color(theme.muted_foreground)
-                .child(fl!("manager-no-commits"))
+                .child(fl!("start-no-commits"))
                 .into_any_element(),
             Some(Load::Ready(statistics)) => statistics_page(statistics, cx),
         };
@@ -502,7 +502,7 @@ impl ManagerView {
     }
 }
 
-impl Render for ManagerView {
+impl Render for StartView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         h_flex()
             .size_full()
@@ -513,14 +513,14 @@ impl Render for ManagerView {
 
 fn repo_menu(
     menu: PopupMenu,
-    manager: &gpui_kit::Entity<ManagerView>,
+    start: &gpui_kit::Entity<StartView>,
     path: &str,
     recent: bool,
 ) -> PopupMenu {
-    let item = |label: String, event: fn(String) -> ManagerEvent| {
-        let (manager, path) = (manager.clone(), path.to_owned());
+    let item = |label: String, event: fn(String) -> StartEvent| {
+        let (start, path) = (start.clone(), path.to_owned());
         PopupMenuItem::new(label).on_click(move |_, _, cx| {
-            manager.update(cx, |_, cx| cx.emit(event(path.clone())));
+            start.update(cx, |_, cx| cx.emit(event(path.clone())));
         })
     };
     let copy = |label: String, text: String| {
@@ -530,7 +530,7 @@ fn repo_menu(
     };
     let explorer_path = path.to_owned();
     let mut menu = menu
-        .item(item(fl!("manager-open"), ManagerEvent::Open))
+        .item(item(fl!("start-open"), StartEvent::Open))
         .item(
             PopupMenuItem::new(fl!("menu-open-explorer")).on_click(move |_, window, cx| {
                 super::launch(
@@ -547,9 +547,9 @@ fn repo_menu(
     }
     menu = menu.separator();
     if recent {
-        menu = menu.item(item(fl!("manager-menu-forget"), ManagerEvent::Forget));
+        menu = menu.item(item(fl!("start-menu-forget"), StartEvent::Forget));
     }
-    menu.item(item(fl!("manager-menu-rescan"), |_| ManagerEvent::Rescan))
+    menu.item(item(fl!("start-menu-rescan"), |_| StartEvent::Rescan))
 }
 
 fn now() -> i64 {
@@ -619,14 +619,14 @@ fn info_box(overview: &RepoOverview, cx: &App) -> impl IntoElement + use<> {
             .into_any_element(),
         None => div()
             .text_color(theme.muted_foreground)
-            .child(fl!("manager-none"))
+            .child(fl!("start-none"))
             .into_any_element(),
     };
     let services = super::host_services(cx).to_vec();
     let remotes: AnyElement = if overview.remotes.is_empty() {
         div()
             .text_color(theme.muted_foreground)
-            .child(fl!("manager-none"))
+            .child(fl!("start-none"))
             .into_any_element()
     } else {
         v_flex()
@@ -647,7 +647,7 @@ fn info_box(overview: &RepoOverview, cx: &App) -> impl IntoElement + use<> {
                     )
                     .when_some(web, |this, web| {
                         this.child(
-                            Button::new(("manager-remote-web", ix))
+                            Button::new(("start-remote-web", ix))
                                 .ghost()
                                 .xsmall()
                                 .icon(Ph::ArrowSquareOut)
@@ -666,24 +666,24 @@ fn info_box(overview: &RepoOverview, cx: &App) -> impl IntoElement + use<> {
         .border_1()
         .border_color(theme.border)
         .child(row(
-            fl!("manager-uncommitted"),
+            fl!("start-uncommitted"),
             div()
                 .child(overview.uncommitted.to_string())
                 .into_any_element(),
         ))
         .child(row(
-            fl!("manager-commits"),
+            fl!("start-commits"),
             div().child(overview.commits.to_string()).into_any_element(),
         ))
         .child(row(
-            fl!("manager-first-commit"),
-            date("manager-first-commit", overview.first_commit.as_ref()),
+            fl!("start-first-commit"),
+            date("start-first-commit", overview.first_commit.as_ref()),
         ))
         .child(row(
-            fl!("manager-last-commit"),
-            date("manager-last-commit", overview.last_commit.as_ref()),
+            fl!("start-last-commit"),
+            date("start-last-commit", overview.last_commit.as_ref()),
         ))
-        .child(row(fl!("manager-remotes"), remotes))
+        .child(row(fl!("start-remotes"), remotes))
 }
 
 /// The Summary tab: cards for the branches, the tags and the latest commits.
@@ -704,24 +704,24 @@ fn summary(overview: &RepoOverview, cx: &App) -> AnyElement {
         .items_start()
         .gap_3()
         .child(card(
-            "manager-branches",
-            fl!("manager-branches"),
+            "start-branches",
+            fl!("start-branches"),
             overview.branches.len(),
             Ph::GitBranch,
             refs(&overview.branches),
             cx,
         ))
         .child(card(
-            "manager-tags",
-            fl!("manager-tags"),
+            "start-tags",
+            fl!("start-tags"),
             overview.tags.len(),
             Ph::Tag,
             refs(&overview.tags),
             cx,
         ))
         .child(card(
-            "manager-recent-commits",
-            fl!("manager-recent-commits"),
+            "start-recent-commits",
+            fl!("start-recent-commits"),
             overview.recent.len(),
             Ph::GitCommit,
             commits,
@@ -747,7 +747,7 @@ fn card(
             div()
                 .text_sm()
                 .text_color(theme.muted_foreground)
-                .child(fl!("manager-none")),
+                .child(fl!("start-none")),
         );
     }
     for (ix, (name, commit)) in rows.into_iter().enumerate() {
@@ -780,7 +780,7 @@ fn card(
                         .tooltip(exact_date(&commit.author))
                         .text_color(theme.muted_foreground)
                         .child(fl!(
-                            "manager-commit-by",
+                            "start-commit-by",
                             author = commit.author.name.clone(),
                             age = age_text(commit.author.time)
                         )),
@@ -882,7 +882,7 @@ fn statistics_page(statistics: &RepoStatistics, cx: &App) -> AnyElement {
     let others: u32 = statistics.authors.iter().skip(top).map(|a| a.commits).sum();
     if others > 0 {
         slices.push((
-            fl!("manager-others").into(),
+            fl!("start-others").into(),
             others as f32,
             theme.muted_foreground,
         ));
@@ -932,7 +932,7 @@ fn statistics_page(statistics: &RepoStatistics, cx: &App) -> AnyElement {
                     div()
                         .flex_none()
                         .text_color(theme.muted_foreground)
-                        .child(fl!("manager-author-commits", count = author.commits)),
+                        .child(fl!("start-author-commits", count = author.commits)),
                 )
         }));
 
@@ -947,7 +947,7 @@ fn statistics_page(statistics: &RepoStatistics, cx: &App) -> AnyElement {
         .gap_4()
         .child(
             v_flex()
-                .child(section(fl!("manager-commits-per-month")))
+                .child(section(fl!("start-commits-per-month")))
                 .child(boxed().p_3().child(div().h(px(240.)).child(chart))),
         )
         .child(
@@ -958,14 +958,14 @@ fn statistics_page(statistics: &RepoStatistics, cx: &App) -> AnyElement {
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .child(section(fl!("manager-all-contributors")))
+                        .child(section(fl!("start-all-contributors")))
                         .child(boxed().py_1().child(contributors)),
                 )
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .child(section(fl!("manager-top-contributors")))
+                        .child(section(fl!("start-top-contributors")))
                         .child(
                             boxed().p_3().child(
                                 h_flex()

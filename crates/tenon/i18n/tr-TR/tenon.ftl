@@ -112,7 +112,7 @@ git-failure-locked = Bu repoda başka bir git işlemi çalışıyor. Bitmesini b
 dialog-cancel = Vazgeç
 open-dialog-title = Repo aç
 open-dialog-description = Windows'ta (C:\src\proje) ya da WSL'de (\\wsl.localhost\Ubuntu\home\ben\proje) bir klasör.
-tab-new-tooltip = Repo Yöneticisi (Ctrl+T)
+tab-new-tooltip = Başlangıç sayfası (Ctrl+T)
 tab-menu-copy-path = Repo yolunu kopyala
 tab-menu-copy-linux-path = Linux yolunu kopyala
 tab-menu-open-web = Tarayıcıda aç
@@ -127,6 +127,8 @@ theme-light = Açık
 theme-dark = Koyu
 theme-system = Sistem
 location-windows = Windows
+status-live = Canlı
+status-live-tooltip = Değişiklikler yenilemeye gerek kalmadan anında görünür. Biri geldiğinde nokta yanar.
 location-wsl = WSL: { $distro }
 
 ## Menu bar
@@ -135,8 +137,8 @@ menu-file = Dosya
 menu-init = Yeni Repo Oluştur…
 menu-clone = Clone…
 menu-open = Repo Aç…
-menu-repository-manager = Repo Yöneticisi
-menu-quick-launch = Hızlı Başlat…
+menu-start-page = Başlangıç Sayfası
+menu-palette = Komut Paleti…
 menu-close-tab = Sekmeyi Kapat
 menu-reopen-tab = Kapatılan Sekmeyi Geri Aç
 menu-check-updates = Güncellemeleri Denetle…
@@ -152,7 +154,7 @@ menu-repository = Repo
 menu-fetch = Fetch
 menu-pull = Pull…
 menu-push = Push…
-menu-stash = Stash Kaydet…
+menu-stash = Değişiklikleri Stash'le…
 menu-bar-new-branch = Yeni Branch…
 menu-lfs = Git LFS
 menu-lfs-fetch = Fetch
@@ -185,16 +187,14 @@ licenses-search = Ada göre ara
 toolbar-fetch = Fetch
 toolbar-pull = Pull
 toolbar-push = Push
-toolbar-stash = Stash
-toolbar-branch = Branch
 toolbar-terminal = Burada terminal aç
 toolbar-explorer = Dosya Gezgini'nde göster
-# A toolbar button with a count, e.g. "Pull 3".
-toolbar-explorer-label = Gezgin
-toolbar-terminal-label = Konsol
-toolbar-settings-label = Ayarlar
-toolbar-with-count = { $label } { $count }
 toolbar-cancel-tooltip = İptal etmek için tıklayın
+header-sync = Eşitle
+header-sync-tooltip = Gerideyse pull, öndeyse push, değilse fetch yapar
+header-sync-menu = Fetch, pull, push ve stash
+branch-card-no-upstream = Upstream yok
+branch-card-switch = Branch değiştir
 head-detached-short = Ayrık HEAD: { $commit }
 progress-fetching = Fetch yapılıyor…
 progress-pulling = Pull yapılıyor…
@@ -254,11 +254,11 @@ branch-delete-ok = Sil
 stash-title = Değişiklikleri stash'le
 stash-ok = Stash'le
 
-## Quick Launch and preferences
+## The command palette and preferences
 
-quick-launch-placeholder = Repo aç ya da komut çalıştır…
-quick-launch-repositories = Repolar
-quick-launch-commands = Komutlar
+palette-placeholder = Repo aç ya da komut çalıştır…
+palette-repositories = Repolar
+palette-commands = Komutlar
 preferences-title = Tercihler
 preferences-tooltip = Tercihler (Ctrl+,)
 preferences-theme = Tema
@@ -266,9 +266,10 @@ preferences-language = Dil
 preferences-language-system = Sistem
 preferences-language-restart = Tenon yeniden başlatılınca geçerli olur.
 preferences-folders = Kaynak klasörler
-preferences-folders-placeholder = C:\src; \\wsl.localhost\Ubuntu\home\ben\src
-preferences-folders-add = Klasör ekle
-preferences-folders-description = Hızlı Başlat (Ctrl+P) bu klasörlerdeki repoları listeler. Klasörleri noktalı virgülle ayırın.
+preferences-folders-empty = Henüz klasör yok.
+preferences-folders-remove = Listeden kaldır
+preferences-folders-add = Klasör ekle…
+preferences-folders-description = Komut paleti (Ctrl+K) bu klasörlerdeki repoları listeler.
 update-check = Güncellemeleri denetle
 update-none = Tenon güncel.
 update-failed = Güncellemeler denetlenemedi. Ayrıntılar günlükte.
@@ -293,6 +294,10 @@ preferences-tab-general = Genel
 preferences-tab-appearance = Görünüm
 preferences-tab-git = Git
 preferences-tab-integrations = Entegrasyonlar
+preferences-general-hint = Dil, arka planda fetch ve depolarınızın bulunduğu klasörler.
+preferences-appearance-hint = Tema, yazı tipleri, diff'ler ve avatarlar.
+preferences-git-hint = Commit sırası ve commit'lerde kullanılan kimlik.
+preferences-integrations-hint = Özel komutlar ve kendi sunucunuzdaki servisler.
 preferences-change-signs = + ve − işaretlerini göster
 preferences-avatars = Avatarlar
 preferences-gravatar = Resimleri Gravatar'dan yükle (e-postanın hash'i gönderilir)
@@ -407,9 +412,7 @@ history-no-results-description = Başka bir arama terimi deneyin.
 history-failed-title = Geçmiş okunamadı
 history-retry = Yeniden dene
 history-more-refs = +{ $count }
-history-tab-commit = Commit
-history-tab-changes = Değişiklikler
-history-tab-tree = Dosya Ağacı
+history-files-all = Tüm dosyalar
 history-select-commit = Ayrıntıları görmek için bir commit seçin.
 history-uncommitted-description = { $count ->
     [one] Bir dosyada commit edilmemiş değişiklik var.
@@ -431,8 +434,6 @@ commit-detail-when = { $date } { $offset }
 commit-detail-person = { $name } <{ $email }>
 commit-detail-copy-sha = SHA'yı kopyala
 commit-detail-committed-by = Commit eden: { $name }, { $date }
-commit-detail-expand-all = Tümünü aç
-commit-detail-collapse-all = Tümünü kapat
 commit-detail-root = Kök commit, ebeveyni yok.
 commit-detail-files = { $count ->
     [one] Bir dosya değişti
@@ -558,10 +559,10 @@ repo-settings-identity-description = Yalnızca bu repodaki commit'lerde kullanı
 
 ## Custom commands
 
-quick-launch-custom = Özel komutlar
+palette-custom = Özel komutlar
 preferences-commands = Özel komutlar
 preferences-commands-placeholder = Geçen hafta = log --oneline --since="1 week ago"
-preferences-commands-description = Her satıra bir tane: bir ad, "=", ardından git argümanları. ${"{"}branch{"}"} geçerli branch, ${"{"}head{"}"} geçerli commit'tir. Hızlı Başlat'tan (Ctrl+P) çalıştırılır.
+preferences-commands-description = Her satıra bir tane: bir ad, "=", ardından git argümanları. ${"{"}branch{"}"} geçerli branch, ${"{"}head{"}"} geçerli commit'tir. Komut paletinden (Ctrl+K) çalıştırılır.
 preferences-hosting = Hosting servisleri
 preferences-hosting-description = Şirket içi GitLab ya da Bitbucket Server gibi kendi sunucularını ekle; böylece Tarayıcıda aç ve Pull request oluştur doğru sayfaları açar. Web adresini yalnızca site https://host adresinde değilse doldur.
 preferences-hosting-host = Host
@@ -764,39 +765,39 @@ state-hint-rebase-stopped = Durulan commit: { $commit }. Gerekeni değiştirip c
 rebase-squash-title = Üstteki commit'e kat (squash)
 rebase-squash-ok = Squash
 
-## Repository Manager
+## Start page
 
-manager-title = Repo Yöneticisi
-manager-open-folder = Klasör aç… (Ctrl+O)
-manager-no-repositories = Henüz repo yok. Bir repo açın ya da Tercihler'den kaynak klasör ekleyin.
-manager-recent = Son açılanlar
-manager-repositories = Repolar
-manager-select = Soldan bir repo seçin.
-manager-open = Aç
-manager-menu-forget = Son açılanlardan kaldır
-manager-menu-rescan = Repoları yeniden tara
-manager-tab-summary = Özet
-manager-tab-statistics = İstatistikler
-manager-uncommitted = Commit edilmemiş dosyalar
-manager-commits = Commit'ler
-manager-first-commit = İlk commit
-manager-last-commit = Son commit
-manager-remotes = Remote'lar
-manager-none = Yok
-manager-branches = Branch'ler
-manager-tags = Tag'ler
-manager-recent-commits = Son commit'ler
-manager-commit-by = { $author }, { $age }
-manager-range-all = Tüm zamanlar
-manager-range-year = Son 1 yıl
-manager-range-half-year = Son 6 ay
-manager-range-month = Son 30 gün
-manager-no-commits = Bu dönemde commit yok.
-manager-commits-per-month = Aylık commit'ler
-manager-all-contributors = Tüm katkıda bulunanlar
-manager-top-contributors = En çok katkıda bulunanlar
-manager-others = Diğerleri
-manager-author-commits = { $count ->
+start-title = Başlangıç
+start-open-folder = Klasör aç… (Ctrl+O)
+start-no-repositories = Henüz repo yok. Bir repo açın ya da Tercihler'den kaynak klasör ekleyin.
+start-recent = Son açılanlar
+start-repositories = Repolar
+start-select = Soldan bir repo seçin.
+start-open = Aç
+start-menu-forget = Son açılanlardan kaldır
+start-menu-rescan = Repoları yeniden tara
+start-tab-summary = Özet
+start-tab-statistics = İstatistikler
+start-uncommitted = Commit edilmemiş dosyalar
+start-commits = Commit'ler
+start-first-commit = İlk commit
+start-last-commit = Son commit
+start-remotes = Remote'lar
+start-none = Yok
+start-branches = Branch'ler
+start-tags = Tag'ler
+start-recent-commits = Son commit'ler
+start-commit-by = { $author }, { $age }
+start-range-all = Tüm zamanlar
+start-range-year = Son 1 yıl
+start-range-half-year = Son 6 ay
+start-range-month = Son 30 gün
+start-no-commits = Bu dönemde commit yok.
+start-commits-per-month = Aylık commit'ler
+start-all-contributors = Tüm katkıda bulunanlar
+start-top-contributors = En çok katkıda bulunanlar
+start-others = Diğerleri
+start-author-commits = { $count ->
    *[other] { $count } commit
 }
 age-just-now = az önce
@@ -819,10 +820,10 @@ age-years = { $count ->
 ## Görünür sonucu olmayan işlemler için geri bildirim
 
 copied-to-clipboard = Panoya kopyalandı
-manager-rescan-done = { $count ->
+start-rescan-done = { $count ->
    *[other] Kaynak klasörlerde { $count } repo bulundu
 }
-manager-rescan-no-folders = Aranacak kaynak klasör yok. Tercihler > Genel'den ekleyin.
+start-rescan-no-folders = Aranacak kaynak klasör yok. Tercihler > Genel'den ekleyin.
 op-done-fetch = Fetch tamamlandı
 op-done-pull = Pull tamamlandı
 op-done-push = Push tamamlandı

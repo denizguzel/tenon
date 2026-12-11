@@ -12,6 +12,7 @@ use gpui_kit::component::{
 use gpui_kit::{App, AppContext as _, Axis, Entity, Focusable as _, ParentElement as _, Window};
 use tenon_model::Operation;
 
+use super::icons::Ph;
 use super::repo_view::RepoView;
 use crate::i18n::fl;
 use crate::paths;
@@ -58,7 +59,8 @@ pub(super) fn open_add(view: Entity<RepoView>, window: &mut Window, cx: &mut App
         let filled =
             !url.read(cx).value().trim().is_empty() && !path.read(cx).value().trim().is_empty();
         dialog
-            .title(super::dialogs::heading(
+            .title(super::dialogs::heading_with(
+                Ph::Package,
                 fl!("submodule-add-title"),
                 Some(fl!("submodule-add-hint").into()),
                 cx,
@@ -66,7 +68,7 @@ pub(super) fn open_add(view: Entity<RepoView>, window: &mut Window, cx: &mut App
             .w(super::dialogs::width(cx))
             .child(
                 Form::new()
-                    .label_layout(Axis::Horizontal)
+                    .label_layout(Axis::Vertical)
                     .child(Field::new().label(fl!("clone-url")).child(Input::new(&url)))
                     .child(
                         Field::new()

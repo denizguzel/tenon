@@ -120,7 +120,7 @@ git-failure-locked = Another git process is working in this repository. Wait for
 dialog-cancel = Cancel
 open-dialog-title = Open repository
 open-dialog-description = A folder on Windows (C:\src\project) or in WSL (\\wsl.localhost\Ubuntu\home\me\project).
-tab-new-tooltip = Repository Manager (Ctrl+T)
+tab-new-tooltip = Start page (Ctrl+T)
 tab-menu-copy-path = Copy repository path
 tab-menu-copy-linux-path = Copy Linux path
 tab-menu-open-web = Open in browser
@@ -135,6 +135,8 @@ theme-light = Light
 theme-dark = Dark
 theme-system = System
 location-windows = Windows
+status-live = Live
+status-live-tooltip = Changes show up as they happen, without refreshing. The dot lights up when one arrives.
 location-wsl = WSL: { $distro }
 
 ## Menu bar ("…" when a dialog follows)
@@ -143,8 +145,8 @@ menu-file = File
 menu-init = Init New Repository…
 menu-clone = Clone…
 menu-open = Open Repository…
-menu-repository-manager = Repository Manager
-menu-quick-launch = Quick Launch…
+menu-start-page = Start Page
+menu-palette = Command Palette…
 menu-close-tab = Close Tab
 menu-reopen-tab = Restore Closed Tab
 menu-check-updates = Check for Updates…
@@ -160,7 +162,7 @@ menu-repository = Repository
 menu-fetch = Fetch
 menu-pull = Pull…
 menu-push = Push…
-menu-stash = Save Stash…
+menu-stash = Stash Changes…
 menu-bar-new-branch = New Branch…
 menu-lfs = Git LFS
 menu-lfs-fetch = Fetch
@@ -193,16 +195,14 @@ licenses-search = Search by name
 toolbar-fetch = Fetch
 toolbar-pull = Pull
 toolbar-push = Push
-toolbar-stash = Stash
-toolbar-branch = Branch
 toolbar-terminal = Open a terminal here
 toolbar-explorer = Show in File Explorer
-# A toolbar button with a count, e.g. "Pull 3".
-toolbar-explorer-label = Explorer
-toolbar-terminal-label = Console
-toolbar-settings-label = Settings
-toolbar-with-count = { $label } { $count }
 toolbar-cancel-tooltip = Click to cancel
+header-sync = Sync
+header-sync-tooltip = Pull when behind, push when ahead, otherwise fetch
+header-sync-menu = Fetch, pull, push and stash
+branch-card-no-upstream = No upstream
+branch-card-switch = Switch branch
 head-detached-short = Detached at { $commit }
 progress-fetching = Fetching…
 progress-pulling = Pulling…
@@ -262,11 +262,11 @@ branch-delete-ok = Delete
 stash-title = Stash changes
 stash-ok = Stash
 
-## Quick Launch and preferences
+## The command palette and preferences
 
-quick-launch-placeholder = Open a repository or run a command…
-quick-launch-repositories = Repositories
-quick-launch-commands = Commands
+palette-placeholder = Open a repository or run a command…
+palette-repositories = Repositories
+palette-commands = Commands
 preferences-title = Preferences
 preferences-tooltip = Preferences (Ctrl+,)
 preferences-theme = Theme
@@ -274,9 +274,10 @@ preferences-language = Language
 preferences-language-system = System
 preferences-language-restart = Takes effect after restarting Tenon.
 preferences-folders = Source folders
-preferences-folders-placeholder = C:\src; \\wsl.localhost\Ubuntu\home\me\src
-preferences-folders-add = Add a folder
-preferences-folders-description = Quick Launch (Ctrl+P) lists the repositories in these folders. Separate folders with semicolons.
+preferences-folders-empty = No folders yet.
+preferences-folders-remove = Remove from the list
+preferences-folders-add = Add folder…
+preferences-folders-description = The command palette (Ctrl+K) lists the repositories in these folders.
 update-check = Check for updates
 update-none = Tenon is up to date.
 update-failed = Could not check for updates. Details are in the log.
@@ -301,6 +302,10 @@ preferences-tab-general = General
 preferences-tab-appearance = Appearance
 preferences-tab-git = Git
 preferences-tab-integrations = Integrations
+preferences-general-hint = Language, background fetching and where your repositories live.
+preferences-appearance-hint = Theme, fonts, diffs and avatars.
+preferences-git-hint = Commit order and the identity used for commits.
+preferences-integrations-hint = Custom commands and self-hosted services.
 preferences-change-signs = Show + and − marks
 preferences-avatars = Avatars
 preferences-gravatar = Load pictures from Gravatar (sends a hash of the email)
@@ -340,9 +345,7 @@ history-no-results-description = Try a different search term.
 history-failed-title = The history could not be read
 history-retry = Retry
 history-more-refs = +{ $count }
-history-tab-commit = Commit
-history-tab-changes = Changes
-history-tab-tree = File Tree
+history-files-all = All files
 history-select-commit = Select a commit to see its details.
 history-uncommitted-description = { $count ->
     [one] One file has uncommitted changes.
@@ -364,8 +367,6 @@ commit-detail-when = { $date } { $offset }
 commit-detail-person = { $name } <{ $email }>
 commit-detail-copy-sha = Copy SHA
 commit-detail-committed-by = Committed by { $name } { $date }
-commit-detail-expand-all = Expand all
-commit-detail-collapse-all = Collapse all
 commit-detail-root = Root commit, no parents.
 commit-detail-files = { $count ->
     [one] One file changed
@@ -566,10 +567,10 @@ repo-settings-identity-description = Used for commits in this repository only. L
 
 ## Custom commands
 
-quick-launch-custom = Custom commands
+palette-custom = Custom commands
 preferences-commands = Custom commands
 preferences-commands-placeholder = Last week = log --oneline --since="1 week ago"
-preferences-commands-description = One per line: a name, "=", then git's arguments. ${"{"}branch{"}"} is the current branch, ${"{"}head{"}"} the current commit. Run them from Quick Launch (Ctrl+P).
+preferences-commands-description = One per line: a name, "=", then git's arguments. ${"{"}branch{"}"} is the current branch, ${"{"}head{"}"} the current commit. Run them from the command palette (Ctrl+K).
 preferences-hosting = Hosting services
 preferences-hosting-description = Add self-hosted servers, such as a company GitLab or Bitbucket Server, so Open in browser and Create pull request lead to the right pages. Fill in the web address only if the site is not at https://host.
 preferences-hosting-host = Host
@@ -772,39 +773,39 @@ state-hint-rebase-stopped = Stopped at { $commit }. Change what you need, amend 
 rebase-squash-title = Squash into parent
 rebase-squash-ok = Squash
 
-## Repository Manager
+## Start page
 
-manager-title = Repository Manager
-manager-open-folder = Open a folder… (Ctrl+O)
-manager-no-repositories = No repositories yet. Open one, or add source folders in Preferences.
-manager-recent = Recent
-manager-repositories = Repositories
-manager-select = Select a repository on the left.
-manager-open = Open
-manager-menu-forget = Remove from Recent
-manager-menu-rescan = Rescan repositories
-manager-tab-summary = Summary
-manager-tab-statistics = Statistics
-manager-uncommitted = Uncommitted files
-manager-commits = Commits
-manager-first-commit = Initial commit
-manager-last-commit = Last commit
-manager-remotes = Remotes
-manager-none = None
-manager-branches = Branches
-manager-tags = Tags
-manager-recent-commits = Latest commits
-manager-commit-by = { $author }, { $age }
-manager-range-all = All time
-manager-range-year = Last year
-manager-range-half-year = Last 6 months
-manager-range-month = Last 30 days
-manager-no-commits = No commits in this period.
-manager-commits-per-month = Commits per month
-manager-all-contributors = All contributors
-manager-top-contributors = Top contributors
-manager-others = Others
-manager-author-commits = { $count ->
+start-title = Start
+start-open-folder = Open a folder… (Ctrl+O)
+start-no-repositories = No repositories yet. Open one, or add source folders in Preferences.
+start-recent = Recent
+start-repositories = Repositories
+start-select = Select a repository on the left.
+start-open = Open
+start-menu-forget = Remove from Recent
+start-menu-rescan = Rescan repositories
+start-tab-summary = Summary
+start-tab-statistics = Statistics
+start-uncommitted = Uncommitted files
+start-commits = Commits
+start-first-commit = Initial commit
+start-last-commit = Last commit
+start-remotes = Remotes
+start-none = None
+start-branches = Branches
+start-tags = Tags
+start-recent-commits = Latest commits
+start-commit-by = { $author }, { $age }
+start-range-all = All time
+start-range-year = Last year
+start-range-half-year = Last 6 months
+start-range-month = Last 30 days
+start-no-commits = No commits in this period.
+start-commits-per-month = Commits per month
+start-all-contributors = All contributors
+start-top-contributors = Top contributors
+start-others = Others
+start-author-commits = { $count ->
     [one] { $count } commit
    *[other] { $count } commits
 }
@@ -833,11 +834,11 @@ age-years = { $count ->
 ## Feedback for actions without a visible result
 
 copied-to-clipboard = Copied to the clipboard
-manager-rescan-done = { $count ->
+start-rescan-done = { $count ->
     [one] Found { $count } repository in the source folders
    *[other] Found { $count } repositories in the source folders
 }
-manager-rescan-no-folders = No source folders to look in. Add them in Preferences > General.
+start-rescan-no-folders = No source folders to look in. Add them in Preferences > General.
 op-done-fetch = Fetch finished
 op-done-pull = Pull finished
 op-done-push = Push finished

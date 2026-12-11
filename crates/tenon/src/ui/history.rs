@@ -86,7 +86,6 @@ enum Selected {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DetailTab {
-    Commit,
     Changes,
     Tree,
 }
@@ -154,10 +153,6 @@ pub(super) struct HistoryView {
     tab: DetailTab,
     details: Option<details::Details>,
     diff: Entity<gpui_kit::component::diff::DiffState>,
-    /// The Commit tab's diff of the whole commit.
-    commit_diff: Entity<gpui_kit::component::diff::DiffState>,
-    /// How far the Commit tab's details have scrolled away above `commit_diff`.
-    commit_fold: std::rc::Rc<super::fold_scroll::Fold>,
     /// The options the shown diff was made with.
     diff_options: tenon_model::DiffOptions,
     /// The order the rows were loaded in.
@@ -189,9 +184,6 @@ impl HistoryView {
             },
         );
         let diff = super::diff_view::new_state(cx);
-        let commit_diff = super::diff_view::new_state(cx);
-        let commit_fold = std::rc::Rc::new(super::fold_scroll::Fold::default());
-        let fold_watch = commit_fold.watch(&commit_diff, cx);
         let mut this = Self {
             repo,
             repo_view: gpui_kit::WeakEntity::new_invalid(),
@@ -222,15 +214,12 @@ impl HistoryView {
             previous: None,
             order: log_order(cx),
             tips: Default::default(),
-            tab: DetailTab::Commit,
+            tab: DetailTab::Changes,
             details: None,
             diff,
-            commit_diff,
-            commit_fold,
             diff_options: super::diff_settings::options(cx),
             _subscriptions: vec![
                 search_events,
-                fold_watch,
                 cx.observe_global::<super::repo_view::BranchViews>(|this, cx| {
                     if this.branch_tips(cx) != this.tips {
                         this.reload(cx);
@@ -250,14 +239,10 @@ impl HistoryView {
                     {
                         details.arrange_files(tree);
                     }
-                    super::diff_view::sync_mode(&this.commit_diff, cx);
-                    if super::diff_view::follow_settings(&this.diff, &mut this.diff_options, cx) {
-                        if let Some(path) = this.details.as_ref().and_then(|d| d.selected_file()) {
-                            this.select_file(path, cx);
-                        }
-                        if this.details.as_ref().is_some_and(|d| d.has_commit_patch()) {
-                            this.load_commit_patch(cx);
-                        }
+                    if super::diff_view::follow_settings(&this.diff, &mut this.diff_options, cx)
+                        && let Some(path) = this.details.as_ref().and_then(|d| d.selected_file())
+                    {
+                        this.select_file(path, cx);
                     }
                     cx.notify();
                 }),

@@ -93,7 +93,7 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
     /// Creates a new repository in `path`, creating the directory if needed.
     fn init_repo(&self, path: String) -> Result<()>;
 
-    /// A summary of the repository at `path` for the Repository Manager, read without
+    /// A summary of the repository at `path` for the Start page, read without
     /// opening (and watching) it.
     fn overview(&self, path: String) -> Result<RepoOverview>;
 

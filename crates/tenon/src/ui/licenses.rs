@@ -38,9 +38,12 @@ pub(super) fn open(window: &mut Window, cx: &mut App) {
             ))
             .w(super::theme::zoomed(760., cx))
             .child(view.clone())
-            .footer(DialogFooter::new().child(super::dialogs::slot(
-                DialogClose::new().child(Button::new("close").label(fl!("dialog-close")).primary()),
-            )))
+            .footer(super::dialogs::bar(
+                DialogFooter::new()
+                    .child(super::dialogs::slot(DialogClose::new().child(
+                        Button::new("close").label(fl!("dialog-close")).primary(),
+                    ))),
+            ))
     });
 }
 

@@ -75,20 +75,8 @@ enum OpaqueReason {
     Missing,
 }
 
-/// A line of a file list: a folder (tree view only) or a file, by its index in `rows`.
-#[derive(Debug, Clone)]
-enum Line {
-    Folder {
-        name: String,
-        /// The folder's path in the repository, `a/b`.
-        path: String,
-        depth: usize,
-    },
-    File {
-        ix: usize,
-        depth: usize,
-    },
-}
+// A line of a file list: a folder (tree view only) or a file, by its index in `rows`.
+use crate::changes::TreeLine as Line;
 
 /// One file list (unstaged or staged).
 struct FileList {
@@ -101,6 +89,8 @@ struct FileList {
     selected: BTreeSet<String>,
     /// Folders selected by clicking them; drawn selected while all their files still are.
     folders: BTreeSet<String>,
+    /// Folders of the tree view closed with their caret, by path.
+    collapsed: BTreeSet<String>,
     /// Index of the row the last plain or Ctrl click landed on; Shift extends from here.
     anchor: Option<usize>,
     scroll: UniformListScrollHandle,
@@ -115,6 +105,7 @@ impl FileList {
             tree: false,
             selected: BTreeSet::new(),
             folders: BTreeSet::new(),
+            collapsed: BTreeSet::new(),
             anchor: None,
             scroll: UniformListScrollHandle::new(),
             focus: cx.focus_handle(),
@@ -159,7 +150,16 @@ impl FileList {
                 }
             }
         }
-        self.lines = lines;
+        self.lines =
+            crate::changes::hide_collapsed(crate::changes::compact_folders(lines), &self.collapsed);
+    }
+
+    /// Opens or closes `folder` in the tree view.
+    fn toggle_folder(&mut self, folder: &str) {
+        if !self.collapsed.remove(folder) {
+            self.collapsed.insert(folder.to_owned());
+        }
+        self.arrange(true);
     }
 
     /// The files inside `folder`, at any depth, in the order shown.
@@ -186,13 +186,41 @@ impl FileList {
         Some((first, last))
     }
 
-    /// The line showing file `ix`.
+    /// The line showing file `ix`, or the closed folder it is in.
     fn line_of(&self, ix: usize) -> usize {
-        self.lines
+        if let Some(line) = self
+            .lines
             .iter()
             .position(|line| matches!(line, Line::File { ix: i, .. } if *i == ix))
+        {
+            return line;
+        }
+        let path = self.rows.get(ix).map(|row| row.path.as_str()).unwrap_or("");
+        self.lines
+            .iter()
+            .rposition(|line| {
+                matches!(line, Line::Folder { path: folder, .. }
+                    if path.starts_with(&format!("{folder}/")))
+            })
             .unwrap_or(ix)
     }
+}
+
+/// The tree's indentation: one column per level, each with a thin line down its middle,
+/// under the caret of the folder above.
+pub(super) fn indent_guides(depth: usize, color: gpui_kit::Hsla) -> impl IntoElement {
+    h_flex()
+        .flex_none()
+        .h_full()
+        .children((0..depth).map(move |_| {
+            div()
+                .flex_none()
+                .w_4()
+                .h_full()
+                .flex()
+                .justify_center()
+                .child(div().w(gpui_kit::px(1.)).h_full().bg(color))
+        }))
 }
 
 /// A diff that is loaded and shown.
@@ -1509,13 +1537,15 @@ impl LocalChangesView {
             folder.to_owned(),
             folder.to_owned(),
         );
+        let collapsed = list.collapsed.contains(folder);
+        let toggle = folder.to_owned();
         let element = h_flex()
             .id(ElementId::Name(format!("{prefix}-dir:{folder}").into()))
             .group(group.clone())
-            .h_7()
+            .h_6()
             .w_full()
-            .px_2()
-            .gap_1p5()
+            .pl_2()
+            .pr_3p5()
             .text_sm()
             .when(selected, |this| {
                 this.bg(if focused {
@@ -1536,24 +1566,55 @@ impl LocalChangesView {
                     this.folder_right_clicked(section, &right, cx);
                 }),
             )
-            // Same columns as a file row: the status letter's column stays at the left
-            // edge, and only the icon and name are indented, so icons at one depth line up.
-            .child(div().flex_none().w_4())
-            .when(depth > 0, |this| {
-                this.child(div().flex_none().w(gpui_kit::rems(depth as f32)))
-            })
-            .child(
-                Icon::new(Ph::FolderOpen)
-                    .size_3p5()
-                    .text_color(theme.muted_foreground),
-            )
+            .child(indent_guides(depth, theme.border))
             .child(
                 div()
+                    .id(ElementId::Name(
+                        format!("{prefix}-dir-caret:{folder}").into(),
+                    ))
+                    .flex_none()
+                    .w_4()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .child(
+                        Icon::new(if collapsed {
+                            Ph::CaretRight
+                        } else {
+                            Ph::CaretDown
+                        })
+                        .size_3()
+                        .text_color(theme.muted_foreground),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.list_mut(section).toggle_folder(&toggle);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                h_flex()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .text_color(theme.muted_foreground)
-                    .child(name.to_owned()),
+                    .gap_1p5()
+                    .child(
+                        Icon::new(if collapsed {
+                            Ph::Folder
+                        } else {
+                            Ph::FolderOpen
+                        })
+                        .size_3p5()
+                        .text_color(theme.muted_foreground),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(theme.muted_foreground)
+                            .child(name.to_owned()),
+                    ),
             )
             .child(
                 div()
@@ -1575,9 +1636,20 @@ impl LocalChangesView {
                                 this.toggle_stage(section, paths, window, cx);
                             })),
                     ),
+            )
+            // How many changed files are inside, in the status badges' column.
+            .child(
+                div()
+                    .flex_none()
+                    .min_w_5()
+                    .ml_1()
+                    .text_xs()
+                    .text_center()
+                    .text_color(theme.muted_foreground)
+                    .child(files.len().to_string()),
             );
         div()
-            .h_7()
+            .h_6()
             .w_full()
             .child(element)
             .context_menu(move |menu, _, cx| folder_menu(menu, &view, section, &menu_folder, cx))
@@ -1626,10 +1698,10 @@ impl LocalChangesView {
         let element = h_flex()
             .id(row_id)
             .group(group.clone())
-            .h_7()
+            .h_6()
             .w_full()
-            .px_2()
-            .gap_1p5()
+            .pl_2()
+            .pr_3p5()
             .text_sm()
             .when(selected, |this| {
                 this.bg(if focused {
@@ -1650,36 +1722,22 @@ impl LocalChangesView {
                     this.row_right_clicked(section, &right_path, cx);
                 }),
             )
-            .child(
-                // The status letter explains itself on hover ("Renamed (was old.rs)").
-                div()
-                    .id(ElementId::Name(format!("{prefix}-code:{path}").into()))
-                    .flex_none()
-                    .w_4()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(letter_color)
-                    .tooltip({
-                        let label: SharedString = row.label.clone().into();
-                        move |window, cx| Tooltip::new(label.clone()).build(window, cx)
-                    })
-                    .child(letter),
-            )
-            // Indented after the status letter, which keeps one column for the whole list.
-            .when(depth > 0, |this| {
-                this.child(div().flex_none().w(gpui_kit::rems(depth as f32)))
+            // In the tree, the caret's place stays empty so names line up with folders'.
+            .when(tree, |this| {
+                this.child(indent_guides(depth, theme.border))
+                    .child(div().flex_none().w_4())
             })
-            .child(
-                Icon::new(Ph::File)
-                    .size_3p5()
-                    .text_color(theme.muted_foreground),
-            )
             .child(
                 h_flex()
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
                     .gap_1p5()
+                    .child(
+                        Icon::new(Ph::File)
+                            .size_3p5()
+                            .text_color(theme.muted_foreground),
+                    )
                     .child(
                         div()
                             .flex_none()
@@ -1721,9 +1779,32 @@ impl LocalChangesView {
                                 this.toggle_stage(section, paths, window, cx);
                             })),
                     ),
+            )
+            .child(
+                // The status explains itself on hover ("Renamed (was old.rs)").
+                div()
+                    .id(ElementId::Name(format!("{prefix}-code:{path}").into()))
+                    .flex_none()
+                    .min_w_5()
+                    .h_4()
+                    .ml_1()
+                    .px_1()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(gpui_kit::px(4.))
+                    .bg(letter_color.opacity(0.16))
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(letter_color)
+                    .tooltip({
+                        let label: SharedString = row.label.clone().into();
+                        move |window, cx| Tooltip::new(label.clone()).build(window, cx)
+                    })
+                    .child(letter),
             );
         div()
-            .h_7()
+            .h_6()
             .w_full()
             .child(element)
             .context_menu(move |menu, window, cx| {

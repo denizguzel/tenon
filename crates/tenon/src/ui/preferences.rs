@@ -1,6 +1,8 @@
-//! The preferences dialog, in tabs: General (language, source folders, automatic
-//! fetch), Appearance (theme, code font, diffs), Git (commit order, the global identity of
-//! each environment) and Integrations (custom commands, hosting services).
+//! The preferences dialog, in sections listed on the left: General (language, source
+//! folders, automatic fetch), Appearance (theme, code font, diffs), Git (commit order, the
+//! global identity of each environment) and Integrations (custom commands, hosting
+//! services). Each section is cards of rows: the setting's name on the left, its control on
+//! the right.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -8,21 +10,21 @@ use std::sync::Arc;
 
 use gpui_kit::base::IndexPath;
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
-    checkbox::Checkbox,
     dialog::{DialogAction, DialogClose, DialogFooter},
-    form::{Field, Form},
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
-    radio::RadioGroup,
+    scroll::ScrollableElement as _,
     select::{Select, SelectState},
-    tab::{Tab, TabBar},
+    switch::Switch,
+    tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Axis, Entity, IntoElement, ParentElement as _, Pixels,
-    SharedString, Styled as _, WeakEntity, Window, div, rems,
+    AnyElement, App, AppContext as _, ClickEvent, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
+    Window, div, prelude::FluentBuilder as _, px, rems,
 };
 use tenon_backend::Router;
 
@@ -53,6 +55,9 @@ struct Draft {
     gravatar: bool,
     sidebar_counts: bool,
 }
+
+/// The source folders being edited, in the order they were added.
+struct Folders(Vec<String>);
 
 /// One server in Integrations > Hosting services.
 struct HostRow {
@@ -109,7 +114,7 @@ fn host_rows(rows: &Entity<HostRows>, cx: &App) -> AnyElement {
                 .text_xs()
                 .text_color(theme.muted_foreground)
                 .child(div().flex_1().child(fl!("preferences-hosting-host")))
-                .child(div().w(rems(15.)).child(fl!("preferences-hosting-kind")))
+                .child(div().w(rems(11.)).child(fl!("preferences-hosting-kind")))
                 .child(div().flex_1().child(fl!("preferences-hosting-web")))
                 .child(div().w(rems(1.75))),
         );
@@ -137,7 +142,7 @@ fn host_rows(rows: &Entity<HostRows>, cx: &App) -> AnyElement {
                 .child(div().flex_1().child(Input::new(&row.host).small()))
                 .child(
                     div()
-                        .w(rems(15.))
+                        .w(rems(11.))
                         .child(Select::new(&row.kind).small().id(("pref-host-kind", ix))),
                 )
                 .child(div().flex_1().child(Input::new(&row.web).small()))
@@ -299,11 +304,7 @@ pub(super) fn open(
         window,
         cx,
     );
-    let folders = cx.new(|cx| {
-        InputState::new(window, cx)
-            .placeholder(fl!("preferences-folders-placeholder"))
-            .default_value(settings.source_folders.join("; "))
-    });
+    let folders = cx.new(|_| Folders(settings.source_folders.clone()));
     let commands = cx.new(|cx| {
         TextareaState::new(window, cx)
             .auto_grow(3, 10)
@@ -338,35 +339,45 @@ pub(super) fn open(
     window.open_dialog(cx, move |dialog, _, cx| {
         let draft_view = draft.read(cx);
         let tab = draft_view.tab;
-        let label = super::theme::zoomed(150., cx);
-        let page = match tab {
-            0 => general_page(&language, &folders, &fetch, label),
+        let pages = match tab {
+            0 => general_page(&language, &folders, &fetch, cx),
             1 => appearance_page(
                 &draft,
                 &font_size,
                 [&date_style, &clock_style, &avatar_style],
-                label,
+                identity(&environments, cx),
                 cx,
             ),
-            2 => git_page(&order, &environments, label, cx),
+            2 => git_page(&order, &environments, cx),
             _ => integrations_page(&commands, &hosting, cx),
         };
-        let tabs = {
-            let draft = draft.clone();
-            TabBar::new("preferences-tabs")
-                .underline()
-                .selected_index(tab)
-                .on_click(move |ix, _, cx| {
-                    draft.update(cx, |draft, cx| {
-                        draft.tab = *ix;
-                        cx.notify();
-                    });
-                })
-                .child(Tab::new().label(fl!("preferences-tab-general")))
-                .child(Tab::new().label(fl!("preferences-tab-appearance")))
-                .child(Tab::new().label(fl!("preferences-tab-git")))
-                .child(Tab::new().label(fl!("preferences-tab-integrations")))
-        };
+        let title = sections()[tab.min(3)].1.clone();
+        let content = v_flex()
+            .id("pref-content")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .pl_5()
+            .pr_4()
+            .gap_5()
+            .overflow_y_scrollbar()
+            .child(
+                v_flex()
+                    .gap_0p5()
+                    .child(div().text_base().font_semibold().child(title))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(section_hint(tab)),
+                    ),
+            )
+            .children(pages);
+        let body = h_flex()
+            .items_start()
+            .h(rems(32.))
+            .child(navigation(&draft, tab, cx))
+            .child(content);
 
         let ok = OkState {
             draft: draft.clone(),
@@ -389,23 +400,23 @@ pub(super) fn open(
         let cancel_workspace = workspace.clone();
         let cancel_confirmed = Rc::clone(&confirmed);
         dialog
-            .title(fl!("preferences-title"))
-            .w(super::theme::zoomed(640., cx))
-            .child(
-                v_flex()
-                    .gap_4()
-                    .child(tabs)
-                    .child(div().min_h(rems(24.)).child(page)),
-            )
-            .footer(
+            .title(super::dialogs::heading_with(
+                Ph::Gear,
+                fl!("preferences-title"),
+                None,
+                cx,
+            ))
+            .w(super::theme::zoomed(820., cx))
+            .child(body)
+            .footer(super::dialogs::bar(
                 DialogFooter::new()
                     .child(super::dialogs::slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).outline(),
+                        Button::new("cancel").label(fl!("dialog-cancel")).ghost(),
                     )))
                     .child(super::dialogs::slot(DialogAction::new().child(
                         Button::new("ok").label(fl!("preferences-save")).primary(),
                     ))),
-            )
+            ))
             .on_ok(move |_, window, cx| {
                 ok_confirmed.set(true);
                 ok.apply(window, cx);
@@ -450,43 +461,337 @@ fn selected(state: &Entity<Choice>, cx: &App) -> Option<usize> {
     state.read(cx).selected_index(cx).map(|ix| ix.row)
 }
 
+/// The sections in the navigation on the left: their icon and name.
+fn sections() -> [(Ph, String); 4] {
+    [
+        (Ph::SlidersHorizontal, fl!("preferences-tab-general")),
+        (Ph::TextAa, fl!("preferences-tab-appearance")),
+        (Ph::GitBranch, fl!("preferences-tab-git")),
+        (Ph::Package, fl!("preferences-tab-integrations")),
+    ]
+}
+
+fn section_hint(tab: usize) -> String {
+    match tab {
+        0 => fl!("preferences-general-hint"),
+        1 => fl!("preferences-appearance-hint"),
+        2 => fl!("preferences-git-hint"),
+        _ => fl!("preferences-integrations-hint"),
+    }
+}
+
+/// The navigation on the left: one row per section, the selected one on a tint of the
+/// accent.
+fn navigation(draft: &Entity<Draft>, tab: usize, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let mut nav = v_flex()
+        .flex_none()
+        .w(rems(11.))
+        .pr_3()
+        .gap_0p5()
+        .border_r_1()
+        .border_color(theme.border);
+    for (ix, (icon, label)) in sections().into_iter().enumerate() {
+        let selected = ix == tab;
+        let draft = draft.clone();
+        nav = nav.child(
+            h_flex()
+                .id(("pref-section", ix))
+                .h_8()
+                .px_2()
+                .gap_2()
+                .rounded(theme.radius)
+                .text_sm()
+                .cursor_pointer()
+                .when(selected, |this| {
+                    this.bg(theme.primary.opacity(0.12))
+                        .font_medium()
+                        .text_color(theme.foreground)
+                })
+                .when(!selected, |this| {
+                    this.text_color(theme.muted_foreground)
+                        .hover(|this| this.bg(theme.muted).text_color(theme.foreground))
+                })
+                .child(Icon::new(icon).size_4().text_color(if selected {
+                    theme.primary
+                } else {
+                    theme.muted_foreground
+                }))
+                .child(label)
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    draft.update(cx, |draft, cx| {
+                        draft.tab = ix;
+                        cx.notify();
+                    });
+                }),
+        );
+    }
+    nav.into_any_element()
+}
+
+/// A titled card of settings rows, separated by hairlines.
+fn group(title: Option<String>, rows: Vec<AnyElement>, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let mut card = v_flex()
+        .rounded(theme.radius_lg)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.muted.opacity(0.3));
+    for (ix, row) in rows.into_iter().enumerate() {
+        card = card.child(
+            div()
+                .when(ix > 0, |this| this.border_t_1().border_color(theme.border))
+                .child(row),
+        );
+    }
+    v_flex()
+        .gap_2()
+        .children(title.map(|title| {
+            div()
+                .px_1()
+                .text_xs()
+                .font_medium()
+                .text_color(theme.muted_foreground)
+                .child(title)
+        }))
+        .child(card)
+        .into_any_element()
+}
+
+/// The name of a setting with an optional description under it.
+fn caption(label: String, description: Option<String>, cx: &App) -> gpui_kit::Div {
+    v_flex()
+        .gap_0p5()
+        .child(div().text_sm().child(label))
+        .children(description.map(|text| {
+            div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(text)
+        }))
+}
+
+/// A setting with its control on the right.
+fn row(
+    label: String,
+    description: Option<String>,
+    control: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
+    h_flex()
+        .px_4()
+        .py_3()
+        .gap_6()
+        .justify_between()
+        .child(caption(label, description, cx).flex_1().min_w_0())
+        .child(div().flex_none().child(control))
+        .into_any_element()
+}
+
+/// A setting whose control needs the whole width, under its name.
+fn wide_row(
+    label: String,
+    description: Option<String>,
+    control: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
+    v_flex()
+        .px_4()
+        .py_3()
+        .gap_2()
+        .child(caption(label, description, cx))
+        .child(control)
+        .into_any_element()
+}
+
+/// A select of the usual width for the right side of a row.
+fn select(state: &Entity<Choice>, id: &'static str) -> impl IntoElement {
+    div().w(rems(14.)).child(Select::new(state).small().id(id))
+}
+
+/// A switch bound to one of the draft's flags.
+fn switch(
+    draft: &Entity<Draft>,
+    id: &'static str,
+    checked: bool,
+    set: fn(&mut Draft, bool),
+) -> Switch {
+    let draft = draft.clone();
+    Switch::new(id)
+        .checked(checked)
+        .on_click(move |checked, _, cx| {
+            draft.update(cx, |draft, cx| {
+                set(draft, *checked);
+                cx.notify();
+            });
+        })
+}
+
 fn general_page(
     language: &Entity<Choice>,
-    folders: &Entity<InputState>,
+    folders: &Entity<Folders>,
     fetch: &Entity<Choice>,
-    label: Pixels,
-) -> AnyElement {
-    let folders_for_button = folders.clone();
-    Form::new()
-        .label_layout(Axis::Horizontal)
-        .label_width(label)
-        .child(
-            Field::new()
-                .label(fl!("preferences-language"))
-                .child(Select::new(language).id("pref-language"))
-                .description(fl!("preferences-language-restart")),
-        )
-        .child(
-            Field::new()
-                .label(fl!("preferences-folders"))
+    cx: &App,
+) -> Vec<AnyElement> {
+    vec![
+        group(
+            None,
+            vec![
+                row(
+                    fl!("preferences-language"),
+                    Some(fl!("preferences-language-restart")),
+                    select(language, "pref-language"),
+                    cx,
+                ),
+                row(
+                    fl!("preferences-fetch"),
+                    None,
+                    select(fetch, "pref-fetch"),
+                    cx,
+                ),
+            ],
+            cx,
+        ),
+        group(
+            None,
+            vec![wide_row(
+                fl!("preferences-folders"),
+                Some(fl!("preferences-folders-description")),
+                folder_list(folders, cx),
+                cx,
+            )],
+            cx,
+        ),
+    ]
+}
+
+/// The source folders, one per line with where it lives and a remove button, and an Add
+/// button that picks another with the system's dialog.
+fn folder_list(folders: &Entity<Folders>, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let mut list = v_flex()
+        .rounded(theme.radius)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background);
+    let paths = &folders.read(cx).0;
+    if paths.is_empty() {
+        list = list.child(
+            div()
+                .px_3()
+                .py_2()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(fl!("preferences-folders-empty")),
+        );
+    }
+    for (ix, path) in paths.iter().enumerate() {
+        let (icon, place, shown) = match tenon_backend::locate(path) {
+            tenon_backend::Location::Wsl { distro, path } => (Ph::LinuxLogo, distro, path),
+            tenon_backend::Location::Local(path) => {
+                (Ph::WindowsLogo, fl!("preferences-windows"), path)
+            }
+        };
+        let remove = {
+            let folders = folders.clone();
+            Button::new(("pref-folder-remove", ix))
+                .icon(Ph::X)
+                .ghost()
+                .xsmall()
+                .tooltip(fl!("preferences-folders-remove"))
+                .on_click(move |_, _, cx| {
+                    folders.update(cx, |folders, cx| {
+                        if ix < folders.0.len() {
+                            folders.0.remove(ix);
+                        }
+                        cx.notify();
+                    });
+                })
+        };
+        list = list.child(
+            h_flex()
+                .h_8()
+                .pl_3()
+                .pr_1()
+                .gap_2()
+                .when(ix > 0, |this| this.border_t_1().border_color(theme.border))
                 .child(
-                    h_flex().gap_2().child(Input::new(folders).flex_1()).child(
-                        Button::new("pref-folders-add")
-                            .icon(Ph::FolderOpen)
-                            .outline()
-                            .tooltip(fl!("preferences-folders-add"))
-                            .on_click(move |_, window, cx| {
-                                add_folder(&folders_for_button, window, cx)
-                            }),
-                    ),
+                    Icon::new(Ph::Folder)
+                        .size_4()
+                        .text_color(theme.muted_foreground),
                 )
-                .description(fl!("preferences-folders-description")),
-        )
-        .child(
-            Field::new()
-                .label(fl!("preferences-fetch"))
-                .child(Select::new(fetch).id("pref-fetch")),
-        )
+                .child(div().flex_1().min_w_0().truncate().text_sm().child(shown))
+                .child(
+                    h_flex()
+                        .flex_none()
+                        .h_5()
+                        .px_1p5()
+                        .gap_1()
+                        .rounded(theme.radius)
+                        .bg(theme.muted)
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(Icon::new(icon).size_3())
+                        .child(place),
+                )
+                .child(remove),
+        );
+    }
+    let add = {
+        let folders = folders.clone();
+        Button::new("pref-folders-add")
+            .icon(Ph::Plus)
+            .label(fl!("preferences-folders-add"))
+            .outline()
+            .small()
+            .on_click(move |_, window, cx| add_folder(&folders, window, cx))
+    };
+    v_flex()
+        .gap_2()
+        .child(list)
+        .child(h_flex().child(add))
+        .into_any_element()
+}
+
+/// The name and email the avatar preview shows: the first environment's global identity,
+/// or a stand-in while it is empty.
+fn identity(environments: &[Environment], cx: &App) -> (String, String) {
+    let value = |state: Option<&Entity<InputState>>| {
+        state
+            .map(|state| state.read(cx).value().trim().to_owned())
+            .filter(|value| !value.is_empty())
+    };
+    let first = environments.first();
+    (
+        value(first.map(|e| &e.name)).unwrap_or_else(|| "Tenon".to_owned()),
+        value(first.map(|e| &e.email)).unwrap_or_else(|| "tenon@example.com".to_owned()),
+    )
+}
+
+/// The avatar `name` <`email`> would get with the choices in the dialog; a generated one
+/// gives way to another when clicked.
+fn avatar_preview(
+    draft: &Entity<Draft>,
+    avatar_style: &Entity<Choice>,
+    (name, email): (String, String),
+    cx: &mut App,
+) -> AnyElement {
+    let gravatar = draft.read(cx).gravatar;
+    let style = selected(avatar_style, cx)
+        .and_then(|ix| crate::avatar::AvatarStyle::ALL.get(ix).copied())
+        .unwrap_or_default();
+    let (picture, generated) = super::avatars::preview(&name, &email, gravatar, style, px(32.), cx);
+    let preview = div().id("pref-avatar-preview").flex_none().child(picture);
+    if !generated {
+        return preview.into_any_element();
+    }
+    let tooltip = fl!("avatar-shuffle-tooltip");
+    preview
+        .cursor_pointer()
+        .rounded(px(32. * 0.3))
+        .hover(|this| this.opacity(0.8))
+        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+        .on_click(move |_: &ClickEvent, _, cx| super::avatars::shuffle(&email, cx))
         .into_any_element()
 }
 
@@ -494,182 +799,242 @@ fn appearance_page(
     draft: &Entity<Draft>,
     font_size: &Entity<Choice>,
     [date_style, clock_style, avatar_style]: [&Entity<Choice>; 3],
-    label: Pixels,
-    cx: &App,
-) -> AnyElement {
+    identity: (String, String),
+    cx: &mut App,
+) -> Vec<AnyElement> {
+    let preview = avatar_preview(draft, avatar_style, identity, cx);
+    let theme = cx.theme();
     let view = draft.read(cx);
-    let on_theme = {
+    let options = [
+        (Ph::Monitor, fl!("theme-system")),
+        (Ph::Sun, fl!("theme-light")),
+        (Ph::Moon, fl!("theme-dark")),
+    ];
+    let mut themes = h_flex()
+        .h(rems(1.875))
+        .p_0p5()
+        .gap_0p5()
+        .rounded(theme.radius)
+        .bg(theme.muted);
+    for (ix, (icon, label)) in options.into_iter().enumerate() {
+        let selected = ix == view.theme;
         let draft = draft.clone();
-        move |ix: &usize, window: &mut Window, cx: &mut App| {
-            draft.update(cx, |draft, cx| {
-                draft.theme = *ix;
-                cx.notify();
-            });
-            super::theme::set_preference(THEMES[*ix], Some(window), cx);
-        }
-    };
-    let check = |id: &'static str, label: String, checked: bool, set: fn(&mut Draft, bool)| {
-        let draft = draft.clone();
-        Checkbox::new(id)
-            .label(label)
-            .checked(checked)
-            .on_click(move |checked, _, cx| {
-                draft.update(cx, |draft, cx| {
-                    set(draft, *checked);
-                    cx.notify();
-                });
-            })
-    };
-    Form::new()
-        .label_layout(Axis::Horizontal)
-        .label_width(label)
-        .child(
-            Field::new().label(fl!("preferences-theme")).child(
-                RadioGroup::horizontal("pref-theme")
-                    .children([fl!("theme-system"), fl!("theme-light"), fl!("theme-dark")])
-                    .selected_index(Some(view.theme))
-                    .on_change(on_theme),
-            ),
-        )
-        .child(
-            Field::new()
-                .label(fl!("preferences-code-font-size"))
-                .child(Select::new(font_size).id("pref-font-size")),
-        )
-        .child(
-            Field::new().label(fl!("preferences-date-format")).child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .w_40()
-                            .child(Select::new(date_style).id("pref-date-style")),
-                    )
-                    .child(
-                        div()
-                            .w_32()
-                            .child(Select::new(clock_style).id("pref-clock-style")),
-                    ),
-            ),
-        )
-        .child(
-            Field::new().label(fl!("preferences-diff")).child(
-                v_flex()
-                    .gap_2()
-                    .child(check(
-                        "pref-syntax",
-                        fl!("preferences-syntax-highlight"),
-                        view.syntax_highlight,
-                        |draft, on| draft.syntax_highlight = on,
-                    ))
-                    .child(check(
-                        "pref-signs",
-                        fl!("preferences-change-signs"),
-                        view.change_signs,
-                        |draft, on| draft.change_signs = on,
-                    )),
-            ),
-        )
-        .child(Field::new().label(fl!("preferences-avatars")).child(check(
-            "pref-gravatar",
-            fl!("preferences-gravatar"),
-            view.gravatar,
-            |draft, on| draft.gravatar = on,
-        )))
-        .child(
-            Field::new()
-                .label(fl!("preferences-avatar-style"))
-                .child(Select::new(avatar_style).id("pref-avatar-style"))
-                .description(fl!("preferences-avatar-style-description")),
-        )
-        .child(Field::new().label(fl!("preferences-sidebar")).child(check(
-            "pref-sidebar-counts",
-            fl!("preferences-sidebar-counts"),
-            view.sidebar_counts,
-            |draft, on| draft.sidebar_counts = on,
-        )))
-        .into_any_element()
-}
-
-fn git_page(
-    order: &Entity<Choice>,
-    environments: &[Environment],
-    label: Pixels,
-    cx: &App,
-) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    let mut page = v_flex()
-        .gap_4()
-        .child(
-            Form::new()
-                .label_layout(Axis::Horizontal)
-                .label_width(label)
-                .child(
-                    Field::new()
-                        .label(fl!("preferences-commit-order"))
-                        .child(Select::new(order).id("pref-order")),
-                ),
-        )
-        .child(
-            v_flex()
-                .gap_1()
-                .child(div().font_semibold().child(fl!("preferences-identity")))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(fl!("preferences-identity-description")),
-                ),
-        );
-    for environment in environments {
-        let place = match &environment.distro {
-            None => fl!("preferences-windows"),
-            Some(distro) => fl!("location-wsl", distro = distro.as_str()),
-        };
-        page = page.child(
-            v_flex()
-                .gap_2()
-                .child(div().text_sm().font_medium().text_color(muted).child(place))
-                .child(
-                    Form::new()
-                        .label_layout(Axis::Horizontal)
-                        .label_width(label)
-                        .child(
-                            Field::new()
-                                .label(fl!("repo-settings-name"))
-                                .child(Input::new(&environment.name)),
-                        )
-                        .child(
-                            Field::new()
-                                .label(fl!("repo-settings-email"))
-                                .child(Input::new(&environment.email)),
-                        ),
-                ),
+        themes = themes.child(
+            h_flex()
+                .id(("pref-theme", ix))
+                .h_full()
+                .px_3()
+                .gap_1p5()
+                .rounded(theme.radius)
+                .text_sm()
+                .cursor_pointer()
+                .when(selected, |this| {
+                    this.bg(theme.background)
+                        .shadow_xs()
+                        .font_medium()
+                        .text_color(theme.foreground)
+                })
+                .when(!selected, |this| {
+                    this.text_color(theme.muted_foreground)
+                        .hover(|this| this.text_color(theme.foreground))
+                })
+                .child(Icon::new(icon).size_3p5())
+                .child(label)
+                .on_click(move |_: &ClickEvent, window, cx| {
+                    draft.update(cx, |draft, cx| {
+                        draft.theme = ix;
+                        cx.notify();
+                    });
+                    super::theme::set_preference(THEMES[ix], Some(window), cx);
+                }),
         );
     }
-    page.into_any_element()
+    vec![
+        group(
+            None,
+            vec![
+                row(fl!("preferences-theme"), None, themes, cx),
+                row(
+                    fl!("preferences-code-font-size"),
+                    None,
+                    select(font_size, "pref-font-size"),
+                    cx,
+                ),
+                row(
+                    fl!("preferences-date-format"),
+                    None,
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            div()
+                                .w(rems(9.))
+                                .child(Select::new(date_style).small().id("pref-date-style")),
+                        )
+                        .child(
+                            div()
+                                .w(rems(7.))
+                                .child(Select::new(clock_style).small().id("pref-clock-style")),
+                        ),
+                    cx,
+                ),
+            ],
+            cx,
+        ),
+        group(
+            Some(fl!("preferences-diff")),
+            vec![
+                row(
+                    fl!("preferences-syntax-highlight"),
+                    None,
+                    switch(draft, "pref-syntax", view.syntax_highlight, |draft, on| {
+                        draft.syntax_highlight = on
+                    }),
+                    cx,
+                ),
+                row(
+                    fl!("preferences-change-signs"),
+                    None,
+                    switch(draft, "pref-signs", view.change_signs, |draft, on| {
+                        draft.change_signs = on
+                    }),
+                    cx,
+                ),
+            ],
+            cx,
+        ),
+        group(
+            Some(fl!("preferences-avatars")),
+            vec![
+                row(
+                    fl!("preferences-gravatar"),
+                    None,
+                    switch(draft, "pref-gravatar", view.gravatar, |draft, on| {
+                        draft.gravatar = on
+                    }),
+                    cx,
+                ),
+                row(
+                    fl!("preferences-avatar-style"),
+                    Some(fl!("preferences-avatar-style-description")),
+                    h_flex()
+                        .gap_3()
+                        .child(preview)
+                        .child(select(avatar_style, "pref-avatar-style")),
+                    cx,
+                ),
+            ],
+            cx,
+        ),
+        group(
+            Some(fl!("preferences-sidebar")),
+            vec![row(
+                fl!("preferences-sidebar-counts"),
+                None,
+                switch(
+                    draft,
+                    "pref-sidebar-counts",
+                    view.sidebar_counts,
+                    |draft, on| draft.sidebar_counts = on,
+                ),
+                cx,
+            )],
+            cx,
+        ),
+    ]
+}
+
+fn git_page(order: &Entity<Choice>, environments: &[Environment], cx: &App) -> Vec<AnyElement> {
+    let theme = cx.theme();
+    let mut page = vec![
+        group(
+            None,
+            vec![row(
+                fl!("preferences-commit-order"),
+                None,
+                select(order, "pref-order"),
+                cx,
+            )],
+            cx,
+        ),
+        caption(
+            fl!("preferences-identity"),
+            Some(fl!("preferences-identity-description")),
+            cx,
+        )
+        .px_1()
+        .into_any_element(),
+    ];
+    for environment in environments {
+        let (icon, place) = match &environment.distro {
+            None => (Ph::WindowsLogo, fl!("preferences-windows")),
+            Some(distro) => (Ph::LinuxLogo, fl!("location-wsl", distro = distro.as_str())),
+        };
+        let input =
+            |state: &Entity<InputState>| div().w(rems(18.)).child(Input::new(state).small());
+        page.push(
+            v_flex()
+                .gap_2()
+                .child(
+                    h_flex()
+                        .px_1()
+                        .gap_1p5()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(theme.muted_foreground)
+                        .child(Icon::new(icon).size_3p5())
+                        .child(place),
+                )
+                .child(group(
+                    None,
+                    vec![
+                        row(
+                            fl!("repo-settings-name"),
+                            None,
+                            input(&environment.name),
+                            cx,
+                        ),
+                        row(
+                            fl!("repo-settings-email"),
+                            None,
+                            input(&environment.email),
+                            cx,
+                        ),
+                    ],
+                    cx,
+                ))
+                .into_any_element(),
+        );
+    }
+    page
 }
 
 fn integrations_page(
     commands: &Entity<TextareaState>,
     hosting: &Entity<HostRows>,
     cx: &App,
-) -> AnyElement {
-    Form::new()
-        .label_layout(Axis::Vertical)
-        .child(
-            Field::new()
-                .label(fl!("preferences-commands"))
-                .child(Textarea::new(commands).small())
-                .description(fl!("preferences-commands-description")),
-        )
-        .child(
-            Field::new()
-                .label(fl!("preferences-hosting"))
-                .child(host_rows(hosting, cx))
-                .description(fl!("preferences-hosting-description")),
-        )
-        .into_any_element()
+) -> Vec<AnyElement> {
+    vec![
+        group(
+            None,
+            vec![wide_row(
+                fl!("preferences-commands"),
+                Some(fl!("preferences-commands-description")),
+                Textarea::new(commands).small(),
+                cx,
+            )],
+            cx,
+        ),
+        group(
+            None,
+            vec![wide_row(
+                fl!("preferences-hosting"),
+                Some(fl!("preferences-hosting-description")),
+                host_rows(hosting, cx),
+                cx,
+            )],
+            cx,
+        ),
+    ]
 }
 
 /// Reads an environment's global identity in the background and fills its inputs.
@@ -730,7 +1095,7 @@ struct OkState {
     clock_style: Entity<Choice>,
     avatar_style: Entity<Choice>,
     order: Entity<Choice>,
-    folders: Entity<InputState>,
+    folders: Entity<Folders>,
     commands: Entity<TextareaState>,
     hosting: Entity<HostRows>,
     environments: Rc<Vec<Environment>>,
@@ -763,15 +1128,7 @@ impl OkState {
         let clock_style = selected(&self.clock_style, cx)
             .and_then(|ix| crate::commits::ClockStyle::ALL.get(ix).copied())
             .unwrap_or_default();
-        let folders: Vec<String> = self
-            .folders
-            .read(cx)
-            .value()
-            .split(';')
-            .map(str::trim)
-            .filter(|folder| !folder.is_empty())
-            .map(str::to_owned)
-            .collect();
+        let folders = self.folders.read(cx).0.clone();
         let commands = crate::custom::parse_lines(&self.commands.read(cx).value());
         let hosting = self
             .hosting
@@ -876,22 +1233,19 @@ fn language_name(locale: &str) -> String {
     }
 }
 
-/// Picks a folder with the system's dialog and adds it to the source folders field.
-fn add_folder(folders: &Entity<InputState>, window: &mut Window, cx: &mut App) {
+/// Picks a folder with the system's dialog and adds it to the source folders.
+fn add_folder(folders: &Entity<Folders>, window: &mut Window, cx: &mut App) {
     let folders = folders.clone();
     super::dialogs::pick_folder(
         fl!("preferences-folders-add"),
         window,
         cx,
-        move |path, window, cx| {
-            folders.update(cx, |input, cx| {
-                let current = input.value().trim().trim_end_matches(';').trim().to_owned();
-                let value = if current.is_empty() {
-                    path
-                } else {
-                    format!("{current}; {path}")
-                };
-                input.set_value(value, window, cx);
+        move |path, _, cx| {
+            folders.update(cx, |folders, cx| {
+                if !folders.0.iter().any(|f| f.eq_ignore_ascii_case(&path)) {
+                    folders.0.push(path);
+                }
+                cx.notify();
             });
         },
     );

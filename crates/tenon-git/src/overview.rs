@@ -1,4 +1,4 @@
-//! The Repository Manager's summary and statistics of a repository.
+//! The Start page's summary and statistics of a repository.
 
 use std::collections::HashMap;
 

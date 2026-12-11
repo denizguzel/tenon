@@ -1,4 +1,4 @@
-//! Quick Launch (Ctrl+P): open a repository from the recent list or the source folders, or
+//! the command palette (Ctrl+K): open a repository from the recent list or the source folders, or
 //! run a command, by typing a few letters.
 
 use std::cell::Cell;
@@ -20,16 +20,16 @@ use super::workspace::Workspace;
 use crate::custom::CustomCommand;
 use crate::i18n::fl;
 
-/// What a Quick Launch entry does.
+/// What a Command palette entry does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Entry {
     Open(String),
-    Command(QuickCommand),
+    Command(PaletteCommand),
     Custom(CustomCommand),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum QuickCommand {
+pub(super) enum PaletteCommand {
     OpenRepository,
     CloneRepository,
     InitRepository,
@@ -66,50 +66,54 @@ pub(super) fn open(
     }
     let commands = [
         (
-            QuickCommand::OpenRepository,
+            PaletteCommand::OpenRepository,
             fl!("open-dialog-title"),
             Ph::FolderOpen,
         ),
         (
-            QuickCommand::CloneRepository,
+            PaletteCommand::CloneRepository,
             fl!("clone-title"),
             Ph::DownloadSimple,
         ),
-        (QuickCommand::InitRepository, fl!("init-title"), Ph::Plus),
+        (PaletteCommand::InitRepository, fl!("init-title"), Ph::Plus),
         (
-            QuickCommand::Fetch,
+            PaletteCommand::Fetch,
             fl!("toolbar-fetch"),
             Ph::ArrowClockwise,
         ),
-        (QuickCommand::Pull, fl!("toolbar-pull"), Ph::ArrowLineDown),
-        (QuickCommand::Push, fl!("toolbar-push"), Ph::ArrowLineUp),
+        (PaletteCommand::Pull, fl!("toolbar-pull"), Ph::ArrowLineDown),
+        (PaletteCommand::Push, fl!("toolbar-push"), Ph::ArrowLineUp),
         (
-            QuickCommand::ApplyPatch,
+            PaletteCommand::ApplyPatch,
             fl!("patch-apply-title"),
             Ph::GitDiff,
         ),
-        (QuickCommand::LfsFetch, fl!("lfs-fetch"), Ph::ArrowClockwise),
-        (QuickCommand::LfsPull, fl!("lfs-pull"), Ph::ArrowLineDown),
-        (QuickCommand::LfsPush, fl!("lfs-push"), Ph::ArrowLineUp),
-        (QuickCommand::LfsPrune, fl!("lfs-prune"), Ph::Archive),
-        (QuickCommand::LfsInstall, fl!("lfs-install"), Ph::Package),
         (
-            QuickCommand::LocalChanges,
+            PaletteCommand::LfsFetch,
+            fl!("lfs-fetch"),
+            Ph::ArrowClockwise,
+        ),
+        (PaletteCommand::LfsPull, fl!("lfs-pull"), Ph::ArrowLineDown),
+        (PaletteCommand::LfsPush, fl!("lfs-push"), Ph::ArrowLineUp),
+        (PaletteCommand::LfsPrune, fl!("lfs-prune"), Ph::Archive),
+        (PaletteCommand::LfsInstall, fl!("lfs-install"), Ph::Package),
+        (
+            PaletteCommand::LocalChanges,
             fl!("sidebar-local-changes"),
             Ph::GitDiff,
         ),
         (
-            QuickCommand::History,
+            PaletteCommand::History,
             fl!("sidebar-all-commits"),
             Ph::GitCommit,
         ),
         (
-            QuickCommand::Preferences,
+            PaletteCommand::Preferences,
             fl!("preferences-title"),
             Ph::Gear,
         ),
         (
-            QuickCommand::CheckForUpdates,
+            PaletteCommand::CheckForUpdates,
             fl!("update-check"),
             Ph::DownloadSimple,
         ),
@@ -173,21 +177,21 @@ pub(super) fn open(
                         .large()
                         .bordered(false)
                         .rounded(cx.theme().radius_lg)
-                        .placeholder(fl!("quick-launch-placeholder"))
+                        .placeholder(fl!("palette-placeholder"))
                         .group(
                             CommandGroup::new()
-                                .label(fl!("quick-launch-repositories"))
+                                .label(fl!("palette-repositories"))
                                 .items(repo_items),
                         )
                         .group(
                             CommandGroup::new()
-                                .label(fl!("quick-launch-commands"))
+                                .label(fl!("palette-commands"))
                                 .items(command_items),
                         )
                         .when(!custom_items.is_empty(), |palette| {
                             palette.group(
                                 CommandGroup::new()
-                                    .label(fl!("quick-launch-custom"))
+                                    .label(fl!("palette-custom"))
                                     .items(custom_items),
                             )
                         })
@@ -202,7 +206,7 @@ pub(super) fn open(
                             };
                             window.close_dialog(cx);
                             let _ = workspace.update(cx, |workspace, cx| {
-                                workspace.quick_launch(entry, window, cx);
+                                workspace.palette(entry, window, cx);
                             });
                         }),
                 )

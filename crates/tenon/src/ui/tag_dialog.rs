@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 use tenon_model::Operation;
 
+use super::icons::Ph;
 use super::repo::RepoHandle;
 use crate::i18n::fl;
 
@@ -49,7 +50,8 @@ pub(super) fn open(
             remote.clone(),
         );
         dialog
-            .title(super::dialogs::heading(
+            .title(super::dialogs::heading_with(
+                Ph::Tag,
                 fl!("history-new-tag-title"),
                 Some(fl!("tag-hint").into()),
                 cx,
@@ -57,8 +59,7 @@ pub(super) fn open(
             .w(super::dialogs::width(cx))
             .child(
                 Form::new()
-                    .label_layout(Axis::Horizontal)
-                    .label_width(super::theme::zoomed(112., cx))
+                    .label_layout(Axis::Vertical)
                     .child(Field::new().label(fl!("tag-commit")).child(short.clone()))
                     .child(Field::new().label(fl!("tag-name")).child(Input::new(&name)))
                     .child(

@@ -17,6 +17,7 @@ use gpui_kit::{
 };
 use tenon_model::{Operation, RefsSnapshot};
 
+use super::icons::Ph;
 use super::repo_view::{RepoView, RunningKind};
 use crate::i18n::fl;
 use crate::settings::PullPreferences;
@@ -75,7 +76,8 @@ pub(super) fn open_pull(
         let ok_form = form.clone();
         let view = view.clone();
         dialog
-            .title(super::dialogs::heading(
+            .title(super::dialogs::heading_with(
+                Ph::ArrowLineDown,
                 fl!("pull-title"),
                 Some(fl!("pull-hint").into()),
                 cx,
@@ -139,8 +141,7 @@ impl Render for PullForm {
                 })
             });
         Form::new()
-            .label_layout(Axis::Horizontal)
-            .label_width(super::theme::zoomed(112., cx))
+            .label_layout(Axis::Vertical)
             .child(
                 Field::new().label(fl!("pull-remote-branch")).child(
                     div()
@@ -226,7 +227,8 @@ pub(super) fn open_push(
         let ok_form = form.clone();
         let view = view.clone();
         dialog
-            .title(super::dialogs::heading(
+            .title(super::dialogs::heading_with(
+                Ph::ArrowLineUp,
                 fl!("push-title"),
                 Some(fl!("push-hint").into()),
                 cx,
@@ -286,8 +288,7 @@ impl Render for PushForm {
             Checkbox::new(id).label(label).checked(checked)
         };
         Form::new()
-            .label_layout(Axis::Horizontal)
-            .label_width(super::theme::zoomed(112., cx))
+            .label_layout(Axis::Vertical)
             .child(
                 Field::new()
                     .label(fl!("push-branch"))

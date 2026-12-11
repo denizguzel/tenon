@@ -83,7 +83,8 @@ pub(super) fn open(
         let filled =
             !url.read(cx).value().trim().is_empty() && !folder.read(cx).value().trim().is_empty();
         dialog
-            .title(super::dialogs::heading(
+            .title(super::dialogs::heading_with(
+                Ph::DownloadSimple,
                 fl!("clone-title"),
                 Some(fl!("clone-hint").into()),
                 cx,
@@ -91,7 +92,7 @@ pub(super) fn open(
             .w(super::dialogs::width(cx))
             .child(
                 Form::new()
-                    .label_layout(Axis::Horizontal)
+                    .label_layout(Axis::Vertical)
                     .child(Field::new().label(fl!("clone-url")).child(Input::new(&url)))
                     .child(
                         Field::new().label(fl!("clone-folder")).child(

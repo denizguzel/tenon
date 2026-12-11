@@ -17,6 +17,7 @@ use gpui_kit::{
 };
 use tenon_model::{FlowConfig, FlowKind, Operation};
 
+use super::icons::Ph;
 use super::repo::RepoHandle;
 use crate::i18n::fl;
 
@@ -126,16 +127,18 @@ fn open_init(flow: FlowContext, window: &mut Window, cx: &mut App) {
         let submit = inputs.clone();
         let flow = flow.clone();
         dialog
-            .title(super::dialogs::heading(title.clone(), None, cx))
+            .title(super::dialogs::heading_with(
+                Ph::GitMerge,
+                title.clone(),
+                None,
+                cx,
+            ))
             .w(super::dialogs::width(cx))
-            .child(
-                Form::new()
-                    .label_layout(Axis::Horizontal)
-                    .label_width(super::theme::zoomed(128., cx))
-                    .children(labels.iter().zip(&inputs).map(|(label, input)| {
-                        Field::new().label(label.clone()).child(Input::new(input))
-                    })),
-            )
+            .child(Form::new().label_layout(Axis::Vertical).children(
+                labels.iter().zip(&inputs).map(|(label, input)| {
+                    Field::new().label(label.clone()).child(Input::new(input))
+                }),
+            ))
             .footer(super::dialogs::footer(fl!("flow-init-ok"), true, false))
             .on_ok(move |_, window, cx| {
                 let values: Vec<String> = submit
@@ -207,18 +210,20 @@ fn open_start(
         let submit = input.clone();
         let repo = repo.clone();
         dialog
-            .title(super::dialogs::heading(title.clone(), None, cx))
+            .title(super::dialogs::heading_with(
+                Ph::GitMerge,
+                title.clone(),
+                None,
+                cx,
+            ))
             .w(super::dialogs::width(cx))
             .child(
-                Form::new()
-                    .label_layout(Axis::Horizontal)
-                    .label_width(super::theme::zoomed(112., cx))
-                    .child(
-                        Field::new()
-                            .label(label.clone())
-                            .description(description)
-                            .child(Input::new(&input)),
-                    ),
+                Form::new().label_layout(Axis::Vertical).child(
+                    Field::new()
+                        .label(label.clone())
+                        .description(description)
+                        .child(Input::new(&input)),
+                ),
             )
             .footer(super::dialogs::footer(fl!("flow-start-ok"), valid, false))
             .on_ok(move |_, window, cx| {
@@ -273,7 +278,8 @@ fn open_finish(
             name.clone(),
         );
         dialog
-            .title(super::dialogs::heading(
+            .title(super::dialogs::heading_with(
+                Ph::GitMerge,
                 fl!("flow-finish-title", branch = branch.as_str()),
                 None,
                 cx,
@@ -281,8 +287,7 @@ fn open_finish(
             .w(super::dialogs::width(cx))
             .child(
                 Form::new()
-                    .label_layout(Axis::Horizontal)
-                    .label_width(super::theme::zoomed(112., cx))
+                    .label_layout(Axis::Vertical)
                     .child(Field::new().child(div().text_sm().child(description.clone())))
                     .when(kind.is_tagged(), |form| {
                         form.child(

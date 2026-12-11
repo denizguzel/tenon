@@ -4,12 +4,11 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
     diff::DiffFile,
     h_flex,
     menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
-    tab::{Tab, TabBar},
     tooltip::Tooltip,
     v_flex,
 };
@@ -32,7 +31,7 @@ use crate::ui::code_view::{CodeText, CodeView};
 use crate::ui::file_view::{self, FileTab};
 use crate::ui::repo::RepoHandle;
 use crate::ui::theme::TenonColors;
-use crate::ui::{avatars, diff_settings, diff_view, fold_scroll};
+use crate::ui::{avatars, diff_settings, diff_view};
 
 pub(super) struct Details {
     pub(super) id: CommitId,
@@ -45,29 +44,9 @@ pub(super) struct Details {
     /// view.
     lines: Vec<FileLine>,
     lines_tree: bool,
-    /// The Commit tab's diff of every file.
-    patch: CommitPatch,
-    /// Whether the Commit tab shows every file opened.
-    expanded: bool,
 }
 
-enum CommitPatch {
-    Idle,
-    Loading,
-    /// The files are in the view's `commit_diff`.
-    Ready,
-    Empty,
-    TooLarge,
-    Failed(String),
-}
-
-/// Larger commits are not shown in the Commit tab; they would freeze the window.
-const MAX_PATCH_BYTES: usize = 8 * 1024 * 1024;
-
-enum FileLine {
-    Folder { name: String, depth: usize },
-    File { ix: usize, depth: usize },
-}
+use crate::changes::TreeLine as FileLine;
 
 impl Details {
     /// Lays out the Changes tab's rows as a list or a folder tree.
@@ -90,11 +69,15 @@ impl Details {
             .map(|(ix, file)| (ix, file.path.as_str()))
             .collect();
         let refs: Vec<&(usize, &str)> = items.iter().collect();
-        self.lines = crate::ref_tree::rows(&refs, |item| item.1, "", 0, true, |_| true)
+        let lines = crate::ref_tree::rows(&refs, |item| item.1, "", 0, true, |_| true)
             .into_iter()
             .map(|row| match row {
-                crate::ref_tree::TreeRow::Folder { name, depth, .. } => FileLine::Folder {
+                crate::ref_tree::TreeRow::Folder {
+                    key, name, depth, ..
+                } => FileLine::Folder {
                     name: name.to_owned(),
+                    // Keys are `<prefix>:<path>`, with an empty prefix here.
+                    path: key.strip_prefix(':').unwrap_or(&key).to_owned(),
                     depth,
                 },
                 crate::ref_tree::TreeRow::Item { item, depth, .. } => {
@@ -102,18 +85,14 @@ impl Details {
                 }
             })
             .collect();
+        self.lines = crate::changes::compact_folders(lines);
     }
 
     pub(super) fn lines_tree(&self) -> bool {
         self.lines_tree
     }
 
-    /// Whether the Commit tab's diff has been asked for.
-    pub(super) fn has_commit_patch(&self) -> bool {
-        !matches!(self.patch, CommitPatch::Idle)
-    }
-
-    /// The file whose diff the Changes tab shows.
+    /// The file whose diff is shown.
     pub(super) fn selected_file(&self) -> Option<String> {
         self.file.clone()
     }
@@ -204,7 +183,6 @@ fn status_letter(change: &FileChange, colors: &TenonColors) -> (&'static str, Hs
 impl HistoryView {
     /// Starts showing a commit: resets the pane and reads the details.
     pub(super) fn show_commit(&mut self, id: CommitId, cx: &mut Context<Self>) {
-        self.commit_fold.reset();
         self.details = Some(Details {
             id: id.clone(),
             data: Loadable::Loading,
@@ -213,8 +191,6 @@ impl HistoryView {
             tree: TreeState::default(),
             lines: Vec::new(),
             lines_tree: false,
-            patch: CommitPatch::Idle,
-            expanded: false,
         });
         let query = id.clone();
         let task = self
@@ -248,15 +224,6 @@ impl HistoryView {
     /// Loads what the visible tab needs.
     fn prepare_tab(&mut self, cx: &mut Context<Self>) {
         match self.tab {
-            DetailTab::Commit => {
-                let idle = self.details.as_ref().is_some_and(|details| {
-                    matches!(details.data, Loadable::Ready(_))
-                        && matches!(details.patch, CommitPatch::Idle)
-                });
-                if idle {
-                    self.load_commit_patch(cx);
-                }
-            }
             DetailTab::Changes => {
                 let first = self
                     .details
@@ -441,43 +408,129 @@ impl HistoryView {
             (Some(_), Some(details)) => match &details.data {
                 Loadable::Loading => div().into_any_element(),
                 Loadable::Failed(error) => centered_text(text::error(error), &theme),
-                Loadable::Ready(data) => match self.tab {
-                    DetailTab::Commit => self.render_commit_tab(data, cx),
-                    DetailTab::Changes => self.render_changes_tab(data, details, window, cx),
-                    DetailTab::Tree => self.render_tree_tab(details, window, cx),
-                },
+                Loadable::Ready(data) => self.render_commit(data, details, window, cx),
             },
         };
-        let selected_tab = match self.tab {
-            DetailTab::Commit => 0,
-            DetailTab::Changes => 1,
-            DetailTab::Tree => 2,
-        };
-        let view = cx.entity();
-        let tabs = TabBar::new("history-tabs")
-            .underline()
-            .prefix(div().w_2())
-            .large()
-            .selected_index(selected_tab)
-            .on_click(move |ix, _, cx| {
-                let tab = match ix {
-                    0 => DetailTab::Commit,
-                    1 => DetailTab::Changes,
-                    _ => DetailTab::Tree,
-                };
-                view.update(cx, |this, cx| this.set_tab(tab, cx));
-            })
-            .child(Tab::new().label(fl!("history-tab-commit")))
-            .child(Tab::new().label(fl!("history-tab-changes")))
-            .child(Tab::new().label(fl!("history-tab-tree")));
-        v_flex()
+        div()
             .size_full()
             .min_h_0()
             .bg(theme.background)
             .border_t_1()
             .border_color(theme.border)
-            .child(tabs)
-            .child(div().flex_1().min_h_0().child(body))
+            .child(body)
+            .into_any_element()
+    }
+
+    /// A commit on one panel: on the left what it is (author, message, refs, SHA,
+    /// parents) above its files, changed or all of them; on the right the selected file's
+    /// diff, or its content at the commit.
+    fn render_commit(
+        &self,
+        data: &CommitDetails,
+        details: &Details,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let header = self.render_commit_header(data, cx);
+        let (list, body) = match self.tab {
+            DetailTab::Changes => (
+                self.render_changes_list(data, details, cx),
+                self.render_changes_body(details, cx),
+            ),
+            DetailTab::Tree => (
+                self.render_tree_list(cx),
+                self.render_tree_body(details, window, cx),
+            ),
+        };
+        let mode = |id: &'static str, label: String, tab: DetailTab| {
+            let selected = self.tab == tab;
+            div()
+                .id(id)
+                .px_2()
+                .py_0p5()
+                .rounded(theme.radius)
+                .cursor_pointer()
+                .when(selected, |this| {
+                    this.bg(theme.background)
+                        .shadow_xs()
+                        .text_color(theme.foreground)
+                })
+                .when(!selected, |this| {
+                    this.hover(|this| this.text_color(theme.foreground))
+                })
+                .child(label)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_tab(tab, cx)))
+        };
+        let tree = diff_settings::get(cx).changes_tree;
+        let files_bar = h_flex()
+            .flex_none()
+            .h_8()
+            .px_2()
+            .gap_1()
+            .border_b_1()
+            .border_color(theme.border)
+            .text_xs()
+            .font_medium()
+            .text_color(theme.muted_foreground)
+            .child(
+                h_flex()
+                    .p_0p5()
+                    .gap_0p5()
+                    .rounded(theme.radius)
+                    .bg(theme.muted)
+                    .child(mode(
+                        "history-files-changed",
+                        fl!("commit-detail-files", count = data.files.len()),
+                        DetailTab::Changes,
+                    ))
+                    .child(mode(
+                        "history-files-all",
+                        fl!("history-files-all"),
+                        DetailTab::Tree,
+                    )),
+            )
+            .child(div().flex_1())
+            .when(self.tab == DetailTab::Changes, |this| {
+                this.child(
+                    Button::new("history-files-tree")
+                        .ghost()
+                        .xsmall()
+                        .icon(if tree { Ph::TreeStructure } else { Ph::List })
+                        .tooltip(if tree {
+                            fl!("changes-view-list")
+                        } else {
+                            fl!("changes-view-tree")
+                        })
+                        .on_click(move |_, _, cx| {
+                            diff_settings::update(cx, |p| p.changes_tree = !tree);
+                        }),
+                )
+            });
+        h_flex()
+            .size_full()
+            .child(
+                v_flex()
+                    .w(rems(24.))
+                    .flex_none()
+                    .h_full()
+                    .border_r_1()
+                    .border_color(theme.border)
+                    .child(
+                        div()
+                            .id("history-commit-header")
+                            .flex_none()
+                            .max_h(gpui_kit::relative(0.6))
+                            .overflow_y_scroll()
+                            .p_3()
+                            .border_b_1()
+                            .border_color(theme.border)
+                            .child(header),
+                    )
+                    .child(files_bar)
+                    .child(div().flex_1().min_h_0().child(list)),
+            )
+            .child(div().flex_1().min_w_0().h_full().child(body))
             .into_any_element()
     }
 
@@ -527,12 +580,11 @@ impl HistoryView {
             .into_any_element()
     }
 
-    fn render_commit_tab(&self, data: &CommitDetails, cx: &mut Context<Self>) -> AnyElement {
+    /// What the commit is: the author with a large avatar, the message, refs, SHA and
+    /// parents.
+    fn render_commit_header(&self, data: &CommitDetails, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let colors = TenonColors::get(cx);
-        let Some(details) = &self.details else {
-            return div().into_any_element();
-        };
         let (subject, body) = match data.message.split_once('\n') {
             Some((subject, body)) => (subject.to_owned(), body.trim_matches('\n').to_owned()),
             None => (data.message.clone(), String::new()),
@@ -612,7 +664,7 @@ impl HistoryView {
                 div()
                     .font_family(theme.mono_font_family.clone())
                     .text_xs()
-                    .child(data.id.0.clone()),
+                    .child(data.id.short(12).to_owned()),
             )
             .child(
                 Button::new("history-copy-sha")
@@ -670,10 +722,23 @@ impl HistoryView {
             .get(&data.id)
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let info = v_flex()
-            .max_w(rems(56.))
+        v_flex()
             .gap_3()
             .child(person)
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(div().text_base().font_semibold().child(subject))
+                    .when(!body.is_empty(), |this| {
+                        this.child(
+                            v_flex().text_sm().children(
+                                body.lines()
+                                    .map(|line| div().min_h(rems(1.25)).child(line.to_owned()))
+                                    .collect::<Vec<_>>(),
+                            ),
+                        )
+                    }),
+            )
             .child(
                 v_flex()
                     .gap_1()
@@ -693,163 +758,37 @@ impl HistoryView {
                     ))
                     .child(field(fl!("commit-detail-parents"), parents)),
             )
-            .child(
-                v_flex()
-                    .gap_1()
-                    .child(div().text_base().font_semibold().child(subject))
-                    .when(!body.is_empty(), |this| {
-                        this.child(
-                            v_flex().text_sm().children(
-                                body.lines()
-                                    .map(|line| div().min_h(rems(1.25)).child(line.to_owned()))
-                                    .collect::<Vec<_>>(),
-                            ),
-                        )
-                    }),
-            );
-
-        // Below: every changed file in one diff, folded to its header until opened.
-        let files = match &details.patch {
-            CommitPatch::Idle | CommitPatch::Loading => div().into_any_element(),
-            CommitPatch::Ready => diff_view::diff(&self.commit_diff, cx)
-                .header_visible(true)
-                .into_any_element(),
-            CommitPatch::Empty => centered_text(fl!("commit-detail-no-files"), &theme),
-            CommitPatch::TooLarge => centered_text(fl!("diff-too-large-title"), &theme),
-            CommitPatch::Failed(message) => centered_text(message.clone(), &theme),
-        };
-        let expanded = details.expanded;
-        let title = div()
-            .text_xs()
-            .font_medium()
-            .text_color(theme.muted_foreground)
-            .child(fl!("commit-detail-files", count = data.files.len()));
-        let expand = Button::new("history-expand-all")
-            .ghost()
-            .xsmall()
-            .label(if expanded {
-                fl!("commit-detail-collapse-all")
-            } else {
-                fl!("commit-detail-expand-all")
-            })
-            .disabled(!matches!(details.patch, CommitPatch::Ready))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.expand_all(!expanded, cx);
-            }))
-            .into_any_element();
-        // The details and the files read as one page: the wheel scrolls the details
-        // away before the files, and back once the files are at their top.
-        let top = div()
-            .w_full()
-            .p_3()
-            .border_b_1()
-            .border_color(theme.border)
-            .child(info)
-            .into_any_element();
-        let bottom = v_flex()
-            .size_full()
-            .child(diff_view::header(
-                title,
-                Some(expand),
-                &self.commit_diff,
-                cx,
-            ))
-            .child(div().flex_1().min_h_0().child(files))
-            .into_any_element();
-        fold_scroll::fold_scroll(&self.commit_fold, top, bottom)
+            .into_any_element()
     }
 
-    /// Opens or folds every file of the Commit tab's diff.
-    fn expand_all(&mut self, expanded: bool, cx: &mut Context<Self>) {
-        if let Some(details) = self.details.as_mut() {
-            details.expanded = expanded;
-        }
-        self.commit_diff
-            .update(cx, |state, cx| state.set_all_files_collapsed(!expanded, cx));
-        cx.notify();
-    }
-
-    /// Reads the whole commit's diff (against its first parent) for the Commit tab.
-    pub(super) fn load_commit_patch(&mut self, cx: &mut Context<Self>) {
-        let Some(details) = self.details.as_mut() else {
-            return;
-        };
-        let Loadable::Ready(data) = &details.data else {
-            return;
-        };
-        details.patch = CommitPatch::Loading;
-        let id = details.id.clone();
-        let options = self.diff_options.clone();
-        let mut args: Vec<String> = ["diff", "--no-color", "--no-ext-diff", "--find-renames"]
-            .map(str::to_owned)
-            .into();
-        args.push(format!("--unified={}", options.context_lines));
-        if options.ignore_whitespace {
-            args.push("--ignore-all-space".to_owned());
-        }
-        match data.parents.first() {
-            Some(parent) => args.push(parent.0.clone()),
-            // A root commit: against the empty tree.
-            None => args.push("4b825dc642cb6eb9a060e54bf8d69288fbee4904".to_owned()),
-        }
-        args.push(id.0.clone());
-        args.push("--".to_owned());
-        let op = crate::ui::repo::next_op_id();
-        let task = self
-            .repo
-            .call(cx, move |backend, repo| backend.run_git(repo, op, args));
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                let Some(details) = this.details.as_mut().filter(|d| d.id == id) else {
-                    return;
-                };
-                let expanded = details.expanded;
-                details.patch = match result {
-                    Ok(patch) if patch.trim().is_empty() => CommitPatch::Empty,
-                    Ok(patch) if patch.len() > MAX_PATCH_BYTES => CommitPatch::TooLarge,
-                    Ok(patch) => match DiffFile::parse(&patch) {
-                        Ok(files) => {
-                            this.commit_diff.update(cx, |state, cx| {
-                                state.set_files(files, cx);
-                                state.set_all_files_collapsed(!expanded, cx);
-                            });
-                            CommitPatch::Ready
-                        }
-                        Err(error) => CommitPatch::Failed(error.to_string()),
-                    },
-                    Err(error) => CommitPatch::Failed(text::error(&error)),
-                };
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn render_changes_tab(
+    /// The commit's changed files, as a list or a folder tree.
+    fn render_changes_list(
         &self,
         data: &CommitDetails,
         details: &Details,
-        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
-        let list: AnyElement = if data.files.is_empty() {
-            centered_text(fl!("commit-detail-no-files"), &theme)
-        } else {
-            crate::ui::scroll::with_scrollbar(
-                uniform_list(
-                    "history-files",
-                    details.lines.len(),
-                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                        this.render_file_rows(range, cx)
-                    }),
-                )
-                .track_scroll(&self.files_scroll)
-                .size_full(),
-                &self.files_scroll,
+        if data.files.is_empty() {
+            return centered_text(fl!("commit-detail-no-files"), &theme);
+        }
+        crate::ui::scroll::with_scrollbar(
+            uniform_list(
+                "history-files",
+                details.lines.len(),
+                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                    this.render_file_rows(range, cx)
+                }),
             )
-        };
+            .track_scroll(&self.files_scroll)
+            .size_full(),
+            &self.files_scroll,
+        )
+    }
+
+    /// The selected changed file's diff.
+    fn render_changes_body(&self, details: &Details, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
         let body = match &details.diff {
             DiffShown::Idle => centered_text(fl!("commit-detail-select-file"), &theme),
             DiffShown::Loading => div().into_any_element(),
@@ -866,53 +805,10 @@ impl HistoryView {
             .truncate()
             .text_sm()
             .children(details.file.clone());
-        let right = v_flex()
+        v_flex()
             .size_full()
             .child(diff_view::header(title, None, &self.diff, cx))
-            .child(div().flex_1().min_h_0().child(body));
-        let tree = diff_settings::get(cx).changes_tree;
-        h_flex()
-            .size_full()
-            .child(
-                v_flex()
-                    .w(rems(18.))
-                    .flex_none()
-                    .h_full()
-                    .border_r_1()
-                    .border_color(theme.border)
-                    .child(
-                        h_flex()
-                            .flex_none()
-                            .h_7()
-                            .px_2()
-                            .border_b_1()
-                            .border_color(theme.border)
-                            .text_xs()
-                            .font_medium()
-                            .text_color(theme.muted_foreground)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .child(fl!("commit-detail-files", count = data.files.len())),
-                            )
-                            .child(
-                                Button::new("history-files-tree")
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(if tree { Ph::TreeStructure } else { Ph::List })
-                                    .tooltip(if tree {
-                                        fl!("changes-view-list")
-                                    } else {
-                                        fl!("changes-view-tree")
-                                    })
-                                    .on_click(move |_, _, cx| {
-                                        diff_settings::update(cx, |p| p.changes_tree = !tree);
-                                    }),
-                            ),
-                    )
-                    .child(div().flex_1().min_h_0().child(list)),
-            )
-            .child(div().flex_1().min_w_0().h_full().child(right))
+            .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }
 
@@ -934,17 +830,19 @@ impl HistoryView {
             .filter_map(|line_ix| {
                 let (ix, depth) = match details.lines.get(line_ix)? {
                     FileLine::File { ix, depth } => (*ix, *depth),
-                    FileLine::Folder { name, depth } => {
+                    FileLine::Folder { name, depth, .. } => {
                         return Some(
                             h_flex()
                                 .h_6()
                                 .px_2()
-                                .gap_1p5()
                                 .text_sm()
                                 .text_color(theme.muted_foreground)
-                                .child(div().flex_none().w(rems(*depth as f32)))
-                                .child(div().flex_none().w_4())
-                                .child(Icon::new(Ph::FolderOpen).size_3p5())
+                                .child(crate::ui::local_changes::indent_guides(
+                                    *depth,
+                                    theme.border,
+                                ))
+                                .child(icon_slot(Ph::FolderOpen))
+                                .child(div().w_1p5())
                                 .child(div().flex_1().min_w_0().truncate().child(name.clone()))
                                 .into_any_element(),
                         );
@@ -977,8 +875,9 @@ impl HistoryView {
                             h_flex()
                                 .id(ElementId::from(("history-file", ix)))
                                 .h_6()
-                                .px_2()
-                                .gap_1p5()
+                                .pl_2()
+                                // Room for the scrollbar, which is drawn over the list.
+                                .pr_3p5()
                                 .items_center()
                                 .text_sm()
                                 .when(selected, |this| {
@@ -994,16 +893,9 @@ impl HistoryView {
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                     this.select_file(path.clone(), cx);
                                 }))
-                                .child(div().flex_none().w(rems(depth as f32)))
-                                .child(
-                                    div()
-                                        .w_4()
-                                        .flex_none()
-                                        .text_xs()
-                                        .font_medium()
-                                        .text_color(color)
-                                        .child(letter),
-                                )
+                                .child(crate::ui::local_changes::indent_guides(depth, theme.border))
+                                .child(icon_slot(Ph::File))
+                                .child(div().w_1p5())
                                 .child(
                                     div()
                                         .flex_none()
@@ -1022,7 +914,8 @@ impl HistoryView {
                                         .text_xs()
                                         .text_color(theme.muted_foreground)
                                         .child(dir),
-                                ),
+                                )
+                                .child(status_badge(letter, color)),
                         )
                         .into_any_element(),
                 )
@@ -1030,15 +923,35 @@ impl HistoryView {
             .collect()
     }
 
-    fn render_tree_tab(
+    /// Every file of the commit's tree, folders opening on a click.
+    fn render_tree_list(&self, cx: &mut Context<Self>) -> AnyElement {
+        let rows = self
+            .details
+            .as_ref()
+            .map_or(0, |details| details.tree.rows.len());
+        crate::ui::scroll::with_scrollbar(
+            uniform_list(
+                "history-tree",
+                rows,
+                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                    this.render_tree_rows(range, cx)
+                }),
+            )
+            .track_scroll(&self.tree_scroll)
+            .size_full(),
+            &self.tree_scroll,
+        )
+    }
+
+    /// The selected file's content at the commit.
+    fn render_tree_body(
         &self,
         details: &Details,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
-        let tree = &details.tree;
-        let right = match &tree.content {
+        match &details.tree.content {
             FileShown::Idle => centered_text(fl!("commit-detail-select-tree-file"), &theme),
             FileShown::Loading => div().into_any_element(),
             FileShown::Binary => centered_text(fl!("commit-detail-binary"), &theme),
@@ -1049,31 +962,7 @@ impl HistoryView {
             FileShown::Text(text) => {
                 CodeView::new("history-file-content", text, &self.content_scroll).render(window, cx)
             }
-        };
-        h_flex()
-            .size_full()
-            .child(
-                div()
-                    .w(rems(18.))
-                    .flex_none()
-                    .h_full()
-                    .border_r_1()
-                    .border_color(theme.border)
-                    .child(crate::ui::scroll::with_scrollbar(
-                        uniform_list(
-                            "history-tree",
-                            tree.rows.len(),
-                            cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                                this.render_tree_rows(range, cx)
-                            }),
-                        )
-                        .track_scroll(&self.tree_scroll)
-                        .size_full(),
-                        &self.tree_scroll,
-                    )),
-            )
-            .child(div().flex_1().min_w_0().h_full().child(right))
-            .into_any_element()
+        }
     }
 
     fn render_tree_rows(
@@ -1190,6 +1079,36 @@ fn file_menu(
     } else {
         menu
     }
+}
+
+/// A tree icon in a column as wide as one level of indentation, so the guide of the level
+/// below runs under its middle.
+fn icon_slot(icon: Ph) -> impl IntoElement {
+    div()
+        .flex_none()
+        .w_4()
+        .flex()
+        .justify_center()
+        .child(Icon::new(icon).size_3p5())
+}
+
+/// A file's status letter on a tinted background, at the end of its row.
+fn status_badge(letter: &'static str, color: Hsla) -> impl IntoElement {
+    div()
+        .flex_none()
+        .min_w_5()
+        .h_4()
+        .ml_1()
+        .px_1()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(gpui_kit::px(4.))
+        .bg(color.opacity(0.16))
+        .text_xs()
+        .font_semibold()
+        .text_color(color)
+        .child(letter)
 }
 
 fn centered_text(text: String, theme: &gpui_kit::component::Theme) -> AnyElement {

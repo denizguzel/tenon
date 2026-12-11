@@ -1,4 +1,4 @@
-//! Custom commands: git commands the user defines once and runs from Quick Launch, written
+//! Custom commands: git commands the user defines once and runs from the command palette, written
 //! one per line in the preferences as `Name = git arguments`, e.g.
 //! `Last week = log --oneline --since="1 week ago"`. `${branch}` stands for the current
 //! branch and `${head}` for the current commit.

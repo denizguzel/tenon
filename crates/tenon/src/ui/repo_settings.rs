@@ -9,6 +9,7 @@ use gpui_kit::component::{
 use gpui_kit::{App, AppContext as _, Axis, ParentElement as _, Window};
 use tenon_model::{ConfigValue, Operation};
 
+use super::icons::Ph;
 use super::repo::RepoHandle;
 use crate::i18n::fl;
 
@@ -54,7 +55,8 @@ fn show(repo: RepoHandle, values: Vec<ConfigValue>, window: &mut Window, cx: &mu
         let save_values = values.clone();
         let repo = repo.clone();
         dialog
-            .title(super::dialogs::heading(
+            .title(super::dialogs::heading_with(
+                Ph::SlidersHorizontal,
                 fl!("repo-settings-title"),
                 None,
                 cx,
@@ -62,7 +64,7 @@ fn show(repo: RepoHandle, values: Vec<ConfigValue>, window: &mut Window, cx: &mu
             .w(super::dialogs::width(cx))
             .child(
                 Form::new()
-                    .label_layout(Axis::Horizontal)
+                    .label_layout(Axis::Vertical)
                     .child(
                         Field::new()
                             .label(fl!("repo-settings-name"))

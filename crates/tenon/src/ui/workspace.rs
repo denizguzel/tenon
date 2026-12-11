@@ -19,19 +19,19 @@ use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, ElementId, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, PathPromptOptions,
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
-    WindowBounds, actions, div, prelude::FluentBuilder as _,
+    WindowBounds, actions, div, prelude::FluentBuilder as _, rems,
 };
 use tenon_backend::{Backend, Router};
 use tenon_model::{Error, ErrorKind, LfsCommand, OpId, OpProgress, RepoEvent, RepoId};
 
 use super::clone::CloneRequest;
-use super::manager::{ManagerEvent, ManagerView};
-use super::quick_launch::QuickCommand;
+use super::palette::PaletteCommand;
 use super::repo::next_op_id;
 use super::repo_view::{Mode, OpenedRepo, RepoView, RepoViewEvent, linux_path, repo_title};
+use super::start::{StartEvent, StartView};
 use super::theme;
 use super::updates::Updates;
-use super::{app_menu, clone, dialogs, diff_settings, preferences, quick_launch};
+use super::{app_menu, clone, dialogs, diff_settings, palette, preferences};
 use crate::i18n::fl;
 use crate::settings::{Settings, ThemePreference, WindowGeometry};
 use crate::text;
@@ -40,7 +40,7 @@ actions!(
     tenon,
     [
         OpenRepository,
-        OpenRepositoryManager,
+        OpenStartPage,
         CloneRepository,
         InitRepository,
         CloseTab,
@@ -49,7 +49,7 @@ actions!(
         PreviousTab,
         ShowLocalChanges,
         ShowHistory,
-        QuickLaunch,
+        CommandPalette,
         OpenPreferences,
     ]
 );
@@ -59,7 +59,7 @@ pub(super) fn key_bindings() -> Vec<gpui_kit::KeyBinding> {
     use gpui_kit::KeyBinding;
     let context = Some("Workspace");
     vec![
-        KeyBinding::new("ctrl-t", OpenRepositoryManager, context),
+        KeyBinding::new("ctrl-t", OpenStartPage, context),
         KeyBinding::new("ctrl-o", OpenRepository, context),
         KeyBinding::new("ctrl-n", CloneRepository, context),
         KeyBinding::new("ctrl-shift-n", InitRepository, context),
@@ -69,7 +69,8 @@ pub(super) fn key_bindings() -> Vec<gpui_kit::KeyBinding> {
         KeyBinding::new("ctrl-shift-tab", PreviousTab, context),
         KeyBinding::new("ctrl-1", ShowLocalChanges, context),
         KeyBinding::new("ctrl-2", ShowHistory, context),
-        KeyBinding::new("ctrl-p", QuickLaunch, context),
+        KeyBinding::new("ctrl-p", CommandPalette, context),
+        KeyBinding::new("ctrl-k", CommandPalette, context),
         KeyBinding::new("ctrl-,", OpenPreferences, context),
     ]
 }
@@ -79,8 +80,8 @@ enum TabState {
     Opening,
     Failed(Error),
     Open(Entity<RepoView>),
-    /// The Repository Manager; its tab has an empty path and is not saved.
-    Manager(Entity<ManagerView>),
+    /// The Start page; its tab has an empty path and is not saved.
+    Start(Entity<StartView>),
 }
 
 /// A clone running for a tab; the repository opens in the tab when it is done.
@@ -110,8 +111,8 @@ pub(super) struct Workspace {
     closed: Vec<String>,
     next_key: u64,
     focus_handle: FocusHandle,
-    /// Source folders and the repositories found in them, refreshed whenever Quick Launch
-    /// or the Repository Manager opens.
+    /// Source folders and the repositories found in them, refreshed whenever Command palette
+    /// or the Start page opens.
     found: Vec<(String, Vec<String>)>,
     pub(super) updates: Updates,
     menu_bar: Entity<AppMenuBar>,
@@ -318,16 +319,16 @@ impl Workspace {
         }
         self.settings.remember(&path);
         self.save(cx);
-        self.refresh_managers(cx);
+        self.refresh_start_pages(cx);
         cx.notify();
     }
 
-    /// Opens the Repository Manager, or switches to it if a tab shows it already.
-    fn open_manager(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the Start page, or switches to it if a tab shows it already.
+    fn open_start_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(ix) = self
             .tabs
             .iter()
-            .position(|tab| matches!(tab.state, TabState::Manager(_)))
+            .position(|tab| matches!(tab.state, TabState::Start(_)))
         {
             self.activate(ix, cx);
             self.rescan(cx);
@@ -335,29 +336,29 @@ impl Workspace {
         }
         let (router, recent) = (Arc::clone(&self.router), self.settings.recent.clone());
         let folders = self.found.clone();
-        let manager = cx.new(|cx| ManagerView::new(router, recent, folders, cx));
+        let start = cx.new(|cx| StartView::new(router, recent, folders, cx));
         let key = self.next_key;
         self.next_key += 1;
         cx.subscribe_in(
-            &manager,
+            &start,
             window,
-            move |this, _, event: &ManagerEvent, window, cx| match event {
-                ManagerEvent::Open(path) => this.open_from_manager(key, path.clone(), cx),
-                ManagerEvent::PickFolder => this.pick_repository(window, cx),
-                ManagerEvent::Forget(path) => {
+            move |this, _, event: &StartEvent, window, cx| match event {
+                StartEvent::Open(path) => this.open_from_start_page(key, path.clone(), cx),
+                StartEvent::PickFolder => this.pick_repository(window, cx),
+                StartEvent::Forget(path) => {
                     this.settings.recent.retain(|recent| recent != path);
                     this.save(cx);
-                    this.refresh_managers(cx);
+                    this.refresh_start_pages(cx);
                 }
-                ManagerEvent::Rescan => this.rescan_and_report(window, cx),
+                StartEvent::Rescan => this.rescan_and_report(window, cx),
             },
         )
         .detach();
         self.tabs.push(Tab {
             key,
             path: String::new(),
-            title: fl!("manager-title").into(),
-            state: TabState::Manager(manager),
+            title: fl!("start-title").into(),
+            state: TabState::Start(start),
             _task: Task::ready(()),
         });
         self.active = self.tabs.len() - 1;
@@ -366,52 +367,52 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Opens `path` in place of the manager tab `key`; switches to its tab
+    /// Opens `path` in place of the Start page tab `key`; switches to its tab
     /// instead if it is open already.
-    fn open_from_manager(&mut self, key: u64, path: String, cx: &mut Context<Self>) {
+    fn open_from_start_page(&mut self, key: u64, path: String, cx: &mut Context<Self>) {
         let existing = self.tabs.iter().any(|tab| tab.path == path.trim());
         self.open(path, true, cx);
         if existing {
             return;
         }
-        let Some(manager) = self.tabs.iter().position(|tab| tab.key == key) else {
+        let Some(start) = self.tabs.iter().position(|tab| tab.key == key) else {
             return;
         };
         if let Some(opened) = self.tabs.pop() {
-            self.tabs[manager] = opened;
-            self.active = manager;
+            self.tabs[start] = opened;
+            self.active = start;
         }
         self.save(cx);
         cx.notify();
     }
 
     /// Looks through the source folders again, off the UI thread (folders on WSL can be
-    /// slow over 9P), and shows the result in Quick Launch and the Repository Manager.
+    /// slow over 9P), and shows the result in The command palette and the Start page.
     fn rescan(&mut self, cx: &mut Context<Self>) {
         let folders = self.settings.source_folders.clone();
-        self.set_managers_scanning(true, cx);
+        self.set_start_pages_scanning(true, cx);
         cx.spawn(async move |this, cx| {
             let found = cx
                 .background_spawn(async move { scan_folders(folders) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.found = found;
-                this.set_managers_scanning(false, cx);
-                this.refresh_managers(cx);
+                this.set_start_pages_scanning(false, cx);
+                this.refresh_start_pages(cx);
             });
         })
         .detach();
     }
 
-    /// "Rescan repositories" from the manager: like [`Self::rescan`], then says what it
+    /// "Rescan repositories" from the Start page: like [`Self::rescan`], then says what it
     /// found, or that there are no source folders to look in.
     fn rescan_and_report(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings.source_folders.is_empty() {
-            window.push_notification(super::toast::warning(fl!("manager-rescan-no-folders")), cx);
+            window.push_notification(super::toast::warning(fl!("start-rescan-no-folders")), cx);
             return;
         }
         let folders = self.settings.source_folders.clone();
-        self.set_managers_scanning(true, cx);
+        self.set_start_pages_scanning(true, cx);
         cx.spawn_in(window, async move |this, cx| {
             let found = cx
                 .background_spawn(async move { scan_folders(folders) })
@@ -419,10 +420,10 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| {
                 let count: usize = found.iter().map(|(_, repos)| repos.len()).sum();
                 this.found = found;
-                this.set_managers_scanning(false, cx);
-                this.refresh_managers(cx);
+                this.set_start_pages_scanning(false, cx);
+                this.refresh_start_pages(cx);
                 window.push_notification(
-                    super::toast::success(fl!("manager-rescan-done", count = count)),
+                    super::toast::success(fl!("start-rescan-done", count = count)),
                     cx,
                 );
             });
@@ -430,20 +431,20 @@ impl Workspace {
         .detach();
     }
 
-    fn set_managers_scanning(&mut self, scanning: bool, cx: &mut Context<Self>) {
+    fn set_start_pages_scanning(&mut self, scanning: bool, cx: &mut Context<Self>) {
         for tab in &self.tabs {
-            if let TabState::Manager(manager) = &tab.state {
-                manager.update(cx, |manager, cx| manager.set_scanning(scanning, cx));
+            if let TabState::Start(start) = &tab.state {
+                start.update(cx, |start, cx| start.set_scanning(scanning, cx));
             }
         }
     }
 
-    /// Shows the current recent list and source folders in the manager tabs.
-    fn refresh_managers(&mut self, cx: &mut Context<Self>) {
+    /// Shows the current recent list and source folders in the Start page tabs.
+    fn refresh_start_pages(&mut self, cx: &mut Context<Self>) {
         for tab in &self.tabs {
-            if let TabState::Manager(manager) = &tab.state {
+            if let TabState::Start(start) = &tab.state {
                 let (recent, folders) = (self.settings.recent.clone(), self.found.clone());
-                manager.update(cx, |manager, cx| manager.set_lists(recent, folders, cx));
+                start.update(cx, |start, cx| start.set_lists(recent, folders, cx));
             }
         }
     }
@@ -576,7 +577,7 @@ impl Workspace {
         self.active = self.tabs.len() - 1;
         self.settings.remember(&path);
         self.save(cx);
-        self.refresh_managers(cx);
+        self.refresh_start_pages(cx);
         cx.notify();
     }
 
@@ -822,7 +823,7 @@ impl Workspace {
         }
     }
 
-    fn open_quick_launch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let commands = if self.active_repo().is_some() {
             self.settings.custom_commands.clone()
         } else {
@@ -833,7 +834,7 @@ impl Workspace {
             .iter()
             .flat_map(|(_, repos)| repos.iter().cloned())
             .collect();
-        quick_launch::open(
+        palette::open(
             cx.weak_entity(),
             &self.settings.recent,
             &found,
@@ -845,13 +846,13 @@ impl Workspace {
         self.rescan(cx);
     }
 
-    pub(super) fn quick_launch(
+    pub(super) fn palette(
         &mut self,
-        entry: quick_launch::Entry,
+        entry: palette::Entry,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        use quick_launch::{Entry, QuickCommand};
+        use palette::{Entry, PaletteCommand};
         let repo = self.active_repo().cloned();
         match entry {
             Entry::Open(path) => self.open(path, true, cx),
@@ -860,38 +861,38 @@ impl Workspace {
                     repo.update(cx, |repo, cx| repo.run_custom(&command, window, cx));
                 }
             }
-            Entry::Command(QuickCommand::OpenRepository) => self.pick_repository(window, cx),
-            Entry::Command(QuickCommand::Preferences) => self.open_preferences(window, cx),
-            Entry::Command(QuickCommand::CheckForUpdates) => self.check_for_update(window, cx),
-            Entry::Command(QuickCommand::CloneRepository) => self.ask_to_clone(window, cx),
-            Entry::Command(QuickCommand::InitRepository) => self.ask_to_init(window, cx),
+            Entry::Command(PaletteCommand::OpenRepository) => self.pick_repository(window, cx),
+            Entry::Command(PaletteCommand::Preferences) => self.open_preferences(window, cx),
+            Entry::Command(PaletteCommand::CheckForUpdates) => self.check_for_update(window, cx),
+            Entry::Command(PaletteCommand::CloneRepository) => self.ask_to_clone(window, cx),
+            Entry::Command(PaletteCommand::InitRepository) => self.ask_to_init(window, cx),
             Entry::Command(command) => {
                 if let Some(repo) = repo {
                     repo.update(cx, |repo, cx| match command {
-                        QuickCommand::Fetch => repo.fetch(window, cx),
-                        QuickCommand::Pull => repo.pull(window, cx),
-                        QuickCommand::Push => repo.push(window, cx),
-                        QuickCommand::ApplyPatch => {
+                        PaletteCommand::Fetch => repo.fetch(window, cx),
+                        PaletteCommand::Pull => repo.pull(window, cx),
+                        PaletteCommand::Push => repo.push(window, cx),
+                        PaletteCommand::ApplyPatch => {
                             super::patch::apply(repo.handle(), window, cx);
                         }
-                        QuickCommand::LfsFetch => repo.run_lfs(LfsCommand::Fetch, window, cx),
-                        QuickCommand::LfsPull => repo.run_lfs(LfsCommand::Pull, window, cx),
-                        QuickCommand::LfsPush => repo.run_lfs(
+                        PaletteCommand::LfsFetch => repo.run_lfs(LfsCommand::Fetch, window, cx),
+                        PaletteCommand::LfsPull => repo.run_lfs(LfsCommand::Pull, window, cx),
+                        PaletteCommand::LfsPush => repo.run_lfs(
                             LfsCommand::Push {
                                 remote: String::new(),
                             },
                             window,
                             cx,
                         ),
-                        QuickCommand::LfsPrune => repo.run_lfs(LfsCommand::Prune, window, cx),
-                        QuickCommand::LfsInstall => repo.run_lfs(LfsCommand::Install, window, cx),
-                        QuickCommand::LocalChanges => repo.set_mode(Mode::LocalChanges, cx),
-                        QuickCommand::History => repo.set_mode(Mode::History, cx),
-                        QuickCommand::OpenRepository
-                        | QuickCommand::CloneRepository
-                        | QuickCommand::InitRepository
-                        | QuickCommand::Preferences
-                        | QuickCommand::CheckForUpdates => {}
+                        PaletteCommand::LfsPrune => repo.run_lfs(LfsCommand::Prune, window, cx),
+                        PaletteCommand::LfsInstall => repo.run_lfs(LfsCommand::Install, window, cx),
+                        PaletteCommand::LocalChanges => repo.set_mode(Mode::LocalChanges, cx),
+                        PaletteCommand::History => repo.set_mode(Mode::History, cx),
+                        PaletteCommand::OpenRepository
+                        | PaletteCommand::CloneRepository
+                        | PaletteCommand::InitRepository
+                        | PaletteCommand::Preferences
+                        | PaletteCommand::CheckForUpdates => {}
                     });
                 }
             }
@@ -934,7 +935,7 @@ impl Workspace {
         self.settings.source_folders = applied.source_folders;
         self.settings.auto_fetch_minutes = applied.auto_fetch_minutes;
         self.save(cx);
-        // Quick Launch and the Repository Manager list what the new folders hold.
+        // The command palette and the Start page list what the new folders hold.
         if folders_changed {
             self.rescan(cx);
         }
@@ -951,7 +952,7 @@ impl Workspace {
     /// Writes the settings with the current tabs. Failures are logged, not shown: losing
     /// the tab list is not worth interrupting the user.
     fn save(&mut self, _cx: &mut Context<Self>) {
-        // Manager tabs are not saved; the active tab is counted among the others.
+        // Start page tabs are not saved; the active tab is counted among the others.
         let saved = |tab: &&Tab| !tab.path.is_empty();
         self.settings.open_tabs = self
             .tabs
@@ -991,19 +992,33 @@ impl Workspace {
             let (workspace, key) = (cx.entity(), tab.key);
             // The full path as opened; the title is only the folder name.
             let full_path = (!tab.path.is_empty()).then(|| SharedString::from(tab.path.clone()));
+            // Where the repository lives: a WSL distribution or Windows.
+            let place = (!tab.path.is_empty()).then(|| match tenon_backend::locate(&tab.path) {
+                tenon_backend::Location::Wsl { .. } => Ph::LinuxLogo,
+                tenon_backend::Location::Local(_) => Ph::WindowsLogo,
+            });
             let element = h_flex()
                 .id(ElementId::Name(format!("tab-{}", tab.key).into()))
                 .group("tab")
                 .relative()
-                .size_full()
-                .px_6()
+                .h_full()
+                .pl_3()
+                .pr_1()
                 .gap_1p5()
-                .justify_center()
                 .text_sm()
-                .when(ix > 0, |this| this.border_l_1().border_color(theme.border))
                 .when(active, |this| {
                     this.bg(theme.tab_active)
                         .text_color(theme.tab_active_foreground)
+                        // The active tab carries the accent along its top edge.
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .right_0()
+                                .h(gpui_kit::px(2.))
+                                .bg(theme.primary),
+                        )
                 })
                 .when(!active, |this| {
                     this.text_color(theme.tab_foreground)
@@ -1044,6 +1059,13 @@ impl Workspace {
                     cx.listener(move |this, _, _, cx| this.close(ix, cx)),
                 )
                 .when(loading, |this| this.child(Spinner::new().xsmall()))
+                .when_some(place.filter(|_| !loading), |this, icon| {
+                    this.child(Icon::new(icon).size_3p5().text_color(if active {
+                        theme.primary
+                    } else {
+                        theme.muted_foreground
+                    }))
+                })
                 .when_some(full_path, |this, path| {
                     this.tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
                 })
@@ -1059,8 +1081,7 @@ impl Workspace {
                 .child(div().min_w_0().truncate().child(tab.title.clone()))
                 .child(
                     div()
-                        .absolute()
-                        .right_1()
+                        .flex_none()
                         .when(!active, |this| {
                             this.invisible().group_hover("tab", |s| s.visible())
                         })
@@ -1078,9 +1099,12 @@ impl Workspace {
                 );
             strip = strip.child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .flex_none()
+                    .min_w(rems(7.))
+                    .max_w(rems(15.))
                     .h_full()
+                    .border_r_1()
+                    .border_color(theme.border)
                     .child(element)
                     .context_menu(move |menu, _, cx| tab_menu(menu, &workspace, key, cx)),
             );
@@ -1089,8 +1113,6 @@ impl Workspace {
             div()
                 .flex_none()
                 .px_1()
-                .border_l_1()
-                .border_color(theme.border)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
                     Button::new("tab-new")
@@ -1099,7 +1121,7 @@ impl Workspace {
                         .icon(Ph::Plus)
                         .tooltip(fl!("tab-new-tooltip"))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                            this.open_manager(window, cx)
+                            this.open_start_page(window, cx)
                         })),
                 ),
         )
@@ -1111,13 +1133,13 @@ impl Workspace {
         self.save(cx);
     }
 
-    /// Runs a Quick Launch command for a menu action.
+    /// Runs a Command palette command for a menu action.
     fn command<A: gpui_kit::Action>(
-        command: QuickCommand,
+        command: PaletteCommand,
         cx: &mut Context<Self>,
     ) -> impl Fn(&A, &mut Window, &mut gpui_kit::App) + 'static {
         cx.listener(move |this, _: &A, window, cx| {
-            this.quick_launch(quick_launch::Entry::Command(command), window, cx)
+            this.palette(palette::Entry::Command(command), window, cx)
         })
     }
 
@@ -1228,7 +1250,7 @@ impl Workspace {
         let centered = || v_flex().size_full().items_center().justify_center().gap_2();
         match &tab.state {
             TabState::Open(view) => view.clone().into_any_element(),
-            TabState::Manager(manager) => manager.clone().into_any_element(),
+            TabState::Start(start) => start.clone().into_any_element(),
             TabState::Cloning(cloning) => {
                 let phase = cloning
                     .progress
@@ -1398,6 +1420,7 @@ impl Workspace {
             .border_color(theme.border)
             .when_some(line, |this, line| {
                 this.child(line.location)
+                    .when_some(line.live, |this, pulse| this.child(live_badge(pulse, cx)))
                     .when_some(line.watch_problem, |this, problem| {
                         this.child(
                             h_flex()
@@ -1432,7 +1455,7 @@ impl Render for Workspace {
             .bg(background)
             .text_color(foreground)
             .on_action(
-                cx.listener(|this, _: &QuickLaunch, window, cx| this.open_quick_launch(window, cx)),
+                cx.listener(|this, _: &CommandPalette, window, cx| this.open_palette(window, cx)),
             )
             .on_action(cx.listener(|this, _: &OpenPreferences, window, cx| {
                 this.open_preferences(window, cx)
@@ -1448,9 +1471,9 @@ impl Render for Workspace {
                     this.pick_repository(window, cx)
                 }),
             )
-            .on_action(cx.listener(|this, _: &OpenRepositoryManager, window, cx| {
-                this.open_manager(window, cx)
-            }))
+            .on_action(
+                cx.listener(|this, _: &OpenStartPage, window, cx| this.open_start_page(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &CloseTab, _, cx| this.close(this.active, cx)))
             .on_action(cx.listener(|this, _: &ReopenClosedTab, _, cx| {
                 if let Some(path) = this.closed.pop() {
@@ -1478,35 +1501,35 @@ impl Render for Workspace {
                     view.update(cx, |view, cx| view.set_mode(Mode::History, cx));
                 }
             }))
-            .on_action(Self::command::<app_menu::Fetch>(QuickCommand::Fetch, cx))
-            .on_action(Self::command::<app_menu::Pull>(QuickCommand::Pull, cx))
-            .on_action(Self::command::<app_menu::Push>(QuickCommand::Push, cx))
+            .on_action(Self::command::<app_menu::Fetch>(PaletteCommand::Fetch, cx))
+            .on_action(Self::command::<app_menu::Pull>(PaletteCommand::Pull, cx))
+            .on_action(Self::command::<app_menu::Push>(PaletteCommand::Push, cx))
             .on_action(Self::command::<app_menu::ApplyPatch>(
-                QuickCommand::ApplyPatch,
+                PaletteCommand::ApplyPatch,
                 cx,
             ))
             .on_action(Self::command::<app_menu::LfsFetch>(
-                QuickCommand::LfsFetch,
+                PaletteCommand::LfsFetch,
                 cx,
             ))
             .on_action(Self::command::<app_menu::LfsPull>(
-                QuickCommand::LfsPull,
+                PaletteCommand::LfsPull,
                 cx,
             ))
             .on_action(Self::command::<app_menu::LfsPush>(
-                QuickCommand::LfsPush,
+                PaletteCommand::LfsPush,
                 cx,
             ))
             .on_action(Self::command::<app_menu::LfsPrune>(
-                QuickCommand::LfsPrune,
+                PaletteCommand::LfsPrune,
                 cx,
             ))
             .on_action(Self::command::<app_menu::LfsInstall>(
-                QuickCommand::LfsInstall,
+                PaletteCommand::LfsInstall,
                 cx,
             ))
             .on_action(Self::command::<app_menu::CheckForUpdates>(
-                QuickCommand::CheckForUpdates,
+                PaletteCommand::CheckForUpdates,
                 cx,
             ))
             .on_action(cx.listener(|this, _: &app_menu::Stash, window, cx| {
@@ -1570,15 +1593,44 @@ impl Render for Workspace {
                 }
             })
             .child(self.render_title_bar(cx))
+            .child(self.render_tabs(cx))
             .children(
                 self.active_repo().cloned().map(|view| {
                     view.update(cx, |view, cx| view.render_toolbar(cx).into_any_element())
                 }),
             )
-            .child(self.render_tabs(cx))
             .child(div().flex_1().min_h_0().child(self.render_body(cx)))
             .child(self.render_status_bar(cx))
     }
+}
+
+/// "Live" with a green dot that lights up once for every change the watcher reports.
+fn live_badge(pulse: u64, cx: &gpui_kit::App) -> impl IntoElement {
+    use gpui_kit::{Animation, AnimationExt as _};
+    let green = cx.theme().success;
+    let dot = div().size_2().rounded_full().bg(green).with_animation(
+        ElementId::NamedInteger("live-dot".into(), pulse),
+        Animation::new(std::time::Duration::from_millis(700))
+            .with_easing(gpui_kit::ease_out_quint()),
+        // Bright and large when a change arrives, settling back to a quiet dot.
+        move |dot, delta| {
+            let grow = 1. - delta;
+            dot.opacity(0.55 + 0.45 * grow)
+                .shadow(vec![gpui_kit::BoxShadow {
+                    color: green.opacity(0.6 * grow),
+                    offset: gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(0.)),
+                    blur_radius: gpui_kit::px(6. * grow),
+                    spread_radius: gpui_kit::px(3. * grow),
+                    inset: false,
+                }])
+        },
+    );
+    h_flex()
+        .id("live")
+        .gap_1p5()
+        .child(dot)
+        .child(fl!("status-live"))
+        .tooltip(|window, cx| Tooltip::new(fl!("status-live-tooltip")).build(window, cx))
 }
 
 /// The repositories directly inside each of `folders`.
@@ -1586,7 +1638,7 @@ fn scan_folders(folders: Vec<String>) -> Vec<(String, Vec<String>)> {
     folders
         .into_iter()
         .map(|folder| {
-            let repos = quick_launch::scan(&folder);
+            let repos = palette::scan(&folder);
             (folder, repos)
         })
         .collect()

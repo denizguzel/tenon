@@ -65,7 +65,7 @@ impl Workspace {
         })
     }
 
-    /// "Check for updates" from Quick Launch: also says when there is nothing new.
+    /// "Check for updates" from the command palette: also says when there is nothing new.
     pub(super) fn check_for_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             let result = cx.background_spawn(async { update::check() }).await;
@@ -155,10 +155,10 @@ impl Workspace {
                             )
                         }),
                 )
-                .footer(
+                .footer(super::dialogs::bar(
                     DialogFooter::new()
                         .child(slot(DialogClose::new().child(
-                            Button::new("later").label(fl!("update-later")).outline(),
+                            Button::new("later").label(fl!("update-later")).ghost(),
                         )))
                         .child(slot(
                             DialogAction::new().child(
@@ -171,7 +171,7 @@ impl Workspace {
                                     .primary(),
                             ),
                         )),
-                )
+                ))
                 .on_ok(move |_, window, cx| {
                     if can_install {
                         workspace.update(cx, |this, cx| this.install_update(window, cx));

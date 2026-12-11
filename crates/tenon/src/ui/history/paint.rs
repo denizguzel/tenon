@@ -14,10 +14,12 @@ use crate::ui::theme::TenonColors;
 
 /// Stroke width of the lanes.
 const STROKE: f32 = 1.5;
-/// Diameter of a commit dot.
-const DOT: f32 = 7.;
-/// Diameter of the ring around the HEAD commit's dot.
-const HEAD_RING: f32 = 13.;
+/// Side of a commit node: a small square with rounded corners, Tenon's tenon.
+const DOT: f32 = 8.;
+/// Side of the frame around the HEAD commit's node.
+const HEAD_RING: f32 = 14.;
+/// Corner radius of the nodes.
+const CORNER: f32 = 2.5;
 
 /// Geometry shared by all graph cells of a list, resolved against the window's rem size.
 #[derive(Clone, Copy)]
@@ -139,7 +141,7 @@ pub(super) fn graph_cell(
                         point(cx - size / 2., center - size / 2.),
                         gpui_kit::size(size, size),
                     ),
-                    size / 2.,
+                    px(CORNER),
                     fill,
                     px(border),
                     border_color,
@@ -201,9 +203,9 @@ fn badge_frame(foreground: Hsla, background: Hsla, border: Hsla) -> gpui_kit::Di
     h_flex()
         .flex_none()
         .h(rems(1.125))
-        .px_1p5()
+        .px_2()
         .gap_1()
-        .rounded(px(4.))
+        .rounded_full()
         .border_1()
         .border_color(border)
         .bg(background)

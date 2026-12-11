@@ -197,6 +197,100 @@ fn escape_glob(text: &str) -> String {
     escaped
 }
 
+/// A line of a file tree: a folder, or a file by its index in the list's rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) enum TreeLine {
+    Folder {
+        /// What the line shows: one folder, or a chain of them joined ("crates/tenon").
+        name: String,
+        /// The (last) folder's path in the repository, `a/b`.
+        path: String,
+        depth: usize,
+    },
+    File {
+        ix: usize,
+        depth: usize,
+    },
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl TreeLine {
+    pub(crate) fn depth(&self) -> usize {
+        match self {
+            TreeLine::Folder { depth, .. } | TreeLine::File { depth, .. } => *depth,
+        }
+    }
+}
+
+/// Joins every folder whose only child is a folder into one line, as editors do: `crates`
+/// holding just `tenon` becomes `crates/tenon`, and what was inside moves up a level.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn compact_folders(mut lines: Vec<TreeLine>) -> Vec<TreeLine> {
+    let mut i = 0;
+    while i < lines.len() {
+        let TreeLine::Folder { depth, .. } = lines[i] else {
+            i += 1;
+            continue;
+        };
+        // The folder's subtree: the lines after it, until one at its depth or above.
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].depth() <= depth)
+            .unwrap_or(lines.len());
+        let children: Vec<usize> = (i + 1..end)
+            .filter(|&j| lines[j].depth() == depth + 1)
+            .collect();
+        let only_folder = match children.as_slice() {
+            [child] => match &lines[*child] {
+                TreeLine::Folder { name, path, .. } => Some((*child, name.clone(), path.clone())),
+                TreeLine::File { .. } => None,
+            },
+            _ => None,
+        };
+        let Some((child, child_name, child_path)) = only_folder else {
+            i += 1;
+            continue;
+        };
+        if let TreeLine::Folder { name, path, .. } = &mut lines[i] {
+            *name = format!("{name}/{child_name}");
+            *path = child_path;
+        }
+        lines.remove(child);
+        for line in &mut lines[child..end - 1] {
+            match line {
+                TreeLine::Folder { depth, .. } | TreeLine::File { depth, .. } => *depth -= 1,
+            }
+        }
+        // Look at the same folder again: its new only child may be a folder too.
+    }
+    lines
+}
+
+/// Leaves out what is inside the folders in `collapsed` (by path).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn hide_collapsed(
+    lines: Vec<TreeLine>,
+    collapsed: &std::collections::BTreeSet<String>,
+) -> Vec<TreeLine> {
+    let mut out = Vec::with_capacity(lines.len());
+    let mut hiding_below: Option<usize> = None;
+    for line in lines {
+        if let Some(depth) = hiding_below {
+            if line.depth() > depth {
+                continue;
+            }
+            hiding_below = None;
+        }
+        if let TreeLine::Folder { path, depth, .. } = &line
+            && collapsed.contains(path)
+        {
+            hiding_below = Some(*depth);
+        }
+        out.push(line);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use tenon_model::Head;
@@ -295,5 +389,81 @@ mod tests {
             })
             .collect();
         assert!(ids.contains(&"staged:src/new.rs") && ids.contains(&"unstaged:src/new.rs"));
+    }
+
+    fn folder(name: &str, path: &str, depth: usize) -> TreeLine {
+        TreeLine::Folder {
+            name: name.into(),
+            path: path.into(),
+            depth,
+        }
+    }
+
+    fn file(ix: usize, depth: usize) -> TreeLine {
+        TreeLine::File { ix, depth }
+    }
+
+    #[test]
+    fn joins_folders_with_one_folder_inside() {
+        // crates/tenon/{i18n/{en-US/a, tr-TR/b}, src/ui/c}, d
+        let lines = vec![
+            folder("crates", "crates", 0),
+            folder("tenon", "crates/tenon", 1),
+            folder("i18n", "crates/tenon/i18n", 2),
+            folder("en-US", "crates/tenon/i18n/en-US", 3),
+            file(0, 4),
+            folder("tr-TR", "crates/tenon/i18n/tr-TR", 3),
+            file(1, 4),
+            folder("src", "crates/tenon/src", 2),
+            folder("ui", "crates/tenon/src/ui", 3),
+            file(2, 4),
+            file(3, 0),
+        ];
+        assert_eq!(
+            compact_folders(lines),
+            vec![
+                folder("crates/tenon", "crates/tenon", 0),
+                folder("i18n", "crates/tenon/i18n", 1),
+                folder("en-US", "crates/tenon/i18n/en-US", 2),
+                file(0, 3),
+                folder("tr-TR", "crates/tenon/i18n/tr-TR", 2),
+                file(1, 3),
+                folder("src/ui", "crates/tenon/src/ui", 1),
+                file(2, 2),
+                file(3, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn keeps_folders_that_hold_files_or_several_folders() {
+        let lines = vec![
+            folder("a", "a", 0),
+            file(0, 1),
+            folder("b", "a/b", 1),
+            file(1, 2),
+        ];
+        assert_eq!(compact_folders(lines.clone()), lines);
+    }
+
+    #[test]
+    fn hides_what_collapsed_folders_hold() {
+        let lines = vec![
+            folder("a", "a", 0),
+            folder("b", "a/b", 1),
+            file(0, 2),
+            file(1, 1),
+            file(2, 0),
+        ];
+        let collapsed = ["a/b".to_owned()].into_iter().collect();
+        assert_eq!(
+            hide_collapsed(lines, &collapsed),
+            vec![
+                folder("a", "a", 0),
+                folder("b", "a/b", 1),
+                file(1, 1),
+                file(2, 0)
+            ]
+        );
     }
 }

@@ -30,7 +30,7 @@ pub(crate) struct Settings {
     pub(crate) active_tab: usize,
     /// Most recently opened first.
     pub(crate) recent: Vec<String>,
-    /// Folders scanned for repositories by Quick Launch.
+    /// Folders scanned for repositories by the command palette.
     pub(crate) source_folders: Vec<String>,
     /// Minutes between automatic fetches; 0 turns it off.
     pub(crate) auto_fetch_minutes: u32,
@@ -38,7 +38,7 @@ pub(crate) struct Settings {
     pub(crate) clone_folder: Option<String>,
     pub(crate) diff: DiffPreferences,
     pub(crate) pull: PullPreferences,
-    /// Run from Quick Launch in the active repository.
+    /// Run from the command palette in the active repository.
     pub(crate) custom_commands: Vec<crate::custom::CustomCommand>,
     /// Servers mapped to the kind of hosting service they run, for web page links.
     pub(crate) hosting: Vec<crate::hosting::HostService>,

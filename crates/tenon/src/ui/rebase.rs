@@ -117,7 +117,8 @@ fn show(
     window.open_dialog(cx, move |dialog, _, cx| {
         let ok_plan = plan.clone();
         dialog
-            .title(super::dialogs::heading(
+            .title(super::dialogs::heading_with(
+                Ph::GitMerge,
                 fl!("rebase-title"),
                 Some(fl!("rebase-hint").into()),
                 cx,

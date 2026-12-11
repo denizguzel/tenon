@@ -137,7 +137,7 @@ fn scenario(backend: &dyn Backend) {
         .unwrap_err();
     assert!(matches!(err.kind, ErrorKind::NotFound { .. }), "{err}");
 
-    // The Repository Manager's calls work by path, without opening.
+    // The Start page's calls work by path, without opening.
     let path = dir.path().to_str().unwrap().to_owned();
     let overview = backend.overview(path.clone()).unwrap();
     assert!(overview.commits >= 2);

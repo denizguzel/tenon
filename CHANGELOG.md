@@ -10,14 +10,22 @@ Rename this section to the next version (`## 0.2.0 — <date>`) when releasing.
 
 ### New
 
-- **A new window layout:** a menu bar (File, View, Repository, Window, Help)
-  with shortcuts, a toolbar with labeled buttons, and repository tabs on their
-  own row that can be dragged into a new order and show their full path on hover.
-- **Repository Manager** (the **+** tab, Ctrl+T): recent repositories,
-  everything in your source folders, an overview and statistics per repository.
+- **A new look of Tenon's own:** a menu bar (File, View, Repository, Window,
+  Help) with shortcuts; repository tabs as wide as their names, marked with the
+  Linux or Windows logo of where they live, that can be dragged into a new
+  order; a slim header with one **Sync** button (pulls when behind, pushes when
+  ahead, fetches otherwise; Fetch, Pull, Push and Stash Changes in its menu)
+  and a Local Changes | All Commits switcher; a branch card at the top of the
+  sidebar to switch or create branches; a teal accent, square commit nodes in
+  the graph and pill-shaped ref badges.
+- **Live** in the status bar: its dot lights up whenever a change arrives.
+- **Start page** (the **+** tab, Ctrl+T): recent repositories, everything in
+  your source folders, an overview and statistics per repository.
+- **Command palette** on Ctrl+K (Ctrl+P works too).
 - **Zoom** the whole window with Ctrl+= / Ctrl+- / Ctrl+0.
-- **The Commit tab** shows the author's picture, refs, SHA, parents, the
-  message and every file's diff, and scrolls as one page. Avatars come from
+- **A commit on one panel:** the author's picture, message, refs, SHA and
+  parents above its changed files (or all files), the selected file's diff or
+  content beside them. Avatars come from
   Gravatar (optional) or are generated in a style of your choice; click a
   generated one to get another.
 - **Syntax highlighting** in every diff and in blame.
@@ -29,7 +37,9 @@ Rename this section to the next version (`## 0.2.0 — <date>`) when releasing.
 - **Hosting services on your own servers** (GitHub, GitLab, Bitbucket, Gitea)
   for web and pull request links.
 - **Submodules:** add, update one or all, sync and remove.
-- **New branch dialog** with a check of the name, and one look for every dialog.
+- **New branch dialog** with a check of the name, and one look for every dialog:
+  a soft card with the action's icon next to a large title, labels above the fields,
+  and a footer band with Cancel then the action.
 - **Help > About Tenon.**
 
 ### Changes
@@ -38,9 +48,13 @@ Rename this section to the next version (`## 0.2.0 — <date>`) when releasing.
   "Push rejected"… with what to do next, instead of git's raw output.
 - Notifications stack neatly; hover to see them all.
 - Each repository opens on the page you left it on.
-- Preferences are in tabs, with the date and time format, sidebar counts and
+- Preferences list their sections on the left and show each as cards of
+  settings with switches, a list of source folders, a preview of the default
+  avatar (click for another), the date and time format, sidebar counts and
   your global git identity for Windows and each WSL distribution.
-- Larger stage buttons and detail tabs; Local Changes' folder tree lines up.
+- Local Changes' folder tree is compact: a folder holding only a folder shares
+  its line (`crates/tenon`), folders close with a caret, guides show the
+  levels, and each file's status is a colored badge at the end of its row.
 
 ## 0.1.1 — 2026-12-10
 

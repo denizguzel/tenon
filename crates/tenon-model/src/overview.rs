@@ -1,4 +1,4 @@
-//! What the Repository Manager shows about a repository that is not open in a tab.
+//! What the Start page shows about a repository that is not open in a tab.
 
 use serde::{Deserialize, Serialize};
 

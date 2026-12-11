@@ -9,15 +9,16 @@ use gpui_kit::component::{
     button::{Button, ButtonVariant, ButtonVariants as _},
     dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
-    h_flex,
     input::{Input, InputEvent, InputState, Textarea, TextareaState},
     scroll::ScrollableElement as _,
     v_flex,
 };
 use gpui_kit::{
-    App, AppContext as _, Axis, Focusable as _, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, PathPromptOptions, SharedString, Styled as _, Window, div,
+    App, AppContext as _, Axis, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, PathPromptOptions, RenderOnce, SharedString, Styled as _, Window, div, px,
 };
+
+use super::icons::Ph;
 
 use tenon_model::CredentialRequest;
 
@@ -171,14 +172,11 @@ pub(super) fn prompt_fields(
         dialog
             .title(heading(title.clone(), None, cx))
             .w(width(cx))
-            .child(
-                Form::new()
-                    .label_layout(Axis::Horizontal)
-                    .label_width(super::theme::zoomed(112., cx))
-                    .children(inputs.iter().map(|(label, input)| {
-                        Field::new().label(label.clone()).child(Input::new(input))
-                    })),
-            )
+            .child(Form::new().label_layout(Axis::Vertical).children(
+                inputs.iter().map(|(label, input)| {
+                    Field::new().label(label.clone()).child(Input::new(input))
+                }),
+            ))
             .footer(footer(ok_text.clone(), filled, false))
             .on_ok(move |_, window, cx| {
                 let values: Vec<String> = submit
@@ -351,9 +349,9 @@ pub(super) fn output(
                             ),
                     ),
             )
-            .footer(DialogFooter::new().child(slot(
+            .footer(bar(DialogFooter::new().child(slot(
                 DialogClose::new().child(Button::new("close").label(fl!("dialog-close")).primary()),
-            )))
+            ))))
     });
 }
 
@@ -407,9 +405,9 @@ pub(super) fn about(window: &mut Window, cx: &mut App) {
                             .on_click(|_, window, cx| super::licenses::open(window, cx)),
                     ),
             )
-            .footer(DialogFooter::new().child(slot(
+            .footer(bar(DialogFooter::new().child(slot(
                 DialogClose::new().child(Button::new("close").label(fl!("dialog-close")).primary()),
-            )))
+            ))))
     });
 }
 
@@ -418,42 +416,68 @@ pub(super) fn width(cx: &App) -> gpui_kit::Pixels {
     super::theme::zoomed(520., cx)
 }
 
-/// The top of a dialog: the app icon, then the title in bold with a one-line
-/// hint under it.
+/// The top of a dialog: the title, large and bold, with a one-line hint under it.
 pub(super) fn heading(
     title: impl Into<SharedString>,
     hint: Option<SharedString>,
     cx: &App,
 ) -> gpui_kit::AnyElement {
-    let muted = cx.theme().muted_foreground;
-    h_flex()
-        .gap_3()
+    heading_text(title, hint, cx).into_any_element()
+}
+
+/// Like [`heading`], with what the dialog does as an icon on an accent tint before it.
+pub(super) fn heading_with(
+    icon: Ph,
+    title: impl Into<SharedString>,
+    hint: Option<SharedString>,
+    cx: &App,
+) -> gpui_kit::AnyElement {
+    let theme = cx.theme();
+    gpui_kit::component::h_flex()
         .items_center()
-        .pr_6()
+        .gap_3()
         .child(
-            gpui_kit::img(super::icons::APP_ICON)
+            div()
                 .flex_none()
-                .size(super::theme::zoomed(40., cx)),
+                .size_10()
+                .rounded(theme.radius_lg)
+                .bg(theme.primary.opacity(0.14))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    gpui_kit::component::Icon::new(icon)
+                        .size_5()
+                        .text_color(theme.primary),
+                ),
         )
-        .child(
-            v_flex()
-                .min_w_0()
-                .gap_0p5()
-                .child(div().text_base().font_semibold().child(title.into()))
-                .children(hint.map(|hint| {
-                    div()
-                        .text_sm()
-                        .font_weight(gpui_kit::FontWeight::NORMAL)
-                        .text_color(muted)
-                        .child(hint)
-                })),
-        )
+        .child(heading_text(title, hint, cx))
         .into_any_element()
 }
 
-/// A dialog's buttons at the bottom right: the action, disabled until `enabled`, then
-/// Cancel. `danger` marks a destructive action.
-pub(super) fn footer(ok: impl Into<SharedString>, enabled: bool, danger: bool) -> DialogFooter {
+fn heading_text(
+    title: impl Into<SharedString>,
+    hint: Option<SharedString>,
+    cx: &App,
+) -> gpui_kit::Div {
+    let muted = cx.theme().muted_foreground;
+    v_flex()
+        .min_w_0()
+        .pr_6()
+        .gap_0p5()
+        .child(div().text_lg().font_semibold().child(title.into()))
+        .children(hint.map(|hint| {
+            div()
+                .text_sm()
+                .font_weight(gpui_kit::FontWeight::NORMAL)
+                .text_color(muted)
+                .child(hint)
+        }))
+}
+
+/// A dialog's buttons at the bottom right: Cancel, then the action last, disabled until
+/// `enabled`. `danger` marks a destructive action.
+pub(super) fn footer(ok: impl Into<SharedString>, enabled: bool, danger: bool) -> FooterBar {
     let ok = Button::new("ok")
         .label(ok.into())
         .with_variant(if danger {
@@ -462,11 +486,42 @@ pub(super) fn footer(ok: impl Into<SharedString>, enabled: bool, danger: bool) -
             ButtonVariant::Primary
         })
         .disabled(!enabled);
-    DialogFooter::new()
-        .child(slot(DialogAction::new().child(ok)))
+    bar(DialogFooter::new()
         .child(slot(DialogClose::new().child(
-            Button::new("cancel").label(fl!("dialog-cancel")).outline(),
+            Button::new("cancel").label(fl!("dialog-cancel")).ghost(),
         )))
+        .child(slot(DialogAction::new().child(ok))))
+}
+
+/// gpui-kit's padding inside a dialog, on every side.
+const DIALOG_PADDING: f32 = 16.;
+
+/// A dialog's buttons on a band of their own: it reaches the dialog's edges and bottom,
+/// on a light tint under a hairline, so the card reads as content above its actions.
+#[derive(IntoElement)]
+pub(super) struct FooterBar(DialogFooter);
+
+/// Puts `footer` on the dialog's button band.
+pub(super) fn bar(footer: DialogFooter) -> FooterBar {
+    FooterBar(footer)
+}
+
+impl RenderOnce for FooterBar {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme();
+        let edge = px(DIALOG_PADDING);
+        div()
+            .mx(-edge)
+            .mb(-edge)
+            .mt_1()
+            .px(edge)
+            .py_3()
+            .bg(theme.muted.opacity(0.45))
+            .border_t_1()
+            .border_color(theme.border)
+            .rounded_b(theme.radius_lg - px(1.))
+            .child(self.0)
+    }
 }
 
 /// Draws the dialog again whenever `input` changes, so its buttons follow what is typed.

@@ -31,7 +31,9 @@ pub(crate) fn gravatar_url(hash: &str) -> String {
 }
 
 /// The picture for authors without a Gravatar.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum AvatarStyle {
     /// Initials on a color, drawn locally; nothing is downloaded.

@@ -7,20 +7,26 @@ prototype that proves the architecture is done (see "Status" in `CLAUDE.md`).
 The user's source folder is a folder in WSL (`\\wsl.localhost\Ubuntu\home\<user>\development\`): almost
 every repository goes through WSL, so the agent path is the main path, not an edge case.
 
-## Target layout
+## Layout
 
-The layout the user is used to from desktop git clients:
+Tenon's own layout (since 2026-12-11, see `docs/DESIGN.md`):
 
-- **Top:** toolbar (Fetch, Pull, Push, Stash, repository/branch picker, Branch, Open in,
-  Console) and repository tabs. A dot marks tabs with uncommitted changes.
-- **Sidebar:** repository name, Local Changes (N), All Commits, then Branches, Remotes,
-  Tags, Stashes, Submodules, with a filter box.
+- **Top:** repository tabs as wide as their names, each with the Linux or Windows logo of
+  where it lives; under them the repository's header: Sync with ahead/behind (and a menu
+  with Fetch, Pull, Push, Stash Changes), the Local Changes | All Commits switcher, and
+  icon buttons for the file explorer, the console and the repository settings.
+- **Sidebar:** the branch card (current branch, upstream, ahead/behind; a click switches or
+  creates branches), a filter box, then Branches, Remotes, Tags, Stashes, Submodules.
 - **Main area, two modes:**
-  - *Local Changes:* Unstaged and Staged lists, the diff of the selected file, the commit
-    box below (subject, description, Amend).
-  - *All Commits:* commit list with graph; below it the Commit / Changes / File Tree tabs.
+  - *Local Changes:* Unstaged and Staged lists (a compact folder tree or a flat list), the
+    diff of the selected file, the commit box below (subject, description, Amend).
+  - *All Commits:* commit list with graph; below it one panel: the commit and its files on
+    the left, the selected file's diff (or content, under "All files") on the right.
+- **Status bar:** the place (Windows, WSL: distro) and the Live dot that lights up on every
+  change.
 - **Shortcuts** as in other git clients and browsers: Ctrl+T new tab, Ctrl+W close, Ctrl+Shift+T reopen,
-  Ctrl+O open, Ctrl+P Quick Launch, Ctrl+, preferences, Ctrl+Shift+B new branch, F2 rename.
+  Ctrl+O open, Ctrl+K (or Ctrl+P) the command palette, Ctrl+, preferences, Ctrl+Shift+B new
+  branch, F2 rename.
 
 ## Status (2026-12-11)
 
@@ -29,19 +35,20 @@ branches and remotes, history tools, advanced operations, preferences and distri
 and the first round of the user's UI feedback after using the releases. The details are in
 the git history (`git log --grep "M8 step"` for the feedback round); in short:
 
-- **Shell:** a menu bar in the title bar, a toolbar of icon-over-label buttons,
-  repository tabs on their own row, sidebar, Local Changes and All Commits. Tabs are
+- **Shell:** a menu bar in the title bar, repository tabs on their own row, the
+  repository header with Sync and the view switcher, the branch card, Local Changes and
+  All Commits. Tabs are
   restored, reordered by dragging, show their full path on hover, have a menu and reopen
   with Ctrl+Shift+T; each repository opens on the page it was left on. "+" and Ctrl+T open
-  the Repository Manager (recent and found repositories, an overview and statistics). Quick
-  Launch (Ctrl+P), UI zoom (Ctrl+= / Ctrl+- / Ctrl+0), system folder pickers, scrollbars on
+  the Start page (recent and found repositories, an overview and statistics). The command
+  palette (Ctrl+K), UI zoom (Ctrl+= / Ctrl+- / Ctrl+0), system folder pickers, scrollbars on
   every pane, Phosphor icons, Help > About Tenon.
 - **Local Changes:** flat list or folder tree, hunk and line staging, a snapping
   Unstaged/Staged divider, Ctrl/Shift selection, commit box with Amend and recent messages,
   the conflict editor, stashing selected files, Git LFS track and lock.
-- **History:** paged log with the graph, search with highlighted matches, the Commit tab
-  (avatars, refs, SHA, parents, message, every file's diff; the details fold away as it
-  scrolls), Changes and File Tree, blame and file history, comparing commits, the commit
+- **History:** paged log with the graph, search with highlighted matches, the commit on one
+  panel (avatar, message, refs, SHA, parents, the changed files or all files, the selected
+  file's diff or content), blame and file history, comparing commits, the commit
   menu (refs as submenus, interactive rebase quick actions).
 - **One diff component** for every diff: previous/next change, whitespace, context lines,
   entire file, wrap, side by side, +/− marks, tree-sitter highlighting (every grammar gpui-kit
@@ -56,10 +63,11 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
   place (Windows and each WSL distribution).
 - **Feedback:** failed git commands are read into a reason (`GitFailure`) and shown as "what
   happened, what to do" notifications; notifications stack like Sonner's. Dialogs share one
-  frame (app icon, title with a hint, the action off until the input is valid, then Cancel).
+  frame (a large title with a hint, labels above the fields, Cancel, then the action, off until
+  the input is valid).
 - **Avatars:** Gravatar (optional, only a hash is sent) or a generated DiceBear picture in a
   chosen style, or initials; a click on a generated avatar picks another.
-- **Preferences** in tabs (General, Appearance, Git, Integrations): language, theme (Light,
+- **Preferences** in sections (General, Appearance, Git, Integrations): language, theme (Light,
   Dark, System), code font size, date and time format, sidebar counts, commit order,
   automatic fetch, source folders, custom commands, hosting services.
 - **Distribution:** per-user install (`--install`), updates from GitHub Releases with notes,
@@ -69,8 +77,7 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
 
 Features still missing and smaller gaps noticed along the way, roughly by value:
 
-- **Toolbar:** a sidebar toggle, Quick Launch, Open in ▾, Appearance ▾ and Work ▾
-  buttons.
+- **Header:** a sidebar toggle and an Open in ▾ menu (editor, terminal of choice).
 - **View menu:** Hide Commit Details, Show HEAD, Hide Tags, Hide Stashes in Commit List,
   Show Lost Commits (reflog), Collapse All Merges (first parent), Filter by Active Branch.
 - **Repository menu:** New Tag (Ctrl+Shift+G) and New Worktree in the menu, Git Flow ›,
@@ -79,7 +86,7 @@ Features still missing and smaller gaps noticed along the way, roughly by value:
 - **Commit menu:** Copy Commit Info (Ctrl+Shift+C); Checkout as Worktree for remote
   branches.
 - **Remotes:** a per-remote "Fetch automatically" (Tenon's is per repository).
-- **Repository Manager:** Move to Workspace, Rename, color labels, the menu's shortcuts;
+- **Start page:** Move to Workspace, Rename, color labels, the menu's shortcuts;
   source folders as a nested tree.
 - **Avatars:** GitHub noreply emails could use `avatars.githubusercontent.com/u/<id>`.
 - **Submodules:** `.git/modules/<name>` stays after Remove (as with git), so adding the same
@@ -103,7 +110,7 @@ Features still missing and smaller gaps noticed along the way, roughly by value:
   a `uniform_list` with line numbers, an optional per-line margin such as blame's
   column, the diff's code font metrics and scrolling both ways). File lists, File Tree
   and file history are `uniform_list`s. Not virtualized: the sidebar
-  and the Commit tab, which stay short. Very large files are not diffed at all
+  and the commit header, which stay short. Very large files are not diffed at all
   (`DiffContent::TooLarge` in `tenon-git/src/diff.rs`).
 - **Phosphor names** for later steps (checked to exist): git-pull-request,
   cherries, arrows-merge, magnifying-glass-plus/-minus, lightning, palette,
@@ -150,7 +157,7 @@ Features still missing and smaller gaps noticed along the way, roughly by value:
 - 2026-12-09: `FilesChanged` events report worktree changes that keep the status the same
   (editing an already modified file), so an open diff reloads.
 - 2026-12-09: Open uses the system folder dialog (it browses `\\wsl.localhost` too); typing a
-  path stays available through Quick Launch. Clone is Ctrl+N, New repository Ctrl+Shift+N.
+  path stays available through the command palette. Clone is Ctrl+N, New repository Ctrl+Shift+N.
 - 2026-12-09: git runs without a console window on Windows (`CREATE_NO_WINDOW`) and in
   its own process group on Unix; cancelling stops the whole tree (`taskkill /T`, `kill
   -- -pgid`), so `git-remote-http`, credential helpers and hooks do not linger.
@@ -212,9 +219,14 @@ Features still missing and smaller gaps noticed along the way, roughly by value:
 - 2026-12-11: git runs with `LC_ALL=C`, so `tenon-git/src/failure.rs` can read its English
   messages into a `GitFailure`; the UI words it, and unknown failures show git's own text
   without the `error:`/`hint:` prefixes.
-- 2026-12-11: the kit's diff list keeps its scroll position private, so the Commit tab's
-  details fold away on the wheel (`ui/fold_scroll.rs`) instead of sharing one scroll area
-  with the files.
+- 2026-12-11: Tenon's own look, so it does not resemble other clients: its own names
+  (Start page, command palette on Ctrl+K, Stash Changes), the repository header with one
+  Sync button and a view switcher instead of a toolbar of labeled buttons, the branch card,
+  tabs as wide as their names with the place's logo, the Live dot, a teal accent, square
+  commit nodes (the tenon), pill ref badges, rounded-square avatars, the commit on one panel
+  instead of Commit / Changes / File Tree tabs, and a compact folder tree with guides and
+  status badges. The whole-commit diff of the old Commit tab (and `ui/fold_scroll.rs`,
+  which folded its details away) went with it; each file's diff is a click away.
 - 2026-12-11: notifications stack like Sonner's without patching the kit: the ones behind
   the newest take its height while the stack is closed (`ui/toast.rs`).
 
