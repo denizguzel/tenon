@@ -128,6 +128,14 @@ fn marker(line: &str, ch: char) -> Option<&str> {
     }
 }
 
+/// Whether `text` still has a conflict marker: a line opening (`<<<<<<<`) or closing
+/// (`>>>>>>>`) a conflict. A file without one counts as resolved.
+pub(crate) fn has_markers(text: &str) -> bool {
+    text.lines()
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .any(|line| marker(line, '<').is_some() || marker(line, '>').is_some())
+}
+
 impl Merge {
     /// Reads the conflict markers of `text`. `None` if there are none or they do not nest
     /// the way git writes them.
@@ -409,6 +417,15 @@ mod tests {
         assert_eq!(merge.lines(Version::Ours), ["a", "ours 1", "ours 2", "z"]);
         assert_eq!(merge.lines(Version::Base), ["a", "base", "z"]);
         assert_eq!(merge.lines(Version::Theirs), ["a", "theirs", "z"]);
+    }
+
+    #[test]
+    fn markers_are_found_until_every_conflict_is_gone() {
+        assert!(has_markers(ZDIFF3));
+        assert!(has_markers("a\r\n>>>>>>> feature\r\n"));
+        assert!(!has_markers("a\nb\n"));
+        // Longer runs and markers inside a line are text, not markers.
+        assert!(!has_markers("<<<<<<<< x\n a <<<<<<< b\n========\n"));
     }
 
     #[test]

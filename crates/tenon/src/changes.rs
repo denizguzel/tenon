@@ -1,7 +1,7 @@
 //! Turns a `RepoStatus` into the rows of the change list. Independent of GPUI, so the window
 //! only draws what this module decides.
 
-use tenon_model::{FileChange, RepoStatus, StatusEntry};
+use tenon_model::{ConflictKind, FileChange, RepoStatus, StatusEntry};
 
 use crate::text;
 
@@ -62,6 +62,10 @@ pub(crate) struct ChangeRow {
     pub(crate) tone: Tone,
     /// Localized description, e.g. "Renamed (was old.rs)".
     pub(crate) label: String,
+    /// A conflict both sides changed the content of, which git writes conflict markers
+    /// into (as opposed to one side deleting the file).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) text_conflict: bool,
 }
 
 /// Staged changes first, then unstaged ones, each under a header. Empty sections are left
@@ -126,6 +130,10 @@ fn change_row(section: Section, entry: &StatusEntry, change: &FileChange) -> Cha
         code,
         tone,
         label: text::change(change),
+        text_conflict: matches!(
+            change,
+            FileChange::Conflicted(ConflictKind::BothModified | ConflictKind::BothAdded)
+        ),
     }
 }
 

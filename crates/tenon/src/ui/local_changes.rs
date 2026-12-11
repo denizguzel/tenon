@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
     diff::{
@@ -313,6 +313,11 @@ pub(super) struct LocalChangesView {
     /// `/`). A double click only stages when both clicks hit the same row, so clicking on
     /// quickly after a double click does not stage the file that moved under the mouse.
     last_click: Option<(Section, String)>,
+    /// The conflict editor of every conflicted file opened so far, with the worktree text it
+    /// was made from, so the picks survive moving to another file and back.
+    merge_views: HashMap<String, (String, Entity<merge_view::MergeView>)>,
+    /// "Stage resolved" is reading the conflicted files.
+    staging_resolved: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -400,6 +405,8 @@ impl LocalChangesView {
             hovered_hunk: None,
             hunk_overlay: Rc::default(),
             last_click: None,
+            merge_views: HashMap::new(),
+            staging_resolved: false,
             _subscriptions: subscriptions,
         }
     }
@@ -408,6 +415,8 @@ impl LocalChangesView {
     pub(super) fn set_status(&mut self, status: &RepoStatus, cx: &mut Context<Self>) {
         self.unstaged.rows = changes::section_rows(status, Section::Unstaged);
         self.staged.rows = changes::section_rows(status, Section::Staged);
+        let conflicted: BTreeSet<String> = self.conflicted_paths().map(str::to_owned).collect();
+        self.merge_views.retain(|path, _| conflicted.contains(path));
         let tree = diff_settings::get(cx).changes_tree;
         for list in [&mut self.unstaged, &mut self.staged] {
             list.arrange(tree);
@@ -929,21 +938,38 @@ impl LocalChangesView {
         {
             return; // Nothing new; keep the picks, scroll position and selection.
         }
-        let merge = crate::merge::Merge::parse(&text);
-        // A live update of the same file keeps the editor, its picks and scroll position.
+        // A file seen before keeps its editor: picks, scroll position and all. When its text
+        // changed on disk, the editor takes the new text and keeps the picks if it can.
+        let view = match (
+            self.merge_views.get_mut(&path),
+            crate::merge::Merge::parse(&text),
+        ) {
+            (_, None) => {
+                self.merge_views.remove(&path);
+                None
+            }
+            (Some((seen, view)), Some(merge)) => {
+                if *seen != text {
+                    view.update(cx, |view, cx| view.replace(merge, cx));
+                    *seen = text.clone();
+                }
+                Some(view.clone())
+            }
+            (None, Some(merge)) => {
+                let view = cx.new(|cx| merge_view::MergeView::new(path.clone(), merge, cx));
+                self.merge_views
+                    .insert(path.clone(), (text.clone(), view.clone()));
+                Some(view)
+            }
+        };
         if let DiffPane::Conflict(current) = &mut self.diff
             && current.path == path
-            && let (Some(view), Some(merge)) = (&current.view, merge.clone())
+            && current.view == view
         {
-            view.update(cx, |view, cx| view.replace(merge, cx));
             current.text = text;
             cx.notify();
             return;
         }
-        let view = merge.map(|merge| {
-            let path = path.clone();
-            cx.new(|cx| merge_view::MergeView::new(path, merge, cx))
-        });
         let observe = view
             .as_ref()
             .map(|view| cx.observe(view, |_, _, cx| cx.notify()));
@@ -985,6 +1011,80 @@ impl LocalChangesView {
             };
             self.repo.run(operation, window, cx).detach();
         }
+    }
+
+    /// The files still in conflict.
+    fn conflicted_paths(&self) -> impl Iterator<Item = &str> {
+        self.unstaged
+            .rows
+            .iter()
+            .filter(|row| row.code == "U")
+            .map(|row| row.path.as_str())
+    }
+
+    /// Stages every conflicted file that is resolved: with the picked text when every
+    /// conflict in it has a pick in the conflict editor (and the file did not change on disk
+    /// since), or as it is when no conflict marker is left in it. Binary files and files
+    /// deleted on one side need a whole-file choice and stay.
+    fn stage_resolved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.staging_resolved {
+            return;
+        }
+        let picked: HashMap<String, (String, Option<String>)> = self
+            .merge_views
+            .iter()
+            .map(|(path, (text, view))| (path.clone(), (text.clone(), view.read(cx).merged())))
+            .collect();
+        // A file deleted on one side has no markers to go by: it needs a whole-file choice.
+        let paths: Vec<String> = self
+            .unstaged
+            .rows
+            .iter()
+            .filter(|row| row.text_conflict)
+            .map(|row| row.path.clone())
+            .collect();
+        let task = self.repo.call(cx, move |backend, id| {
+            let mut operations = Vec::new();
+            let mut stage = Vec::new();
+            for path in paths {
+                let Ok(FileContent::Text(text)) = backend.worktree_file(id, path.clone()) else {
+                    continue;
+                };
+                match picked.get(&path) {
+                    Some((seen, Some(merged))) if *seen == text => {
+                        operations.push(Operation::ResolveConflict {
+                            path,
+                            resolution: ConflictResolution::Content(merged.clone()),
+                        });
+                    }
+                    _ if !crate::merge::has_markers(&text) => stage.push(path),
+                    _ => {}
+                }
+            }
+            if !stage.is_empty() {
+                operations.push(Operation::Stage { paths: stage });
+            }
+            Ok(operations)
+        });
+        self.staging_resolved = true;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let operations = task.await.unwrap_or_default();
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.staging_resolved = false;
+                cx.notify();
+                if operations.is_empty() {
+                    window.push_notification(
+                        super::toast::warning(fl!("conflict-stage-resolved-none")),
+                        cx,
+                    );
+                }
+                for operation in operations {
+                    this.repo.run(operation, window, cx).detach();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Marks `path` resolved: with the picked text if it is the open conflict file and every
@@ -1359,6 +1459,10 @@ impl LocalChangesView {
         let count = self.list(section).rows.len();
         // "All" is always there as an icon; the selection gets a button of its own.
         let selected = self.list(section).selected.len() as i64;
+        let conflicts = match section {
+            Section::Unstaged => self.conflicted_paths().count(),
+            Section::Staged => 0,
+        };
         let (title, all_label, selected_label) = match section {
             Section::Unstaged => (
                 fl!("changes-unstaged"),
@@ -1405,6 +1509,20 @@ impl LocalChangesView {
                         })
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                             diff_settings::update(cx, |p| p.changes_tree = !tree);
+                        })),
+                )
+            })
+            .when(conflicts > 0, |this| {
+                this.child(
+                    Button::new("stage-resolved")
+                        .ghost()
+                        .xsmall()
+                        .icon(Ph::CheckCircle)
+                        .label(fl!("conflict-stage-resolved"))
+                        .loading(self.staging_resolved)
+                        .tooltip(fl!("conflict-stage-resolved-tooltip"))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.stage_resolved(window, cx)
                         })),
                 )
             })

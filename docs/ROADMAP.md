@@ -50,7 +50,8 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
   Unstaged/Staged divider, Ctrl/Shift selection, commit box with Amend and recent messages,
   the conflict editor (three columns like JetBrains' merge tool: yours, the result and
   theirs lined up and scrolled together; take, append or leave out each side, edit the
-  result by hand; `merge.rs` + `ui/merge_view.rs`), stashing selected files, Git LFS
+  result by hand, picks kept per file; "Stage resolved" stages every file whose conflicts
+  are all picked or whose markers are gone; `merge.rs` + `ui/merge_view.rs`), stashing selected files, Git LFS
   track and lock.
 - **History:** paged log with the graph, search with highlighted matches, the commit on one
   panel (avatar, message, refs, SHA, parents, the changed files or all files, the selected
