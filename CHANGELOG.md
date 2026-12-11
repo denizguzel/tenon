@@ -4,6 +4,13 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.4.2 — 2026-12-11
+
+### Changes
+
+- In All Commits, the commit's subject and description can be selected and
+  copied.
+
 ## 0.4.1 — 2026-12-11
 
 ### New
