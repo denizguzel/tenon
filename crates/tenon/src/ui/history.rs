@@ -336,6 +336,23 @@ impl HistoryView {
         }
     }
 
+    /// A double click on a commit: checks out the branch there (a remote one as a new
+    /// tracking branch), or the commit itself. A failure shows as a notification.
+    fn check_out(&self, id: &CommitId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(refs) = self.refs.as_ref() else {
+            return;
+        };
+        let labels = commits::ref_labels(refs);
+        let labels = labels.get(id).map(Vec::as_slice).unwrap_or_default();
+        let local = |name: &str| refs.branches.iter().any(|branch| branch.name == name);
+        let target = match commits::double_click(labels, local) {
+            commits::DoubleClick::Nothing => return,
+            commits::DoubleClick::Branch(name) | commits::DoubleClick::Remote(name) => name,
+            commits::DoubleClick::Detached => id.0.clone(),
+        };
+        self.run(Operation::Checkout { target }, window, cx);
+    }
+
     /// The commit's id, author, date and message as text (Copy commit info).
     fn info_of(&self, id: &CommitId) -> Option<String> {
         let row = self.rows.iter().find(|row| &row.summary.id == id)?;
@@ -1304,9 +1321,12 @@ impl HistoryView {
                 let right_click_id = id.clone();
                 let element = base
                     .aria_label(row.summary.summary.clone())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         this.focus.focus(window, cx);
                         this.select(Selected::Commit(click_id.clone()), cx);
+                        if event.click_count() == 2 {
+                            this.check_out(&click_id, window, cx);
+                        }
                     }))
                     .on_mouse_down(
                         MouseButton::Right,

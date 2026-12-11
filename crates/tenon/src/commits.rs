@@ -107,6 +107,42 @@ pub(crate) fn ref_labels(refs: &RefsSnapshot) -> CommitRefs {
     map
 }
 
+/// What a double click on a commit in the list checks out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum DoubleClick {
+    /// HEAD is already there.
+    Nothing,
+    /// A local branch at the commit.
+    Branch(String),
+    /// A remote branch (`origin/x`) with no local branch of its name: git makes one that
+    /// tracks it.
+    Remote(String),
+    /// Only the commit itself, which detaches HEAD.
+    Detached,
+}
+
+/// Picks what to check out for a commit with `labels` (see [`ref_labels`]); `local`
+/// says whether a local branch of a name exists.
+pub(crate) fn double_click(labels: &[RefLabel], local: impl Fn(&str) -> bool) -> DoubleClick {
+    if labels.iter().any(|label| label.kind == RefKind::Head) {
+        return DoubleClick::Nothing;
+    }
+    if let Some(branch) = labels.iter().find(|label| label.kind == RefKind::Branch) {
+        return DoubleClick::Branch(branch.name.clone());
+    }
+    let remote = labels.iter().find(|label| {
+        label.kind == RefKind::Remote
+            && label
+                .name
+                .split_once('/')
+                .is_some_and(|(_, short)| !local(short))
+    });
+    match remote {
+        Some(remote) => DoubleClick::Remote(remote.name.clone()),
+        None => DoubleClick::Detached,
+    }
+}
+
 /// `YYYY-MM-DD HH:MM` in the signer's own time zone; locale-neutral.
 /// Where `query` occurs in `text`, ignoring case, as byte ranges into `text`; the
 /// matches do not overlap. Empty for an empty query.
@@ -537,5 +573,47 @@ mod tests {
             commit_info("abc123", &author, "Subject\n\nBody line\n"),
             "commit abc123\nAuthor: Ada <ada@example.com>\nDate:   2025-12-11 15:25 +0300\n\n    Subject\n\n    Body line\n"
         );
+    }
+
+    #[test]
+    fn double_click_prefers_branches() {
+        let label = |kind, name: &str| RefLabel {
+            kind,
+            name: name.to_owned(),
+            in_sync_remote: None,
+        };
+        let no_local = |_: &str| false;
+        assert_eq!(
+            double_click(&[label(RefKind::Head, "main")], no_local),
+            DoubleClick::Nothing
+        );
+        assert_eq!(
+            double_click(&[label(RefKind::Head, "HEAD")], no_local),
+            DoubleClick::Nothing
+        );
+        assert_eq!(
+            double_click(
+                &[
+                    label(RefKind::Branch, "feature"),
+                    label(RefKind::Remote, "origin/x")
+                ],
+                no_local
+            ),
+            DoubleClick::Branch("feature".into())
+        );
+        assert_eq!(
+            double_click(&[label(RefKind::Remote, "origin/x")], no_local),
+            DoubleClick::Remote("origin/x".into())
+        );
+        // A local `x` elsewhere: checking out origin/x would not make a branch.
+        assert_eq!(
+            double_click(&[label(RefKind::Remote, "origin/x")], |name| name == "x"),
+            DoubleClick::Detached
+        );
+        assert_eq!(
+            double_click(&[label(RefKind::Tag, "v1.0")], no_local),
+            DoubleClick::Detached
+        );
+        assert_eq!(double_click(&[], no_local), DoubleClick::Detached);
     }
 }
