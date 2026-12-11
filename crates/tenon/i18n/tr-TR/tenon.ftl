@@ -564,6 +564,22 @@ conflict-summary = { $count ->
    *[other] { $count } çakışma, { $resolved } çözüldü
 }
 conflict-none-left = Çakışma işareti kalmadı
+conflict-none-left-description = Dosyayı olduğu gibi stage etmek için çözüldü olarak işaretleyin.
+merge-ours = Sizinki
+merge-result = Sonuç
+merge-theirs = Gelen
+merge-take-ours = Bu değişikliği sonuca al
+merge-append-ours = Bu değişikliği alınanın arkasına ekle
+merge-take-theirs = Bu değişikliği sonuca al
+merge-append-theirs = Bu değişikliği alınanın arkasına ekle
+merge-ignore = Bu değişikliği dışarıda bırak
+merge-edit = Sonucu düzenle
+merge-reset = Bu çakışmadaki seçimleri geri al
+merge-edit-title = Sonucu düzenle
+merge-edit-hint = Bu metin, birleştirilen dosyada çakışmanın yerine geçer.
+merge-edit-ok = Uygula
+merge-previous = Önceki çakışma
+merge-next = Sonraki çakışma
 conflict-take-ours = Bizimkini al
 conflict-take-ours-tooltip = Tüm dosyayı mevcut dalın sürümüyle çöz
 conflict-take-theirs = Onlarınkini al
@@ -596,6 +612,14 @@ repo-settings-title = Repo ayarları
 repo-settings-name = Kullanıcı adı
 repo-settings-email = E-posta
 repo-settings-identity-description = Yalnızca bu repodaki commit'lerde kullanılır. Global git kimliğini kullanmak için boş bırakın.
+repo-config-entries = .git/config içindeki diğer girişler
+repo-config-empty = Başka giriş yok.
+repo-config-value = Değer
+repo-config-add = Giriş ekle
+repo-config-remove = Girişi kaldır
+repo-config-invalid-key = Anahtarlar bölüm.ad biçimindedir, örneğin core.autocrlf.
+repo-config-duplicate-key = Bu anahtar zaten listede.
+repo-config-description = Bunlar yalnızca bu repoda geçerlidir ve global git ayarlarınızı geçersiz kılar. Boş bir değer anahtarı kaldırır. Birden çok değeri olan anahtarlar burada yalnızca kaldırılabilir.
 
 ## Custom commands
 
@@ -612,14 +636,6 @@ preferences-hosting-host = Host
 preferences-hosting-host-placeholder = git.example.com
 preferences-hosting-kind = Servis
 preferences-hosting-web = Web adresi
-repo-config-entries = .git/config içindeki diğer girişler
-repo-config-empty = Başka giriş yok.
-repo-config-value = Değer
-repo-config-add = Giriş ekle
-repo-config-remove = Girişi kaldır
-repo-config-invalid-key = Anahtarlar bölüm.ad biçimindedir, örneğin core.autocrlf.
-repo-config-duplicate-key = Bu anahtar zaten listede.
-repo-config-description = Bunlar yalnızca bu repoda geçerlidir ve global git ayarlarınızı geçersiz kılar. Boş bir değer anahtarı kaldırır. Birden çok değeri olan anahtarlar burada yalnızca kaldırılabilir.
 preferences-hosting-web-placeholder = İsteğe bağlı
 preferences-hosting-add = Sunucu ekle
 preferences-hosting-remove = Kaldır

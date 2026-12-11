@@ -21,6 +21,7 @@ mod icons;
 mod image_diff;
 mod licenses;
 mod local_changes;
+mod merge_view;
 mod palette;
 mod patch;
 mod preferences;

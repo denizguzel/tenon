@@ -48,7 +48,10 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
   every pane, Phosphor icons, Help > About Tenon.
 - **Local Changes:** flat list or folder tree, hunk and line staging, a snapping
   Unstaged/Staged divider, Ctrl/Shift selection, commit box with Amend and recent messages,
-  the conflict editor, stashing selected files, Git LFS track and lock.
+  the conflict editor (three columns like JetBrains' merge tool: yours, the result and
+  theirs lined up and scrolled together; take, append or leave out each side, edit the
+  result by hand; `merge.rs` + `ui/merge_view.rs`), stashing selected files, Git LFS
+  track and lock.
 - **History:** paged log with the graph, search with highlighted matches, the commit on one
   panel (avatar, message, refs, SHA, parents, the changed files or all files, the selected
   file's diff or content), blame and file history, comparing commits, the commit
@@ -111,9 +114,10 @@ submodule removal, SVG previews, screen reader names and F6 between panes). What
   the focus back whenever it is lost (`on_focus_lost`).
 - **Virtualization (checked 2026-12-10):** every long view draws only its visible rows.
   The commit list is a `uniform_list` fed 300 commits per page as it scrolls, and the
-  graph lanes are laid out incrementally as pages arrive (`GraphLayout::push`). Diffs,
-  the conflict editor and the Changes tab use the kit's `Diff`, which is a `ListState`
-  list with syntax prepared on the background executor. Read-only source text (File
+  graph lanes are laid out incrementally as pages arrive (`GraphLayout::push`). Diffs
+  and the Changes tab use the kit's `Diff`, which is a `ListState` list with syntax
+  prepared on the background executor; the conflict editor is a `uniform_list` of aligned
+  rows, colored in the background as well. Read-only source text (File
   Tree file content, blame) goes through one component, `ui/code_view.rs` (`CodeView`:
   a `uniform_list` with line numbers, an optional per-line margin such as blame's
   column, the diff's code font metrics and scrolling both ways). File lists, File Tree

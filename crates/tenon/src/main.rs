@@ -30,6 +30,8 @@ mod i18n;
 mod licenses;
 mod logging;
 #[cfg_attr(not(windows), allow(dead_code))]
+mod merge;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod net;
 mod patch;
 #[cfg_attr(not(windows), allow(dead_code))]

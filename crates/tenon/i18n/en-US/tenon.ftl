@@ -572,6 +572,22 @@ conflict-summary = { $count ->
    *[other] { $count } conflicts, { $resolved } resolved
 }
 conflict-none-left = No conflict markers left
+conflict-none-left-description = Mark the file resolved to stage it as it is.
+merge-ours = Yours
+merge-result = Result
+merge-theirs = Theirs
+merge-take-ours = Take this change into the result
+merge-append-ours = Add this change after the one taken
+merge-take-theirs = Take this change into the result
+merge-append-theirs = Add this change after the one taken
+merge-ignore = Leave this change out
+merge-edit = Edit the result
+merge-reset = Undo the choices for this conflict
+merge-edit-title = Edit the result
+merge-edit-hint = This text replaces the conflict in the merged file.
+merge-edit-ok = Apply
+merge-previous = Previous conflict
+merge-next = Next conflict
 conflict-take-ours = Take ours
 conflict-take-ours-tooltip = Resolve the whole file with the version from the current branch
 conflict-take-theirs = Take theirs
@@ -604,6 +620,14 @@ repo-settings-title = Repository settings
 repo-settings-name = User name
 repo-settings-email = Email
 repo-settings-identity-description = Used for commits in this repository only. Leave empty to use your global git identity.
+repo-config-entries = Other entries in .git/config
+repo-config-empty = No other entries.
+repo-config-value = Value
+repo-config-add = Add entry
+repo-config-remove = Remove entry
+repo-config-invalid-key = Keys look like section.name, for example core.autocrlf.
+repo-config-duplicate-key = This key is already in the list.
+repo-config-description = These apply to this repository only and override your global git config. An empty value removes the key. Keys with several values can only be removed here.
 
 ## Custom commands
 
@@ -620,14 +644,6 @@ preferences-hosting-host = Host
 preferences-hosting-host-placeholder = git.example.com
 preferences-hosting-kind = Service
 preferences-hosting-web = Web address
-repo-config-entries = Other entries in .git/config
-repo-config-empty = No other entries.
-repo-config-value = Value
-repo-config-add = Add entry
-repo-config-remove = Remove entry
-repo-config-invalid-key = Keys look like section.name, for example core.autocrlf.
-repo-config-duplicate-key = This key is already in the list.
-repo-config-description = These apply to this repository only and override your global git config. An empty value removes the key. Keys with several values can only be removed here.
 preferences-hosting-web-placeholder = Optional
 preferences-hosting-add = Add server
 preferences-hosting-remove = Remove
