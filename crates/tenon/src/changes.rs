@@ -334,6 +334,7 @@ mod tests {
     fn clean_repository_has_no_rows() {
         let status = RepoStatus {
             head: Head::Branch("main".into()),
+            bisecting: false,
             entries: vec![],
         };
         assert!(rows(&status).is_empty());
@@ -343,6 +344,7 @@ mod tests {
     fn groups_by_section_and_splits_paths() {
         let status = RepoStatus {
             head: Head::Branch("main".into()),
+            bisecting: false,
             entries: vec![
                 entry("README.md", None, Some(FileChange::Modified)),
                 entry(

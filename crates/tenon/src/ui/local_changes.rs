@@ -28,7 +28,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, Entity, FocusHandle,
     Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, ParentElement as _, Pixels, Render, ScrollStrategy, SharedString,
+    MouseDownEvent, ParentElement as _, Pixels, Render, Role, ScrollStrategy, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
     anchored, canvas, deferred, div, point, prelude::FluentBuilder as _, px, rems, uniform_list,
 };
@@ -236,6 +236,8 @@ struct LoadedDiff {
     conflicted: bool,
     additions: usize,
     deletions: usize,
+    /// An SVG's pictures, shown above its text diff.
+    image: Option<ImagePreview>,
 }
 
 /// A conflicted file shown in the conflict editor.
@@ -312,6 +314,17 @@ pub(super) struct LocalChangesView {
     /// quickly after a double click does not stage the file that moved under the mouse.
     last_click: Option<(Section, String)>,
     _subscriptions: Vec<Subscription>,
+}
+
+impl LocalChangesView {
+    /// The panes F6 moves between, in order: Unstaged, Staged, the commit subject.
+    pub(super) fn pane_focuses(&self, cx: &App) -> Vec<FocusHandle> {
+        vec![
+            self.unstaged.focus.clone(),
+            self.staged.focus.clone(),
+            self.subject.focus_handle(cx),
+        ]
+    }
 }
 
 impl LocalChangesView {
@@ -1057,6 +1070,7 @@ impl LocalChangesView {
             conflicted,
             additions: file.additions(),
             deletions: file.deletions(),
+            image,
         };
         self.diff_state.update(cx, |state, cx| {
             // A live update of the same file keeps the line at the top of the viewport
@@ -1388,6 +1402,11 @@ impl LocalChangesView {
                         .ghost()
                         .xsmall()
                         .icon(if tree { Ph::TreeStructure } else { Ph::List })
+                        .accessibility_label(if tree {
+                            fl!("changes-view-list")
+                        } else {
+                            fl!("changes-view-tree")
+                        })
                         .tooltip(if tree {
                             fl!("changes-view-list")
                         } else {
@@ -1547,6 +1566,10 @@ impl LocalChangesView {
         let toggle = folder.to_owned();
         let element = h_flex()
             .id(ElementId::Name(format!("{prefix}-dir:{folder}").into()))
+            .role(Role::TreeItem)
+            .aria_label(name.to_owned())
+            .aria_selected(selected)
+            .aria_expanded(!collapsed)
             .group(group.clone())
             .h_6()
             .w_full()
@@ -1635,6 +1658,7 @@ impl LocalChangesView {
                             .ghost()
                             .small()
                             .icon(button_icon)
+                            .accessibility_label(tooltip.clone())
                             .tooltip(tooltip)
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
@@ -1703,6 +1727,9 @@ impl LocalChangesView {
 
         let element = h_flex()
             .id(row_id)
+            .role(if tree { Role::TreeItem } else { Role::ListItem })
+            .aria_label(path.clone())
+            .aria_selected(selected)
             .group(group.clone())
             .h_6()
             .w_full()
@@ -1778,6 +1805,7 @@ impl LocalChangesView {
                             .ghost()
                             .small()
                             .icon(button_icon)
+                            .accessibility_label(tooltip.clone())
                             .tooltip(tooltip)
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
@@ -1956,6 +1984,7 @@ impl LocalChangesView {
                 self.empty_state(Ph::Warning, fl!("diff-error-title"), Some(message), cx)
             }
             DiffPane::Text(loaded) => {
+                let image = loaded.image.clone();
                 let actions_allowed = !loaded.conflicted;
                 let section = loaded.section;
                 let mut diff = diff_view::diff(&self.diff_state, cx);
@@ -1965,7 +1994,7 @@ impl LocalChangesView {
                     diff = self.hunk_actions(diff, patch, &loaded.file_path, section, hovered, cx);
                 }
                 let overlay = Rc::clone(&self.hunk_overlay);
-                div()
+                let diff = div()
                     .id("local-changes-diff")
                     .relative()
                     .flex_1()
@@ -1994,7 +2023,8 @@ impl LocalChangesView {
                             None => menu,
                         }
                     })
-                    .into_any_element()
+                    .into_any_element();
+                image_diff::with_band(image.as_ref(), diff, cx)
             }
         }
     }
@@ -2162,6 +2192,7 @@ impl LocalChangesView {
                 .xsmall()
                 .icon(icon)
                 .disabled(!(can_patch && has_selection))
+                .accessibility_label(label.clone())
                 .tooltip(if has_selection {
                     label
                 } else {
@@ -2359,6 +2390,7 @@ impl LocalChangesView {
                                     .ghost()
                                     .xsmall()
                                     .icon(Ph::ClockCounterClockwise)
+                                    .accessibility_label(fl!("commit-recent-messages"))
                                     .tooltip(fl!("commit-recent-messages"))
                                     .dropdown_menu(move |menu, _, _| {
                                         messages.iter().fold(menu, |menu, message| {

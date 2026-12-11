@@ -6,7 +6,9 @@
 //! Gravatar is asked for the SHA-256 of the trimmed, lowercased email with `d=404`, so
 //! an address without a picture is a 404 (remembered like a download); DiceBear gets the
 //! same hash as its seed, or `<hash>-<n>` once the user has asked for another picture
-//! (see [`seed`]). Only that hash leaves the machine.
+//! (see [`seed`]). Only that hash leaves the machine, except for GitHub's private
+//! addresses (`<id>+<user>@users.noreply.github.com`): those name a public account id,
+//! whose GitHub picture is asked for first.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -24,6 +26,18 @@ const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 pub(crate) fn email_hash(email: &str) -> String {
     let digest = Sha256::digest(email.trim().to_lowercase().as_bytes());
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The account id in a GitHub private address (`12345+user@users.noreply.github.com`).
+pub(crate) fn github_id(email: &str) -> Option<u64> {
+    let email = email.trim().to_lowercase();
+    let local = email.strip_suffix("@users.noreply.github.com")?;
+    let (id, _) = local.split_once('+')?;
+    id.parse().ok()
+}
+
+fn github_url(id: u64) -> String {
+    format!("https://avatars.githubusercontent.com/u/{id}?s={SIZE}")
 }
 
 pub(crate) fn gravatar_url(hash: &str) -> String {
@@ -175,12 +189,13 @@ pub(crate) fn cached(
     }
 }
 
-/// Downloads the avatar for `hash` into `dir`: the Gravatar picture when `gravatar`
-/// allows it and there is one, otherwise the generated one in `style`. Blocking; call it
-/// off the UI thread.
+/// Downloads the avatar for `hash` into `dir`: the GitHub picture of `github` (see
+/// [`github_id`]) or the Gravatar picture when `gravatar` allows it and there is one,
+/// otherwise the generated one in `style`. Blocking; call it off the UI thread.
 pub(crate) fn download(
     dir: &Path,
     hash: &str,
+    github: Option<u64>,
     seed: &str,
     gravatar: bool,
     style: AvatarStyle,
@@ -189,6 +204,12 @@ pub(crate) fn download(
         return Ok(Cached::Initials);
     }
     std::fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+    if gravatar
+        && let Some(id) = github
+        && let Ok(path) = save(&github_url(id), dir, &gravatar_file(dir, hash))
+    {
+        return Ok(Cached::Picture(path));
+    }
     let no_gravatar = no_gravatar_file(dir, hash);
     if gravatar && !fresh(&no_gravatar) {
         match save(&gravatar_url(hash), dir, &gravatar_file(dir, hash)) {
@@ -254,6 +275,21 @@ pub(crate) fn hue(hash: &str) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn github_private_addresses_name_the_account() {
+        assert_eq!(
+            github_id("12345+octo@users.noreply.github.com"),
+            Some(12345)
+        );
+        assert_eq!(github_id(" 7+A@Users.Noreply.GitHub.com "), Some(7));
+        assert_eq!(github_id("octo@users.noreply.github.com"), None);
+        assert_eq!(github_id("12345+octo@example.com"), None);
+        assert_eq!(
+            github_url(7),
+            "https://avatars.githubusercontent.com/u/7?s=96"
+        );
+    }
 
     #[test]
     fn hashes_like_gravatar() {

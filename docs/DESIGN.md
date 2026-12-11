@@ -45,7 +45,7 @@ in the UI font.
 +--------------------------------------------------------------------------------+
 | TitleBar: [File View Repository Window Help]   Tenon   [Update] [theme] [- [] x] |
 | Tabs h_8: [os repo x] [os repo] [os repo] [+] ...................................... |
-| Header:   [Sync ^1 v][v]     [ Local Changes 3 | All Commits ]     [explorer][console][settings] |
+| Header:   [|] [Sync ^1 v][v]   [ Local Changes 3 | All Commits ]   [Open in v][settings] |
 +-------------+------------------------------------------------------------------+
 | [branch     | Content (Local Changes or All Commits)                           |
 |  card]      |                                                                  |
@@ -68,13 +68,17 @@ in the UI font.
   the tooltip is the full path. Drag to reorder (an accent bar marks the drop side); right-click for the
   tab menu; "+" opens the Start page.
 - **Header** (under the tabs, belongs to the active repository, `h(2.25rem)`, bottom hairline):
-  **Sync** and its caret as one split button (`h_6`, hairline, a 1px divider). Sync names what a click
+  the sidebar toggle (`sidebar-simple`, ghost, selected while the sidebar shows; View > Hide sidebar,
+  Ctrl+B), then **Sync** and its caret as one split button (`h_6`, hairline, a 1px divider). Sync names what a click
   does, with its icon and count: Push 3 when ahead, Pull 2 when behind, Fetch otherwise; it cancels
   while one runs. The caret's menu has Fetch, Pull, Push (with their ↓n / ↑n hints) and Stash changes. Center: the view switcher, a segmented control (`muted` track, the selected segment on
-  `background` with `shadow_xs`, the Local Changes count as a pill, `primary` when selected). Right: icon
-  buttons for File Explorer, the console and the repository settings (`wrench`) as one joined group.
+  `background` with `shadow_xs`, the Local Changes count as a pill, `primary` when selected). Right, as one
+  joined group: **Open in ▾** (`app-window` icon, label, caret; File Explorer and Terminal with their
+  shortcuts, then the installed editors with a `code` icon) and the repository settings (`wrench`).
+- **Bisect band:** while a `git bisect` runs, a band (`h_9`, `warning` at 8% behind, `bug-beetle`
+  icon) sits over the active view with Good, Bad, Skip (outline, small) and Stop (ghost).
 - **Sidebar** (`sidebar` bg, right hairline `sidebar_border`): default `w_64`, min `w_48`, max `w_96`,
-  resizable, collapsible from the title-bar button. Top: the **branch card** (`radius_lg`, hairline,
+  resizable, collapsible from the header's sidebar toggle. Top: the **branch card** (`radius_lg`, hairline,
   `background`): the branch icon on a `primary` tint, the branch name `font_semibold`, the upstream and
   ahead (`success`) / behind (`warning`) chips; a click opens the branch menu, as wide as the card and at
   most 20rem tall (switch branch, New branch, Git Flow). Then the filter input (`small`, magnifier
@@ -150,7 +154,13 @@ the list/tree toggle. File rows use the same tree style as Local Changes, folder
   the name with Open (`primary`, medium), File Explorer and terminal buttons beside it, and the path
   with its environment's logo. Then a strip of tiles (branch with ahead/behind chips, uncommitted files,
   commits, first and last commit), the remotes, and a segmented Summary | Statistics switch. List rows
-  and source folders carry their environment's logo.
+  and source folders carry their environment's logo. On the left, groups (by name) come first, then
+  Recent, then each source folder as a tree of the folders between it and its repositories (`folder`
+  icon, muted, 18px per level). A repository's own name replaces its folder's, and its color label is a
+  `size_2` dot after the name (red, orange, yellow, green, blue, purple).
+- **SSH keys** dialog: a segmented switch of places (Windows, then each WSL distribution in use), the
+  keys as rows in one hairline card (`key` icon, file name, kind and comment muted, an outline Copy),
+  then a New key row (comment input, primary Generate key) and a link to GitHub's SSH settings.
 - **Dialogs**: field labels `text_xs`, medium, `muted_foreground` (`dialogs::labeled`); inputs and
   pickers medium. A branch shown in a form is a pill like a ref badge. Force push turns the action
   `danger`. Preferences open with focus on the section rail, so no field shows a focus ring.

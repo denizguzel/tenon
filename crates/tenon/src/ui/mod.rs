@@ -30,6 +30,7 @@ mod repo_settings;
 mod repo_view;
 mod scroll;
 mod split;
+mod ssh_keys;
 mod start;
 mod submodules;
 mod sync_dialogs;
@@ -52,6 +53,56 @@ use tenon_backend::Router;
 pub(super) struct HostServices(pub(super) Vec<crate::hosting::HostService>);
 
 impl gpui_kit::Global for HostServices {}
+
+/// The Start page's names, colors and groups of repositories, by path; saved when they
+/// change.
+#[derive(Clone, Default)]
+pub(super) struct RepoLabels(
+    pub(super) std::collections::BTreeMap<String, crate::settings::RepoLabel>,
+);
+
+impl gpui_kit::Global for RepoLabels {}
+
+pub(super) fn repo_label(path: &str, cx: &gpui_kit::App) -> crate::settings::RepoLabel {
+    cx.try_global::<RepoLabels>()
+        .and_then(|labels| labels.0.get(path).cloned())
+        .unwrap_or_default()
+}
+
+pub(super) fn update_repo_label(
+    path: &str,
+    cx: &mut gpui_kit::App,
+    change: impl FnOnce(&mut crate::settings::RepoLabel),
+) {
+    let mut labels = cx.try_global::<RepoLabels>().cloned().unwrap_or_default();
+    let label = labels.0.entry(path.to_owned()).or_default();
+    change(label);
+    if label.is_empty() {
+        labels.0.remove(path);
+    }
+    cx.set_global(labels);
+}
+
+/// The View menu's toggles ([`crate::settings::ViewOptions`]), saved when they change.
+pub(super) struct ViewState(pub(super) crate::settings::ViewOptions);
+
+impl gpui_kit::Global for ViewState {}
+
+pub(super) fn view_options(cx: &gpui_kit::App) -> crate::settings::ViewOptions {
+    cx.try_global::<ViewState>()
+        .map(|state| state.0)
+        .unwrap_or_default()
+}
+
+/// Changes the View menu's toggles; the workspace saves them and updates the menu's checks.
+pub(super) fn update_view_options(
+    cx: &mut gpui_kit::App,
+    change: impl FnOnce(&mut crate::settings::ViewOptions),
+) {
+    let mut options = view_options(cx);
+    change(&mut options);
+    cx.set_global(ViewState(options));
+}
 
 pub(super) fn host_services(cx: &gpui_kit::App) -> &[crate::hosting::HostService] {
     cx.try_global::<HostServices>()
@@ -116,9 +167,12 @@ pub(crate) fn run(
             cx.set_global(repo_view::BranchViews(settings.branch_views.clone()));
             cx.set_global(avatars::AvatarSeeds(settings.avatar_seeds.clone()));
             cx.set_global(HostServices(settings.hosting.clone()));
+            cx.set_global(ViewState(settings.view));
+            cx.set_global(RepoLabels(settings.repo_labels.clone()));
             cx.bind_keys(workspace::key_bindings());
             cx.bind_keys(app_menu::key_bindings());
             cx.bind_keys(history::key_bindings());
+            cx.bind_keys(start::key_bindings());
 
             let bounds = match settings.window {
                 Some(geometry) if geometry.width >= 400. && geometry.height >= 300. => {

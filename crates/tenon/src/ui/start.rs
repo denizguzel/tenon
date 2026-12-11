@@ -18,10 +18,10 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, EventEmitter, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, div, prelude::FluentBuilder as _,
-    px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, EventEmitter, FocusHandle,
+    Hsla, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, actions, div,
+    prelude::FluentBuilder as _, px,
 };
 use tenon_backend::Router;
 use tenon_model::{CommitSummary, Error, RefSummary, RepoOverview, RepoStatistics, Signature};
@@ -30,7 +30,63 @@ use super::icons::Ph;
 use super::repo_view::{linux_path, repo_title};
 use crate::commits::{self, Age};
 use crate::i18n::fl;
+use crate::settings::LabelColor;
 use crate::text;
+
+actions!(
+    start,
+    [
+        OpenSelected,
+        RenameSelected,
+        ForgetSelected,
+        SelectPrevious,
+        SelectNext,
+    ]
+);
+
+const KEY_CONTEXT: &str = "Start";
+
+pub(super) fn key_bindings() -> Vec<KeyBinding> {
+    let context = Some(KEY_CONTEXT);
+    vec![
+        KeyBinding::new("enter", OpenSelected, context),
+        KeyBinding::new("f2", RenameSelected, context),
+        KeyBinding::new("delete", ForgetSelected, context),
+        KeyBinding::new("up", SelectPrevious, context),
+        KeyBinding::new("down", SelectNext, context),
+    ]
+}
+
+/// The color of a repository's label.
+fn label_color(color: LabelColor, cx: &App) -> Hsla {
+    let theme = cx.theme();
+    match color {
+        LabelColor::Red => theme.red,
+        LabelColor::Orange => gpui_kit::hsla(25. / 360., 0.9, 0.55, 1.),
+        LabelColor::Yellow => theme.yellow,
+        LabelColor::Green => theme.green,
+        LabelColor::Blue => theme.blue,
+        LabelColor::Purple => theme.magenta,
+    }
+}
+
+fn color_name(color: LabelColor) -> String {
+    match color {
+        LabelColor::Red => fl!("label-red"),
+        LabelColor::Orange => fl!("label-orange"),
+        LabelColor::Yellow => fl!("label-yellow"),
+        LabelColor::Green => fl!("label-green"),
+        LabelColor::Blue => fl!("label-blue"),
+        LabelColor::Purple => fl!("label-purple"),
+    }
+}
+
+/// The name the Start page shows for `path`: the one given to it, or its folder's.
+fn shown_name(path: &str, cx: &App) -> String {
+    super::repo_label(path, cx)
+        .name
+        .unwrap_or_else(|| repo_title(path))
+}
 
 /// What the Start page asks the workspace to do.
 pub(super) enum StartEvent {
@@ -96,8 +152,10 @@ pub(super) struct StartView {
     range: Range,
     /// The source folders are being looked through.
     scanning: bool,
+    focus: FocusHandle,
     _overview_task: Task<()>,
     _statistics_task: Task<()>,
+    _labels: gpui_kit::Subscription,
 }
 
 impl EventEmitter<StartEvent> for StartView {}
@@ -119,8 +177,10 @@ impl StartView {
             tab: 0,
             range: Range::All,
             scanning: false,
+            focus: cx.focus_handle(),
             _overview_task: Task::ready(()),
             _statistics_task: Task::ready(()),
+            _labels: cx.observe_global::<super::RepoLabels>(|_, cx| cx.notify()),
         };
         this.set_lists(recent, folders, cx);
         this
@@ -232,6 +292,12 @@ impl StartView {
         });
     }
 
+    /// Selects `path` and shows its statistics (Repository > Repository statistics).
+    pub(super) fn show_statistics(&mut self, path: String, cx: &mut Context<Self>) {
+        self.select(path, cx);
+        self.set_tab(1, cx);
+    }
+
     fn set_tab(&mut self, tab: usize, cx: &mut Context<Self>) {
         self.tab = tab;
         if tab == 1 {
@@ -261,6 +327,27 @@ impl StartView {
         };
         let mut list = v_flex()
             .id("start-list")
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.move_selection(-1, cx)))
+            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_selection(1, cx)))
+            .on_action(cx.listener(|this, _: &OpenSelected, _, cx| {
+                if let Some(path) = this.selected.clone() {
+                    cx.emit(StartEvent::Open(path));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &RenameSelected, window, cx| {
+                if let Some(path) = this.selected.clone() {
+                    rename(path, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ForgetSelected, _, cx| {
+                if let Some(path) = this.selected.clone()
+                    && this.recent.contains(&path)
+                {
+                    cx.emit(StartEvent::Forget(path));
+                }
+            }))
             .flex_none()
             .w(px(280.))
             .h_full()
@@ -285,6 +372,7 @@ impl StartView {
                             .ghost()
                             .xsmall()
                             .icon(Ph::FolderOpen)
+                            .accessibility_label(fl!("start-open-folder"))
                             .tooltip(fl!("start-open-folder"))
                             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
                                 cx.emit(StartEvent::PickFolder)
@@ -301,9 +389,19 @@ impl StartView {
                     .child(fl!("start-no-repositories")),
             );
         }
-        if !self.recent.is_empty() {
+        // Groups first, by name, then the recent repositories not in one.
+        for (group_ix, (group, paths)) in self.groups(cx).into_iter().enumerate() {
+            body = body.child(header(group));
+            for (ix, path) in paths.iter().enumerate() {
+                let recent = self.recent.contains(path);
+                let id = ("start-group", group_ix * 10_000 + ix);
+                body = body.child(self.repo_row(id, path, 0, recent, cx));
+            }
+        }
+        let ungrouped = self.ungrouped_recent(cx);
+        if !ungrouped.is_empty() {
             body = body.child(header(fl!("start-recent")));
-            for (ix, path) in self.recent.iter().enumerate() {
+            for (ix, path) in ungrouped.iter().enumerate() {
                 body = body.child(self.repo_row(("start-recent", ix), path, 0, true, cx));
             }
         }
@@ -327,14 +425,91 @@ impl StartView {
                         .child(div().flex_1())
                         .child(Icon::new(place_icon(folder)).size_3p5().flex_none()),
                 );
-                for (ix, path) in repos.iter().enumerate() {
-                    let id = ("start-found", folder_ix * 10_000 + ix);
-                    body = body.child(self.repo_row(id, path, 1, false, cx));
+                for (ix, row) in crate::repo_scan::tree(folder, repos)
+                    .into_iter()
+                    .enumerate()
+                {
+                    match row {
+                        crate::repo_scan::Row::Folder { name, depth } => {
+                            body = body.child(
+                                h_flex()
+                                    .h_6()
+                                    .pl(px(12. + 18. * (depth + 1) as f32))
+                                    .gap_1p5()
+                                    .text_sm()
+                                    .text_color(theme.muted_foreground)
+                                    .child(Icon::new(Ph::Folder).size_4().flex_none())
+                                    .child(div().min_w_0().truncate().child(name)),
+                            );
+                        }
+                        crate::repo_scan::Row::Repo { path, depth } => {
+                            let id = ("start-found", folder_ix * 10_000 + ix);
+                            body = body.child(self.repo_row(id, &path, depth + 1, false, cx));
+                        }
+                    }
                 }
             }
         }
         list = list.child(div().flex_1().min_h_0().overflow_y_scrollbar().child(body));
         list
+    }
+
+    /// The groups with their repositories (recent ones and those in the source folders),
+    /// sorted by name.
+    fn groups(&self, cx: &App) -> Vec<(String, Vec<String>)> {
+        let mut groups: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+        let found = self.folders.iter().flat_map(|(_, repos)| repos.iter());
+        for path in self.recent.iter().chain(found) {
+            if let Some(group) = super::repo_label(path, cx).group {
+                let paths = groups.entry(group).or_default();
+                if !paths.contains(path) {
+                    paths.push(path.clone());
+                }
+            }
+        }
+        groups.into_iter().collect()
+    }
+
+    fn ungrouped_recent(&self, cx: &App) -> Vec<String> {
+        self.recent
+            .iter()
+            .filter(|path| super::repo_label(path, cx).group.is_none())
+            .cloned()
+            .collect()
+    }
+
+    /// Every repository in the order the list shows them, for the arrow keys.
+    fn listed(&self, cx: &App) -> Vec<String> {
+        let mut paths: Vec<String> = self
+            .groups(cx)
+            .into_iter()
+            .flat_map(|(_, paths)| paths)
+            .collect();
+        paths.extend(self.ungrouped_recent(cx));
+        for (folder, repos) in &self.folders {
+            for row in crate::repo_scan::tree(folder, repos) {
+                if let crate::repo_scan::Row::Repo { path, .. } = row {
+                    paths.push(path);
+                }
+            }
+        }
+        paths
+    }
+
+    fn move_selection(&mut self, step: isize, cx: &mut Context<Self>) {
+        let listed = self.listed(cx);
+        if listed.is_empty() {
+            return;
+        }
+        let current = self
+            .selected
+            .as_ref()
+            .and_then(|selected| listed.iter().position(|path| path == selected));
+        let next = match current {
+            Some(ix) => ix.saturating_add_signed(step).min(listed.len() - 1),
+            None => 0,
+        };
+        self.select(listed[next].clone(), cx);
     }
 
     fn repo_row(
@@ -352,6 +527,9 @@ impl StartView {
         let menu_path = path.to_owned();
         h_flex()
             .id(ElementId::NamedInteger(id.0.into(), id.1 as u64))
+            .role(Role::ListItem)
+            .aria_label(shown_name(path, cx))
+            .aria_selected(selected)
             .h_7()
             .pl(px(12. + 18. * depth as f32))
             .pr_3()
@@ -367,15 +545,25 @@ impl StartView {
                     .flex_none()
                     .text_color(theme.muted_foreground),
             )
-            .child(div().min_w_0().truncate().child(repo_title(path)))
-            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+            .child(div().min_w_0().truncate().child(shown_name(path, cx)))
+            .children(super::repo_label(path, cx).color.map(|color| {
+                div()
+                    .flex_none()
+                    .size_2()
+                    .rounded_full()
+                    .bg(label_color(color, cx))
+            }))
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.focus.focus(window, cx);
                 if event.click_count() >= 2 {
                     cx.emit(StartEvent::Open(open_path.clone()));
                 } else {
                     this.select(select_path.clone(), cx);
                 }
             }))
-            .context_menu(move |menu, _, _| repo_menu(menu, &entity, &menu_path, recent))
+            .context_menu(move |menu, window, cx| {
+                repo_menu(menu, &entity, &menu_path, recent, window, cx)
+            })
     }
 
     fn render_details(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -431,6 +619,7 @@ impl StartView {
                                     .ghost()
                                     .small()
                                     .icon(Ph::FolderOpen)
+                                    .accessibility_label(fl!("menu-open-explorer"))
                                     .tooltip(fl!("menu-open-explorer"))
                                     .on_click(move |_, window, cx| {
                                         super::launch(
@@ -446,6 +635,7 @@ impl StartView {
                                     .ghost()
                                     .small()
                                     .icon(Ph::TerminalWindow)
+                                    .accessibility_label(fl!("menu-open-console"))
                                     .tooltip(fl!("menu-open-console"))
                                     .on_click(move |_, window, cx| {
                                         super::repo_view::open_terminal_at(
@@ -567,6 +757,8 @@ fn repo_menu(
     start: &gpui_kit::Entity<StartView>,
     path: &str,
     recent: bool,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
     let item = |label: String, event: fn(String) -> StartEvent| {
         let (start, path) = (start.clone(), path.to_owned());
@@ -579,9 +771,14 @@ fn repo_menu(
             super::copy_to_clipboard(text.clone(), window, cx);
         })
     };
+    let label = super::repo_label(path, cx);
+    // The shortcuts apply to the selected repository, which a right click selects.
+    start.update(cx, |start, cx| start.select(path.to_owned(), cx));
+    let menu = menu.action_context(start.read(cx).focus.clone());
     let explorer_path = path.to_owned();
+    let rename_path = path.to_owned();
     let mut menu = menu
-        .item(item(fl!("start-open"), StartEvent::Open))
+        .item(item(fl!("start-open"), StartEvent::Open).action(Box::new(OpenSelected)))
         .item(
             PopupMenuItem::new(fl!("menu-open-explorer")).on_click(move |_, window, cx| {
                 super::launch(
@@ -592,15 +789,137 @@ fn repo_menu(
             }),
         )
         .separator()
+        .item(
+            PopupMenuItem::new(fl!("start-menu-rename"))
+                .action(Box::new(RenameSelected))
+                .on_click(move |_, window, cx| rename(rename_path.clone(), window, cx)),
+        );
+    if label.name.is_some() {
+        let path = path.to_owned();
+        menu = menu.item(PopupMenuItem::new(fl!("start-menu-folder-name")).on_click(
+            move |_, _, cx| {
+                super::update_repo_label(&path, cx, |label| label.name = None);
+            },
+        ));
+    }
+    let color_path = path.to_owned();
+    let current_color = label.color;
+    menu = menu.submenu(
+        fl!("start-menu-color"),
+        window,
+        cx,
+        move |mut menu, _, _| {
+            for color in LabelColor::ALL {
+                let path = color_path.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, cx| {
+                        h_flex()
+                            .gap_2()
+                            .child(div().size_2p5().rounded_full().bg(label_color(color, cx)))
+                            .child(color_name(color))
+                    })
+                    .checked(current_color == Some(color))
+                    .on_click(move |_, _, cx| {
+                        super::update_repo_label(&path, cx, |label| label.color = Some(color));
+                    }),
+                );
+            }
+            let path = color_path.clone();
+            menu.separator().item(
+                PopupMenuItem::new(fl!("start-menu-no-color"))
+                    .checked(current_color.is_none())
+                    .on_click(move |_, _, cx| {
+                        super::update_repo_label(&path, cx, |label| label.color = None);
+                    }),
+            )
+        },
+    );
+    let group_path = path.to_owned();
+    let current_group = label.group.clone();
+    let groups: Vec<String> = start
+        .read(cx)
+        .groups(cx)
+        .into_iter()
+        .map(|(group, _)| group)
+        .collect();
+    menu = menu.submenu(
+        fl!("start-menu-group"),
+        window,
+        cx,
+        move |mut menu, _, _| {
+            for group in &groups {
+                let (path, group) = (group_path.clone(), group.clone());
+                menu = menu.item(
+                    PopupMenuItem::new(group.clone())
+                        .checked(current_group.as_ref() == Some(&group))
+                        .on_click(move |_, _, cx| {
+                            let group = group.clone();
+                            super::update_repo_label(&path, cx, |label| label.group = Some(group));
+                        }),
+                );
+            }
+            if !groups.is_empty() {
+                menu = menu.separator();
+            }
+            let path = group_path.clone();
+            menu = menu.item(PopupMenuItem::new(fl!("start-menu-new-group")).on_click(
+                move |_, window, cx| {
+                    let path = path.clone();
+                    super::dialogs::prompt(
+                        window,
+                        cx,
+                        fl!("start-new-group-title"),
+                        Some(fl!("start-new-group-description")),
+                        String::new(),
+                        fl!("start-new-group-ok"),
+                        move |group, _, cx| {
+                            super::update_repo_label(&path, cx, |label| label.group = Some(group));
+                        },
+                    );
+                },
+            ));
+            let path = group_path.clone();
+            menu.item(
+                PopupMenuItem::new(fl!("start-menu-no-group"))
+                    .checked(current_group.is_none())
+                    .on_click(move |_, _, cx| {
+                        super::update_repo_label(&path, cx, |label| label.group = None);
+                    }),
+            )
+        },
+    );
+    menu = menu
+        .separator()
         .item(copy(fl!("tab-menu-copy-path"), path.to_owned()));
     if let Some(linux) = linux_path(path) {
         menu = menu.item(copy(fl!("tab-menu-copy-linux-path"), linux));
     }
     menu = menu.separator();
     if recent {
-        menu = menu.item(item(fl!("start-menu-forget"), StartEvent::Forget));
+        menu = menu.item(
+            item(fl!("start-menu-forget"), StartEvent::Forget).action(Box::new(ForgetSelected)),
+        );
     }
     menu.item(item(fl!("start-menu-rescan"), |_| StartEvent::Rescan))
+}
+
+/// Asks for the name the Start page shows for `path`.
+fn rename(path: String, window: &mut Window, cx: &mut App) {
+    let current = shown_name(&path, cx);
+    super::dialogs::prompt(
+        window,
+        cx,
+        fl!("start-rename-title"),
+        Some(fl!("start-rename-description")),
+        current,
+        fl!("start-rename-ok"),
+        move |name, _, cx| {
+            let folder = repo_title(&path);
+            super::update_repo_label(&path, cx, |label| {
+                label.name = (name != folder).then_some(name);
+            });
+        },
+    );
 }
 
 fn now() -> i64 {
@@ -800,6 +1119,7 @@ fn remotes(overview: &RepoOverview, cx: &App) -> impl IntoElement + use<> {
                                     .ghost()
                                     .xsmall()
                                     .icon(Ph::ArrowSquareOut)
+                                    .accessibility_label(fl!("tab-menu-open-web"))
                                     .tooltip(fl!("tab-menu-open-web"))
                                     .on_click(move |_, _, cx| cx.open_url(&web)),
                             )

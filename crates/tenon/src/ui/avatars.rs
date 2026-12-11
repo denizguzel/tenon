@@ -121,6 +121,7 @@ pub(super) fn preview(
     cx: &mut App,
 ) -> (AnyElement, bool) {
     let hash = avatar::email_hash(email);
+    let github = avatar::github_id(email);
     let shuffled = shuffles(&hash, cx);
     let key = (email.to_owned(), gravatar, style, shuffled);
     let entry = match cx.default_global::<Previews>().entries.get(&key) {
@@ -148,7 +149,7 @@ pub(super) fn preview(
             if let (Entry::Loading(_), Some(dir)) = (&entry, dir) {
                 let task_hash = hash.clone();
                 let task = cx.background_executor().spawn(async move {
-                    avatar::download(&dir, &task_hash, &seed, gravatar, style)
+                    avatar::download(&dir, &task_hash, github, &seed, gravatar, style)
                 });
                 cx.spawn(async move |cx| {
                     let result = task.await;
@@ -238,6 +239,7 @@ fn lookup(email: &str, gravatar: bool, style: AvatarStyle, cx: &mut App) -> (Str
         };
     }
     let hash = avatar::email_hash(email);
+    let github = avatar::github_id(email);
     let shuffled = shuffles(&hash, cx);
     let shown = match cx.default_global::<Avatars>().entries.get(email) {
         Some((hash, n, entry)) if *n == shuffled => return (hash.clone(), entry.clone()),
@@ -260,9 +262,9 @@ fn lookup(email: &str, gravatar: bool, style: AvatarStyle, cx: &mut App) -> (Str
         .insert(email.to_owned(), (hash.clone(), shuffled, entry.clone()));
     if let (Entry::Loading(_), Some(dir)) = (&entry, dir) {
         let (email, task_hash) = (email.to_owned(), hash.clone());
-        let task = cx
-            .background_executor()
-            .spawn(async move { avatar::download(&dir, &task_hash, &seed, gravatar, style) });
+        let task = cx.background_executor().spawn(async move {
+            avatar::download(&dir, &task_hash, github, &seed, gravatar, style)
+        });
         cx.spawn(async move |cx| {
             let result = task.await;
             if let Err(error) = &result {

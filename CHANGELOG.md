@@ -46,6 +46,32 @@ Rename this section to the next version (`## 0.2.0 — <date>`) when releasing.
   a soft card with the action's icon next to a large title, labels above the fields,
   and a footer band with Cancel then the action.
 - **Help > About Tenon.**
+- **View menu options:** hide the sidebar (Ctrl+B) or the commit details
+  (Ctrl+Shift+D), Show HEAD (Ctrl+Alt+H), hide tags or stashes in the commit
+  list, show lost commits from the reflog, collapse merges to their first
+  parent, and filter by the active branch (Ctrl+Shift+A). The choices are
+  remembered.
+- **Open in ▾** in the header: File Explorer, a terminal, or Visual Studio
+  Code, Cursor or Windsurf when installed (WSL repositories open through the
+  editor's WSL remote).
+- **Bisect** (Repository > Bisect): a band over the view marks the checked-out
+  commit good, bad or skipped; a commit's menu marks any commit; Tenon selects
+  the first bad commit once git finds it.
+- **Configure SSH keys** (File menu): the public keys of Windows and each WSL
+  distribution in use, each with Copy, and a button that makes a new ed25519
+  key without overwriting one. **Accounts** opens the hosting services.
+- **Repository menu:** New tag (Ctrl+Shift+G), New worktree, a Git Flow
+  submenu and Repository statistics.
+- **Copy commit info** (Ctrl+Shift+C) puts a commit's SHA, author, date and
+  message on the clipboard; remote branches can be checked out in a new
+  worktree.
+- **Fetch automatically** per remote, in each remote's menu.
+- **Start page:** give a repository a name of its own (F2), a color, or move
+  it to a group; repositories nested a few folders deep in a source folder
+  show as a tree; the arrow keys, Enter and Delete work in the list.
+- **SVG files** show their pictures above the text diff.
+- **Keyboard and screen readers:** F6 / Shift+F6 move between panes, and
+  icon buttons, tabs and list rows have names for screen readers.
 
 ### Changes
 
@@ -65,6 +91,10 @@ Rename this section to the next version (`## 0.2.0 — <date>`) when releasing.
   repository in Explorer or a terminal, and marks Windows and WSL folders with
   their logos.
 - Menus use sentence case throughout.
+- Authors with a GitHub private address (`…@users.noreply.github.com`) get
+  their GitHub picture.
+- Removing a submodule also removes its copy in `.git/modules`, so it can be
+  added again under the same name.
 - Preferences list their sections on the left and show each as cards of
   settings with switches, a list of source folders, a preview of the default
   avatar (click for another), the date and time format, sidebar counts and

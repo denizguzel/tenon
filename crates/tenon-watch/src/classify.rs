@@ -54,11 +54,10 @@ fn classify_git_path(rel: &Path) -> PathClass {
     };
     match first {
         "index" | "HEAD" | "packed-refs" | "refs" | "MERGE_HEAD" | "CHERRY_PICK_HEAD"
-        | "REVERT_HEAD" | "REBASE_HEAD" | "rebase-merge" | "rebase-apply" | "sequencer" => {
-            PathClass::GitState {
-                is_ignore_file: false,
-            }
-        }
+        | "REVERT_HEAD" | "REBASE_HEAD" | "rebase-merge" | "rebase-apply" | "sequencer"
+        | "BISECT_LOG" => PathClass::GitState {
+            is_ignore_file: false,
+        },
         "info" if components.next().is_some_and(|c| c == "exclude") => PathClass::GitState {
             is_ignore_file: true,
         },
@@ -116,6 +115,7 @@ mod tests {
             "packed-refs",
             "refs/heads/main",
             "MERGE_HEAD",
+            "BISECT_LOG",
         ] {
             assert_eq!(
                 l.classify(&Path::new("/r/.git").join(path)),

@@ -260,6 +260,7 @@ impl Render for RebasePlan {
                     .ghost()
                     .xsmall()
                     .icon(Ph::ArrowUp)
+                    .accessibility_label(fl!("rebase-move-up"))
                     .tooltip(fl!("rebase-move-up"))
                     .disabled(ix == 0)
                     .on_click(move |_, _, cx| {
@@ -272,6 +273,7 @@ impl Render for RebasePlan {
                     .ghost()
                     .xsmall()
                     .icon(Ph::ArrowDown)
+                    .accessibility_label(fl!("rebase-move-down"))
                     .tooltip(fl!("rebase-move-down"))
                     .disabled(ix + 1 == count)
                     .on_click(move |_, _, cx| {

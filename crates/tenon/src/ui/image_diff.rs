@@ -1,6 +1,7 @@
 //! Images in a diff: the file before and after the change, side by side on a tinted
 //! backdrop, instead of "binary file". Loaded with [`Backend::diff_sides`] in the same
-//! background task as the diff, only for paths with an image extension.
+//! background task as the diff, only for paths with an image extension. SVG files are
+//! text, so they keep their text diff and get the pictures on a band above it.
 
 use std::sync::Arc;
 
@@ -55,6 +56,9 @@ pub(crate) fn diff(
     let diff = backend.diff(repo, target.clone(), options)?;
     let image = match diff.content {
         DiffContent::Binary => load(backend, repo, &target, &diff),
+        DiffContent::Text { .. } if format(&diff.path) == Some(ImageFormat::Svg) => {
+            load(backend, repo, &target, &diff)
+        }
         _ => None,
     };
     Ok((diff, image))
@@ -105,6 +109,30 @@ impl ImagePreview {
             .children(self.old.as_ref().map(|side| panel(side, label(true), cx)))
             .children(self.new.as_ref().map(|side| panel(side, label(false), cx)))
             .into_any_element()
+    }
+}
+
+/// `diff` (a text diff) under a band with the pictures, for SVG files.
+pub(crate) fn with_band(
+    image: Option<&ImagePreview>,
+    diff: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
+    match image {
+        None => diff.into_any_element(),
+        Some(image) => v_flex()
+            .size_full()
+            .min_h_0()
+            .child(
+                div()
+                    .flex_none()
+                    .h(gpui_kit::rems(14.))
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(image.render(cx)),
+            )
+            .child(v_flex().flex_1().min_h_0().size_full().child(diff))
+            .into_any_element(),
     }
 }
 

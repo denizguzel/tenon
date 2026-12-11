@@ -41,6 +41,7 @@ impl GitRepo {
         Ok(RepoStatus {
             head,
             entries: entries.into_values().collect(),
+            bisecting: self.inner.git_dir().join("BISECT_LOG").exists(),
         })
     }
 }

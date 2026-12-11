@@ -18,8 +18,8 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, ElementId, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, PathPromptOptions,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
-    WindowBounds, actions, div, prelude::FluentBuilder as _, rems,
+    Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    Window, WindowBounds, actions, div, prelude::FluentBuilder as _, rems,
 };
 use tenon_backend::{Backend, Router};
 use tenon_model::{Error, ErrorKind, LfsCommand, OpId, OpProgress, RepoEvent, RepoId};
@@ -241,6 +241,18 @@ impl Workspace {
                     this.settings.avatar_seeds =
                         cx.global::<super::avatars::AvatarSeeds>().0.clone();
                     this.save(cx);
+                }),
+                cx.observe_global::<super::RepoLabels>(|this, cx| {
+                    this.settings.repo_labels = cx.global::<super::RepoLabels>().0.clone();
+                    this.save(cx);
+                    cx.notify();
+                }),
+                cx.observe_global::<super::ViewState>(|this, cx| {
+                    this.settings.view = super::view_options(cx);
+                    this.save(cx);
+                    super::app_menu::install(cx);
+                    this.menu_bar.update(cx, |bar, cx| bar.reload(cx));
+                    cx.notify();
                 }),
                 cx.observe_global::<super::repo_view::SidebarWidth>(|this, cx| {
                     this.settings.sidebar_width = super::repo_view::sidebar_width(cx);
@@ -901,6 +913,10 @@ impl Workspace {
     }
 
     fn open_preferences(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_preferences_at(0, window, cx);
+    }
+
+    fn open_preferences_at(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Self>) {
         // WSL distributions with a repository open or a source folder, for their identity.
         let mut distros: Vec<String> = Vec::new();
         let paths = self.tabs.iter().map(|tab| tab.path.as_str());
@@ -914,6 +930,7 @@ impl Workspace {
         let router = Arc::clone(&self.router);
         preferences::open(
             cx.weak_entity(),
+            tab,
             &self.settings,
             router,
             distros,
@@ -1000,6 +1017,9 @@ impl Workspace {
             });
             let element = h_flex()
                 .id(ElementId::Name(format!("tab-{}", tab.key).into()))
+                .role(Role::Tab)
+                .aria_label(tab.title.clone())
+                .aria_selected(active)
                 .group("tab")
                 .relative()
                 .h_full()
@@ -1113,6 +1133,7 @@ impl Workspace {
                                     .xsmall()
                                     .compact()
                                     .icon(Ph::X)
+                                    .accessibility_label(fl!("tab-menu-close"))
                                     .on_click(cx.listener(
                                         move |this, _: &ClickEvent, _, cx| {
                                             cx.stop_propagation();
@@ -1144,6 +1165,7 @@ impl Workspace {
                         .ghost()
                         .xsmall()
                         .icon(Ph::Plus)
+                        .accessibility_label(fl!("tab-new-tooltip"))
                         .tooltip(fl!("tab-new-tooltip"))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.open_start_page(window, cx)
@@ -1166,6 +1188,62 @@ impl Workspace {
         cx.listener(move |this, _: &A, window, cx| {
             this.palette(palette::Entry::Command(command), window, cx)
         })
+    }
+
+    /// A Git Flow item of the menu bar, for the active repository.
+    fn flow<A: gpui_kit::Action>(
+        request: super::flow::Request,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&A, &mut Window, &mut gpui_kit::App) + 'static {
+        cx.listener(move |this, _: &A, window, cx| {
+            this.with_repo(cx, |repo, cx| repo.flow_request(request, window, cx));
+        })
+    }
+
+    /// A Bisect item of the menu bar, for the active repository's checked-out commit.
+    fn bisect<A: gpui_kit::Action>(
+        step: crate::bisect::Step,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&A, &mut Window, &mut gpui_kit::App) + 'static {
+        cx.listener(move |this, _: &A, window, cx| {
+            this.with_repo(cx, |repo, cx| repo.bisect(step, None, window, cx));
+        })
+    }
+
+    /// File > Configure SSH keys, for Windows and the WSL distributions in use.
+    fn configure_ssh_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut distros: Vec<String> = Vec::new();
+        let paths = self.tabs.iter().map(|tab| tab.path.as_str());
+        for path in paths.chain(self.settings.source_folders.iter().map(String::as_str)) {
+            if let tenon_backend::Location::Wsl { distro, .. } = tenon_backend::locate(path)
+                && !distros.contains(&distro)
+            {
+                distros.push(distro);
+            }
+        }
+        let active =
+            self.tabs
+                .get(self.active)
+                .and_then(|tab| match tenon_backend::locate(&tab.path) {
+                    tenon_backend::Location::Wsl { distro, .. } => Some(distro),
+                    tenon_backend::Location::Local(_) => None,
+                });
+        super::ssh_keys::open(distros, active, window, cx);
+    }
+
+    /// Repository > Repository statistics: the Start page's statistics of the active
+    /// repository.
+    fn show_statistics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.tabs.get(self.active).map(|tab| tab.path.clone()) else {
+            return;
+        };
+        if self.active_repo().is_none() {
+            return;
+        }
+        self.open_start_page(window, cx);
+        if let Some(TabState::Start(start)) = self.tabs.get(self.active).map(|tab| &tab.state) {
+            start.update(cx, |start, cx| start.show_statistics(path, cx));
+        }
     }
 
     /// Runs `f` on the active repository, if any.
@@ -1220,6 +1298,7 @@ impl Workspace {
                                         .ghost()
                                         .small()
                                         .icon(Ph::Gear)
+                                        .accessibility_label(fl!("preferences-tooltip"))
                                         .tooltip(fl!("preferences-tooltip"))
                                         .on_click(cx.listener(
                                             |this, _: &ClickEvent, window, cx| {
@@ -1247,6 +1326,7 @@ impl Workspace {
                     .ghost()
                     .small()
                     .icon(icon)
+                    .accessibility_label(fl!("theme-menu"))
                     .tooltip(fl!("theme-menu"))
                     .dropdown_menu(move |menu, _, _| {
                         let item = |label: String, preference: ThemePreference| {
@@ -1581,6 +1661,101 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &app_menu::NewBranch, window, cx| {
                 this.with_repo(cx, |repo, cx| repo.new_branch(None, window, cx));
             }))
+            .on_action(|_: &app_menu::ToggleSidebar, _, cx| {
+                super::update_view_options(cx, |view| view.sidebar_hidden = !view.sidebar_hidden)
+            })
+            .on_action(|_: &app_menu::ToggleCommitDetails, _, cx| {
+                super::update_view_options(cx, |view| view.details_hidden = !view.details_hidden)
+            })
+            .on_action(|_: &app_menu::ToggleTags, _, cx| {
+                super::update_view_options(cx, |view| view.hide_tags = !view.hide_tags)
+            })
+            .on_action(|_: &app_menu::ToggleStashes, _, cx| {
+                super::update_view_options(cx, |view| view.hide_stashes = !view.hide_stashes)
+            })
+            .on_action(|_: &app_menu::ToggleLostCommits, _, cx| {
+                super::update_view_options(cx, |view| view.lost_commits = !view.lost_commits)
+            })
+            .on_action(|_: &app_menu::ToggleFirstParent, _, cx| {
+                super::update_view_options(cx, |view| view.first_parent = !view.first_parent)
+            })
+            .on_action(|_: &app_menu::ToggleActiveBranch, _, cx| {
+                super::update_view_options(cx, |view| {
+                    view.active_branch_only = !view.active_branch_only
+                })
+            })
+            .on_action(
+                cx.listener(|this, _: &app_menu::FocusNextPane, window, cx| {
+                    this.with_repo(cx, |repo, cx| repo.focus_pane(true, window, cx));
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &app_menu::FocusPreviousPane, window, cx| {
+                    this.with_repo(cx, |repo, cx| repo.focus_pane(false, window, cx));
+                }),
+            )
+            .on_action(cx.listener(|this, _: &app_menu::ShowHead, window, cx| {
+                this.with_repo(cx, |repo, cx| repo.show_head(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &app_menu::NewTag, window, cx| {
+                this.with_repo(cx, |repo, cx| repo.new_tag(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &app_menu::NewWorktree, window, cx| {
+                this.with_repo(cx, |repo, cx| repo.new_worktree(window, cx));
+            }))
+            .on_action(Self::flow::<app_menu::FlowSetup>(
+                super::flow::Request::Setup,
+                cx,
+            ))
+            .on_action(Self::flow::<app_menu::FlowStartFeature>(
+                super::flow::Request::Start(tenon_model::FlowKind::Feature),
+                cx,
+            ))
+            .on_action(Self::flow::<app_menu::FlowStartRelease>(
+                super::flow::Request::Start(tenon_model::FlowKind::Release),
+                cx,
+            ))
+            .on_action(Self::flow::<app_menu::FlowStartHotfix>(
+                super::flow::Request::Start(tenon_model::FlowKind::Hotfix),
+                cx,
+            ))
+            .on_action(Self::flow::<app_menu::FlowFinish>(
+                super::flow::Request::Finish,
+                cx,
+            ))
+            .on_action(Self::bisect::<app_menu::BisectStart>(
+                crate::bisect::Step::Start,
+                cx,
+            ))
+            .on_action(Self::bisect::<app_menu::BisectGood>(
+                crate::bisect::Step::Good,
+                cx,
+            ))
+            .on_action(Self::bisect::<app_menu::BisectBad>(
+                crate::bisect::Step::Bad,
+                cx,
+            ))
+            .on_action(Self::bisect::<app_menu::BisectSkip>(
+                crate::bisect::Step::Skip,
+                cx,
+            ))
+            .on_action(Self::bisect::<app_menu::BisectReset>(
+                crate::bisect::Step::Reset,
+                cx,
+            ))
+            .on_action(
+                cx.listener(|this, _: &app_menu::RepositoryStatistics, window, cx| {
+                    this.show_statistics(window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &app_menu::Accounts, window, cx| {
+                this.open_preferences_at(preferences::INTEGRATIONS_TAB, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &app_menu::ConfigureSshKeys, window, cx| {
+                    this.configure_ssh_keys(window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &app_menu::AddSubmodule, window, cx| {
                 this.with_repo(cx, |repo, cx| repo.add_submodule(window, cx));
             }))
@@ -1676,12 +1851,12 @@ fn live_badge(pulse: u64, cx: &gpui_kit::App) -> impl IntoElement {
         .tooltip(|window, cx| Tooltip::new(fl!("status-live-tooltip")).build(window, cx))
 }
 
-/// The repositories directly inside each of `folders`.
+/// The repositories inside each of `folders`, a few levels deep.
 fn scan_folders(folders: Vec<String>) -> Vec<(String, Vec<String>)> {
     folders
         .into_iter()
         .map(|folder| {
-            let repos = palette::scan(&folder);
+            let repos = crate::repo_scan::scan(&folder, crate::repo_scan::DEPTH);
             (folder, repos)
         })
         .collect()

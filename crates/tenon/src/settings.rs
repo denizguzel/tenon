@@ -51,6 +51,10 @@ pub(crate) struct Settings {
     pub(crate) branch_views: std::collections::BTreeMap<String, BranchView>,
     /// How many times another generated avatar was asked for, by email hash.
     pub(crate) avatar_seeds: std::collections::BTreeMap<String, u32>,
+    /// The View menu's toggles.
+    pub(crate) view: ViewOptions,
+    /// Names, colors and groups given to repositories on the Start page, by path.
+    pub(crate) repo_labels: std::collections::BTreeMap<String, RepoLabel>,
 }
 
 impl Default for Settings {
@@ -73,8 +77,72 @@ impl Default for Settings {
             sidebar_width: 16.,
             branch_views: std::collections::BTreeMap::new(),
             avatar_seeds: std::collections::BTreeMap::new(),
+            view: ViewOptions::default(),
+            repo_labels: std::collections::BTreeMap::new(),
         }
     }
+}
+
+/// How the Start page shows a repository: a name of its own instead of the folder's, a
+/// color, and the group it is listed in.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct RepoLabel {
+    pub(crate) name: Option<String>,
+    pub(crate) color: Option<LabelColor>,
+    pub(crate) group: Option<String>,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl RepoLabel {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.name.is_none() && self.color.is_none() && self.group.is_none()
+    }
+}
+
+/// The colors a repository can be marked with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum LabelColor {
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    Purple,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl LabelColor {
+    pub(crate) const ALL: [LabelColor; 6] = [
+        LabelColor::Red,
+        LabelColor::Orange,
+        LabelColor::Yellow,
+        LabelColor::Green,
+        LabelColor::Blue,
+        LabelColor::Purple,
+    ];
+}
+
+/// What the View menu toggles: panes and what the commit list shows. The same in every
+/// repository.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct ViewOptions {
+    /// The repository sidebar is collapsed.
+    pub(crate) sidebar_hidden: bool,
+    /// All Commits shows only the commit list, without the selected commit's details.
+    pub(crate) details_hidden: bool,
+    /// The commit list leaves out tag labels.
+    pub(crate) hide_tags: bool,
+    /// The commit list leaves out stashes.
+    pub(crate) hide_stashes: bool,
+    /// The commit list also shows commits only the reflog still reaches.
+    pub(crate) lost_commits: bool,
+    /// The commit list follows only the first parent of merges.
+    pub(crate) first_parent: bool,
+    /// The commit list shows only the current branch.
+    pub(crate) active_branch_only: bool,
 }
 
 /// How diffs and commit lists are shown.
@@ -147,6 +215,8 @@ pub(crate) struct BranchView {
     pub(crate) filtered: Vec<String>,
     pub(crate) hidden: Vec<String>,
     pub(crate) all_commits: bool,
+    /// Remotes the automatic fetch leaves alone (the remote menu's "Fetch automatically").
+    pub(crate) manual_fetch: Vec<String>,
 }
 
 /// One of [`BranchView`]'s marks.
@@ -211,6 +281,7 @@ impl BranchView {
             && self.filtered.is_empty()
             && self.hidden.is_empty()
             && !self.all_commits
+            && self.manual_fetch.is_empty()
     }
 
     /// History's starting points as `(only, hidden)` for the log query, keeping only refs

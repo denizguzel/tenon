@@ -196,6 +196,60 @@ fn log_starts_only_from_filtered_refs_and_skips_hidden_ones() {
 }
 
 #[test]
+fn log_follows_first_parents_and_finds_lost_commits() {
+    let dir = init();
+    let p = dir.path();
+    write(p, "a", "1\n");
+    git(p, &["add", "."]);
+    commit_at(p, "base", 1000);
+    git(p, &["checkout", "-q", "-b", "side"]);
+    commit_at(p, "on side", 2000);
+    git(p, &["checkout", "-q", "master"]);
+    commit_at(p, "on master", 3000);
+    git(p, &["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+    git(p, &["branch", "-q", "-D", "side"]);
+
+    let repo = GitRepo::discover(p).unwrap();
+    let log = |first_parent: bool, reflog: bool| -> Vec<(String, usize)> {
+        let page = repo
+            .log(&LogQuery {
+                limit: 100,
+                first_parent,
+                reflog,
+                ..Default::default()
+            })
+            .unwrap();
+        page.commits
+            .into_iter()
+            .map(|c| (c.summary, c.parents.len()))
+            .collect()
+    };
+    let names = |log: Vec<(String, usize)>| -> Vec<String> {
+        log.into_iter().map(|(name, _)| name).collect()
+    };
+    assert_eq!(
+        names(log(false, false)),
+        ["merge side", "on master", "on side", "base"]
+    );
+    let first = log(true, false);
+    assert_eq!(
+        first,
+        [
+            ("merge side".to_owned(), 1),
+            ("on master".to_owned(), 1),
+            ("base".to_owned(), 0)
+        ]
+    );
+
+    // A commit only the reflog still names.
+    write(p, "a", "2\n");
+    commit_at(p, "amended away", 4000);
+    git(p, &["reset", "-q", "--hard", "HEAD~1"]);
+    assert!(!names(log(false, false)).contains(&"amended away".to_owned()));
+    assert_eq!(names(log(false, true))[0], "amended away");
+}
+
+#[test]
 fn log_pages_and_reports_has_more() {
     let dir = init();
     let p = dir.path();

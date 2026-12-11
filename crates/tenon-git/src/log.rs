@@ -16,7 +16,12 @@ impl GitRepo {
     /// file exists. Without a path or search filter only the commits of the requested page
     /// are read from the object database.
     pub fn log(&self, query: &LogQuery) -> Result<LogPage> {
-        let tips = self.log_tips(&query.only, &query.hidden)?;
+        let mut tips = self.log_tips(&query.only, &query.hidden)?;
+        if query.reflog {
+            tips.extend(self.reflog_tips()?);
+            tips.sort();
+            tips.dedup();
+        }
         if tips.is_empty() {
             return Ok(LogPage {
                 commits: Vec::new(),
@@ -39,15 +44,14 @@ impl GitRepo {
             .map(str::to_lowercase)
             .filter(|s| !s.is_empty());
 
-        let walk = self
-            .inner
-            .rev_walk(tips)
-            .sorting(match query.order {
-                tenon_model::LogOrder::Date => Sorting::DateOrder,
-                tenon_model::LogOrder::Topological => Sorting::TopoOrder,
-            })
-            .all()
-            .map_err(Error::internal)?;
+        let mut walk = self.inner.rev_walk(tips).sorting(match query.order {
+            tenon_model::LogOrder::Date => Sorting::DateOrder,
+            tenon_model::LogOrder::Topological => Sorting::TopoOrder,
+        });
+        if query.first_parent {
+            walk = walk.first_parent_only();
+        }
+        let walk = walk.all().map_err(Error::internal)?;
 
         let offset = query.offset as usize;
         let limit = query.limit as usize;
@@ -91,7 +95,11 @@ impl GitRepo {
                 Some(c) => c,
                 None => info.object().map_err(Error::internal)?,
             };
-            commits.push(summary(&commit)?);
+            let mut summary = summary(&commit)?;
+            if query.first_parent {
+                summary.parents.truncate(1);
+            }
+            commits.push(summary);
             paths.extend(touched);
         }
         Ok(LogPage {
@@ -217,6 +225,40 @@ impl GitRepo {
         }
         tips.sort();
         tips.dedup();
+        Ok(tips)
+    }
+
+    /// Every commit the reflogs of HEAD and the local branches name, old and new sides,
+    /// for showing commits no ref reaches any more.
+    fn reflog_tips(&self) -> Result<Vec<gix::ObjectId>> {
+        let mut names = vec!["HEAD".to_owned()];
+        let platform = self.inner.references().map_err(Error::internal)?;
+        for reference in platform.local_branches().map_err(Error::internal)? {
+            names.push(
+                reference
+                    .map_err(Error::internal)?
+                    .name()
+                    .as_bstr()
+                    .to_string(),
+            );
+        }
+        let mut tips = Vec::new();
+        for name in names {
+            let Ok(reference) = self.inner.find_reference(name.as_str()) else {
+                continue;
+            };
+            let mut log = reference.log_iter();
+            let Ok(Some(lines)) = log.all() else {
+                continue;
+            };
+            for line in lines.flatten() {
+                for id in [line.previous_oid(), line.new_oid()] {
+                    if !id.is_null() && self.inner.find_commit(id).is_ok() {
+                        tips.push(id);
+                    }
+                }
+            }
+        }
         Ok(tips)
     }
 

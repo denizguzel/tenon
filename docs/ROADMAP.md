@@ -14,7 +14,8 @@ Tenon's own layout (since 2026-12-11, see `docs/DESIGN.md`):
 - **Top:** repository tabs as wide as their names, each with the Linux or Windows logo of
   where it lives; under them the repository's header: Sync with ahead/behind (and a menu
   with Fetch, Pull, Push, Stash Changes), the Local Changes | All Commits switcher, and
-  icon buttons for the file explorer, the console and the repository settings.
+  the sidebar toggle, Open in ▾ (File Explorer, a terminal, installed editors) and the
+  repository settings.
 - **Sidebar:** the branch card (current branch, upstream, ahead/behind; a click switches or
   creates branches), a filter box, then Branches, Remotes, Tags, Stashes, Submodules.
 - **Main area, two modes:**
@@ -83,23 +84,19 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
 
 ## Not done yet
 
-Features still missing and smaller gaps noticed along the way, roughly by value:
+The gaps listed after the design review were closed on 2026-12-11 (View menu options,
+Open in, Bisect, SSH keys, the Repository and File menu items, Copy commit info, per-remote
+automatic fetch, the Start page's names, colors, groups and folder tree, GitHub avatars,
+submodule removal, SVG previews, screen reader names and F6 between panes). What is left:
 
-- **Header:** a sidebar toggle and an Open in ▾ menu (editor, terminal of choice).
-- **View menu:** Hide Commit Details, Show HEAD, Hide Tags, Hide Stashes in Commit List,
-  Show Lost Commits (reflog), Collapse All Merges (first parent), Filter by Active Branch.
-- **Repository menu:** New Tag (Ctrl+Shift+G) and New Worktree in the menu, Git Flow ›,
-  Bisect, Repository Statistics.
-- **File menu:** Configure SSH Keys, Accounts.
-- **Commit menu:** Copy Commit Info (Ctrl+Shift+C); Checkout as Worktree for remote
-  branches.
-- **Remotes:** a per-remote "Fetch automatically" (Tenon's is per repository).
-- **Start page:** Move to Workspace, Rename, color labels, the menu's shortcuts;
-  source folders as a nested tree.
-- **Avatars:** GitHub noreply emails could use `avatars.githubusercontent.com/u/<id>`.
-- **Submodules:** `.git/modules/<name>` stays after Remove (as with git), so adding the same
-  name again needs `--force`.
-- **Accessibility:** keyboard navigation across every pane, labels for screen readers.
+- **Accessibility:** F6 / Shift+F6 move between the sidebar filter and the active view's
+  panes, the commit list and the Start page take arrow keys, and controls have screen reader
+  names; the sidebar's rows and the diff are not reachable by keyboard yet, and nothing was
+  tried with a real screen reader.
+- **Accounts:** File > Accounts opens Preferences > Integrations; signing in to hosting
+  services (tokens for pull requests) is not there, as git's credential helpers cover pushes.
+- **Bisect:** the band's buttons act on the checked-out commit only; "bisect run" with a
+  script is not offered.
 
 ## Notes for UI work
 

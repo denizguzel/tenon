@@ -23,7 +23,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, Entity, EventEmitter,
     FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyBinding, MouseButton,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, Task, UniformListScrollHandle, Window, actions, div, prelude::FluentBuilder as _,
     rems, uniform_list,
 };
@@ -51,6 +51,7 @@ actions!(
         SelectFirst,
         SelectLast,
         FocusSearch,
+        CopyCommitInfo,
     ]
 );
 
@@ -66,6 +67,7 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("home", SelectFirst, context),
         KeyBinding::new("end", SelectLast, context),
         KeyBinding::new("ctrl-f", FocusSearch, context),
+        KeyBinding::new("ctrl-shift-c", CopyCommitInfo, context),
     ]
 }
 
@@ -141,6 +143,8 @@ pub(super) struct HistoryView {
     labels: Rc<CommitRefs>,
     head_commit: Option<CommitId>,
     uncommitted: usize,
+    /// A `git bisect` is in progress; the commit menu can mark commits.
+    bisecting: bool,
 
     search: Entity<InputState>,
     /// The search the loaded rows belong to.
@@ -158,6 +162,8 @@ pub(super) struct HistoryView {
     diff_options: tenon_model::DiffOptions,
     /// The order the rows were loaded in.
     order: LogOrder,
+    /// The View menu's toggles the rows and labels were made with.
+    view: crate::settings::ViewOptions,
     /// The branch filter the rows were loaded with, as `(only, hidden)` full ref names.
     tips: (Vec<String>, Vec<String>),
     _subscriptions: Vec<Subscription>,
@@ -168,6 +174,13 @@ impl EventEmitter<ShowLocalChanges> for HistoryView {}
 impl Focusable for HistoryView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
+    }
+}
+
+impl HistoryView {
+    /// The panes F6 moves between, in order: the commit list, the search.
+    pub(super) fn pane_focuses(&self, cx: &App) -> Vec<FocusHandle> {
+        vec![self.focus.clone(), self.search.focus_handle(cx)]
     }
 }
 
@@ -208,12 +221,14 @@ impl HistoryView {
             labels: Rc::default(),
             head_commit: None,
             uncommitted: 0,
+            bisecting: false,
             search,
             query: None,
             search_task: None,
             selected: None,
             previous: None,
             order: log_order(cx),
+            view: super::view_options(cx),
             tips: Default::default(),
             tab: DetailTab::Changes,
             details: None,
@@ -221,6 +236,7 @@ impl HistoryView {
             diff_options: super::diff_settings::options(cx),
             _subscriptions: vec![
                 search_events,
+                cx.observe_global::<super::ViewState>(|this, cx| this.view_changed(cx)),
                 cx.observe_global::<super::repo_view::BranchViews>(|this, cx| {
                     if this.branch_tips(cx) != this.tips {
                         this.reload(cx);
@@ -255,6 +271,7 @@ impl HistoryView {
 
     /// Called whenever the working tree status changes.
     pub(super) fn set_status(&mut self, status: &RepoStatus, cx: &mut Context<Self>) {
+        self.bisecting = status.bisecting;
         let count = status.entries.len();
         if count != self.uncommitted {
             self.uncommitted = count;
@@ -283,7 +300,7 @@ impl HistoryView {
             .refs
             .as_ref()
             .is_some_and(|old| tips(old) != tips(refs));
-        self.labels = Rc::new(commits::ref_labels(refs));
+        self.labels = Rc::new(shown_labels(refs, &self.view));
         self.head_commit = refs.head_commit.clone();
         self.refs = Some(refs.clone());
         if tips_changed || self.branch_tips(cx) != self.tips {
@@ -292,9 +309,55 @@ impl HistoryView {
         cx.notify();
     }
 
-    /// The sidebar's branch filter for this repository, as `(only, hidden)`.
+    /// The View menu changed: reload when it changes what the log holds, redraw otherwise.
+    fn view_changed(&mut self, cx: &mut Context<Self>) {
+        let old = self.view;
+        let new = super::view_options(cx);
+        if old == new {
+            return;
+        }
+        self.view = new;
+        if let Some(refs) = &self.refs {
+            self.labels = Rc::new(shown_labels(refs, &new));
+        }
+        if (old.first_parent, old.lost_commits, old.active_branch_only)
+            != (new.first_parent, new.lost_commits, new.active_branch_only)
+        {
+            self.reload(cx);
+        }
+        cx.notify();
+    }
+
+    /// Selects the checked-out commit and scrolls to it (View > Show HEAD).
+    pub(super) fn show_head(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(head) = self.head_commit.clone() {
+            self.focus.focus(window, cx);
+            self.reveal(head, cx);
+        }
+    }
+
+    /// The commit's id, author, date and message as text (Copy commit info).
+    fn info_of(&self, id: &CommitId) -> Option<String> {
+        let row = self.rows.iter().find(|row| &row.summary.id == id)?;
+        let message = self.message_of(id)?;
+        Some(commits::commit_info(&id.0, &row.summary.author, &message))
+    }
+
+    fn copy_info(&self, id: &CommitId, window: &mut Window, cx: &mut App) {
+        if let Some(info) = self.info_of(id) {
+            super::copy_to_clipboard(info, window, cx);
+        }
+    }
+
+    /// The sidebar's branch filter for this repository, as `(only, hidden)`; with View >
+    /// Filter by active branch, only the checked-out branch.
     fn branch_tips(&self, cx: &App) -> (Vec<String>, Vec<String>) {
         let refs = self.refs.as_ref();
+        if self.view.active_branch_only
+            && let Some(head) = refs.and_then(|refs| refs.branches.iter().find(|b| b.is_head))
+        {
+            return (vec![super::repo_view::local_ref(&head.name)], Vec::new());
+        }
         super::repo_view::branch_view(&self.repo.path, cx).log_tips(|name| {
             refs.is_some_and(|refs| {
                 if let Some(branch) = name.strip_prefix("refs/heads/") {
@@ -351,6 +414,8 @@ impl HistoryView {
             order: log_order(cx),
             only,
             hidden,
+            first_parent: self.view.first_parent,
+            reflog: self.view.lost_commits,
         };
         if self.rows.is_empty() && !self.show_skeleton {
             self.skeleton_task = Some(cx.spawn(async move |this, cx| {
@@ -461,6 +526,8 @@ impl HistoryView {
             order: log_order(cx),
             only: self.tips.0.clone(),
             hidden: self.tips.1.clone(),
+            first_parent: self.view.first_parent,
+            reflog: self.view.lost_commits,
         };
         let task = self
             .repo
@@ -786,6 +853,41 @@ fn commit_menu(
                 super::copy_to_clipboard(id.0.clone(), window, cx);
             })
     };
+    let copy_info = {
+        let view = view.clone();
+        let id = id.clone();
+        PopupMenuItem::new(fl!("menu-commit-copy-info"))
+            .icon(Ph::Copy)
+            .action(Box::new(CopyCommitInfo))
+            .on_click(move |_, window, cx| {
+                if let Some(info) = view.read(cx).info_of(&id) {
+                    super::copy_to_clipboard(info, window, cx);
+                }
+            })
+    };
+    let bisect_items = view.read(cx).bisecting.then(|| {
+        let item = |label: String, step: crate::bisect::Step| {
+            let view = view.clone();
+            let id = id.clone();
+            PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                let history = view.read(cx);
+                let handle = history.repo.clone();
+                super::repo_view::run_bisect(
+                    handle,
+                    true,
+                    view.downgrade(),
+                    step,
+                    Some(id.0.clone()),
+                    window,
+                    cx,
+                );
+            })
+        };
+        (
+            item(fl!("bisect-mark-good"), crate::bisect::Step::Good),
+            item(fl!("bisect-mark-bad"), crate::bisect::Step::Bad),
+        )
+    });
     let copy_message = {
         let view = view.clone();
         let id = id.clone();
@@ -851,7 +953,11 @@ fn commit_menu(
         .item(compare_head)
         .when_some(compare_selected, |menu, item| menu.item(item))
         .separator()
+        .when_some(bisect_items, |menu, (good, bad)| {
+            menu.item(good).item(bad).separator()
+        })
         .item(copy_sha)
+        .item(copy_info)
         .item(copy_message)
         .when_some(open_in_browser, |menu, item| menu.item(item))
         // Moving the branch last, on its own: it can throw work away.
@@ -1102,6 +1208,8 @@ impl HistoryView {
                 let behind = theme.background.blend(fill);
                 let base = h_flex()
                     .id(ElementId::from(("commit-row", ix)))
+                    .role(Role::ListItem)
+                    .aria_selected(is_selected)
                     .w_full()
                     .h_7()
                     .pr_2()
@@ -1129,6 +1237,7 @@ impl HistoryView {
                         is_merge: false,
                     };
                     return base
+                        .aria_label(fl!("history-uncommitted", count = self.uncommitted))
                         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                             this.focus.focus(window, cx);
                             this.select(Selected::Uncommitted, cx);
@@ -1194,6 +1303,7 @@ impl HistoryView {
                 let menu_view = view.clone();
                 let right_click_id = id.clone();
                 let element = base
+                    .aria_label(row.summary.summary.clone())
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.focus.focus(window, cx);
                         this.select(Selected::Commit(click_id.clone()), cx);
@@ -1437,7 +1547,25 @@ impl Render for HistoryView {
                     ),
             )
             .child(div().flex_1().min_h_0().child(list));
-        let bottom = self.render_details(window, cx);
+        // View > Hide commit details leaves the list alone, at full height.
+        let body = if self.view.details_hidden {
+            top.into_any_element()
+        } else {
+            let bottom = self.render_details(window, cx);
+            v_resizable("history-split")
+                .child(
+                    resizable_panel()
+                        .size(super::theme::zoomed(380., cx))
+                        .size_range(super::theme::zoomed(120., cx)..gpui_kit::Pixels::MAX)
+                        .child(top),
+                )
+                .child(
+                    resizable_panel()
+                        .size_range(super::theme::zoomed(120., cx)..gpui_kit::Pixels::MAX)
+                        .child(bottom),
+                )
+                .into_any_element()
+        };
 
         v_flex()
             .id("history")
@@ -1461,21 +1589,29 @@ impl Render for HistoryView {
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 this.search.focus_handle(cx).focus(window, cx);
             }))
-            .child(
-                v_resizable("history-split")
-                    .child(
-                        resizable_panel()
-                            .size(super::theme::zoomed(380., cx))
-                            .size_range(super::theme::zoomed(120., cx)..gpui_kit::Pixels::MAX)
-                            .child(top),
-                    )
-                    .child(
-                        resizable_panel()
-                            .size_range(super::theme::zoomed(120., cx)..gpui_kit::Pixels::MAX)
-                            .child(bottom),
-                    ),
-            )
+            .on_action(cx.listener(|this, _: &CopyCommitInfo, window, cx| {
+                if let Some(Selected::Commit(id)) = this.selected.clone() {
+                    this.copy_info(&id, window, cx);
+                }
+            }))
+            .child(body)
     }
+}
+
+/// The commit list's ref labels, without tags or stashes when the View menu hides them.
+fn shown_labels(refs: &RefsSnapshot, view: &crate::settings::ViewOptions) -> CommitRefs {
+    let mut labels = commits::ref_labels(refs);
+    if view.hide_tags || view.hide_stashes {
+        for list in labels.values_mut() {
+            list.retain(|label| match label.kind {
+                commits::RefKind::Tag => !view.hide_tags,
+                commits::RefKind::Stash => !view.hide_stashes,
+                _ => true,
+            });
+        }
+        labels.retain(|_, list| !list.is_empty());
+    }
+    labels
 }
 
 /// The current time in Unix seconds, for the commit list's short dates.

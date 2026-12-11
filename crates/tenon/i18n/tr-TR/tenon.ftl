@@ -192,8 +192,6 @@ licenses-search = Ada göre ara
 toolbar-fetch = Fetch
 toolbar-pull = Pull
 toolbar-push = Push
-toolbar-terminal = Burada terminal aç
-toolbar-explorer = Dosya Gezgini'nde göster
 toolbar-cancel-tooltip = İptal etmek için tıklayın
 header-fetch = Fetch
 header-pull = Pull
@@ -307,7 +305,7 @@ preferences-git-hint = Commit sırası ve commit'lerde kullanılan kimlik.
 preferences-integrations-hint = Özel komutlar ve kendi sunucunuzdaki servisler.
 preferences-change-signs = + ve − işaretlerini göster
 preferences-avatars = Avatarlar
-preferences-gravatar = Resimleri Gravatar'dan yükle (e-postanın hash'i gönderilir)
+preferences-gravatar = Resimleri Gravatar'dan (e-postanın hash'i gönderilir), GitHub gizli adresleri için GitHub'dan yükle
 preferences-avatar-style = Varsayılan avatar
 preferences-avatar-style-description = Gravatar kapalıysa ya da yazarın Gravatar resmi yoksa gösterilir. Üretilen stiller DiceBear'dan gelir (e-postanın hash'i gönderilir); Baş harfler hiçbir şey indirmez.
 avatar-style-initials = Baş harfler (indirme yok)
@@ -879,3 +877,89 @@ op-done-lfs-prune = Eski LFS nesneleri silindi
 op-done-lfs-lock = Kilitlendi: { $path }
 op-done-lfs-unlock = Kilit kaldırıldı: { $path }
 launch-failed = Başlatılamadı: { $program }
+
+## View menu toggles, the header's sidebar button and Open in menu, bisect, SSH keys
+
+menu-hide-sidebar = Kenar çubuğunu gizle
+menu-hide-details = Commit ayrıntılarını gizle
+menu-show-head = HEAD'i göster
+menu-hide-tags = Etiketleri gizle
+menu-hide-stashes = Commit listesinde stash'leri gizle
+menu-lost-commits = Kayıp commit'leri göster (reflog)
+menu-first-parent = Tüm merge'leri daralt (ilk ebeveyn)
+menu-active-branch = Etkin dala göre süz
+menu-bar-new-tag = Yeni etiket…
+menu-flow-finish = Geçerli dalı bitir…
+menu-flow-setup = git-flow ayarları…
+menu-bisect = Bisect
+menu-bisect-start = Bisect'i başlat
+menu-bisect-good = Çıkarılmış commit'i iyi olarak işaretle
+menu-bisect-bad = Çıkarılmış commit'i kötü olarak işaretle
+menu-bisect-skip = Çıkarılmış commit'i atla
+menu-bisect-reset = Bisect'i durdur
+menu-statistics = Depo istatistikleri
+menu-ssh-keys = SSH anahtarlarını yapılandır…
+menu-accounts = Hesaplar…
+menu-commit-copy-info = Commit bilgisini kopyala
+header-show-sidebar = Kenar çubuğunu göster
+header-hide-sidebar = Kenar çubuğunu gizle
+header-open-in = Şurada aç
+header-open-in-tooltip = Depoyu Dosya Gezgini'nde, bir terminalde ya da bir düzenleyicide aç
+header-open-terminal = Terminal
+flow-finish-none = Çıkarılmış dal bir git-flow feature, release ya da hotfix dalı değil.
+bisect-not-running = Çalışan bir bisect yok. Depo > Bisect'ten başlatabilirsiniz.
+bisect-started = Bisect başladı. İyi ve kötü birer commit işaretleyin.
+bisect-waiting = İşaretlendi. Şimdi öbür türden bir commit işaretleyin.
+bisect-testing = { $revisions ->
+    [one] Denenecek bir commit kaldı
+   *[other] Denenecek { $revisions } commit kaldı
+}; sıradaki çıkarıldı. { $steps ->
+    [0] Bu son adım.
+    [one] Yaklaşık bir adım daha.
+   *[other] Yaklaşık { $steps } adım daha.
+}
+bisect-found-title = İlk kötü commit bulundu
+bisect-found = { $commit } { $subject }
+bisect-stopped = Bisect durduruldu; başladığı yere dönüldü.
+bisect-band = Bisect sürüyor: çıkarılmış commit'i deneyin, sonra işaretleyin.
+bisect-good = İyi
+bisect-bad = Kötü
+bisect-skip = Atla
+bisect-reset = Durdur
+bisect-mark-good = Bisect: iyi olarak işaretle
+bisect-mark-bad = Bisect: kötü olarak işaretle
+ssh-title = SSH anahtarları
+ssh-hint = Git, deponun bulunduğu yerin anahtarlarıyla oturum açar: Windows ya da bir WSL dağıtımı.
+ssh-place-windows = Windows
+ssh-comment-placeholder = Açıklama, genellikle e-posta adresiniz
+ssh-new-key = Yeni anahtar
+ssh-generate = Anahtar oluştur
+ssh-generated = { $file } oluşturuldu. Barındırma hizmetinizin SSH ayarlarına ekleyin.
+ssh-generate-failed = Anahtar oluşturulamadı
+ssh-list-failed = Anahtarlar okunamadı: { $error }
+ssh-no-keys = Burada henüz SSH anahtarı yok.
+ssh-no-comment = Açıklama yok
+ssh-copy = Kopyala
+ssh-add-hint = Açık anahtarı hesabınıza ekleyin:
+ssh-open-github = GitHub SSH ayarları
+menu-remote-auto-fetch = Otomatik fetch et
+start-menu-rename = Yeniden adlandır…
+start-menu-folder-name = Klasörün adını kullan
+start-menu-color = Renk
+start-menu-no-color = Renk yok
+start-menu-group = Gruba taşı
+start-menu-new-group = Yeni grup…
+start-menu-no-group = Grup yok
+start-new-group-title = Yeni grup
+start-new-group-description = Başlangıç sayfası grubun depolarını grubun adı altında listeler.
+start-new-group-ok = Taşı
+start-rename-title = Depoyu yeniden adlandır
+start-rename-description = Bu adı yalnızca Başlangıç sayfası gösterir; klasör kendi adını korur.
+start-rename-ok = Yeniden adlandır
+label-red = Kırmızı
+label-orange = Turuncu
+label-yellow = Sarı
+label-green = Yeşil
+label-blue = Mavi
+label-purple = Mor
+menu-next-pane = Sonraki panel

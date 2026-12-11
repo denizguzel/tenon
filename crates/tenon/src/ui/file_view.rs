@@ -64,8 +64,8 @@ struct HistoryList {
 enum DiffShown {
     Idle,
     Loading,
-    /// The text is in the view's `DiffState`.
-    Text,
+    /// The text is in the view's `DiffState`; an SVG also has its pictures.
+    Text(Option<super::image_diff::ImagePreview>),
     Binary,
     Image(super::image_diff::ImagePreview),
     TooLarge,
@@ -306,7 +306,7 @@ impl FileView {
                         DiffContent::Text { patch } => match DiffFile::parse(&patch) {
                             Ok(files) => {
                                 this.diff.update(cx, |state, cx| state.set_files(files, cx));
-                                DiffShown::Text
+                                DiffShown::Text(image)
                             }
                             Err(error) => DiffShown::Failed(Error::new(
                                 ErrorKind::Internal,
@@ -488,7 +488,9 @@ impl FileView {
         let right = match &self.diff_shown {
             DiffShown::Idle => centered_text(fl!("file-history-select"), theme),
             DiffShown::Loading => div().into_any_element(),
-            DiffShown::Text => diff_view::diff(&self.diff, cx).into_any_element(),
+            DiffShown::Text(image) => {
+                super::image_diff::with_band(image.as_ref(), diff_view::diff(&self.diff, cx), cx)
+            }
             DiffShown::Binary => centered_text(fl!("commit-detail-binary"), theme),
             DiffShown::Image(preview) => preview.render(cx),
             DiffShown::TooLarge => centered_text(fl!("diff-too-large-title"), theme),

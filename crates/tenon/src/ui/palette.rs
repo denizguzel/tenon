@@ -2,7 +2,6 @@
 //! run a command, by typing a few letters.
 
 use std::cell::Cell;
-use std::path::Path;
 use std::rc::Rc;
 
 use crate::ui::icons::Ph;
@@ -337,22 +336,4 @@ pub(super) fn open(
                 }))
             })
     });
-}
-
-/// Git repositories directly inside `folder` (one level deep), sorted by name. Works for
-/// Windows paths and `\\wsl.localhost\...` paths alike; slow folders only delay the
-/// palette's next opening, as callers run this in the background.
-pub(super) fn scan(folder: &str) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let mut found: Vec<String> = entries
-        .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .map(|entry| entry.path())
-        .filter(|path| Path::new(path).join(".git").exists())
-        .map(|path| path.display().to_string())
-        .collect();
-    found.sort_by_key(|path| path.to_lowercase());
-    found
 }

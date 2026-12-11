@@ -92,6 +92,7 @@ mod tests {
                 result: Ok(Reply::Status(RepoStatus {
                     head: Head::Branch("master".into()),
                     entries: vec![],
+                    bisecting: false,
                 })),
             },
             ServerMessage::Reply {

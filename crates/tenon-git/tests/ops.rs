@@ -847,6 +847,7 @@ fn submodule_add_update_one_sync_and_remove() {
     );
     // git refuses to remove while .gitmodules has unstaged edits.
     commit_all(dir, "move lib");
+    assert!(dir.join(".git/modules/libs/lib").exists());
 
     ok(
         dir,
@@ -855,6 +856,8 @@ fn submodule_add_update_one_sync_and_remove() {
         },
     );
     assert!(!dir.join("libs/lib").exists());
+    // Its repository goes too, so the same name can be added again without `--force`.
+    assert!(!dir.join(".git/modules/libs/lib").exists());
     let gitmodules = std::fs::read_to_string(dir.join(".gitmodules")).unwrap();
     assert!(!gitmodules.contains("libs/lib\""), "{gitmodules}");
     assert!(gitmodules.contains("libs/other"), "{gitmodules}");

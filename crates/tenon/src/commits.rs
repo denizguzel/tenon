@@ -276,6 +276,27 @@ fn time_as(seconds: i64, clock: ClockStyle) -> String {
     }
 }
 
+/// A commit as text for the clipboard (Copy commit info), laid out like `git show -s`:
+/// its id, author, date and the message indented by four spaces. Not localized, like
+/// git's own output.
+pub(crate) fn commit_info(id: &str, author: &Signature, message: &str) -> String {
+    let date = format_date_as(author, DateStyle::Iso, ClockStyle::TwentyFourHour);
+    let mut text = format!(
+        "commit {id}\nAuthor: {} <{}>\nDate:   {date} {}\n\n",
+        author.name,
+        author.email,
+        format_offset(author)
+    );
+    for line in message.trim_end().lines() {
+        if !line.is_empty() {
+            text.push_str("    ");
+            text.push_str(line);
+        }
+        text.push('\n');
+    }
+    text
+}
+
 /// `+0200` style offset of a signature's time zone.
 pub(crate) fn format_offset(signature: &Signature) -> String {
     let sign = if signature.offset < 0 { '-' } else { '+' };
@@ -502,5 +523,19 @@ mod tests {
         assert_eq!(month_label(0), "1970-01");
         assert_eq!(month_label(650), "2024-03");
         assert_eq!(month_label(-1), "1969-12");
+    }
+
+    #[test]
+    fn commit_info_reads_like_git_show() {
+        let author = Signature {
+            name: "Ada".into(),
+            email: "ada@example.com".into(),
+            time: 1_765_455_900,
+            offset: 3 * 3600,
+        };
+        assert_eq!(
+            commit_info("abc123", &author, "Subject\n\nBody line\n"),
+            "commit abc123\nAuthor: Ada <ada@example.com>\nDate:   2025-12-11 15:25 +0300\n\n    Subject\n\n    Body line\n"
+        );
     }
 }

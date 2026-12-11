@@ -18,7 +18,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    IntoElement, ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Task, Window, div, prelude::FluentBuilder as _, rems,
 };
 use tenon_backend::{Backend, Router};
@@ -807,19 +807,35 @@ impl RepoView {
         if !due || !has_remote || self.running.is_some() {
             return;
         }
+        // Each remote on its own, leaving out the ones set to fetch only by hand.
+        let manual = branch_view(&self.handle.path, cx).manual_fetch;
+        let remotes: Vec<String> = self
+            .refs
+            .as_ref()
+            .map(|refs| refs.remotes.iter().map(|remote| remote.name.clone()))
+            .into_iter()
+            .flatten()
+            .filter(|name| !manual.contains(name))
+            .collect();
+        if remotes.is_empty() {
+            return;
+        }
         self.last_fetch = Some(std::time::Instant::now());
         self.fetched = Some(std::time::SystemTime::now());
-        let operation = Operation::Fetch {
-            remote: None,
-            prune: true,
-        };
         let task = self.handle.call(cx, move |backend, id| {
-            backend.run(id, next_op_id(), operation)
+            for remote in remotes {
+                let operation = Operation::Fetch {
+                    remote: Some(remote.clone()),
+                    prune: true,
+                };
+                if let Err(error) = backend.run(id, next_op_id(), operation) {
+                    tracing::info!("automatic fetch of {remote} failed: {error}");
+                }
+            }
+            Ok(())
         });
         cx.spawn(async move |_, _| {
-            if let Err(error) = task.await {
-                tracing::info!("automatic fetch failed: {error}");
-            }
+            let _: Result<()> = task.await;
         })
         .detach();
     }
@@ -1011,6 +1027,167 @@ impl RepoView {
         open_terminal_at(&self.handle.path, window, cx);
     }
 
+    /// Opens the repository in a code editor; a WSL repository through the editor's WSL
+    /// remote, so it runs its tools inside the distribution.
+    fn open_in_editor(
+        &self,
+        launcher: &std::path::Path,
+        window: &mut Window,
+        cx: &mut gpui_kit::App,
+    ) {
+        let path: &str = self.handle.path.as_ref();
+        let location = tenon_backend::locate(path);
+        let wsl = match &location {
+            tenon_backend::Location::Wsl { distro, path } => Some((distro.as_str(), path.as_str())),
+            tenon_backend::Location::Local(_) => None,
+        };
+        let mut command = std::process::Command::new(launcher);
+        command.args(crate::editors::arguments(wsl, std::path::Path::new(path)));
+        {
+            // The launchers are batch files; without this a console window flashes up.
+            use std::os::windows::process::CommandExt as _;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        super::launch(&mut command, window, cx);
+    }
+
+    /// Runs the git-flow dialog the menu bar asked for.
+    pub(super) fn flow_request(
+        &self,
+        request: flow::Request,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let context = self.flow_context(cx);
+        flow::request(context, request, window, cx);
+    }
+
+    /// The new tag dialog for the checked-out commit.
+    pub(super) fn new_tag(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(refs) = self.refs.as_ref() else {
+            return;
+        };
+        let Some(head) = refs.head_commit.clone() else {
+            return;
+        };
+        let remote = refs
+            .remotes
+            .iter()
+            .find(|remote| remote.name == "origin")
+            .or_else(|| refs.remotes.first())
+            .map(|remote| remote.name.clone());
+        let short = head.short(7).to_owned();
+        super::tag_dialog::open(self.handle.clone(), head.0, short, remote, window, cx);
+    }
+
+    /// Moves the keyboard focus to the next pane (F6) or the previous one (Shift+F6): the
+    /// sidebar's filter, then the active view's panes.
+    pub(super) fn focus_pane(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut panes = Vec::new();
+        if !super::view_options(cx).sidebar_hidden {
+            panes.push(gpui_kit::Focusable::focus_handle(&self.filter, cx));
+        }
+        panes.extend(match self.mode {
+            Mode::LocalChanges => self.local_changes.read(cx).pane_focuses(cx),
+            Mode::History => self.history.read(cx).pane_focuses(cx),
+        });
+        if panes.is_empty() {
+            return;
+        }
+        let current = panes
+            .iter()
+            .position(|pane| pane.contains_focused(window, cx));
+        let next = match (current, forward) {
+            (Some(ix), true) => (ix + 1) % panes.len(),
+            (Some(ix), false) => (ix + panes.len() - 1) % panes.len(),
+            (None, true) => 0,
+            (None, false) => panes.len() - 1,
+        };
+        panes[next].focus(window, cx);
+    }
+
+    /// Shows All Commits with the checked-out commit selected (View > Show HEAD).
+    pub(super) fn show_head(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_mode(Mode::History, cx);
+        self.history
+            .update(cx, |history, cx| history.show_head(window, cx));
+    }
+
+    pub(super) fn new_worktree(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.add_worktree(None, window, cx);
+    }
+
+    /// Runs a bisect step on `commit` (the checked-out one when `None`); see [`run_bisect`].
+    pub(super) fn bisect(
+        &self,
+        step: crate::bisect::Step,
+        commit: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let history = self.history.downgrade();
+        run_bisect(
+            self.handle.clone(),
+            self.status.bisecting,
+            history,
+            step,
+            commit,
+            window,
+            cx,
+        );
+    }
+
+    /// The band over the active view while a bisect runs: mark the checked-out commit
+    /// good, bad or skip it, or stop.
+    fn render_bisect_band(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        use crate::bisect::Step;
+        let theme = cx.theme().clone();
+        let step_button = |id: &'static str, label: String, step: Step| {
+            Button::new(id)
+                .small()
+                .outline()
+                .label(label)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.bisect(step, None, window, cx)
+                }))
+        };
+        h_flex()
+            .flex_none()
+            .h_9()
+            .px_3()
+            .gap_2()
+            .border_b_1()
+            .border_color(theme.border)
+            .bg(theme.warning.opacity(0.08))
+            .text_sm()
+            .child(Icon::new(Ph::BugBeetle).size_4().text_color(theme.warning))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(fl!("bisect-band")),
+            )
+            .child(step_button("bisect-good", fl!("bisect-good"), Step::Good))
+            .child(step_button("bisect-bad", fl!("bisect-bad"), Step::Bad))
+            .child(step_button("bisect-skip", fl!("bisect-skip"), Step::Skip))
+            .child(
+                Button::new("bisect-reset")
+                    .small()
+                    .ghost()
+                    .label(fl!("bisect-reset"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.bisect(crate::bisect::Step::Reset, None, window, cx)
+                    })),
+            )
+    }
+
     /// The current branch's upstream and how far it is ahead and behind, for the header
     /// and the branch card.
     fn head_sync(&self) -> (Option<String>, u32, u32) {
@@ -1081,6 +1258,7 @@ impl RepoView {
         let sync = Button::new("sync")
             .ghost()
             .small()
+            .accessibility_label(action_label.clone())
             .child(
                 h_flex()
                     .min_w(rems(4.5))
@@ -1106,6 +1284,7 @@ impl RepoView {
             .ghost()
             .small()
             .icon(Icon::new(Ph::CaretDown))
+            .accessibility_label(fl!("header-sync-menu"))
             .tooltip(fl!("header-sync-menu"))
             .dropdown_menu(move |menu, _, _| {
                 let item =
@@ -1182,6 +1361,9 @@ impl RepoView {
             let selected = self.mode == mode;
             h_flex()
                 .id(id)
+                .role(Role::Tab)
+                .aria_label(label.clone())
+                .aria_selected(selected)
                 .h_full()
                 .px_3()
                 .gap_1p5()
@@ -1238,9 +1420,87 @@ impl RepoView {
                 .ghost()
                 .small()
                 .icon(Icon::new(icon))
+                .accessibility_label(tooltip.clone())
                 .tooltip(tooltip)
         };
         let divider = || div().w_px().h_full().bg(theme.border);
+        let sidebar_hidden = super::view_options(cx).sidebar_hidden;
+        let sidebar_toggle = Button::new("toggle-sidebar")
+            .ghost()
+            .small()
+            .icon(Icon::new(Ph::SidebarSimple))
+            .selected(!sidebar_hidden)
+            .accessibility_label(if sidebar_hidden {
+                fl!("header-show-sidebar")
+            } else {
+                fl!("header-hide-sidebar")
+            })
+            .tooltip_with_action(
+                if sidebar_hidden {
+                    fl!("header-show-sidebar")
+                } else {
+                    fl!("header-hide-sidebar")
+                },
+                &super::app_menu::ToggleSidebar,
+                Some("Workspace"),
+            )
+            .on_click(|_, _, cx| {
+                super::update_view_options(cx, |view| view.sidebar_hidden = !view.sidebar_hidden)
+            });
+        let editors = crate::editors::installed();
+        let open_view = cx.entity();
+        let open_in = Button::new("open-in")
+            .ghost()
+            .small()
+            .child(
+                h_flex()
+                    .gap_1()
+                    .child(Icon::new(Ph::AppWindow).small())
+                    .child(fl!("header-open-in"))
+                    .child(Icon::new(Ph::CaretDown).size_3()),
+            )
+            .accessibility_label(fl!("header-open-in"))
+            .tooltip(fl!("header-open-in-tooltip"))
+            .dropdown_menu(move |menu, _, _| {
+                let item = |icon: Ph, label: String| {
+                    PopupMenuItem::element(move |_, cx| {
+                        let muted = cx.theme().muted_foreground;
+                        h_flex()
+                            .gap_2()
+                            .child(Icon::new(icon).size_3p5().text_color(muted))
+                            .child(label.clone())
+                    })
+                };
+                let (explorer, terminal) = (open_view.clone(), open_view.clone());
+                let mut menu = menu
+                    .min_w(gpui_kit::px(220.))
+                    .item(
+                        item(Ph::FolderOpen, fl!("menu-open-explorer"))
+                            .action(Box::new(super::app_menu::OpenInExplorer))
+                            .on_click(move |_, window, cx| {
+                                explorer.update(cx, |this, cx| this.open_in_explorer(window, cx))
+                            }),
+                    )
+                    .item(
+                        item(Ph::TerminalWindow, fl!("header-open-terminal"))
+                            .action(Box::new(super::app_menu::OpenInConsole))
+                            .on_click(move |_, window, cx| {
+                                terminal.update(cx, |this, cx| this.open_terminal(window, cx))
+                            }),
+                    );
+                if !editors.is_empty() {
+                    menu = menu.separator();
+                }
+                for (editor, launcher) in &editors {
+                    let (view, launcher) = (open_view.clone(), launcher.clone());
+                    menu = menu.item(item(Ph::Code, editor.name.to_owned()).on_click(
+                        move |_, window, cx| {
+                            view.update(cx, |this, cx| this.open_in_editor(&launcher, window, cx))
+                        },
+                    ));
+                }
+                menu
+            });
         h_flex()
             .flex_none()
             .h(rems(2.25))
@@ -1248,7 +1508,13 @@ impl RepoView {
             .gap_1()
             .border_b_1()
             .border_color(theme.border)
-            .child(h_flex().flex_1().child(sync_group))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .gap_1()
+                    .child(sidebar_toggle)
+                    .child(sync_group),
+            )
             .child(switcher)
             .child(
                 h_flex().flex_1().justify_end().child(
@@ -1258,20 +1524,7 @@ impl RepoView {
                         .border_1()
                         .border_color(theme.border)
                         .overflow_hidden()
-                        .child(
-                            place("explorer", Ph::FolderOpen, fl!("toolbar-explorer")).on_click(
-                                cx.listener(|this, _: &ClickEvent, window, cx| {
-                                    this.open_in_explorer(window, cx)
-                                }),
-                            ),
-                        )
-                        .child(divider())
-                        .child(
-                            place("terminal", Ph::TerminalWindow, fl!("toolbar-terminal"))
-                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                    this.open_terminal(window, cx)
-                                })),
-                        )
+                        .child(open_in)
                         .child(divider())
                         .child(
                             place("repo-settings", Ph::Wrench, fl!("repo-settings-title"))
@@ -1308,6 +1561,7 @@ impl RepoView {
         let view = cx.entity();
         let chip = |icon: Ph, n: u32, color| sync_chip(icon, n, color, &theme);
         let card = Button::new("branch-card")
+            .accessibility_label(name.clone())
             .ghost()
             .mx_2()
             .mt_2()
@@ -1854,6 +2108,8 @@ impl RepoView {
             depth,
             cx,
         )
+        .role(Role::TreeItem)
+        .aria_expanded(expanded)
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             if !this.expanded_folders.remove(&key) {
                 this.expanded_folders.insert(key.clone());
@@ -1981,6 +2237,8 @@ impl RepoView {
             (label.chars().count() + 2 * depth > 30).then(|| label.clone().into());
         h_flex()
             .id(id)
+            .role(Role::ListItem)
+            .aria_label(label.clone())
             .mx_1()
             .h_6()
             .pr_2()
@@ -2113,6 +2371,7 @@ fn branch_marks_item(path: String, reference: &str, name: &str) -> PopupMenuItem
                 .ghost()
                 .icon(if on { icon } else { off_icon })
                 .selected(on)
+                .accessibility_label(tip.clone())
                 .tooltip(tip)
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
@@ -2467,6 +2726,16 @@ pub(super) fn remote_branch_menu(
                 );
             })
     };
+    // git makes a local branch tracking the remote one when it does not exist yet.
+    let worktree = {
+        let view = view.clone();
+        let branch = branch.to_owned();
+        PopupMenuItem::new(fl!("menu-branch-worktree")).on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| {
+                this.add_worktree(Some(branch.clone()), window, cx)
+            });
+        })
+    };
     let head = head_name(view.read(cx).refs.as_ref());
     menu.item(run(
         fl!("menu-checkout"),
@@ -2474,6 +2743,7 @@ pub(super) fn remote_branch_menu(
             target: full.clone(),
         },
     ))
+    .item(worktree)
     .item(run(
         fl!(
             "menu-merge-into-head",
@@ -2618,6 +2888,23 @@ fn remote_menu(
             view.update(cx, |this, cx| this.add_remote(window, cx));
         })
     };
+    let automatic = {
+        let path = view.read(cx).handle.path.to_string();
+        let name = remote.name.clone();
+        let on = !branch_view(&path, cx).manual_fetch.contains(&name);
+        PopupMenuItem::new(fl!("menu-remote-auto-fetch"))
+            .checked(on)
+            .on_click(move |_, _, cx| {
+                let name = name.clone();
+                update_branch_view(&path, cx, move |view| {
+                    if on {
+                        view.manual_fetch.push(name);
+                    } else {
+                        view.manual_fetch.retain(|remote| *remote != name);
+                    }
+                });
+            })
+    };
     // Fetch, change, open on the host, then the address.
     menu.item(
         PopupMenuItem::new(fl!("menu-fetch")).on_click(move |_, window, cx| {
@@ -2628,6 +2915,7 @@ fn remote_menu(
             fetch_view.update(cx, |this, cx| this.run(operation, window, cx));
         }),
     )
+    .item(automatic)
     .separator()
     .item(edit)
     .item(
@@ -2847,11 +3135,20 @@ impl Render for RepoView {
         {
             cx.defer(move |cx| cx.set_global(SidebarWidth(width)));
         }
-        let sidebar = self.render_sidebar(cx).into_any_element();
-        v_flex()
-            .size_full()
-            .min_h_0()
-            .child(div().flex_1().min_h_0().child(super::split::horizontal(
+        let hidden = super::view_options(cx).sidebar_hidden;
+        let body = if hidden {
+            content
+        } else {
+            let content = v_flex()
+                .size_full()
+                .min_h_0()
+                .when(self.status.bisecting, |this| {
+                    this.child(self.render_bisect_band(cx))
+                })
+                .child(div().flex_1().min_h_0().child(content))
+                .into_any_element();
+            let sidebar = self.render_sidebar(cx).into_any_element();
+            super::split::horizontal(
                 super::split::Horizontal {
                     id: "repo-sidebar",
                     width,
@@ -2862,7 +3159,16 @@ impl Render for RepoView {
                 content,
                 |this: &mut Self, width| this.sidebar_dragged = Some(width),
                 cx,
-            )))
+            )
+            .into_any_element()
+        };
+        v_flex()
+            .size_full()
+            .min_h_0()
+            .when(hidden && self.status.bisecting, |this| {
+                this.child(self.render_bisect_band(cx))
+            })
+            .child(div().flex_1().min_h_0().child(body))
             .when_some(self.drop_menu.as_ref(), |this, (position, menu, _)| {
                 this.child(
                     gpui_kit::deferred(
@@ -2875,6 +3181,64 @@ impl Render for RepoView {
                 )
             })
     }
+}
+
+/// Runs a bisect step on `commit` (the checked-out one when `None`) and says where the
+/// bisect stands; once git names the first bad commit, History selects it.
+pub(super) fn run_bisect(
+    handle: RepoHandle,
+    bisecting: bool,
+    history: gpui_kit::WeakEntity<HistoryView>,
+    step: crate::bisect::Step,
+    commit: Option<String>,
+    window: &mut Window,
+    cx: &mut gpui_kit::App,
+) {
+    use crate::bisect::{Outcome, Step};
+    if step != Step::Start && !bisecting {
+        window.push_notification(super::toast::warning(fl!("bisect-not-running")), cx);
+        return;
+    }
+    let args = crate::bisect::arguments(step, commit.as_deref());
+    let op = next_op_id();
+    let task = handle.call(cx, move |backend, id| backend.run_git(id, op, args));
+    window
+        .spawn(cx, async move |cx| {
+            let result = task.await;
+            let _ = cx.update(|window, cx| {
+                let output = match result {
+                    Ok(output) => output,
+                    Err(error) => {
+                        window.push_notification(super::toast::failure(&error), cx);
+                        return;
+                    }
+                };
+                let toast = match (step, crate::bisect::outcome(&output)) {
+                    (Step::Reset, _) => super::toast::success(fl!("bisect-stopped")),
+                    (Step::Start, _) => super::toast::success(fl!("bisect-started")),
+                    (_, Outcome::Waiting) => super::toast::success(fl!("bisect-waiting")),
+                    (_, Outcome::Testing { revisions, steps }) => super::toast::success(fl!(
+                        "bisect-testing",
+                        revisions = revisions,
+                        steps = steps
+                    )),
+                    (_, Outcome::Found { commit, subject }) => {
+                        let short = commit.get(..7).unwrap_or(&commit).to_owned();
+                        let _ = history.update(cx, |history, cx| {
+                            history.reveal(CommitId(commit.clone()), cx);
+                        });
+                        super::toast::success(fl!(
+                            "bisect-found",
+                            commit = short,
+                            subject = subject
+                        ))
+                        .title(fl!("bisect-found-title"))
+                    }
+                };
+                window.push_notification(toast, cx);
+            });
+        })
+        .detach();
 }
 
 /// The last component of a path, for tab titles.

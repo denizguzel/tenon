@@ -8,6 +8,8 @@ pub struct RepoStatus {
     pub head: Head,
     /// Sorted by path, at most one entry per path.
     pub entries: Vec<StatusEntry>,
+    /// A `git bisect` is in progress.
+    pub bisecting: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

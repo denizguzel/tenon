@@ -10,12 +10,16 @@ mod agent;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod avatar;
 #[cfg_attr(not(windows), allow(dead_code))]
+mod bisect;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod blame;
 mod changes;
 mod commits;
 mod console;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod custom;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod editors;
 // Only the window (Windows for now) draws the graph.
 #[cfg_attr(not(windows), allow(dead_code))]
 mod graph;
@@ -31,7 +35,11 @@ mod patch;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod paths;
 mod ref_tree;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod repo_scan;
 mod settings;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod ssh;
 mod sync;
 mod text;
 #[cfg(windows)]

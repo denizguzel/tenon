@@ -87,6 +87,34 @@ pub(super) fn menu(menu: PopupMenu, flow: &FlowContext) -> PopupMenu {
         )
 }
 
+/// What the menu bar's Git Flow submenu asks for.
+#[derive(Clone, Copy)]
+pub(super) enum Request {
+    Setup,
+    Start(FlowKind),
+    Finish,
+}
+
+/// Opens the dialog the menu bar asked for. Starting before git-flow is set up opens the
+/// setup first; finishing says so when the checked-out branch is not a git-flow branch.
+pub(super) fn request(flow: FlowContext, request: Request, window: &mut Window, cx: &mut App) {
+    let Some(config) = flow.config.clone() else {
+        open_init(flow, window, cx);
+        return;
+    };
+    match request {
+        Request::Setup => open_init(flow, window, cx),
+        Request::Start(kind) => open_start(flow.repo.clone(), config, kind, window, cx),
+        Request::Finish => match flow.head.as_deref().and_then(|b| config.classify(b)) {
+            Some((kind, name)) => {
+                let name = name.to_owned();
+                open_finish(flow.repo.clone(), config, kind, name, window, cx);
+            }
+            None => window.push_notification(super::toast::warning(fl!("flow-finish-none")), cx),
+        },
+    }
+}
+
 fn start_label(kind: FlowKind) -> String {
     match kind {
         FlowKind::Feature => fl!("flow-start-feature"),

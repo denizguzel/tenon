@@ -83,6 +83,14 @@ pub struct LogQuery {
     /// still show where other refs reach them.
     #[serde(default)]
     pub hidden: Vec<String>,
+    /// Follows only the first parent of merges (`git log --first-parent`); the listed
+    /// commits keep only that parent.
+    #[serde(default)]
+    pub first_parent: bool,
+    /// Also starts from every commit the reflogs of HEAD and the branches still name,
+    /// which shows commits no ref reaches any more ("lost" commits).
+    #[serde(default)]
+    pub reflog: bool,
 }
 
 /// How the log is sorted. Either way a commit comes before its parents.

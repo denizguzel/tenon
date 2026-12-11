@@ -23,8 +23,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, prelude::FluentBuilder as _, px, rems,
+    IntoElement, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px, rems,
 };
 use tenon_backend::Router;
 
@@ -126,6 +126,7 @@ fn host_rows(rows: &Entity<HostRows>, cx: &App) -> AnyElement {
                 .icon(Ph::Trash)
                 .ghost()
                 .small()
+                .accessibility_label(fl!("preferences-hosting-remove"))
                 .tooltip(fl!("preferences-hosting-remove"))
                 .on_click(move |_, _, cx| {
                     rows.update(cx, |rows, cx| {
@@ -179,6 +180,7 @@ struct Environment {
 
 pub(super) fn open(
     workspace: WeakEntity<Workspace>,
+    tab: usize,
     settings: &Settings,
     router: Arc<Router>,
     distros: Vec<String>,
@@ -188,7 +190,7 @@ pub(super) fn open(
     let mut languages: Vec<Option<String>> = vec![None];
     languages.extend(i18n::available().into_iter().map(Some));
     let draft = cx.new(|_| Draft {
-        tab: 0,
+        tab: tab.min(TAB_COUNT - 1),
         theme: THEMES
             .iter()
             .position(|t| *t == settings.theme)
@@ -479,6 +481,10 @@ fn sections() -> [(Ph, String); 4] {
     ]
 }
 
+/// The sections in the rail; Integrations is the last one.
+const TAB_COUNT: usize = 4;
+pub(super) const INTEGRATIONS_TAB: usize = TAB_COUNT - 1;
+
 fn section_hint(tab: usize) -> String {
     match tab {
         0 => fl!("preferences-general-hint"),
@@ -508,6 +514,9 @@ fn navigation(draft: &Entity<Draft>, tab: usize, focus: &FocusHandle, cx: &App) 
         nav = nav.child(
             h_flex()
                 .id(("pref-section", ix))
+                .role(Role::Tab)
+                .aria_label(label.clone())
+                .aria_selected(selected)
                 .h_8()
                 .px_2()
                 .gap_2()
@@ -706,6 +715,7 @@ fn folder_list(folders: &Entity<Folders>, cx: &App) -> AnyElement {
                 .icon(Ph::X)
                 .ghost()
                 .xsmall()
+                .accessibility_label(fl!("preferences-folders-remove"))
                 .tooltip(fl!("preferences-folders-remove"))
                 .on_click(move |_, _, cx| {
                     folders.update(cx, |folders, cx| {
@@ -795,6 +805,8 @@ fn avatar_preview(
     }
     let tooltip = fl!("avatar-shuffle-tooltip");
     preview
+        .role(Role::Button)
+        .aria_label(fl!("avatar-shuffle-tooltip"))
         .cursor_pointer()
         .rounded(px(32. * 0.3))
         .hover(|this| this.opacity(0.8))
@@ -830,6 +842,9 @@ fn appearance_page(
         themes = themes.child(
             h_flex()
                 .id(("pref-theme", ix))
+                .role(Role::Button)
+                .aria_label(label.clone())
+                .aria_selected(selected)
                 .h_full()
                 .px_3()
                 .gap_1p5()

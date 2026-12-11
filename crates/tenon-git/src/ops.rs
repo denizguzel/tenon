@@ -421,6 +421,12 @@ impl GitRepo {
         progress: &mut ProgressFn<'_>,
     ) -> Result<()> {
         crate::env::wait_until_resolved();
+        // `git rm` leaves a removed submodule's repository in `.git/modules`, and adding
+        // one under the same name again would then need `--force`.
+        let module_dir = match operation {
+            Operation::SubmoduleRemove { path } => self.submodule_git_dir(path),
+            _ => None,
+        };
         for invocation in self.plan(operation, cancel)? {
             if cancel.is_cancelled() {
                 return Err(Error::new(ErrorKind::Cancelled, "cancelled by the user"));
@@ -438,7 +444,25 @@ impl GitRepo {
                 return Err(finished.into_error(invocation.subcommand()));
             }
         }
+        if let Some(dir) = module_dir
+            && let Err(error) = std::fs::remove_dir_all(&dir)
+        {
+            tracing::warn!("cannot remove {}: {error}", dir.display());
+        }
         Ok(())
+    }
+
+    /// Where git keeps the repository of the submodule at `path` (`.git/modules/<name>`),
+    /// if it is there.
+    fn submodule_git_dir(&self, path: &str) -> Option<std::path::PathBuf> {
+        let submodules = self.inner.submodules().ok()??;
+        let name = submodules
+            .into_iter()
+            .find(|submodule| submodule.path().is_ok_and(|p| p == path))?
+            .name()
+            .to_string();
+        let dir = self.common_dir().join("modules").join(name);
+        dir.is_dir().then_some(dir)
     }
 
     /// Runs `git <args>` as the user typed them (a custom command) and returns what it

@@ -14,8 +14,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, ClickEvent, ClipboardItem, Context, ElementId, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, rems, uniform_list,
+    IntoElement, ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window,
+    div, prelude::FluentBuilder as _, rems, uniform_list,
 };
 use tenon_model::{
     CommitDetails, CommitId, DiffContent, DiffTarget, FileChange, FileContent, Signature,
@@ -112,8 +112,8 @@ impl Details {
 enum DiffShown {
     Idle,
     Loading,
-    /// The text is in the view's `DiffState`.
-    Text,
+    /// The text is in the view's `DiffState`; an SVG also has its pictures.
+    Text(Option<crate::ui::image_diff::ImagePreview>),
     Binary,
     Image(crate::ui::image_diff::ImagePreview),
     TooLarge(u64),
@@ -285,7 +285,7 @@ impl HistoryView {
                         DiffContent::Text { patch } => match DiffFile::parse(&patch) {
                             Ok(files) => {
                                 this.diff.update(cx, |state, cx| state.set_files(files, cx));
-                                DiffShown::Text
+                                DiffShown::Text(image)
                             }
                             Err(error) => DiffShown::Failed(tenon_model::Error::new(
                                 tenon_model::ErrorKind::Internal,
@@ -510,6 +510,11 @@ impl HistoryView {
                         .ghost()
                         .xsmall()
                         .icon(if tree { Ph::TreeStructure } else { Ph::List })
+                        .accessibility_label(if tree {
+                            fl!("changes-view-list")
+                        } else {
+                            fl!("changes-view-tree")
+                        })
                         .tooltip(if tree {
                             fl!("changes-view-list")
                         } else {
@@ -571,6 +576,8 @@ impl HistoryView {
             .child(
                 div()
                     .id("commit-author-avatar")
+                    .role(Role::Button)
+                    .aria_label(fl!("avatar-shuffle-tooltip"))
                     .cursor_pointer()
                     .tooltip(|window, cx| {
                         Tooltip::new(fl!("avatar-shuffle-tooltip")).build(window, cx)
@@ -670,6 +677,7 @@ impl HistoryView {
                     .ghost()
                     .xsmall()
                     .icon(Icon::new(Ph::Copy))
+                    .accessibility_label(fl!("commit-detail-copy-sha"))
                     .tooltip(fl!("commit-detail-copy-sha"))
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(copy_id.clone()));
@@ -784,7 +792,11 @@ impl HistoryView {
         let body = match &details.diff {
             DiffShown::Idle => centered_text(fl!("commit-detail-select-file"), &theme),
             DiffShown::Loading => div().into_any_element(),
-            DiffShown::Text => diff_view::diff(&self.diff, cx).into_any_element(),
+            DiffShown::Text(image) => crate::ui::image_diff::with_band(
+                image.as_ref(),
+                diff_view::diff(&self.diff, cx),
+                cx,
+            ),
             DiffShown::Binary => centered_text(fl!("commit-detail-binary"), &theme),
             DiffShown::Image(preview) => preview.render(cx),
             DiffShown::TooLarge(size) => {

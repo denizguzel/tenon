@@ -100,6 +100,7 @@ pub(super) fn open(
                                 Button::new("clone-browse")
                                     .icon(Ph::FolderOpen)
                                     .outline()
+                                    .accessibility_label(fl!("clone-browse"))
                                     .tooltip(fl!("clone-browse"))
                                     .on_click(move |_, window, cx| {
                                         browse(browse_folder.clone(), window, cx);

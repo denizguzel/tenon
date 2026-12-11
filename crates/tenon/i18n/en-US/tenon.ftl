@@ -200,8 +200,6 @@ licenses-search = Search by name
 toolbar-fetch = Fetch
 toolbar-pull = Pull
 toolbar-push = Push
-toolbar-terminal = Open a terminal here
-toolbar-explorer = Show in File Explorer
 toolbar-cancel-tooltip = Click to cancel
 header-fetch = Fetch
 header-pull = Pull
@@ -315,7 +313,7 @@ preferences-git-hint = Commit order and the identity used for commits.
 preferences-integrations-hint = Custom commands and self-hosted services.
 preferences-change-signs = Show + and − marks
 preferences-avatars = Avatars
-preferences-gravatar = Load pictures from Gravatar (sends a hash of the email)
+preferences-gravatar = Load pictures from Gravatar (sends a hash of the email) and, for GitHub private addresses, from GitHub
 preferences-avatar-style = Default avatar
 preferences-avatar-style-description = Shown when Gravatar is off or has no picture for the author. Generated styles come from DiceBear (sends a hash of the email); Initials downloads nothing.
 avatar-style-initials = Initials (no download)
@@ -894,3 +892,89 @@ op-done-lfs-prune = Old LFS objects removed
 op-done-lfs-lock = Locked: { $path }
 op-done-lfs-unlock = Unlocked: { $path }
 launch-failed = Cannot start { $program }
+
+## View menu toggles, the header's sidebar button and Open in menu, bisect, SSH keys
+
+menu-hide-sidebar = Hide sidebar
+menu-hide-details = Hide commit details
+menu-show-head = Show HEAD
+menu-hide-tags = Hide tags
+menu-hide-stashes = Hide stashes in commit list
+menu-lost-commits = Show lost commits (reflog)
+menu-first-parent = Collapse all merges (first parent)
+menu-active-branch = Filter by active branch
+menu-bar-new-tag = New tag…
+menu-flow-finish = Finish current branch…
+menu-flow-setup = git-flow settings…
+menu-bisect = Bisect
+menu-bisect-start = Start bisect
+menu-bisect-good = Mark checked-out commit as good
+menu-bisect-bad = Mark checked-out commit as bad
+menu-bisect-skip = Skip checked-out commit
+menu-bisect-reset = Stop bisect
+menu-statistics = Repository statistics
+menu-ssh-keys = Configure SSH keys…
+menu-accounts = Accounts…
+menu-commit-copy-info = Copy commit info
+header-show-sidebar = Show sidebar
+header-hide-sidebar = Hide sidebar
+header-open-in = Open in
+header-open-in-tooltip = Open the repository in File Explorer, a terminal or an editor
+header-open-terminal = Terminal
+flow-finish-none = The checked-out branch is not a git-flow feature, release or hotfix branch.
+bisect-not-running = No bisect is running. Start one from Repository > Bisect.
+bisect-started = Bisect started. Mark a good and a bad commit.
+bisect-waiting = Marked. Now mark a commit of the other kind.
+bisect-testing = { $revisions ->
+    [one] One commit left to check
+   *[other] { $revisions } commits left to check
+}; the next one is checked out. { $steps ->
+    [0] This is the last step.
+    [one] About one more step.
+   *[other] About { $steps } more steps.
+}
+bisect-found-title = First bad commit found
+bisect-found = { $commit } { $subject }
+bisect-stopped = Bisect stopped; back where it started.
+bisect-band = Bisecting: test the checked-out commit, then mark it.
+bisect-good = Good
+bisect-bad = Bad
+bisect-skip = Skip
+bisect-reset = Stop
+bisect-mark-good = Bisect: mark as good
+bisect-mark-bad = Bisect: mark as bad
+ssh-title = SSH keys
+ssh-hint = Git signs in with the keys of the place a repository is in: Windows or a WSL distribution.
+ssh-place-windows = Windows
+ssh-comment-placeholder = Comment, usually your email address
+ssh-new-key = New key
+ssh-generate = Generate key
+ssh-generated = Created { $file }. Add it to your hosting service's SSH settings.
+ssh-generate-failed = Could not create the key
+ssh-list-failed = Could not read the keys: { $error }
+ssh-no-keys = No SSH keys here yet.
+ssh-no-comment = No comment
+ssh-copy = Copy
+ssh-add-hint = Add the public key to your account:
+ssh-open-github = GitHub SSH settings
+menu-remote-auto-fetch = Fetch automatically
+start-menu-rename = Rename…
+start-menu-folder-name = Use the folder's name
+start-menu-color = Color
+start-menu-no-color = No color
+start-menu-group = Move to group
+start-menu-new-group = New group…
+start-menu-no-group = No group
+start-new-group-title = New group
+start-new-group-description = The Start page lists the group's repositories under its name.
+start-new-group-ok = Move
+start-rename-title = Rename repository
+start-rename-description = Only the Start page shows this name; the folder keeps its own.
+start-rename-ok = Rename
+label-red = Red
+label-orange = Orange
+label-yellow = Yellow
+label-green = Green
+label-blue = Blue
+label-purple = Purple
+menu-next-pane = Next pane
