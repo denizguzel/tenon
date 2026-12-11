@@ -67,6 +67,7 @@ enum DiffShown {
     /// The text is in the view's `DiffState`.
     Text,
     Binary,
+    Image(super::image_diff::ImagePreview),
     TooLarge,
     Unchanged,
     Failed(Error),
@@ -291,9 +292,9 @@ impl FileView {
             path: path.unwrap_or_else(|| self.path.clone()),
         };
         let options = self.diff_options.clone();
-        let task = self
-            .repo
-            .call(cx, move |backend, repo| backend.diff(repo, target, options));
+        let task = self.repo.call(cx, move |backend, repo| {
+            super::image_diff::diff(backend, repo, target, options)
+        });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -301,7 +302,7 @@ impl FileView {
                     return;
                 }
                 this.diff_shown = match result {
-                    Ok(diff) => match diff.content {
+                    Ok((diff, image)) => match diff.content {
                         DiffContent::Text { patch } => match DiffFile::parse(&patch) {
                             Ok(files) => {
                                 this.diff.update(cx, |state, cx| state.set_files(files, cx));
@@ -312,7 +313,7 @@ impl FileView {
                                 format!("cannot parse the diff of {}: {error}", this.path),
                             )),
                         },
-                        DiffContent::Binary => DiffShown::Binary,
+                        DiffContent::Binary => image.map_or(DiffShown::Binary, DiffShown::Image),
                         DiffContent::TooLarge { .. } => DiffShown::TooLarge,
                         DiffContent::Unchanged => DiffShown::Unchanged,
                     },
@@ -489,6 +490,7 @@ impl FileView {
             DiffShown::Loading => div().into_any_element(),
             DiffShown::Text => diff_view::diff(&self.diff, cx).into_any_element(),
             DiffShown::Binary => centered_text(fl!("commit-detail-binary"), theme),
+            DiffShown::Image(preview) => preview.render(cx),
             DiffShown::TooLarge => centered_text(fl!("diff-too-large-title"), theme),
             DiffShown::Unchanged => centered_text(fl!("commit-detail-unchanged"), theme),
             DiffShown::Failed(error) => centered_text(text::error(error), theme),

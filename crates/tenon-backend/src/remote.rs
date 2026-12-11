@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use tenon_model::{
-    Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffTarget, Error,
-    ErrorKind, FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent,
-    RepoId, RepoInfo, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry,
+    Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget,
+    Error, ErrorKind, FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot,
+    RepoEvent, RepoId, RepoInfo, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry,
 };
 use tenon_proto::{
     Call, CallId, ClientMessage, DebugCall, FrameReader, FrameWriter, PROTOCOL_VERSION, Reply,
@@ -312,6 +312,22 @@ impl Backend for RemoteBackend {
             options,
         })? {
             Reply::Diff(diff) => Ok(diff),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn diff_sides(
+        &self,
+        repo: RepoId,
+        target: DiffTarget,
+        old_path: Option<String>,
+    ) -> Result<DiffSides> {
+        match self.call(Call::DiffSides {
+            repo,
+            target,
+            old_path,
+        })? {
+            Reply::Sides(sides) => Ok(sides),
             other => Err(unexpected(&other)),
         }
     }

@@ -3,7 +3,7 @@
 
 use gpui_kit::component::{
     WindowExt as _,
-    form::{Field, Form},
+    form::Form,
     input::{Input, InputState},
 };
 use gpui_kit::{App, AppContext as _, Axis, ParentElement as _, Window};
@@ -66,13 +66,11 @@ fn show(repo: RepoHandle, values: Vec<ConfigValue>, window: &mut Window, cx: &mu
                 Form::new()
                     .label_layout(Axis::Vertical)
                     .child(
-                        Field::new()
-                            .label(fl!("repo-settings-name"))
+                        super::dialogs::labeled(fl!("repo-settings-name"))
                             .child(Input::new(&inputs[0])),
                     )
                     .child(
-                        Field::new()
-                            .label(fl!("repo-settings-email"))
+                        super::dialogs::labeled(fl!("repo-settings-email"))
                             .child(Input::new(&inputs[1]))
                             .description(fl!("repo-settings-identity-description")),
                     ),

@@ -38,7 +38,14 @@ impl GitRepo {
             })
             .collect();
         tags.sort_by_key(|t| std::cmp::Reverse(t.commit.author.time));
+        let upstream = refs
+            .branches
+            .iter()
+            .find(|branch| branch.is_head)
+            .and_then(|branch| branch.upstream.clone());
         let mut overview = RepoOverview {
+            head: Some(refs.head.clone()),
+            upstream,
             uncommitted,
             remotes: refs.remotes,
             branches,

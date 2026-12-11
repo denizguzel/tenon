@@ -10,9 +10,9 @@ pub use frame::{FrameReader, FrameWriter, MAX_FRAME_LEN};
 
 use serde::{Deserialize, Serialize};
 use tenon_model::{
-    Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffTarget, Error,
-    FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent, RepoId,
-    RepoInfo, RepoOverview, RepoStatistics, RepoStatus, TreeEntry,
+    Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget,
+    Error, FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent,
+    RepoId, RepoInfo, RepoOverview, RepoStatistics, RepoStatus, TreeEntry,
 };
 
 /// Stays at 1 until the first release; from then on, bump it on every incompatible change
@@ -89,6 +89,11 @@ pub enum Call {
         repo: RepoId,
         target: DiffTarget,
         options: DiffOptions,
+    },
+    DiffSides {
+        repo: RepoId,
+        target: DiffTarget,
+        old_path: Option<String>,
     },
     Run {
         repo: RepoId,
@@ -167,6 +172,7 @@ pub enum Reply {
     File(FileContent),
     Blame(Blame),
     Diff(FileDiff),
+    Sides(DiffSides),
     Overview(RepoOverview),
     Statistics(RepoStatistics),
     Done,

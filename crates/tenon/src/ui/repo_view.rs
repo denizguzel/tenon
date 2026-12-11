@@ -113,7 +113,11 @@ impl gpui_kit::EventEmitter<RepoViewEvent> for RepoView {}
 
 /// What the status bar shows for this repository.
 pub(super) struct StatusLine {
+    /// The environment's logo and name.
+    pub(super) place: Ph,
     pub(super) location: SharedString,
+    /// "Last fetch: 3 minutes ago", once a fetch ran.
+    pub(super) fetched: Option<SharedString>,
     pub(super) watch_problem: Option<SharedString>,
     /// While the repository is watched: how many changes have arrived, so the live dot
     /// blinks once for each.
@@ -238,6 +242,9 @@ pub(super) struct RepoView {
     changes_seen: u64,
     /// When the last fetch (manual or automatic) started.
     last_fetch: Option<std::time::Instant>,
+    /// When a fetch (or pull) last ran, for the status bar; unlike `last_fetch` not set
+    /// when the tab opens.
+    fetched: Option<std::time::SystemTime>,
     /// The git-flow settings, read when the repository opens and after changing them.
     flow: Option<tenon_model::FlowConfig>,
     _events: Task<()>,
@@ -339,6 +346,7 @@ impl RepoView {
             problem: None,
             changes_seen: 0,
             last_fetch: Some(std::time::Instant::now()),
+            fetched: None,
             flow: None,
             _events: events_task,
             _subscriptions: vec![filter_changed, show_local],
@@ -447,8 +455,20 @@ impl RepoView {
             }
             .into()
         });
+        let fetched = self.fetched.map(|time| {
+            let time = time
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_secs() as i64);
+            fl!("status-fetched", age = super::start::age_text(time)).into()
+        });
         StatusLine {
+            place: if self.handle.distro.is_some() {
+                Ph::LinuxLogo
+            } else {
+                Ph::WindowsLogo
+            },
             location: location.into(),
+            fetched,
             live: watch_problem.is_none().then_some(self.changes_seen),
             watch_problem,
             progress,
@@ -620,6 +640,7 @@ impl RepoView {
         let op = next_op_id();
         if kind != RunningKind::Push {
             self.last_fetch = Some(std::time::Instant::now());
+            self.fetched = Some(std::time::SystemTime::now());
         }
         self.running = Some(Running {
             op,
@@ -787,6 +808,7 @@ impl RepoView {
             return;
         }
         self.last_fetch = Some(std::time::Instant::now());
+        self.fetched = Some(std::time::SystemTime::now());
         let operation = Operation::Fetch {
             remote: None,
             prune: true,
@@ -986,17 +1008,7 @@ impl RepoView {
     }
 
     pub(super) fn open_terminal(&self, window: &mut Window, cx: &mut gpui_kit::App) {
-        let mut command = std::process::Command::new("wt.exe");
-        match (&self.handle.distro, linux_path(&self.handle.path)) {
-            (Some(distro), Some(path)) => {
-                command.args(["wsl.exe", "-d", distro, "--cd", &path]);
-            }
-            _ => {
-                let path: &str = self.handle.path.as_ref();
-                command.args(["-d", path]);
-            }
-        }
-        super::launch(&mut command, window, cx);
+        open_terminal_at(&self.handle.path, window, cx);
     }
 
     /// The current branch's upstream and how far it is ahead and behind, for the header
@@ -1044,32 +1056,45 @@ impl RepoView {
         let changes = self.status.entries.len();
         let has_changes = changes > 0;
 
+        // The button names what a click does: pull when behind, push when ahead, fetch
+        // otherwise (or what is running, which a click cancels).
+        let action = running.unwrap_or(if behind > 0 {
+            RunningKind::Pull
+        } else if ahead > 0 {
+            RunningKind::Push
+        } else {
+            RunningKind::Fetch
+        });
+        let (action_icon, action_label, action_count) = match action {
+            RunningKind::Pull => (Ph::ArrowLineDown, fl!("header-pull"), behind),
+            RunningKind::Push => (Ph::ArrowLineUp, fl!("header-push"), ahead),
+            _ => (Ph::ArrowsClockwise, fl!("header-fetch"), 0),
+        };
         let sync_icon = if running.is_some() {
             gpui_kit::component::spinner::Spinner::new()
                 .small()
                 .into_any_element()
         } else {
-            Icon::new(Ph::ArrowsClockwise).small().into_any_element()
-        };
-        let count = |icon: Ph, n: u32| {
-            h_flex()
-                .gap_0p5()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(Icon::new(icon).size_3())
-                .child(n.to_string())
+            Icon::new(action_icon).small().into_any_element()
         };
         // Not `loading(busy)`: a loading button ignores clicks, and the click cancels.
         let sync = Button::new("sync")
-            .outline()
+            .ghost()
             .small()
             .child(
                 h_flex()
+                    .min_w(rems(4.5))
                     .gap_1p5()
                     .child(sync_icon)
-                    .child(fl!("header-sync"))
-                    .when(ahead > 0, |this| this.child(count(Ph::ArrowUp, ahead)))
-                    .when(behind > 0, |this| this.child(count(Ph::ArrowDown, behind))),
+                    .child(action_label)
+                    .when(action_count > 0, |this| {
+                        this.child(
+                            div()
+                                .font_medium()
+                                .text_color(theme.foreground)
+                                .child(action_count.to_string()),
+                        )
+                    }),
             )
             .tooltip(if running.is_some() {
                 fl!("toolbar-cancel-tooltip")
@@ -1083,27 +1108,75 @@ impl RepoView {
             .icon(Icon::new(Ph::CaretDown))
             .tooltip(fl!("header-sync-menu"))
             .dropdown_menu(move |menu, _, _| {
-                let item = |label: String, kind: RunningKind| {
-                    let view = view.clone();
-                    PopupMenuItem::new(label)
+                let item =
+                    |icon: Ph, label: String, count: Option<(Ph, u32)>, kind: RunningKind| {
+                        let view = view.clone();
+                        PopupMenuItem::element(move |_, cx| {
+                            let muted = cx.theme().muted_foreground;
+                            h_flex()
+                                .w_full()
+                                .gap_2()
+                                .child(Icon::new(icon).size_3p5().text_color(muted))
+                                .child(div().flex_1().child(label.clone()))
+                                .children(count.filter(|(_, n)| *n > 0).map(|(arrow, n)| {
+                                    h_flex()
+                                        .gap_0p5()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(Icon::new(arrow).size_3())
+                                        .child(n.to_string())
+                                }))
+                        })
                         .disabled(running.is_some() && running != Some(kind))
                         .on_click(move |_, window, cx| {
                             view.update(cx, |this, cx| this.run_remote(kind, window, cx));
                         })
-                };
+                    };
                 let stash_view = view.clone();
-                menu.item(item(fl!("menu-fetch"), RunningKind::Fetch))
-                    .item(item(fl!("menu-pull"), RunningKind::Pull))
-                    .item(item(fl!("menu-push"), RunningKind::Push))
+                menu.min_w(gpui_kit::px(220.))
+                    .item(item(
+                        Ph::ArrowsClockwise,
+                        fl!("menu-fetch"),
+                        None,
+                        RunningKind::Fetch,
+                    ))
+                    .item(item(
+                        Ph::ArrowLineDown,
+                        fl!("menu-pull"),
+                        Some((Ph::ArrowDown, behind)),
+                        RunningKind::Pull,
+                    ))
+                    .item(item(
+                        Ph::ArrowLineUp,
+                        fl!("menu-push"),
+                        Some((Ph::ArrowUp, ahead)),
+                        RunningKind::Push,
+                    ))
                     .separator()
                     .item(
-                        PopupMenuItem::new(fl!("menu-stash"))
-                            .disabled(!has_changes)
-                            .on_click(move |_, window, cx| {
-                                stash_view.update(cx, |this, cx| this.stash(window, cx));
-                            }),
+                        PopupMenuItem::element(move |_, cx| {
+                            let muted = cx.theme().muted_foreground;
+                            h_flex()
+                                .gap_2()
+                                .child(Icon::new(Ph::Archive).size_3p5().text_color(muted))
+                                .child(fl!("menu-stash"))
+                        })
+                        .disabled(!has_changes)
+                        .on_click(move |_, window, cx| {
+                            stash_view.update(cx, |this, cx| this.stash(window, cx));
+                        }),
                     )
             });
+        // Sync and its menu as one split button.
+        let sync_group = h_flex()
+            .h_6()
+            .rounded(theme.radius)
+            .border_1()
+            .border_color(theme.border)
+            .overflow_hidden()
+            .child(sync)
+            .child(div().w_px().h_full().bg(theme.border))
+            .child(sync_menu);
 
         let segment = |id: &'static str, label: String, badge: Option<usize>, mode: Mode| {
             let selected = self.mode == mode;
@@ -1167,44 +1240,46 @@ impl RepoView {
                 .icon(Icon::new(icon))
                 .tooltip(tooltip)
         };
+        let divider = || div().w_px().h_full().bg(theme.border);
         h_flex()
             .flex_none()
-            .h(rems(2.75))
+            .h(rems(2.25))
             .px_2()
             .gap_1()
             .border_b_1()
             .border_color(theme.border)
-            .child(h_flex().flex_1().gap_0p5().child(sync).child(sync_menu))
+            .child(h_flex().flex_1().child(sync_group))
             .child(switcher)
             .child(
-                h_flex()
-                    .flex_1()
-                    .justify_end()
-                    .gap_0p5()
-                    .child(
-                        place("explorer", Ph::FolderOpen, fl!("toolbar-explorer")).on_click(
-                            cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.open_in_explorer(window, cx)
-                            }),
-                        ),
-                    )
-                    .child(
-                        place("terminal", Ph::TerminalWindow, fl!("toolbar-terminal")).on_click(
-                            cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.open_terminal(window, cx)
-                            }),
-                        ),
-                    )
-                    .child(
-                        place(
-                            "repo-settings",
-                            Ph::SlidersHorizontal,
-                            fl!("repo-settings-title"),
+                h_flex().flex_1().justify_end().child(
+                    h_flex()
+                        .h_6()
+                        .rounded(theme.radius)
+                        .border_1()
+                        .border_color(theme.border)
+                        .overflow_hidden()
+                        .child(
+                            place("explorer", Ph::FolderOpen, fl!("toolbar-explorer")).on_click(
+                                cx.listener(|this, _: &ClickEvent, window, cx| {
+                                    this.open_in_explorer(window, cx)
+                                }),
+                            ),
                         )
-                        .on_click(cx.listener(
-                            |this, _: &ClickEvent, window, cx| this.open_settings(window, cx),
-                        )),
-                    ),
+                        .child(divider())
+                        .child(
+                            place("terminal", Ph::TerminalWindow, fl!("toolbar-terminal"))
+                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                    this.open_terminal(window, cx)
+                                })),
+                        )
+                        .child(divider())
+                        .child(
+                            place("repo-settings", Ph::Wrench, fl!("repo-settings-title"))
+                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                    this.open_settings(window, cx)
+                                })),
+                        ),
+                ),
             )
     }
 
@@ -1231,17 +1306,7 @@ impl RepoView {
             .unwrap_or_default();
         let flow = self.flow_context(cx);
         let view = cx.entity();
-        let chip = |icon: Ph, n: u32, color| {
-            h_flex()
-                .gap_0p5()
-                .px_1()
-                .rounded(theme.radius)
-                .bg(theme.muted)
-                .text_xs()
-                .text_color(color)
-                .child(Icon::new(icon).size_3())
-                .child(n.to_string())
-        };
+        let chip = |icon: Ph, n: u32, color| sync_chip(icon, n, color, &theme);
         let card = Button::new("branch-card")
             .ghost()
             .mx_2()
@@ -1295,11 +1360,15 @@ impl RepoView {
                             .text_color(theme.muted_foreground),
                     ),
             );
+        // The menu is as wide as the card: the sidebar less the card's margins.
+        let card_rems = sidebar_width(cx) - 1.;
         card.dropdown_menu(move |menu, window, cx| {
+            let width = window.rem_size() * card_rems;
             let mut menu = menu
-                .max_h(gpui_kit::px(420.))
+                .max_h(window.rem_size() * 20.)
                 .scrollable(true)
-                .min_w(gpui_kit::px(240.))
+                .min_w(width)
+                .max_w(width)
                 .label(fl!("branch-card-switch"));
             for branch in &branches {
                 let (view, target) = (view.clone(), branch.clone());
@@ -1700,11 +1769,13 @@ impl RepoView {
             .text_color(theme.sidebar_foreground)
             .child(card)
             .child(
-                div()
-                    .flex_none()
-                    .px_2()
-                    .py_1()
-                    .child(Input::new(&self.filter).small().cleanable(true)),
+                div().flex_none().px_2().py_1().child(
+                    Input::new(&self.filter).small().cleanable(true).prefix(
+                        Icon::new(Ph::MagnifyingGlass)
+                            .size_3p5()
+                            .text_color(theme.muted_foreground),
+                    ),
+                ),
             )
             .child(
                 div()
@@ -1725,6 +1796,7 @@ impl RepoView {
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
         let collapsed = self.collapsed.contains(&section);
+        let empty = count == 0;
         h_flex()
             .id(ElementId::Name(format!("section-{section:?}").into()))
             .mt_2()
@@ -1735,14 +1807,19 @@ impl RepoView {
             .text_xs()
             .font_medium()
             .text_color(theme.muted_foreground)
-            .child(
-                Icon::new(if collapsed {
-                    Ph::CaretRight
-                } else {
-                    Ph::CaretDown
-                })
-                .size_3p5(),
-            )
+            // An empty section has nothing to open: no caret (its slot stays) and a quieter
+            // title.
+            .when(empty, |this| this.opacity(0.6))
+            .child(div().flex_none().size_3p5().when(!empty, |this| {
+                this.child(
+                    Icon::new(if collapsed {
+                        Ph::CaretRight
+                    } else {
+                        Ph::CaretDown
+                    })
+                    .size_3p5(),
+                )
+            }))
             .child(div().flex_1().child(title))
             .when(
                 count > 0 && super::diff_settings::get(cx).sidebar_counts,
@@ -1796,15 +1873,22 @@ impl RepoView {
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let name = branch.name.clone();
-        let mut suffix = String::new();
-        if let Some(upstream) = &branch.upstream {
-            if let Some(ahead) = upstream.ahead.filter(|n| *n > 0) {
-                suffix.push_str(&format!("↑{ahead}"));
-            }
-            if let Some(behind) = upstream.behind.filter(|n| *n > 0) {
-                suffix.push_str(&format!(" ↓{behind}"));
-            }
-        }
+        // How far the branch is from its upstream, as the branch card's chips; the current
+        // branch shows it on the card already.
+        let counts = branch
+            .upstream
+            .as_ref()
+            .filter(|_| !branch.is_head)
+            .map(|upstream| {
+                [
+                    (Ph::ArrowUp, upstream.ahead.unwrap_or(0), theme.success),
+                    (Ph::ArrowDown, upstream.behind.unwrap_or(0), theme.warning),
+                ]
+            })
+            .into_iter()
+            .flatten()
+            .filter(|(_, n, _)| *n > 0)
+            .map(|(icon, n, color)| sync_chip(icon, n, color, &theme));
         let icon = if branch.is_head {
             Ph::Check
         } else {
@@ -1828,11 +1912,12 @@ impl RepoView {
                 ElementId::Name(format!("branch-{name}").into()),
                 icon,
                 label,
-                suffix,
+                String::new(),
                 is_head,
                 depth,
                 cx,
             )
+            .children(counts)
             .children(shown.into_iter().map(|icon| {
                 Icon::new(icon)
                     .size_3()
@@ -1899,12 +1984,18 @@ impl RepoView {
             .mx_1()
             .h_6()
             .pr_2()
-            .pl(gpui_kit::rems(depth.max(1) as f32))
+            .pl_1()
             .gap_1p5()
             .rounded(theme.radius)
             .text_sm()
             .hover(|this| this.bg(theme.list_hover))
             .when(emphasized, |this| this.font_medium())
+            // One `w_4` column per level below the first, with a guide line, as in the file
+            // trees.
+            .child(super::local_changes::indent_guides(
+                depth.saturating_sub(1),
+                theme.border,
+            ))
             .child(Icon::new(icon).size_3p5().text_color(if emphasized {
                 theme.primary
             } else {
@@ -2787,6 +2878,21 @@ impl Render for RepoView {
 }
 
 /// The last component of a path, for tab titles.
+/// Opens Windows Terminal in the repository at `path`: a shell of its WSL distribution
+/// for a WSL path, the default profile otherwise.
+pub(super) fn open_terminal_at(path: &str, window: &mut Window, cx: &mut gpui_kit::App) {
+    let mut command = std::process::Command::new("wt.exe");
+    match tenon_backend::locate(path) {
+        tenon_backend::Location::Wsl { distro, path } => {
+            command.args(["wsl.exe", "-d", &distro, "--cd", &path]);
+        }
+        tenon_backend::Location::Local(_) => {
+            command.args(["-d", path]);
+        }
+    }
+    super::launch(&mut command, window, cx);
+}
+
 pub(super) fn repo_title(path: &str) -> String {
     path.trim_end_matches(['/', '\\'])
         .rsplit(['/', '\\'])
@@ -2807,4 +2913,24 @@ pub(super) fn linux_path(path: &str) -> Option<String> {
         tenon_backend::Location::Wsl { path, .. } => Some(path),
         tenon_backend::Location::Local(_) => None,
     }
+}
+
+/// How far a branch is from its upstream in one direction: an arrow and a count on a quiet
+/// chip, in `success` (ahead) or `warning` (behind).
+pub(super) fn sync_chip(
+    icon: Ph,
+    n: u32,
+    color: gpui_kit::Hsla,
+    theme: &gpui_kit::component::theme::Theme,
+) -> impl IntoElement {
+    h_flex()
+        .flex_none()
+        .gap_0p5()
+        .px_1()
+        .rounded(theme.radius)
+        .bg(theme.muted)
+        .text_xs()
+        .text_color(color)
+        .child(Icon::new(icon).size_3())
+        .child(n.to_string())
 }

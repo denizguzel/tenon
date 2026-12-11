@@ -81,8 +81,7 @@ pub(super) fn open(
                 Form::new()
                     .label_layout(Axis::Vertical)
                     .child(
-                        Field::new()
-                            .label(fl!("branch-new-name"))
+                        super::dialogs::labeled(fl!("branch-new-name"))
                             .child(
                                 Input::new(&name)
                                     .prefix(Icon::new(Ph::GitBranch).small().text_color(muted)),
@@ -90,7 +89,7 @@ pub(super) fn open(
                             .when(exists, |field| field.description(fl!("branch-new-exists"))),
                     )
                     .child(
-                        Field::new().label(fl!("branch-new-start")).child(
+                        super::dialogs::labeled(fl!("branch-new-start")).child(
                             h_flex()
                                 .h_8()
                                 .gap_2()

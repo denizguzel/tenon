@@ -44,6 +44,8 @@ pub(super) struct Details {
     /// view.
     lines: Vec<FileLine>,
     lines_tree: bool,
+    /// Folders closed in the tree view, by path.
+    collapsed: std::collections::BTreeSet<String>,
 }
 
 use crate::changes::TreeLine as FileLine;
@@ -85,7 +87,16 @@ impl Details {
                 }
             })
             .collect();
-        self.lines = crate::changes::compact_folders(lines);
+        self.lines =
+            crate::changes::hide_collapsed(crate::changes::compact_folders(lines), &self.collapsed);
+    }
+
+    /// Opens or closes `folder` in the tree view.
+    fn toggle_folder(&mut self, folder: &str) {
+        if !self.collapsed.remove(folder) {
+            self.collapsed.insert(folder.to_owned());
+        }
+        self.arrange_files(self.lines_tree);
     }
 
     pub(super) fn lines_tree(&self) -> bool {
@@ -104,6 +115,7 @@ enum DiffShown {
     /// The text is in the view's `DiffState`.
     Text,
     Binary,
+    Image(crate::ui::image_diff::ImagePreview),
     TooLarge(u64),
     Unchanged,
     Failed(tenon_model::Error),
@@ -191,6 +203,7 @@ impl HistoryView {
             tree: TreeState::default(),
             lines: Vec::new(),
             lines_tree: false,
+            collapsed: Default::default(),
         });
         let query = id.clone();
         let task = self
@@ -254,9 +267,9 @@ impl HistoryView {
             path: path.clone(),
         };
         let options = self.diff_options.clone();
-        let task = self
-            .repo
-            .call(cx, move |backend, repo| backend.diff(repo, target, options));
+        let task = self.repo.call(cx, move |backend, repo| {
+            crate::ui::image_diff::diff(backend, repo, target, options)
+        });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -268,7 +281,7 @@ impl HistoryView {
                     return;
                 }
                 let shown = match result {
-                    Ok(diff) => match diff.content {
+                    Ok((diff, image)) => match diff.content {
                         DiffContent::Text { patch } => match DiffFile::parse(&patch) {
                             Ok(files) => {
                                 this.diff.update(cx, |state, cx| state.set_files(files, cx));
@@ -279,7 +292,7 @@ impl HistoryView {
                                 format!("cannot parse the diff of {path}: {error}"),
                             )),
                         },
-                        DiffContent::Binary => DiffShown::Binary,
+                        DiffContent::Binary => image.map_or(DiffShown::Binary, DiffShown::Image),
                         DiffContent::TooLarge { old_size, new_size } => {
                             DiffShown::TooLarge(old_size.max(new_size))
                         }
@@ -544,7 +557,7 @@ impl HistoryView {
         let picture = avatars::avatar(
             &author.name,
             &author.email,
-            rems(2.75).to_pixels(gpui_kit::px(16.)) * (cx.theme().font_size / gpui_kit::px(16.)),
+            rems(2.25).to_pixels(gpui_kit::px(16.)) * (cx.theme().font_size / gpui_kit::px(16.)),
             cx,
         );
         let email = author.email.clone();
@@ -588,23 +601,6 @@ impl HistoryView {
         let (subject, body) = match data.message.split_once('\n') {
             Some((subject, body)) => (subject.to_owned(), body.trim_matches('\n').to_owned()),
             None => (data.message.clone(), String::new()),
-        };
-        let field = |label: String, value: AnyElement| {
-            h_flex()
-                .items_start()
-                .gap_3()
-                .child(
-                    // A box as tall as one line of the value (and as the badges and the
-                    // copy button), with the label centered in it.
-                    h_flex()
-                        .w_16()
-                        .h_5()
-                        .flex_none()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(label),
-                )
-                .child(div().flex_1().min_w_0().text_sm().child(value))
         };
         let when = |who: &Signature| {
             fl!(
@@ -656,14 +652,17 @@ impl HistoryView {
                         }),
                 );
 
+        // The SHA and the parents on one line, under the message.
         let copy_id = data.id.0.clone();
-        let sha_value = h_flex()
-            .gap_2()
+        let label = |text: String| div().text_color(theme.muted_foreground).child(text);
+        let sha = h_flex()
+            .flex_none()
+            .gap_1()
             .items_center()
+            .child(label(fl!("commit-detail-sha")))
             .child(
                 div()
                     .font_family(theme.mono_font_family.clone())
-                    .text_xs()
                     .child(data.id.short(12).to_owned()),
             )
             .child(
@@ -676,44 +675,47 @@ impl HistoryView {
                         cx.write_to_clipboard(ClipboardItem::new_string(copy_id.clone()));
                     }),
             );
-
+        let single_parent = data.parents.len() == 1;
+        let parent_count = data.parents.len() as i64;
         let parents = if data.parents.is_empty() {
-            div()
-                .text_color(theme.muted_foreground)
-                .child(fl!("commit-detail-root"))
-                .into_any_element()
+            label(fl!("commit-detail-root")).into_any_element()
         } else {
-            v_flex()
+            h_flex()
+                .min_w_0()
+                .gap_1p5()
+                .child(label(fl!(
+                    "commit-detail-parent-label",
+                    count = parent_count
+                )))
                 .children(data.parents.iter().enumerate().map(|(ix, parent)| {
                     let target = parent.clone();
+                    div()
+                        .id(ElementId::from(("history-parent", ix)))
+                        .flex_none()
+                        .font_family(theme.mono_font_family.clone())
+                        .text_color(theme.link)
+                        .cursor_pointer()
+                        .child(parent.short(7).to_owned())
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.select_commit(&target, cx);
+                        }))
+                }))
+                // One parent also shows its subject, as far as it fits.
+                .when(single_parent, |this| {
                     let title = self
                         .rows
                         .iter()
-                        .find(|row| row.summary.id == *parent)
+                        .find(|row| Some(&row.summary.id) == data.parents.first())
                         .map(|row| row.summary.summary.clone())
                         .unwrap_or_default();
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            div()
-                                .id(ElementId::from(("history-parent", ix)))
-                                .font_family(theme.mono_font_family.clone())
-                                .text_xs()
-                                .text_color(theme.link)
-                                .cursor_pointer()
-                                .child(parent.short(7).to_owned())
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                    this.select_commit(&target, cx);
-                                })),
-                        )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(theme.muted_foreground)
-                                .child(title),
-                        )
-                }))
+                    this.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(theme.muted_foreground)
+                            .child(title),
+                    )
+                })
                 .into_any_element()
         };
 
@@ -727,8 +729,16 @@ impl HistoryView {
             .child(person)
             .child(
                 v_flex()
-                    .gap_1()
+                    .gap_1p5()
                     .child(div().text_base().font_semibold().child(subject))
+                    .when(!labels.is_empty(), |this| {
+                        this.child(h_flex().flex_wrap().gap_1().children(ref_badges(
+                            labels,
+                            colors,
+                            &theme,
+                            usize::MAX,
+                        )))
+                    })
                     .when(!body.is_empty(), |this| {
                         this.child(
                             v_flex().text_sm().children(
@@ -739,25 +749,7 @@ impl HistoryView {
                         )
                     }),
             )
-            .child(
-                v_flex()
-                    .gap_1()
-                    .when(!labels.is_empty(), |this| {
-                        this.child(field(
-                            fl!("commit-detail-refs"),
-                            h_flex()
-                                .flex_wrap()
-                                .gap_1()
-                                .children(ref_badges(labels, colors, &theme, usize::MAX))
-                                .into_any_element(),
-                        ))
-                    })
-                    .child(field(
-                        fl!("commit-detail-sha"),
-                        sha_value.into_any_element(),
-                    ))
-                    .child(field(fl!("commit-detail-parents"), parents)),
-            )
+            .child(h_flex().h_5().gap_3().text_xs().child(sha).child(parents))
             .into_any_element()
     }
 
@@ -794,6 +786,7 @@ impl HistoryView {
             DiffShown::Loading => div().into_any_element(),
             DiffShown::Text => diff_view::diff(&self.diff, cx).into_any_element(),
             DiffShown::Binary => centered_text(fl!("commit-detail-binary"), &theme),
+            DiffShown::Image(preview) => preview.render(cx),
             DiffShown::TooLarge(size) => {
                 centered_text(fl!("commit-detail-too-large", size = bytes(*size)), &theme)
             }
@@ -830,18 +823,46 @@ impl HistoryView {
             .filter_map(|line_ix| {
                 let (ix, depth) = match details.lines.get(line_ix)? {
                     FileLine::File { ix, depth } => (*ix, *depth),
-                    FileLine::Folder { name, depth, .. } => {
+                    FileLine::Folder { name, path, depth } => {
+                        // The whole row opens and closes the folder, behind a caret like
+                        // the folders in Local Changes.
+                        let collapsed = details.collapsed.contains(path);
+                        let folder = path.clone();
                         return Some(
                             h_flex()
+                                .id(ElementId::Name(format!("history-dir:{path}").into()))
                                 .h_6()
-                                .px_2()
+                                .pl_2()
+                                .pr_3p5()
                                 .text_sm()
                                 .text_color(theme.muted_foreground)
+                                .cursor_pointer()
+                                .hover(|this| this.bg(theme.list_hover))
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    if let Some(details) = this.details.as_mut() {
+                                        details.toggle_folder(&folder);
+                                        cx.notify();
+                                    }
+                                }))
                                 .child(crate::ui::local_changes::indent_guides(
                                     *depth,
                                     theme.border,
                                 ))
-                                .child(icon_slot(Ph::FolderOpen))
+                                .child(
+                                    div().flex_none().w_4().flex().justify_center().child(
+                                        Icon::new(if collapsed {
+                                            Ph::CaretRight
+                                        } else {
+                                            Ph::CaretDown
+                                        })
+                                        .size_3(),
+                                    ),
+                                )
+                                .child(icon_slot(if collapsed {
+                                    Ph::Folder
+                                } else {
+                                    Ph::FolderOpen
+                                }))
                                 .child(div().w_1p5())
                                 .child(div().flex_1().min_w_0().truncate().child(name.clone()))
                                 .into_any_element(),
@@ -894,6 +915,11 @@ impl HistoryView {
                                     this.select_file(path.clone(), cx);
                                 }))
                                 .child(crate::ui::local_changes::indent_guides(depth, theme.border))
+                                // The caret's place stays empty so names line up with
+                                // folders'.
+                                .when(details.lines_tree, |this| {
+                                    this.child(div().flex_none().w_4())
+                                })
                                 .child(icon_slot(Ph::File))
                                 .child(div().w_1p5())
                                 .child(

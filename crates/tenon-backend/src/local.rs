@@ -7,8 +7,8 @@ use std::time::Instant;
 
 use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
-    Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffTarget, Error,
-    ErrorKind, FileContent, FileDiff, LogPage, LogQuery, OpId, OpProgress, Operation,
+    Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget,
+    Error, ErrorKind, FileContent, FileDiff, LogPage, LogQuery, OpId, OpProgress, Operation,
     RefreshTiming, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoOverview, RepoStatistics,
     RepoStatus, Result, TreeEntry,
 };
@@ -301,6 +301,15 @@ impl Backend for LocalBackend {
 
     fn diff(&self, repo: RepoId, target: DiffTarget, options: DiffOptions) -> Result<FileDiff> {
         self.git(repo)?.diff(&target, &options)
+    }
+
+    fn diff_sides(
+        &self,
+        repo: RepoId,
+        target: DiffTarget,
+        old_path: Option<String>,
+    ) -> Result<DiffSides> {
+        self.git(repo)?.diff_sides(&target, old_path.as_deref())
     }
 
     fn run(&self, repo: RepoId, op: OpId, operation: Operation) -> Result<()> {

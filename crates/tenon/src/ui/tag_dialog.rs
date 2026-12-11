@@ -60,11 +60,10 @@ pub(super) fn open(
             .child(
                 Form::new()
                     .label_layout(Axis::Vertical)
-                    .child(Field::new().label(fl!("tag-commit")).child(short.clone()))
-                    .child(Field::new().label(fl!("tag-name")).child(Input::new(&name)))
+                    .child(super::dialogs::labeled(fl!("tag-commit")).child(short.clone()))
+                    .child(super::dialogs::labeled(fl!("tag-name")).child(Input::new(&name)))
                     .child(
-                        Field::new()
-                            .label(fl!("tag-message"))
+                        super::dialogs::labeled(fl!("tag-message"))
                             .description(fl!("tag-message-description"))
                             .child(Textarea::new(&message)),
                     )

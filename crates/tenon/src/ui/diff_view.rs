@@ -5,13 +5,15 @@
 //! change in one view shows in all of them.
 
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
     diff::{Diff, DiffFile, DiffFileStatus, DiffMode, DiffState},
     h_flex,
+    menu::{DropdownMenu as _, PopupMenuItem},
+    tooltip::Tooltip,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
     prelude::FluentBuilder as _,
 };
@@ -137,7 +139,7 @@ pub(super) fn sync_mode(state: &Entity<DiffState>, cx: &mut App) {
 }
 
 /// The header row above a diff: `title` on the left, then `actions` (e.g. staging
-/// selected lines) and the [`toolbar`] on the right.
+/// selected lines) and the [`toolbar`] on the right, each group set apart by a divider.
 pub(super) fn header<V: 'static>(
     title: impl IntoElement,
     actions: Option<AnyElement>,
@@ -145,28 +147,134 @@ pub(super) fn header<V: 'static>(
     cx: &mut Context<V>,
 ) -> impl IntoElement {
     let theme = cx.theme();
+    let border = theme.border;
     h_flex()
         .flex_none()
         .h_7()
         .px_2()
         .gap_1p5()
         .border_b_1()
-        .border_color(theme.border)
+        .border_color(border)
         .bg(theme.background)
         .child(h_flex().flex_1().min_w_0().gap_1p5().child(title))
-        .children(actions)
+        .when_some(actions, |this, actions| {
+            this.child(actions).child(divider(border))
+        })
         .child(toolbar(state, cx))
 }
 
-/// The diff options as icon buttons. They change the shared preferences; the views
-/// follow through [`follow_settings`].
+/// The thin line between groups of toolbar buttons.
+fn divider(color: Hsla) -> impl IntoElement {
+    div().flex_none().w_px().h_4().mx_0p5().bg(color)
+}
+
+/// The diff options in three groups: moving between changes, a View menu with what the
+/// diff shows, and unified or side by side as a segment. They change the shared
+/// preferences; the views follow through [`follow_settings`].
 pub(super) fn toolbar<V: 'static>(state: &Entity<DiffState>, cx: &mut Context<V>) -> AnyElement {
+    let theme = cx.theme().clone();
     let preferences = diff_settings::get(cx);
     let button = |id: &'static str, icon: Ph, tooltip: String| {
         Button::new(id).ghost().xsmall().icon(icon).tooltip(tooltip)
     };
     let previous = state.clone();
     let next = state.clone();
+    let view = Button::new("diff-view")
+        .ghost()
+        .xsmall()
+        .icon(Ph::Eye)
+        .label(fl!("diff-view"))
+        .dropdown_menu(move |menu, _, cx| {
+            let preferences = diff_settings::get(cx);
+            let context = i64::from(preferences.context_lines);
+            let toggle =
+                |label: String,
+                 checked: bool,
+                 change: fn(&mut crate::settings::DiffPreferences)| {
+                    PopupMenuItem::new(label)
+                        .checked(checked)
+                        .on_click(move |_, _, cx| diff_settings::update(cx, change))
+                };
+            menu.min_w(gpui_kit::px(220.))
+                .item(toggle(
+                    fl!("diff-ignore-whitespace"),
+                    preferences.ignore_whitespace,
+                    |diff| diff.ignore_whitespace = !diff.ignore_whitespace,
+                ))
+                .item(toggle(
+                    fl!("diff-entire-file"),
+                    preferences.entire_file,
+                    |diff| diff.entire_file = !diff.entire_file,
+                ))
+                .item(toggle(
+                    fl!("diff-wrap-lines"),
+                    preferences.wrap_lines,
+                    |diff| diff.wrap_lines = !diff.wrap_lines,
+                ))
+                .separator()
+                .label(fl!("diff-context-lines", count = context))
+                .item(
+                    PopupMenuItem::new(fl!("diff-more-context"))
+                        .icon(Ph::ArrowsOutLineVertical)
+                        .disabled(preferences.entire_file)
+                        .on_click(|_, _, cx| {
+                            diff_settings::update(cx, |diff| diff.context_lines += 1)
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(fl!("diff-less-context"))
+                        .icon(Ph::ArrowsInLineVertical)
+                        .disabled(preferences.entire_file || preferences.context_lines == 0)
+                        .on_click(|_, _, cx| {
+                            diff_settings::update(cx, |diff| {
+                                diff.context_lines = diff.context_lines.saturating_sub(1);
+                            })
+                        }),
+                )
+        });
+    let segment = |id: &'static str, icon: Ph, tooltip: String, split: bool| {
+        let selected = preferences.side_by_side == split;
+        h_flex()
+            .id(id)
+            .h_full()
+            .px_1p5()
+            .items_center()
+            .rounded(theme.radius)
+            .cursor_pointer()
+            .text_color(if selected {
+                theme.foreground
+            } else {
+                theme.muted_foreground
+            })
+            .when(selected, |this| this.bg(theme.background).shadow_xs())
+            .when(!selected, |this| {
+                this.hover(|this| this.text_color(theme.foreground))
+            })
+            .child(Icon::new(icon).size_3p5())
+            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            .on_click(move |_, _, cx| {
+                diff_settings::update(cx, |diff| diff.side_by_side = split);
+            })
+    };
+    let layout = h_flex()
+        .flex_none()
+        .h_6()
+        .p_0p5()
+        .gap_0p5()
+        .rounded(theme.radius)
+        .bg(theme.muted)
+        .child(segment(
+            "diff-unified",
+            Ph::Rows,
+            fl!("diff-unified"),
+            false,
+        ))
+        .child(segment(
+            "diff-split",
+            Ph::Columns,
+            fl!("diff-side-by-side"),
+            true,
+        ));
     h_flex()
         .flex_none()
         .gap_0p5()
@@ -179,58 +287,9 @@ pub(super) fn toolbar<V: 'static>(state: &Entity<DiffState>, cx: &mut Context<V>
             button("next-change", Ph::ArrowDown, fl!("diff-next-change"))
                 .on_click(move |_, _, cx| next.update(cx, |state, cx| state.next_change(cx))),
         )
-        .child(div().w_1())
-        .child(
-            button("whitespace", Ph::Paragraph, fl!("diff-ignore-whitespace"))
-                .toggled(preferences.ignore_whitespace)
-                .on_click(|_, _, cx| {
-                    diff_settings::update(cx, |diff| {
-                        diff.ignore_whitespace = !diff.ignore_whitespace;
-                    });
-                }),
-        )
-        .child(
-            button(
-                "less-context",
-                Ph::ArrowsInLineVertical,
-                fl!("diff-less-context"),
-            )
-            .disabled(preferences.entire_file)
-            .on_click(|_, _, cx| {
-                diff_settings::update(cx, |diff| {
-                    diff.context_lines = diff.context_lines.saturating_sub(1);
-                });
-            }),
-        )
-        .child(
-            button(
-                "more-context",
-                Ph::ArrowsOutLineVertical,
-                fl!("diff-more-context"),
-            )
-            .disabled(preferences.entire_file)
-            .on_click(|_, _, cx| diff_settings::update(cx, |diff| diff.context_lines += 1)),
-        )
-        .child(
-            button("entire-file", Ph::FileText, fl!("diff-entire-file"))
-                .toggled(preferences.entire_file)
-                .on_click(|_, _, cx| {
-                    diff_settings::update(cx, |diff| diff.entire_file = !diff.entire_file);
-                }),
-        )
-        .child(
-            button("wrap", Ph::ArrowUDownLeft, fl!("diff-wrap-lines"))
-                .toggled(preferences.wrap_lines)
-                .on_click(|_, _, cx| {
-                    diff_settings::update(cx, |diff| diff.wrap_lines = !diff.wrap_lines);
-                }),
-        )
-        .child(
-            button("split", Ph::Columns, fl!("diff-side-by-side"))
-                .toggled(preferences.side_by_side)
-                .on_click(|_, _, cx| {
-                    diff_settings::update(cx, |diff| diff.side_by_side = !diff.side_by_side);
-                }),
-        )
+        .child(divider(theme.border))
+        .child(view)
+        .child(divider(theme.border))
+        .child(layout)
         .into_any_element()
 }

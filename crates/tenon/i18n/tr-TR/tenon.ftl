@@ -130,48 +130,53 @@ location-windows = Windows
 status-live = Canlı
 status-live-tooltip = Değişiklikler yenilemeye gerek kalmadan anında görünür. Biri geldiğinde nokta yanar.
 location-wsl = WSL: { $distro }
+status-fetched = Son fetch: { $age }
+status-repositories = { $count ->
+    [one] Son açılanlarda ve kaynak klasörlerde bir repo var
+   *[other] Son açılanlarda ve kaynak klasörlerde { $count } repo var
+}
 
 ## Menu bar
 
 menu-file = Dosya
-menu-init = Yeni Repo Oluştur…
+menu-init = Yeni repo oluştur…
 menu-clone = Clone…
-menu-open = Repo Aç…
-menu-start-page = Başlangıç Sayfası
-menu-palette = Komut Paleti…
-menu-close-tab = Sekmeyi Kapat
-menu-reopen-tab = Kapatılan Sekmeyi Geri Aç
-menu-check-updates = Güncellemeleri Denetle…
+menu-open = Repo aç…
+menu-start-page = Başlangıç sayfası
+menu-palette = Komut paleti…
+menu-close-tab = Sekmeyi kapat
+menu-reopen-tab = Kapatılan sekmeyi geri aç
+menu-check-updates = Güncellemeleri denetle…
 menu-preferences = Tercihler…
 menu-exit = Çıkış
 menu-view = Görünüm
-menu-local-changes = Yerel Değişiklikleri Göster
-menu-all-commits = Tüm Commit'leri Göster
+menu-local-changes = Yerel Değişiklikleri göster
+menu-all-commits = Tüm Commit'leri göster
 menu-zoom-in = Yakınlaştır
 menu-zoom-out = Uzaklaştır
-menu-zoom-reset = Gerçek Boyut
+menu-zoom-reset = Gerçek boyut
 menu-repository = Repo
 menu-fetch = Fetch
 menu-pull = Pull…
 menu-push = Push…
-menu-stash = Değişiklikleri Stash'le…
-menu-bar-new-branch = Yeni Branch…
+menu-stash = Değişiklikleri stash'le…
+menu-bar-new-branch = Yeni branch…
 menu-lfs = Git LFS
 menu-lfs-fetch = Fetch
 menu-lfs-pull = Pull
 menu-lfs-push = Push
-menu-lfs-prune = Eski Nesneleri Temizle
-menu-lfs-install = Bu Repoya Kur
-menu-apply-patch = Patch Uygula…
-menu-open-explorer = Dosya Gezgininde Aç
-menu-open-console = Konsolda Aç
-menu-repo-settings = Bu Reponun Ayarları…
+menu-lfs-prune = Eski nesneleri temizle
+menu-lfs-install = Bu repoya kur
+menu-apply-patch = Patch uygula…
+menu-open-explorer = Dosya Gezgini'nde aç
+menu-open-console = Konsolda aç
+menu-repo-settings = Bu reponun ayarları…
 menu-window = Pencere
-menu-next-tab = Sonraki Sekme
-menu-previous-tab = Önceki Sekme
+menu-next-tab = Sonraki sekme
+menu-previous-tab = Önceki sekme
 menu-help = Yardım
 menu-about = Tenon Hakkında
-menu-log-folder = Günlük Klasörünü Aç
+menu-log-folder = Günlük klasörünü aç
 about-version = Sürüm { $version }
 about-development = { $version } (geliştirme sürümü)
 about-description = Windows ve WSL repolarını değiştikçe güncel tutan bir git istemcisi.
@@ -190,7 +195,9 @@ toolbar-push = Push
 toolbar-terminal = Burada terminal aç
 toolbar-explorer = Dosya Gezgini'nde göster
 toolbar-cancel-tooltip = İptal etmek için tıklayın
-header-sync = Eşitle
+header-fetch = Fetch
+header-pull = Pull
+header-push = Push
 header-sync-tooltip = Gerideyse pull, öndeyse push, değilse fetch yapar
 header-sync-menu = Fetch, pull, push ve stash
 branch-card-no-upstream = Upstream yok
@@ -204,7 +211,7 @@ progress-percent = { $action } %{ $percent }
 
 ## Sidebar
 
-sidebar-filter-placeholder = Filtrele
+sidebar-filter-placeholder = Dalları ve etiketleri filtrele
 sidebar-local-changes = Yerel Değişiklikler
 sidebar-all-commits = Tüm Commit'ler
 sidebar-branches = Branch'ler
@@ -397,7 +404,6 @@ commit-staged-hint = { $count ->
     [one] { $count } dosya stage'de
    *[other] { $count } dosya stage'de
 }
-commit-nothing-staged-hint = Stage'de bir şey yok
 changes-unstaged-empty = Değişiklik yok
 changes-staged-empty = Stage'de bir şey yok
 
@@ -418,7 +424,7 @@ history-uncommitted-description = { $count ->
     [one] Bir dosyada commit edilmemiş değişiklik var.
    *[other] { $count } dosyada commit edilmemiş değişiklik var.
 }
-history-show-local-changes = Yerel Değişiklikleri Göster
+history-show-local-changes = Yerel Değişiklikleri göster
 history-new-tag-title = Yeni tag
 tag-hint = Bir commit'e ad verir, ör. bir sürüm.
 history-new-tag-ok = Tag oluştur
@@ -428,8 +434,10 @@ history-reset-hard-ok = Sıfırla ve sil
 commit-detail-author = Yazar
 commit-detail-committer = Commit eden
 commit-detail-sha = SHA
-commit-detail-parents = Ebeveynler
-commit-detail-refs = Ref'ler
+commit-detail-parent-label = { $count ->
+    [one] Ebeveyn
+   *[other] Ebeveynler
+}
 commit-detail-when = { $date } { $offset }
 commit-detail-person = { $name } <{ $email }>
 commit-detail-copy-sha = SHA'yı kopyala
@@ -445,6 +453,13 @@ commit-detail-select-tree-file = İçeriği görmek için bir dosya seçin.
 commit-detail-binary = Bu bir ikili dosya; önizleme yok.
 commit-detail-too-large = Bu dosya göstermek için çok büyük ({ $size } bayt).
 commit-detail-unchanged = İçerik değişmedi.
+size-bytes = { $n } B
+size-kilobytes = { $n } KB
+size-megabytes = { $n } MB
+image-before = Önce
+image-after = Sonra
+image-added = Eklendi
+image-deleted = Silindi
 menu-commit-checkout = Checkout
 menu-commit-new-branch = Yeni branch…
 menu-commit-new-tag = Yeni tag…
@@ -549,6 +564,12 @@ diff-ignore-whitespace = Boşlukları yok say
 diff-less-context = Daha az bağlam satırı
 diff-more-context = Daha fazla bağlam satırı
 diff-entire-file = Tüm dosyayı göster
+diff-view = Görünüm
+diff-unified = Tek sütun
+diff-context-lines = { $count ->
+    [one] 1 bağlam satırı
+   *[other] { $count } bağlam satırı
+}
 
 ## Repository settings
 
@@ -560,6 +581,9 @@ repo-settings-identity-description = Yalnızca bu repodaki commit'lerde kullanı
 ## Custom commands
 
 palette-custom = Özel komutlar
+palette-hint-move = ↑↓ gezinmek için
+palette-hint-run = Enter çalıştırmak için
+palette-hint-close = Esc kapatmak için
 preferences-commands = Özel komutlar
 preferences-commands-placeholder = Geçen hafta = log --oneline --since="1 week ago"
 preferences-commands-description = Her satıra bir tane: bir ad, "=", ardından git argümanları. ${"{"}branch{"}"} geçerli branch, ${"{"}head{"}"} geçerli commit'tir. Komut paletinden (Ctrl+K) çalıştırılır.
@@ -743,6 +767,22 @@ preferences-syntax-highlight = Sözdizimi renklendirme
 preferences-code-font-size = Kod yazı boyutu
 time-am = ÖÖ
 time-pm = ÖS
+date-today = Bugün { $time }
+date-yesterday = Dün { $time }
+date-day-month = { $day } { $month ->
+    [1] Oca
+    [2] Şub
+    [3] Mar
+    [4] Nis
+    [5] May
+    [6] Haz
+    [7] Tem
+    [8] Ağu
+    [9] Eyl
+    [10] Eki
+    [11] Kas
+   *[12] Ara
+}
 preferences-date-format = Tarih ve saat
 changes-menu-stash = Stash'le…
 menu-remote-edit = Düzenle…
@@ -778,6 +818,7 @@ start-menu-forget = Son açılanlardan kaldır
 start-menu-rescan = Repoları yeniden tara
 start-tab-summary = Özet
 start-tab-statistics = İstatistikler
+start-branch = Branch
 start-uncommitted = Commit edilmemiş dosyalar
 start-commits = Commit'ler
 start-first-commit = İlk commit

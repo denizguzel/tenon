@@ -52,7 +52,15 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
   menu (refs as submenus, interactive rebase quick actions).
 - **One diff component** for every diff: previous/next change, whitespace, context lines,
   entire file, wrap, side by side, +/− marks, tree-sitter highlighting (every grammar gpui-kit
-  ships), the same toolbar everywhere.
+  ships), the same toolbar everywhere (View menu, unified | side by side). Changed images show
+  before and after side by side (`Backend::diff_sides`, `ui/image_diff.rs`).
+- **Design review round (2026-12-11):** a UI review of every panel was carried out: Sync names
+  its action, relative commit dates, a compact commit header, a folding Staged pane, the
+  palette with commands first and shortcuts, the Start page's stat strip, sentence-case menus,
+  muted dialog labels, the status bar's last fetch. Left as they are: the kit's fixed popover
+  ring color in Dark, the hunk header text (the kit's line-count variant is not translated),
+  instant-apply Preferences, branch and dirty marks on the Start page's recent list (each
+  needs a status read per repository), a filter in the branch card's menu.
 - **Branches and remotes:** checkout, branch (New branch dialog), tag, rename, delete, merge,
   rebase, cherry-pick, revert, reset; fetch, pull and push dialogs with progress, cancel and
   credential prompts; automatic fetch; upstreams, fast-forward without checkout; pin, filter

@@ -93,9 +93,9 @@ pub(super) fn open(
             .child(
                 Form::new()
                     .label_layout(Axis::Vertical)
-                    .child(Field::new().label(fl!("clone-url")).child(Input::new(&url)))
+                    .child(super::dialogs::labeled(fl!("clone-url")).child(Input::new(&url)))
                     .child(
-                        Field::new().label(fl!("clone-folder")).child(
+                        super::dialogs::labeled(fl!("clone-folder")).child(
                             h_flex().gap_2().child(Input::new(&folder).flex_1()).child(
                                 Button::new("clone-browse")
                                     .icon(Ph::FolderOpen)
@@ -107,11 +107,7 @@ pub(super) fn open(
                             ),
                         ),
                     )
-                    .child(
-                        Field::new()
-                            .label(fl!("clone-name"))
-                            .child(Input::new(&name)),
-                    )
+                    .child(super::dialogs::labeled(fl!("clone-name")).child(Input::new(&name)))
                     .child(
                         Field::new().child(
                             Checkbox::new("clone-recursive")

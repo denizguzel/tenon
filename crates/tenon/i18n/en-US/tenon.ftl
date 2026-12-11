@@ -138,48 +138,53 @@ location-windows = Windows
 status-live = Live
 status-live-tooltip = Changes show up as they happen, without refreshing. The dot lights up when one arrives.
 location-wsl = WSL: { $distro }
+status-fetched = Last fetch: { $age }
+status-repositories = { $count ->
+    [one] One repository in your recent list and source folders
+   *[other] { $count } repositories in your recent list and source folders
+}
 
 ## Menu bar ("…" when a dialog follows)
 
 menu-file = File
-menu-init = Init New Repository…
+menu-init = Init new repository…
 menu-clone = Clone…
-menu-open = Open Repository…
-menu-start-page = Start Page
-menu-palette = Command Palette…
-menu-close-tab = Close Tab
-menu-reopen-tab = Restore Closed Tab
-menu-check-updates = Check for Updates…
+menu-open = Open repository…
+menu-start-page = Start page
+menu-palette = Command palette…
+menu-close-tab = Close tab
+menu-reopen-tab = Restore closed tab
+menu-check-updates = Check for updates…
 menu-preferences = Preferences…
 menu-exit = Exit
 menu-view = View
 menu-local-changes = Show Local Changes
 menu-all-commits = Show All Commits
-menu-zoom-in = Zoom In
-menu-zoom-out = Zoom Out
-menu-zoom-reset = Actual Size
+menu-zoom-in = Zoom in
+menu-zoom-out = Zoom out
+menu-zoom-reset = Actual size
 menu-repository = Repository
 menu-fetch = Fetch
 menu-pull = Pull…
 menu-push = Push…
-menu-stash = Stash Changes…
-menu-bar-new-branch = New Branch…
+menu-stash = Stash changes…
+menu-bar-new-branch = New branch…
 menu-lfs = Git LFS
 menu-lfs-fetch = Fetch
 menu-lfs-pull = Pull
 menu-lfs-push = Push
-menu-lfs-prune = Prune Old Objects
-menu-lfs-install = Install in This Repository
-menu-apply-patch = Apply Patch…
+menu-lfs-prune = Prune old objects
+menu-lfs-install = Install in this repository
+menu-apply-patch = Apply patch…
 menu-open-explorer = Open in File Explorer
-menu-open-console = Open in Console
-menu-repo-settings = Settings for This Repository…
+menu-open-console = Open in console
+menu-repo-settings = Settings for this repository…
 menu-window = Window
-menu-next-tab = Next Tab
-menu-previous-tab = Previous Tab
+menu-next-tab = Next tab
+menu-previous-tab = Previous tab
 menu-help = Help
 menu-about = About Tenon
-menu-log-folder = Open Log Folder
+menu-log-folder = Open log folder
 about-version = Version { $version }
 about-development = { $version } (development build)
 about-description = A git client that keeps Windows and WSL repositories up to date as they change.
@@ -198,7 +203,9 @@ toolbar-push = Push
 toolbar-terminal = Open a terminal here
 toolbar-explorer = Show in File Explorer
 toolbar-cancel-tooltip = Click to cancel
-header-sync = Sync
+header-fetch = Fetch
+header-pull = Pull
+header-push = Push
 header-sync-tooltip = Pull when behind, push when ahead, otherwise fetch
 header-sync-menu = Fetch, pull, push and stash
 branch-card-no-upstream = No upstream
@@ -212,7 +219,7 @@ progress-percent = { $action } { $percent }%
 
 ## Sidebar
 
-sidebar-filter-placeholder = Filter
+sidebar-filter-placeholder = Filter branches and tags
 sidebar-local-changes = Local Changes
 sidebar-all-commits = All Commits
 sidebar-branches = Branches
@@ -361,8 +368,10 @@ history-reset-hard-ok = Reset and discard
 commit-detail-author = Author
 commit-detail-committer = Committer
 commit-detail-sha = SHA
-commit-detail-parents = Parents
-commit-detail-refs = Refs
+commit-detail-parent-label = { $count ->
+    [one] Parent
+   *[other] Parents
+}
 commit-detail-when = { $date } { $offset }
 commit-detail-person = { $name } <{ $email }>
 commit-detail-copy-sha = Copy SHA
@@ -378,6 +387,13 @@ commit-detail-select-tree-file = Select a file to see its content.
 commit-detail-binary = This is a binary file; there is no preview.
 commit-detail-too-large = This file is too large to show ({ $size } bytes).
 commit-detail-unchanged = The content did not change.
+size-bytes = { $n } B
+size-kilobytes = { $n } KB
+size-megabytes = { $n } MB
+image-before = Before
+image-after = After
+image-added = Added
+image-deleted = Deleted
 menu-commit-checkout = Check out
 menu-commit-new-branch = New branch…
 menu-commit-new-tag = New tag…
@@ -469,7 +485,6 @@ commit-staged-hint = { $count ->
     [one] { $count } file staged
    *[other] { $count } files staged
 }
-commit-nothing-staged-hint = Nothing staged
 changes-unstaged-empty = No changes
 changes-staged-empty = Nothing staged
 
@@ -557,6 +572,12 @@ diff-ignore-whitespace = Ignore whitespace
 diff-less-context = Fewer context lines
 diff-more-context = More context lines
 diff-entire-file = Show entire file
+diff-view = View
+diff-unified = Unified
+diff-context-lines = { $count ->
+    [one] 1 line of context
+   *[other] { $count } lines of context
+}
 
 ## Repository settings
 
@@ -568,6 +589,9 @@ repo-settings-identity-description = Used for commits in this repository only. L
 ## Custom commands
 
 palette-custom = Custom commands
+palette-hint-move = ↑↓ to move
+palette-hint-run = Enter to run
+palette-hint-close = Esc to close
 preferences-commands = Custom commands
 preferences-commands-placeholder = Last week = log --oneline --since="1 week ago"
 preferences-commands-description = One per line: a name, "=", then git's arguments. ${"{"}branch{"}"} is the current branch, ${"{"}head{"}"} the current commit. Run them from the command palette (Ctrl+K).
@@ -751,6 +775,22 @@ preferences-syntax-highlight = Syntax highlighting
 preferences-code-font-size = Code font size
 time-am = AM
 time-pm = PM
+date-today = Today { $time }
+date-yesterday = Yesterday { $time }
+date-day-month = { $month ->
+    [1] Jan
+    [2] Feb
+    [3] Mar
+    [4] Apr
+    [5] May
+    [6] Jun
+    [7] Jul
+    [8] Aug
+    [9] Sep
+    [10] Oct
+    [11] Nov
+   *[12] Dec
+} { $day }
 preferences-date-format = Date and time
 changes-menu-stash = Stash…
 menu-remote-edit = Edit…
@@ -786,6 +826,7 @@ start-menu-forget = Remove from Recent
 start-menu-rescan = Rescan repositories
 start-tab-summary = Summary
 start-tab-statistics = Statistics
+start-branch = Branch
 start-uncommitted = Uncommitted files
 start-commits = Commits
 start-first-commit = Initial commit

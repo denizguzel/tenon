@@ -7,12 +7,14 @@ use std::rc::Rc;
 
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, WindowExt as _,
+    ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
     command::{Command, CommandGroup, CommandItem, CommandState},
+    h_flex,
+    kbd::Kbd,
 };
 use gpui_kit::{
-    App, AppContext as _, Focusable as _, ParentElement as _, SharedString, Styled as _,
-    WeakEntity, Window, prelude::FluentBuilder as _,
+    Action, AnyElement, App, AppContext as _, Focusable as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, WeakEntity, Window, div,
 };
 
 use super::repo_view::repo_title;
@@ -48,13 +50,98 @@ pub(super) enum PaletteCommand {
     CheckForUpdates,
 }
 
+/// How many repositories the palette lists before anything is typed; typing searches
+/// all of them.
+const REPOS_AT_REST: usize = 6;
+
+/// The shortcut shown beside a command: the action its key binding runs.
+fn command_action(command: PaletteCommand) -> Option<Box<dyn Action>> {
+    use super::app_menu as menu;
+    use super::workspace as ws;
+    Some(match command {
+        PaletteCommand::OpenRepository => Box::new(ws::OpenRepository),
+        PaletteCommand::CloneRepository => Box::new(ws::CloneRepository),
+        PaletteCommand::InitRepository => Box::new(ws::InitRepository),
+        PaletteCommand::Fetch => Box::new(menu::Fetch),
+        PaletteCommand::Pull => Box::new(menu::Pull),
+        PaletteCommand::Push => Box::new(menu::Push),
+        PaletteCommand::LocalChanges => Box::new(ws::ShowLocalChanges),
+        PaletteCommand::History => Box::new(ws::ShowHistory),
+        PaletteCommand::Preferences => Box::new(ws::OpenPreferences),
+        _ => return None,
+    })
+}
+
+/// A palette row: an icon, the label, an optional muted detail (a repository's folder)
+/// and, at the end, the command's shortcut.
+fn row(
+    icon: Ph,
+    label: SharedString,
+    detail: Option<SharedString>,
+    action: Option<Rc<dyn Action>>,
+) -> impl Fn(&mut Window, &mut App) -> AnyElement + 'static {
+    move |window, cx| {
+        let theme = cx.theme();
+        let shortcut = action
+            .as_ref()
+            .and_then(|action| Kbd::binding_for_action(action.as_ref(), Some("Workspace"), window));
+        h_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_2()
+            .child(
+                Icon::new(icon)
+                    .size_4()
+                    .flex_none()
+                    .text_color(theme.muted_foreground),
+            )
+            .child(div().flex_none().child(label.clone()))
+            .children(detail.clone().map(|detail| {
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(detail)
+            }))
+            .child(div().flex_1())
+            .children(shortcut)
+            .into_any_element()
+    }
+}
+
+/// Where a repository's palette row says it lives: its environment's logo and its parent
+/// folder.
+fn repo_place(path: &str) -> (Ph, SharedString) {
+    // A WSL repository shows its Linux path, the way the shell there writes it.
+    let (icon, path) = match tenon_backend::locate(path) {
+        tenon_backend::Location::Wsl { path, .. } => (Ph::LinuxLogo, path),
+        tenon_backend::Location::Local(path) => (Ph::WindowsLogo, path),
+    };
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    let parent = trimmed
+        .rsplit_once(['/', '\\'])
+        .map_or("", |(parent, _)| parent);
+    (icon, SharedString::from(parent.to_owned()))
+}
+
+/// The palette's groups, in the order shown.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Group {
+    Repositories,
+    Commands,
+    Custom,
+}
+
 /// Opens the palette. `recent` and `found` are repository paths; `found` comes from the
-/// source folders and may overlap with `recent`.
+/// source folders and may overlap with `recent`. In a repository's tab (`in_repo`) the
+/// commands come first.
 pub(super) fn open(
     workspace: WeakEntity<Workspace>,
     recent: &[String],
     found: &[String],
     custom: Vec<CustomCommand>,
+    in_repo: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -124,6 +211,19 @@ pub(super) fn open(
     let repos = Rc::new(repos);
     let commands = Rc::new(commands);
     let custom = Rc::new(custom);
+    let groups: Rc<Vec<Group>> = Rc::new(
+        if in_repo {
+            vec![Group::Commands, Group::Custom, Group::Repositories]
+        } else {
+            vec![Group::Repositories, Group::Commands, Group::Custom]
+        }
+        .into_iter()
+        .filter(|group| *group != Group::Custom || !custom.is_empty())
+        .collect(),
+    );
+    // A little above the middle, where the eye already is.
+    let top = window.viewport_size().height * 0.18;
+    let window_rem = window.rem_size();
     window.open_dialog(cx, move |dialog, _, _| {
         let state = state.clone();
         let workspace = workspace.clone();
@@ -131,9 +231,12 @@ pub(super) fn open(
         let repos = Rc::clone(&repos);
         let commands = Rc::clone(&commands);
         let custom = Rc::clone(&custom);
+        let groups = Rc::clone(&groups);
         dialog
             .close_button(false)
             .p_0()
+            .w(window_rem * 40.)
+            .margin_top(top)
             .content(move |content, window, cx| {
                 if focus_on_mount.replace(false) {
                     let state = state.clone();
@@ -141,75 +244,97 @@ pub(super) fn open(
                         state.read(cx).focus_handle(cx).focus(window, cx);
                     });
                 }
-                let repo_items = repos.iter().map(|path| {
-                    CommandItem::new()
-                        .label(SharedString::from(repo_title(path)))
-                        .icon(Ph::GitBranch)
-                        .keywords([path.clone()])
-                });
-                let command_items = commands
+                let typing = !state.read(cx).query(cx).is_empty();
+                let shown_repos = if typing {
+                    repos.len()
+                } else {
+                    repos.len().min(REPOS_AT_REST)
+                };
+                let repo_items: Vec<CommandItem> = repos[..shown_repos]
                     .iter()
-                    .map(|(_, label, icon)| CommandItem::new().label(label.clone()).icon(*icon));
+                    .map(|path| {
+                        let title = SharedString::from(repo_title(path));
+                        let (icon, parent) = repo_place(path);
+                        CommandItem::new()
+                            .label(title.clone())
+                            .keywords([path.clone()])
+                            .child(row(icon, title, Some(parent), None))
+                    })
+                    .collect();
+                let command_items: Vec<CommandItem> = commands
+                    .iter()
+                    .map(|(command, label, icon)| {
+                        let action: Option<Rc<dyn Action>> = command_action(*command).map(Rc::from);
+                        CommandItem::new().label(label.clone()).child(row(
+                            *icon,
+                            label.clone().into(),
+                            None,
+                            action,
+                        ))
+                    })
+                    .collect();
                 let custom_items: Vec<CommandItem> = custom
                     .iter()
                     .map(|command| {
+                        let label = SharedString::from(command.name.clone());
                         CommandItem::new()
-                            .label(SharedString::from(command.name.clone()))
-                            .icon(Ph::TerminalWindow)
+                            .label(label.clone())
                             .keywords([command.command.clone()])
+                            .child(row(Ph::TerminalWindow, label, None, None))
                     })
                     .collect();
-                let entries: Vec<Entry> = repos
-                    .iter()
-                    .map(|path| Entry::Open(path.clone()))
-                    .chain(
-                        commands
-                            .iter()
-                            .map(|(command, _, _)| Entry::Command(*command)),
-                    )
-                    .chain(custom.iter().cloned().map(Entry::Custom))
-                    .collect();
+                let mut items = [repo_items, command_items, custom_items].map(Some);
                 let workspace = workspace.clone();
-                let repo_count = repos.len();
-                let command_count = commands.len();
-                content.child(
-                    Command::new(&state)
-                        .large()
-                        .bordered(false)
-                        .rounded(cx.theme().radius_lg)
-                        .placeholder(fl!("palette-placeholder"))
-                        .group(
-                            CommandGroup::new()
-                                .label(fl!("palette-repositories"))
-                                .items(repo_items),
-                        )
-                        .group(
-                            CommandGroup::new()
-                                .label(fl!("palette-commands"))
-                                .items(command_items),
-                        )
-                        .when(!custom_items.is_empty(), |palette| {
-                            palette.group(
-                                CommandGroup::new()
-                                    .label(fl!("palette-custom"))
-                                    .items(custom_items),
-                            )
-                        })
-                        .on_confirm(move |index, window, cx| {
-                            let position = match index.section {
-                                0 => index.row,
-                                1 => repo_count + index.row,
-                                _ => repo_count + command_count + index.row,
-                            };
-                            let Some(entry) = entries.get(position).cloned() else {
-                                return;
-                            };
-                            window.close_dialog(cx);
-                            let _ = workspace.update(cx, |workspace, cx| {
-                                workspace.palette(entry, window, cx);
-                            });
-                        }),
-                )
+                let theme = cx.theme().clone();
+                let mut palette = Command::new(&state)
+                    .large()
+                    .bordered(false)
+                    .rounded(theme.radius_lg)
+                    .placeholder(fl!("palette-placeholder"))
+                    .footer(move |_, _, _| {
+                        h_flex()
+                            .h_8()
+                            .px_3()
+                            .gap_4()
+                            .border_t_1()
+                            .border_color(theme.border)
+                            .bg(theme.muted.opacity(0.5))
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(fl!("palette-hint-move"))
+                            .child(fl!("palette-hint-run"))
+                            .child(fl!("palette-hint-close"))
+                    });
+                for group in groups.iter() {
+                    let (label, slot) = match group {
+                        Group::Repositories => (fl!("palette-repositories"), 0),
+                        Group::Commands => (fl!("palette-commands"), 1),
+                        Group::Custom => (fl!("palette-custom"), 2),
+                    };
+                    let group_items = items[slot].take().unwrap_or_default();
+                    palette = palette.group(CommandGroup::new().label(label).items(group_items));
+                }
+                let groups = Rc::clone(&groups);
+                let repos = Rc::clone(&repos);
+                let commands = Rc::clone(&commands);
+                let custom = Rc::clone(&custom);
+                content.child(palette.on_confirm(move |index, window, cx| {
+                    let entry = match groups.get(index.section) {
+                        Some(Group::Repositories) => repos.get(index.row).cloned().map(Entry::Open),
+                        Some(Group::Commands) => commands
+                            .get(index.row)
+                            .map(|(command, _, _)| Entry::Command(*command)),
+                        Some(Group::Custom) => custom.get(index.row).cloned().map(Entry::Custom),
+                        None => None,
+                    };
+                    let Some(entry) = entry else {
+                        return;
+                    };
+                    window.close_dialog(cx);
+                    let _ = workspace.update(cx, |workspace, cx| {
+                        workspace.palette(entry, window, cx);
+                    });
+                }))
             })
     });
 }

@@ -1,16 +1,29 @@
 #!/usr/bin/env python3
 """Draws Tenon's app icon (crates/tenon/assets/tenon.ico) without third-party packages.
 
-A rounded square in the accent color with two white pieces joined by a mortise and tenon.
-Shapes are drawn at a high resolution and box-filtered down to each icon size.
+Two rounded cards in the accent teal, a bright one at the top left and a deep one at the
+bottom right, overlap diagonally: the two worlds Tenon joins. Where they overlap, a white
+square is set into a dark seat: the tenon seen head-on, pinning both cards together, and
+at the same time a square commit node like the ones in the history graph. There is no
+background tile; the pair of cards is the silhouette. Edges sit on the 16 and 32 pixel
+grids so the small sizes stay crisp. Shapes are drawn at a high resolution and
+box-filtered down to each icon size.
 """
 import struct
 import sys
 import zlib
 
-ACCENT = (0x2F, 0x6B, 0xDE)
+BRIGHT = ((0x56, 0xDB, 0xC8), (0x27, 0xA4, 0x93))  # top left card, top to bottom
+DEEP = ((0x16, 0x8C, 0x7F), (0x0A, 0x5B, 0x52))  # bottom right card, top to bottom
+SEAT = (0x0A, 0x40, 0x3A)  # the overlap around the node
+NODE = (0xFF, 0xFF, 0xFF)
 SIZES = [256, 64, 48, 32, 24, 16]
 SUPER = 1024
+
+CARD = 0.6875  # side of a card; the overlap is 2 * CARD - 1
+RADIUS = 0.18
+NODE_BOX = (0.40625, 0.59375)
+NODE_RADIUS = 0.04
 
 
 def rounded_rect(x, y, x0, y0, x1, y1, r):
@@ -21,21 +34,25 @@ def rounded_rect(x, y, x0, y0, x1, y1, r):
     return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
 
 
-def inside(x, y, x0, y0, x1, y1):
-    return x0 <= x < x1 and y0 <= y < y1
+def mix(pair, t):
+    t = min(max(t, 0.0), 1.0)
+    return tuple(round(a + (b - a) * t) for a, b in zip(*pair)) + (255,)
 
 
 def pixel(u, v):
     """RGBA of the master drawing at unit coordinates (u, v)."""
-    if not rounded_rect(u, v, 0.0, 0.0, 1.0, 1.0, 0.22):
-        return (0, 0, 0, 0)
-    # Mortise piece: a block with a slot cut into its right side.
-    mortise = inside(u, v, 0.17, 0.27, 0.49, 0.73) and not inside(u, v, 0.37, 0.41, 0.49, 0.59)
-    # Tenon piece: a block with a tongue reaching into the slot.
-    tenon = inside(u, v, 0.53, 0.27, 0.83, 0.73) or inside(u, v, 0.41, 0.45, 0.53, 0.55)
-    if mortise or tenon:
-        return (255, 255, 255, 255)
-    return ACCENT + (255,)
+    lo, hi = NODE_BOX
+    if rounded_rect(u, v, lo, lo, hi, hi, NODE_RADIUS):
+        return NODE + (255,)
+    first = rounded_rect(u, v, 0.0, 0.0, CARD, CARD, RADIUS)
+    second = rounded_rect(u, v, 1.0 - CARD, 1.0 - CARD, 1.0, 1.0, RADIUS)
+    if first and second:
+        return SEAT + (255,)
+    if first:
+        return mix(BRIGHT, v / CARD)
+    if second:
+        return mix(DEEP, (v - (1.0 - CARD)) / CARD)
+    return (0, 0, 0, 0)
 
 
 def master():

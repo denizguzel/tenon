@@ -22,9 +22,9 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
-    Window, div, prelude::FluentBuilder as _, px, rems,
+    AnyElement, App, AppContext as _, ClickEvent, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, div, prelude::FluentBuilder as _, px, rems,
 };
 use tenon_backend::Router;
 
@@ -336,7 +336,15 @@ pub(super) fn open(
 
     let original_theme = settings.theme;
     let confirmed = Rc::new(Cell::new(false));
-    window.open_dialog(cx, move |dialog, _, cx| {
+    // The dialog focuses its first focusable element; the rail takes that, so the dialog
+    // does not open with a focus ring on the first setting.
+    let rail_focus = cx.focus_handle();
+    let focus_rail = Rc::new(Cell::new(true));
+    window.open_dialog(cx, move |dialog, window, cx| {
+        if focus_rail.replace(false) {
+            let rail = rail_focus.clone();
+            window.defer(cx, move |window, cx| rail.focus(window, cx));
+        }
         let draft_view = draft.read(cx);
         let tab = draft_view.tab;
         let pages = match tab {
@@ -376,7 +384,7 @@ pub(super) fn open(
         let body = h_flex()
             .items_start()
             .h(rems(32.))
-            .child(navigation(&draft, tab, cx))
+            .child(navigation(&draft, tab, &rail_focus, cx))
             .child(content);
 
         let ok = OkState {
@@ -482,10 +490,13 @@ fn section_hint(tab: usize) -> String {
 
 /// The navigation on the left: one row per section, the selected one on a tint of the
 /// accent.
-fn navigation(draft: &Entity<Draft>, tab: usize, cx: &App) -> AnyElement {
+fn navigation(draft: &Entity<Draft>, tab: usize, focus: &FocusHandle, cx: &App) -> AnyElement {
     let theme = cx.theme();
+    // As tall as the body, so its divider runs from top to bottom.
     let mut nav = v_flex()
+        .track_focus(focus)
         .flex_none()
+        .h_full()
         .w(rems(11.))
         .pr_3()
         .gap_0p5()
@@ -669,11 +680,8 @@ fn general_page(
 /// button that picks another with the system's dialog.
 fn folder_list(folders: &Entity<Folders>, cx: &App) -> AnyElement {
     let theme = cx.theme();
-    let mut list = v_flex()
-        .rounded(theme.radius)
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.background);
+    // Rows between hairlines, inside the setting's card rather than a card of their own.
+    let mut list = v_flex().border_y_1().border_color(theme.border);
     let paths = &folders.read(cx).0;
     if paths.is_empty() {
         list = list.child(

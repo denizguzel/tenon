@@ -247,6 +247,21 @@ pub(crate) fn error_details(error: &Error) -> String {
 /// What to say when `operation` succeeded, for operations whose result does not show
 /// anywhere else (a fetch with nothing new, a push of a tag, an LFS download). `None` for
 /// those that change what the window shows.
+/// A file size for people: bytes, KB or MB with one decimal.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn file_size(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    #[allow(clippy::cast_precision_loss)] // Sizes shown to one decimal.
+    let size = bytes as f64;
+    if size < KB {
+        fl!("size-bytes", n = bytes.to_string())
+    } else if size < KB * KB {
+        fl!("size-kilobytes", n = format!("{:.1}", size / KB))
+    } else {
+        fl!("size-megabytes", n = format!("{:.1}", size / KB / KB))
+    }
+}
+
 /// `text` cut to at most `max` characters by dropping its middle, so both ends of a
 /// path (the drive or server, and the folder name) stay readable.
 #[cfg_attr(not(windows), allow(dead_code))]

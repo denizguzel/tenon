@@ -194,9 +194,7 @@ pub(crate) fn set_date_format(date: DateStyle, clock: ClockStyle) {
 
 /// The date and time of `signature` in its own time zone, in the chosen styles.
 pub(crate) fn format_date(signature: &Signature) -> String {
-    let stored = usize::from(DATE_FORMAT.load(std::sync::atomic::Ordering::Relaxed));
-    let date = DateStyle::ALL.get(stored / 2).copied().unwrap_or_default();
-    let clock = ClockStyle::ALL.get(stored % 2).copied().unwrap_or_default();
+    let (date, clock) = styles();
     format_date_as(signature, date, clock)
 }
 
@@ -204,15 +202,64 @@ pub(crate) fn format_date_as(signature: &Signature, date: DateStyle, clock: Cloc
     let local = signature.time + i64::from(signature.offset);
     let days = local.div_euclid(86_400);
     let seconds = local.rem_euclid(86_400);
+    format!("{} {}", day_as(days, date), time_as(seconds, clock))
+}
+
+/// The stored styles, for the short forms.
+fn styles() -> (DateStyle, ClockStyle) {
+    let stored = usize::from(DATE_FORMAT.load(std::sync::atomic::Ordering::Relaxed));
+    let date = DateStyle::ALL.get(stored / 2).copied().unwrap_or_default();
+    let clock = ClockStyle::ALL.get(stored % 2).copied().unwrap_or_default();
+    (date, clock)
+}
+
+/// The commit list's short date at `now` (Unix seconds): "Today 14:25" and
+/// "Yesterday 09:10", then "Dec 11" within the year and the full date before it. The
+/// days are counted in the signer's time zone, like [`format_date`].
+pub(crate) fn short_date(signature: &Signature, now: i64) -> String {
+    let (date, clock) = styles();
+    short_date_as(signature, now, date, clock)
+}
+
+pub(crate) fn short_date_as(
+    signature: &Signature,
+    now: i64,
+    date: DateStyle,
+    clock: ClockStyle,
+) -> String {
+    let offset = i64::from(signature.offset);
+    let local = signature.time + offset;
+    let (days, seconds) = (local.div_euclid(86_400), local.rem_euclid(86_400));
+    let today = (now + offset).div_euclid(86_400);
+    let time = time_as(seconds, clock);
+    if days == today {
+        return crate::i18n::fl!("date-today", time = time);
+    }
+    if days == today - 1 {
+        return crate::i18n::fl!("date-yesterday", time = time);
+    }
     let (year, month, day) = civil_from_days(days);
-    let date = match date {
+    if days < today && year == civil_from_days(today).0 {
+        return crate::i18n::fl!("date-day-month", day = day, month = month);
+    }
+    day_as(days, date)
+}
+
+/// A day (since 1970-01-01) in `style`.
+fn day_as(days: i64, style: DateStyle) -> String {
+    let (year, month, day) = civil_from_days(days);
+    match style {
         DateStyle::Iso => format!("{year:04}-{month:02}-{day:02}"),
         DateStyle::DayMonthYear => format!("{day:02}.{month:02}.{year:04}"),
         DateStyle::DayMonthYearSlash => format!("{day:02}/{month:02}/{year:04}"),
         DateStyle::MonthDayYear => format!("{month:02}/{day:02}/{year:04}"),
-    };
+    }
+}
+
+/// A time of day (seconds since midnight) in `clock`.
+fn time_as(seconds: i64, clock: ClockStyle) -> String {
     let (hour, minute) = (seconds / 3600, seconds % 3600 / 60);
-    let time = match clock {
+    match clock {
         ClockStyle::TwentyFourHour => format!("{hour:02}:{minute:02}"),
         ClockStyle::TwelveHour => {
             let suffix = if hour < 12 {
@@ -226,8 +273,7 @@ pub(crate) fn format_date_as(signature: &Signature, date: DateStyle, clock: Cloc
             };
             format!("{hour}:{minute:02} {suffix}")
         }
-    };
-    format!("{date} {time}")
+    }
 }
 
 /// `+0200` style offset of a signature's time zone.
@@ -420,6 +466,26 @@ mod tests {
         );
         assert_eq!(format_offset(&sig(0, -(5 * 3600 + 1800))), "-0530");
         assert_eq!(format_offset(&sig(0, 3600)), "+0100");
+    }
+
+    #[test]
+    fn short_dates_name_recent_days() {
+        let sig = |time| Signature {
+            name: String::new(),
+            email: String::new(),
+            time,
+            offset: 0,
+        };
+        // 2024-02-29 23:30 UTC.
+        let now = 1_709_249_400;
+        let short =
+            |time| short_date_as(&sig(time), now, DateStyle::Iso, ClockStyle::TwentyFourHour);
+        assert_eq!(short(now - 3600), "Today 22:30");
+        assert_eq!(short(now - 86_400), "Yesterday 23:30");
+        assert_eq!(short(now - 30 * 86_400), "Jan 30");
+        assert_eq!(short(now - 400 * 86_400), "2023-01-25");
+        // A commit dated in the future keeps its full date.
+        assert_eq!(short(now + 3 * 86_400), "2024-03-03");
     }
 
     #[test]

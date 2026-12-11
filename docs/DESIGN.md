@@ -62,25 +62,29 @@ in the UI font.
 - **Tabs** (a row of their own, `h_8`): as wide as their title (7 to 15rem), left-aligned, "+" right
   after the last one. Each starts with where the repository lives: the Linux logo for WSL, the Windows
   logo otherwise (`primary` on the active tab). Inactive `tab_foreground` on transparent, active
-  `tab_active` bg + `tab_active_foreground` and a 2px `primary` line along its top edge; a 6px dot in
-  `muted_foreground` marks uncommitted changes; close `x` (xsmall ghost) on hover and on the active tab;
+  `tab_active` bg + `tab_active_foreground` and a 2px `primary` line along its top edge; a 6px dot marks
+  uncommitted changes in the same trailing slot as the close `x` (xsmall ghost), which replaces it on
+  hover, so titles never shift;
   the tooltip is the full path. Drag to reorder (an accent bar marks the drop side); right-click for the
   tab menu; "+" opens the Start page.
-- **Header** (under the tabs, belongs to the active repository, `h(2.75rem)`, bottom hairline):
-  **Sync** (outline, small) with the ahead/behind counts: a click pulls when behind, pushes when ahead,
-  fetches otherwise, and cancels while one runs; the caret next to it has Fetch, Pull, Push and Stash
-  Changes. Center: the view switcher, a segmented control (`muted` track, the selected segment on
+- **Header** (under the tabs, belongs to the active repository, `h(2.25rem)`, bottom hairline):
+  **Sync** and its caret as one split button (`h_6`, hairline, a 1px divider). Sync names what a click
+  does, with its icon and count: Push 3 when ahead, Pull 2 when behind, Fetch otherwise; it cancels
+  while one runs. The caret's menu has Fetch, Pull, Push (with their ↓n / ↑n hints) and Stash changes. Center: the view switcher, a segmented control (`muted` track, the selected segment on
   `background` with `shadow_xs`, the Local Changes count as a pill, `primary` when selected). Right: icon
-  buttons for File Explorer, the console and the repository settings.
+  buttons for File Explorer, the console and the repository settings (`wrench`) as one joined group.
 - **Sidebar** (`sidebar` bg, right hairline `sidebar_border`): default `w_64`, min `w_48`, max `w_96`,
   resizable, collapsible from the title-bar button. Top: the **branch card** (`radius_lg`, hairline,
   `background`): the branch icon on a `primary` tint, the branch name `font_semibold`, the upstream and
-  ahead (`success`) / behind (`warning`) chips; a click opens the branch menu (switch branch, New Branch,
-  Git Flow). Then the filter input (`small`) and the sections Branches, Remotes, Tags, Stashes,
-  Submodules as a tree. Indent per level `pl_4`.
+  ahead (`success`) / behind (`warning`) chips; a click opens the branch menu, as wide as the card and at
+  most 20rem tall (switch branch, New branch, Git Flow). Then the filter input (`small`, magnifier
+  prefix) and the sections Branches, Remotes, Tags, Stashes, Submodules as a tree with the same indent
+  guides as Local Changes. Other branches show ahead/behind as the same chips; the head branch does not
+  (the card shows it). An empty section is dimmed.
 - **Status bar** (`status_bar` bg, top hairline): `text_xs`, `muted_foreground`, `px_2`, `gap_3`. While
-  the repository is watched it shows **Live** after the location: a `success` dot that lights up and
-  glows for 0.7 s whenever a change arrives. This is where `watch_error` shows instead (warning icon +
+  the repository is watched it shows **Live** after the location (with its Linux or Windows logo): an 8px `success` dot that
+  lights up and glows for 0.7 s whenever a change arrives. "Last fetch: …" sits at the right end. On the
+  Start page it counts the repositories known. This is where `watch_error` shows instead (warning icon +
   text in `warning`), never as a banner over content.
 - Panes are resizable with a 1px hairline handle (hit area `w_1`, turns `ring` color on hover/drag).
   Persist splits per window.
@@ -89,9 +93,10 @@ in the UI font.
 
 `[ file column 22rem (min 16rem, max 40%) | diff + commit box (flex) ]`
 
-- File column: **Unstaged** above **Staged**, 50/50 by default, resizable. Each has a pane header
-  (section 3) with title, count, and one action on the right (`Stage all` / `Unstage all`,
-  `Button::ghost().xsmall()`). View toggle flat list / tree lives in the header overflow menu.
+- File column: **Unstaged** above **Staged**, 50/50 by default, resizable. While nothing is staged the
+  Staged pane folds to its header at the bottom. Each has a pane header (`h_7`, so its hairline meets
+  the diff header's) with title, count, and one labelled action on the right (`Stage all` / `Unstage
+  all`, `Button::ghost().xsmall()`, only when there is something to move). View toggle flat list / tree lives in the header overflow menu.
 - File row (`h_6`, `pl_2`, `pr_3p5` so the scrollbar never covers the end):
   `[indent guides] [caret slot w_4] [file icon] name  dir(flat view only)  [+/-] [status badge]`.
   The status badge is the letter on a 16% tint of its status color, `min_w_5`, radius 4px, last in the
@@ -101,10 +106,13 @@ in the UI font.
   folder above. Folder rows have a caret that closes them, the folder icon (open or closed), the name
   and the number of changed files inside in the badges' column. A folder whose only child is a folder
   shares its line with it (`crates/tenon`), as in editors (`changes::compact_folders`).
-- Right side: diff header (`h_7`: path, mono off; hunk navigation and view toggles as xsmall ghost icon
-  buttons on the right), the diff (flex), then the commit box (top hairline, `p_2`, `gap_2`): subject
-  `Input` (`small`), description editor 3 rows (grows to 8), footer row `Amend` checkbox left,
-  `Commit` `Button::primary().small()` right. This is the only primary button in the main window.
+- Right side: diff header (`h_7`: path, mono off; on the right three groups split by 1px dividers:
+  the line actions, previous/next change, then **View** (a menu: ignore whitespace, entire file, wrap,
+  context lines) and a unified | side by side segment), the diff (flex), then the commit box (top
+  hairline, `p_2`, `gap_2`, content at most 48rem wide): subject `Input` (`small`) with a character
+  count (`warning` over 50, `danger` over 72), description editor 3 rows (grows to 8), footer row
+  `Amend` checkbox left, `Commit` `Button::primary().small()` right, at 40% while it cannot commit (the
+  tooltip says why). This is the only primary button in the main window.
 
 ### All Commits
 
@@ -116,16 +124,36 @@ in the UI font.
 | Message | flex, `min_w_0` | ref badges first, then subject `text_sm`, truncated |
 | Author | 9rem | `text_sm`, `muted_foreground`; 16px avatar slot (avatars are rounded squares, radius 30%) |
 | SHA | 4.5rem | mono, `text_xs`, `muted_foreground`, 7 chars |
-| Date | 8.5rem | `text_sm`, `muted_foreground`, right aligned, absolute |
+| Date | 8.5rem | `text_sm`, `muted_foreground`, right aligned: "Today 14:25", "Yesterday 09:10", "Dec 11", then the full date; the exact time in a tooltip |
 
 No header row and no row separators (`table.row.border` is transparent). Uncommitted changes appear as a
-synthetic first row with a hollow dot. Details pane, one panel without tabs:
+synthetic first row with a hollow dot and, on hover or when selected, a "Show Local Changes" button.
+List avatars are drawn at 80% opacity. Details pane, one panel without tabs:
 `[ commit header + files 24rem | the selected file's diff or content ]`. The header (scrolls on its own,
-at most 60% of the height): the author with a large avatar, the message (`text_base` `font_semibold`
-subject + `text_sm` body), then Refs, SHA (12 chars, copy button) and Parents with a `w_16` label column.
+at most 60% of the height): the author with a 36px avatar, the message (`text_base` `font_semibold`
+subject, the ref badges under it without a label, `text_sm` body), then one `text_xs` line with the SHA
+(12 chars, copy button) and the parent(s), a single parent with its subject.
 Below it a bar with a segmented switch, "N files changed" (the changed files, list or tree, the
 selected one's diff on the right) or "All files" (the commit's tree, the selected file's content), and
-the list/tree toggle. File rows use the same tree style as Local Changes.
+the list/tree toggle. File rows use the same tree style as Local Changes, folders close with a caret.
+
+### Other surfaces
+
+- **Menus**: sentence case everywhere ("New branch…", "Open in File Explorer"); proper names and view
+  names keep their capitals. A menu either gives every item an icon or none (the commit menu has them
+  all); what can throw work away (Reset) comes last, its destructive choice in `danger`.
+- **Command palette** (Ctrl+K): 40rem wide, 18% from the top of the window. In a repository's tab the
+  commands come first, with their shortcuts at the right; repositories show their environment's logo
+  and their parent folder (the Linux path for WSL). Before anything is typed only six repositories are
+  listed. A `text_xs` hint band at the bottom.
+- **Start page**: centered, at most 1100px. The repository glyph (`book-bookmark`) on a `primary` tint,
+  the name with Open (`primary`, medium), File Explorer and terminal buttons beside it, and the path
+  with its environment's logo. Then a strip of tiles (branch with ahead/behind chips, uncommitted files,
+  commits, first and last commit), the remotes, and a segmented Summary | Statistics switch. List rows
+  and source folders carry their environment's logo.
+- **Dialogs**: field labels `text_xs`, medium, `muted_foreground` (`dialogs::labeled`); inputs and
+  pickers medium. A branch shown in a form is a pill like a ref badge. Force push turns the action
+  `danger`. Preferences open with focus on the section rail, so no field shows a focus ring.
 
 ## 3. Rows, headers, controls
 
@@ -143,7 +171,7 @@ the list/tree toggle. File rows use the same tree style as Local Changes.
 
 Rows are full-bleed rectangles (no rounded "pills", no side margins) in lists and tables; sidebar rows are
 inset `mx_1` with `rounded(radius)`. Icons in a fixed `size_4` slot so labels align. Radius: 4 for controls
-and badges, 10 (`radius_lg`) for dialogs, popovers and the branch card, 0 for panes.
+and status badges (ref badges are pills), 10 (`radius_lg`) for dialogs, popovers and the branch card, 0 for panes.
 
 ## 4. Surface and color rules
 
@@ -211,8 +239,8 @@ Syntax colors keep running on added/removed lines (the palette in `tenon.json` i
 Word highlights get `rounded(px(2))`. Gutter: old/new line numbers `text_xs` mono, right-aligned, one
 hairline `border` between gutter and code.
 
-**Ref badges**: `h_4`+2px (about 17px) tall, `px_1p5`, radius 4, `text_xs` `font_medium`, icon `size_3`, `gap_1`,
-1px border, pill-shaped (`rounded_full`, `px_2`). At most 3 per row, then a neutral `+N` badge.
+**Ref badges**: `h_4`+2px (about 17px) tall, pill-shaped (`rounded_full`, `px_2`), `text_xs` `font_medium`,
+icon `size_3`, `gap_1`, 1px border. At most 3 per row, then a neutral `+N` badge.
 
 | Ref | Icon | Text | Background | Border |
 | --- | --- | --- | --- | --- |
@@ -241,8 +269,8 @@ labels compact. HEAD is the only filled badge on screen.
 | 6 | #c2621b | #e0915a | own `graph_orange` |
 | 7 | #b8508a | #d488b0 | own `graph_pink` |
 
-Lane pitch 0.875rem; stroke 1.5px. Commit nodes are small squares with 2.5px corners, Tenon's tenon:
-8px filled, a merge commit an 8px frame with `background` fill; HEAD gets a 14px frame around its node
+Lane pitch 0.875rem; stroke 1.5px. Commit nodes are small squares with 1.5px corners, Tenon's tenon:
+9px filled, a merge commit a 9px frame with `background` fill; HEAD gets a 15px frame around its node
 in its lane color. Curves are quarter arcs with
 radius = half the row height, no diagonals. Rows outside the active branch filter draw at 45% opacity.
 

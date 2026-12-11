@@ -30,7 +30,7 @@ use gpui_kit::{
     Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
     MouseDownEvent, ParentElement as _, Pixels, Render, ScrollStrategy, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
-    anchored, canvas, deferred, div, point, prelude::FluentBuilder as _, px, uniform_list,
+    anchored, canvas, deferred, div, point, prelude::FluentBuilder as _, px, rems, uniform_list,
 };
 use tenon_model::{
     CommitId, ConflictResolution, DiffContent, DiffTarget, FileContent, LfsCommand, Operation,
@@ -41,6 +41,7 @@ use super::dialogs;
 use super::diff_settings;
 use super::diff_view;
 use super::file_view::{self, FileTab};
+use super::image_diff::{self, ImagePreview};
 use super::repo::RepoHandle;
 use super::theme::TenonColors;
 use crate::changes::{self, ChangeRow, IgnoreRule, Section};
@@ -261,6 +262,8 @@ enum DiffPane {
         reason: OpaqueReason,
     },
     Binary,
+    /// An image, before and after.
+    Image(ImagePreview),
     TooLarge,
     Unchanged,
     Failed(String),
@@ -855,9 +858,9 @@ impl LocalChangesView {
             Section::Staged => DiffTarget::Staged { path: path.clone() },
         };
         let options = diff_settings::options(cx);
-        let task = self
-            .repo
-            .call(cx, move |backend, id| backend.diff(id, target, options));
+        let task = self.repo.call(cx, move |backend, id| {
+            image_diff::diff(backend, id, target, options)
+        });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -1004,19 +1007,22 @@ impl LocalChangesView {
         section: Section,
         path: String,
         conflicted: bool,
-        result: tenon_model::Result<tenon_model::FileDiff>,
+        result: tenon_model::Result<(tenon_model::FileDiff, Option<ImagePreview>)>,
         cx: &mut Context<Self>,
     ) {
-        let diff = match result {
+        let (diff, image) = match result {
             Err(error) => {
                 tracing::warn!("diff of {path} failed: {error}");
                 self.set_diff_pane(DiffPane::Failed(text::error(&error)), cx);
                 return;
             }
-            Ok(diff) => diff,
+            Ok(loaded) => loaded,
         };
         let patch_text = match diff.content {
-            DiffContent::Binary => return self.set_diff_pane(DiffPane::Binary, cx),
+            DiffContent::Binary => {
+                let pane = image.map_or(DiffPane::Binary, DiffPane::Image);
+                return self.set_diff_pane(pane, cx);
+            }
             DiffContent::TooLarge { .. } => return self.set_diff_pane(DiffPane::TooLarge, cx),
             DiffContent::Unchanged => return self.set_diff_pane(DiffPane::Unchanged, cx),
             DiffContent::Text { patch } => patch,
@@ -1348,23 +1354,22 @@ impl LocalChangesView {
         let count = self.list(section).rows.len();
         // "All" is always there as an icon; the selection gets a button of its own.
         let selected = self.list(section).selected.len() as i64;
-        let (title, all_icon, all_tooltip, selected_label) = match section {
+        let (title, all_label, selected_label) = match section {
             Section::Unstaged => (
                 fl!("changes-unstaged"),
-                Ph::ArrowLineDown,
                 fl!("changes-stage-all"),
                 fl!("changes-stage-selected", count = selected),
             ),
             Section::Staged => (
                 fl!("changes-staged"),
-                Ph::ArrowLineUp,
                 fl!("changes-unstage-all"),
                 fl!("changes-unstage-selected", count = selected),
             ),
         };
+        // As tall as the diff header beside it, so the two hairlines line up.
         h_flex()
             .flex_none()
-            .h_9()
+            .h_7()
             .px_2()
             .gap_1p5()
             .border_b_1()
@@ -1396,24 +1401,25 @@ impl LocalChangesView {
             .when(selected > 0, |this| {
                 this.child(
                     Button::new(("stage-selected", section as usize))
-                        .small()
+                        .outline()
+                        .xsmall()
                         .label(selected_label)
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.stage_from_header(section, false, window, cx)
                         })),
                 )
             })
-            .child(
-                Button::new(("stage-all", section as usize))
-                    .ghost()
-                    .xsmall()
-                    .icon(all_icon)
-                    .tooltip(all_tooltip)
-                    .disabled(count == 0)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.stage_from_header(section, true, window, cx)
-                    })),
-            )
+            .when(count > 0, |this| {
+                this.child(
+                    Button::new(("stage-all", section as usize))
+                        .ghost()
+                        .xsmall()
+                        .label(all_label)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.stage_from_header(section, true, window, cx)
+                        })),
+                )
+            })
     }
 
     fn render_list(
@@ -1793,7 +1799,7 @@ impl LocalChangesView {
                     .items_center()
                     .justify_center()
                     .rounded(gpui_kit::px(4.))
-                    .bg(letter_color.opacity(0.16))
+                    .bg(letter_color.opacity(if untracked { 0.24 } else { 0.16 }))
                     .text_xs()
                     .font_semibold()
                     .text_color(letter_color)
@@ -1821,6 +1827,20 @@ impl LocalChangesView {
 
     fn render_file_column(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let unstaged = self.render_list(Section::Unstaged, window, cx);
+        // Nothing staged: the Staged pane folds to its header instead of taking half
+        // the column with an empty area.
+        if self.staged.rows.is_empty() {
+            return v_flex()
+                .size_full()
+                .child(div().flex_1().min_h_0().child(unstaged))
+                .child(
+                    div()
+                        .border_t_1()
+                        .border_color(cx.theme().border)
+                        .child(self.render_pane_header(Section::Staged, cx)),
+                )
+                .into_any_element();
+        }
         let staged = self.render_list(Section::Staged, window, cx);
         // The divider snaps to the middle while it is dragged.
         super::split::vertical(
@@ -1886,6 +1906,7 @@ impl LocalChangesView {
                     )
                 }
             }
+            DiffPane::Image(preview) => preview.render(cx),
             DiffPane::Binary => self.empty_state(
                 Ph::File,
                 fl!("diff-binary-title"),
@@ -2306,88 +2327,107 @@ impl LocalChangesView {
         let theme = cx.theme().clone();
         let staged = self.staged.rows.len();
         let verdict = self.can_commit(cx);
-        let hint = if staged == 0 {
-            fl!("commit-nothing-staged-hint")
-        } else {
-            fl!("commit-staged-hint", count = staged)
-        };
-        v_flex()
+        // Why Commit is off is its tooltip; the line beside it only counts what goes in.
+        let hint = (staged > 0).then(|| fl!("commit-staged-hint", count = staged));
+        // Git's convention keeps a subject within 50 characters, 72 at most.
+        let subject_length = self.subject.read(cx).value().chars().count();
+        let length = (subject_length > 0).then(|| {
+            div()
+                .text_xs()
+                .text_color(if subject_length > 72 {
+                    theme.danger
+                } else if subject_length > 50 {
+                    theme.warning
+                } else {
+                    theme.muted_foreground
+                })
+                .child(subject_length.to_string())
+        });
+        let content =
+            v_flex()
+                .w_full()
+                .max_w(rems(48.))
+                .gap_2()
+                .child(Input::new(&self.subject).small().suffix(
+                    h_flex().gap_1().children(length).when(
+                        !self.recent_messages.is_empty(),
+                        |input| {
+                            let view = cx.entity();
+                            let messages = self.recent_messages.clone();
+                            input.child(
+                                Button::new("recent-messages")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(Ph::ClockCounterClockwise)
+                                    .tooltip(fl!("commit-recent-messages"))
+                                    .dropdown_menu(move |menu, _, _| {
+                                        messages.iter().fold(menu, |menu, message| {
+                                            let subject =
+                                                message.lines().next().unwrap_or_default();
+                                            let label: String = if subject.chars().count() > 72 {
+                                                subject.chars().take(71).chain(['…']).collect()
+                                            } else {
+                                                subject.to_owned()
+                                            };
+                                            let (view, message) = (view.clone(), message.clone());
+                                            menu.item(PopupMenuItem::new(label).on_click(
+                                                move |_, window, cx| {
+                                                    view.update(cx, |this, cx| {
+                                                        this.use_message(&message, window, cx)
+                                                    });
+                                                },
+                                            ))
+                                        })
+                                    }),
+                            )
+                        },
+                    ),
+                ))
+                .child(Textarea::new(&self.description).small())
+                .child(
+                    h_flex()
+                        .gap_3()
+                        .child(
+                            Checkbox::new("amend")
+                                .label(fl!("commit-amend"))
+                                .checked(self.amend)
+                                .on_click(cx.listener(|this, checked: &bool, window, cx| {
+                                    this.set_amend(*checked, window, cx);
+                                })),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .children(hint),
+                        )
+                        .child(
+                            // Always the primary action; faded while it cannot commit, and
+                            // `commit` refuses then. Not `disabled`, which would also drop the
+                            // tooltip that says why.
+                            Button::new("commit")
+                                .primary()
+                                .small()
+                                .label(fl!("commit-button"))
+                                .loading(self.committing)
+                                .when(verdict.is_err(), |button| button.opacity(0.4))
+                                .tooltip(match &verdict {
+                                    Ok(()) => fl!("commit-tooltip"),
+                                    Err(reason) => reason.clone(),
+                                })
+                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                    this.commit(window, cx);
+                                })),
+                        ),
+                );
+        div()
             .flex_none()
             .p_2()
-            .gap_2()
             .border_t_1()
             .border_color(theme.border)
             .bg(theme.background)
-            .child(Input::new(&self.subject).small().when(
-                !self.recent_messages.is_empty(),
-                |input| {
-                    let view = cx.entity();
-                    let messages = self.recent_messages.clone();
-                    input.suffix(
-                        Button::new("recent-messages")
-                            .ghost()
-                            .xsmall()
-                            .icon(Ph::ClockCounterClockwise)
-                            .tooltip(fl!("commit-recent-messages"))
-                            .dropdown_menu(move |menu, _, _| {
-                                messages.iter().fold(menu, |menu, message| {
-                                    let subject = message.lines().next().unwrap_or_default();
-                                    let label: String = if subject.chars().count() > 72 {
-                                        subject.chars().take(71).chain(['…']).collect()
-                                    } else {
-                                        subject.to_owned()
-                                    };
-                                    let (view, message) = (view.clone(), message.clone());
-                                    menu.item(PopupMenuItem::new(label).on_click(
-                                        move |_, window, cx| {
-                                            view.update(cx, |this, cx| {
-                                                this.use_message(&message, window, cx)
-                                            });
-                                        },
-                                    ))
-                                })
-                            }),
-                    )
-                },
-            ))
-            .child(Textarea::new(&self.description).small())
-            .child(
-                h_flex()
-                    .gap_3()
-                    .child(
-                        Checkbox::new("amend")
-                            .label(fl!("commit-amend"))
-                            .checked(self.amend)
-                            .on_click(cx.listener(|this, checked: &bool, window, cx| {
-                                this.set_amend(*checked, window, cx);
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(hint),
-                    )
-                    .child(
-                        // Neutral while it cannot commit: a faded primary button reads as
-                        // pale blue on pale blue (design review, 2026-12-09).
-                        Button::new("commit")
-                            .when(verdict.is_ok(), |button| button.primary())
-                            .when(verdict.is_err(), |button| button.outline())
-                            .small()
-                            .label(fl!("commit-button"))
-                            .loading(self.committing)
-                            .disabled(verdict.is_err())
-                            .tooltip(match &verdict {
-                                Ok(()) => fl!("commit-tooltip"),
-                                Err(reason) => reason.clone(),
-                            })
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.commit(window, cx);
-                            })),
-                    ),
-            )
+            .child(content)
             .into_any_element()
     }
 }

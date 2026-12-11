@@ -321,7 +321,11 @@ impl StartView {
                         .text_sm()
                         .text_color(theme.muted_foreground)
                         .child(Icon::new(Ph::FolderOpen).size_4().flex_none())
-                        .child(div().min_w_0().truncate().child(repo_title(folder))),
+                        .child(div().min_w_0().truncate().child(repo_title(folder)))
+                        // "Development" on Windows and "development" in WSL look
+                        // alike; the logo tells them apart.
+                        .child(div().flex_1())
+                        .child(Icon::new(place_icon(folder)).size_3p5().flex_none()),
                 );
                 for (ix, path) in repos.iter().enumerate() {
                     let id = ("start-found", folder_ix * 10_000 + ix);
@@ -358,7 +362,7 @@ impl StartView {
                 this.hover(|this| this.bg(theme.list_hover))
             })
             .child(
-                Icon::new(Ph::GitBranch)
+                Icon::new(place_icon(path))
                     .size_4()
                     .flex_none()
                     .text_color(theme.muted_foreground),
@@ -387,36 +391,79 @@ impl StartView {
                 .child(fl!("start-select"))
                 .into_any_element();
         };
-        let open_path = path.clone();
+        let (open_path, explorer_path, terminal_path) = (path.clone(), path.clone(), path.clone());
+        // The repository's glyph on a tinted tile, its name with the actions right beside
+        // it, and where it lives below.
         let head = h_flex()
             .gap_3()
             .child(
-                Icon::new(Ph::GitBranch)
-                    .size_8()
+                div()
                     .flex_none()
-                    .text_color(theme.muted_foreground),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().text_lg().font_semibold().child(repo_title(&path)))
+                    .size_10()
+                    .rounded(theme.radius_lg)
+                    .bg(theme.primary.opacity(0.15))
+                    .flex()
+                    .items_center()
+                    .justify_center()
                     .child(
-                        div()
-                            .text_xs()
-                            .truncate()
-                            .text_color(theme.muted_foreground)
-                            .child(path.clone()),
+                        Icon::new(Ph::BookBookmark)
+                            .size_5()
+                            .text_color(theme.primary),
                     ),
             )
             .child(
-                Button::new("start-open")
-                    .primary()
-                    .small()
-                    .label(fl!("start-open"))
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                        cx.emit(StartEvent::Open(open_path.clone()))
-                    })),
+                v_flex()
+                    .min_w_0()
+                    .child(
+                        h_flex()
+                            .gap_3()
+                            .child(div().text_lg().font_semibold().child(repo_title(&path)))
+                            .child(
+                                Button::new("start-open")
+                                    .primary()
+                                    .label(fl!("start-open"))
+                                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                                        cx.emit(StartEvent::Open(open_path.clone()))
+                                    })),
+                            )
+                            .child(
+                                Button::new("start-explorer")
+                                    .ghost()
+                                    .small()
+                                    .icon(Ph::FolderOpen)
+                                    .tooltip(fl!("menu-open-explorer"))
+                                    .on_click(move |_, window, cx| {
+                                        super::launch(
+                                            std::process::Command::new("explorer.exe")
+                                                .arg(&explorer_path),
+                                            window,
+                                            cx,
+                                        );
+                                    }),
+                            )
+                            .child(
+                                Button::new("start-terminal")
+                                    .ghost()
+                                    .small()
+                                    .icon(Ph::TerminalWindow)
+                                    .tooltip(fl!("menu-open-console"))
+                                    .on_click(move |_, window, cx| {
+                                        super::repo_view::open_terminal_at(
+                                            &terminal_path,
+                                            window,
+                                            cx,
+                                        );
+                                    }),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(Icon::new(place_icon(&path)).size_3().flex_none())
+                            .child(div().truncate().child(shown_path(&path))),
+                    ),
             );
 
         let body: AnyElement = match &self.overview {
@@ -429,7 +476,8 @@ impl StartView {
             Some(Load::Ready(overview)) => {
                 let overview = overview.clone();
                 let tabs = TabBar::new("start-tabs")
-                    .underline()
+                    .segmented()
+                    .small()
                     .selected_index(self.tab)
                     .on_click(cx.listener(|this, ix: &usize, _, cx| this.set_tab(*ix, cx)))
                     .child(Tab::new().label(fl!("start-tab-summary")))
@@ -441,8 +489,9 @@ impl StartView {
                 };
                 v_flex()
                     .gap_4()
-                    .child(info_box(&overview, cx))
-                    .child(v_flex().gap_3().child(tabs).child(page))
+                    .child(stat_strip(&overview, cx))
+                    .child(remotes(&overview, cx))
+                    .child(v_flex().gap_3().child(h_flex().child(tabs)).child(page))
                     .into_any_element()
             }
         };
@@ -455,7 +504,9 @@ impl StartView {
             .overflow_y_scrollbar()
             .child(
                 v_flex()
+                    .w_full()
                     .max_w(px(1100.))
+                    .mx_auto()
                     .p_6()
                     .gap_4()
                     .child(head)
@@ -572,7 +623,7 @@ fn exact_date(
 }
 
 /// "3 days ago".
-fn age_text(time: i64) -> String {
+pub(super) fn age_text(time: i64) -> String {
     match commits::age(time, now()) {
         Age::JustNow => fl!("age-just-now"),
         Age::Minutes(count) => fl!("age-minutes", count = count),
@@ -594,26 +645,46 @@ fn failure(error: &Error, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Uncommitted files, commits, the first and last commit, and the remotes.
-fn info_box(overview: &RepoOverview, cx: &App) -> impl IntoElement + use<> {
+/// The environment a path lives in, as its logo.
+fn place_icon(path: &str) -> Ph {
+    match tenon_backend::locate(path) {
+        tenon_backend::Location::Wsl { .. } => Ph::LinuxLogo,
+        tenon_backend::Location::Local(_) => Ph::WindowsLogo,
+    }
+}
+
+/// A path as its own environment writes it: the Linux path for WSL.
+fn shown_path(path: &str) -> String {
+    match tenon_backend::locate(path) {
+        tenon_backend::Location::Wsl { distro, path } => format!("{distro}: {path}"),
+        tenon_backend::Location::Local(path) => path,
+    }
+}
+
+/// The repository at a glance, in a row of tiles: the branch with how far it is from its
+/// upstream, uncommitted files, commits, and the first and last commit.
+fn stat_strip(overview: &RepoOverview, cx: &App) -> impl IntoElement + use<> {
     let theme = cx.theme().clone();
-    let row = |label: String, value: AnyElement| {
-        h_flex()
-            .gap_4()
-            .min_h_6()
-            .items_start()
+    let tile = |label: String, value: AnyElement| {
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .px_4()
+            .py_3()
+            .gap_0p5()
             .child(
                 div()
-                    .flex_none()
-                    .w(px(140.))
+                    .text_xs()
                     .text_color(theme.muted_foreground)
                     .child(label),
             )
-            .child(div().flex_1().min_w_0().child(value))
+            .child(div().min_w_0().text_base().font_medium().child(value))
     };
+    let number = |n: u64| div().child(n.to_string()).into_any_element();
     let date = |id: &'static str, signature: Option<&Signature>| match signature {
         Some(signature) => div()
             .id(id)
+            .truncate()
             .child(age_text(signature.time))
             .tooltip(exact_date(signature))
             .into_any_element(),
@@ -622,68 +693,120 @@ fn info_box(overview: &RepoOverview, cx: &App) -> impl IntoElement + use<> {
             .child(fl!("start-none"))
             .into_any_element(),
     };
-    let services = super::host_services(cx).to_vec();
-    let remotes: AnyElement = if overview.remotes.is_empty() {
-        div()
-            .text_color(theme.muted_foreground)
-            .child(fl!("start-none"))
-            .into_any_element()
-    } else {
-        v_flex()
-            .gap_0p5()
-            .children(overview.remotes.iter().enumerate().map(|(ix, remote)| {
-                let url = remote.fetch_url.clone().unwrap_or_default();
-                let web = crate::hosting::repo_url(&url, &services);
-                h_flex()
-                    .gap_2()
-                    .min_w_0()
-                    .child(div().flex_none().font_medium().child(remote.name.clone()))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(theme.muted_foreground)
-                            .child(url),
-                    )
-                    .when_some(web, |this, web| {
-                        this.child(
-                            Button::new(("start-remote-web", ix))
-                                .ghost()
-                                .xsmall()
-                                .icon(Ph::ArrowSquareOut)
-                                .tooltip(fl!("tab-menu-open-web"))
-                                .on_click(move |_, _, cx| cx.open_url(&web)),
-                        )
-                    })
-            }))
-            .into_any_element()
+    let branch_name = match &overview.head {
+        Some(tenon_model::Head::Branch(name) | tenon_model::Head::Unborn(name)) => name.clone(),
+        Some(tenon_model::Head::Detached(id)) => {
+            fl!("head-detached-short", commit = id.get(..8).unwrap_or(id))
+        }
+        None => fl!("start-none"),
     };
-    v_flex()
-        .p_4()
-        .gap_1()
-        .text_sm()
+    let (ahead, behind) = overview.upstream.as_ref().map_or((0, 0), |upstream| {
+        (upstream.ahead.unwrap_or(0), upstream.behind.unwrap_or(0))
+    });
+    let branch = h_flex()
+        .gap_1p5()
+        .min_w_0()
+        .child(div().min_w_0().truncate().child(branch_name))
+        .when(ahead > 0, |this| {
+            this.child(super::repo_view::sync_chip(
+                Ph::ArrowUp,
+                ahead,
+                theme.success,
+                &theme,
+            ))
+        })
+        .when(behind > 0, |this| {
+            this.child(super::repo_view::sync_chip(
+                Ph::ArrowDown,
+                behind,
+                theme.warning,
+                &theme,
+            ))
+        })
+        .into_any_element();
+    let divider = || div().flex_none().w_px().my_3().bg(theme.border);
+    h_flex()
+        .items_stretch()
         .rounded(theme.radius_lg)
         .border_1()
         .border_color(theme.border)
-        .child(row(
+        .child(tile(fl!("start-branch"), branch))
+        .child(divider())
+        .child(tile(
             fl!("start-uncommitted"),
-            div()
-                .child(overview.uncommitted.to_string())
-                .into_any_element(),
+            number(u64::from(overview.uncommitted)),
         ))
-        .child(row(
-            fl!("start-commits"),
-            div().child(overview.commits.to_string()).into_any_element(),
-        ))
-        .child(row(
+        .child(divider())
+        .child(tile(fl!("start-commits"), number(overview.commits)))
+        .child(divider())
+        .child(tile(
             fl!("start-first-commit"),
             date("start-first-commit", overview.first_commit.as_ref()),
         ))
-        .child(row(
+        .child(divider())
+        .child(tile(
             fl!("start-last-commit"),
             date("start-last-commit", overview.last_commit.as_ref()),
         ))
-        .child(row(fl!("start-remotes"), remotes))
+}
+
+/// The remotes, one per line, with a link to the hosting service's page.
+fn remotes(overview: &RepoOverview, cx: &App) -> impl IntoElement + use<> {
+    let theme = cx.theme().clone();
+    let services = super::host_services(cx).to_vec();
+    h_flex()
+        .items_start()
+        .gap_4()
+        .text_sm()
+        .child(
+            div()
+                .flex_none()
+                .min_h_6()
+                .flex()
+                .items_center()
+                .text_color(theme.muted_foreground)
+                .child(fl!("start-remotes")),
+        )
+        .child(if overview.remotes.is_empty() {
+            div()
+                .min_h_6()
+                .flex()
+                .items_center()
+                .text_color(theme.muted_foreground)
+                .child(fl!("start-none"))
+                .into_any_element()
+        } else {
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .children(overview.remotes.iter().enumerate().map(|(ix, remote)| {
+                    let url = remote.fetch_url.clone().unwrap_or_default();
+                    let web = crate::hosting::repo_url(&url, &services);
+                    h_flex()
+                        .min_h_6()
+                        .gap_2()
+                        .min_w_0()
+                        .child(div().flex_none().font_medium().child(remote.name.clone()))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(theme.muted_foreground)
+                                .child(url),
+                        )
+                        .when_some(web, |this, web| {
+                            this.child(
+                                Button::new(("start-remote-web", ix))
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(Ph::ArrowSquareOut)
+                                    .tooltip(fl!("tab-menu-open-web"))
+                                    .on_click(move |_, _, cx| cx.open_url(&web)),
+                            )
+                        })
+                }))
+                .into_any_element()
+        })
 }
 
 /// The Summary tab: cards for the branches, the tags and the latest commits.

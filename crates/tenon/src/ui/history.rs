@@ -11,12 +11,13 @@ use std::time::Duration;
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
-    button::Button,
+    button::{Button, ButtonVariants as _},
     h_flex,
     input::{Input, InputEvent, InputState},
     menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
     resizable::{resizable_panel, v_resizable},
     skeleton::Skeleton,
+    tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::{
@@ -231,7 +232,7 @@ impl HistoryView {
                     }
                     // The date format may have changed.
                     for row in &mut this.rows {
-                        row.date = commits::format_date(&row.summary.author).into();
+                        row.date = commits::short_date(&row.summary.author, now()).into();
                     }
                     let tree = super::diff_settings::get(cx).changes_tree;
                     if let Some(details) = this.details.as_mut()
@@ -435,7 +436,7 @@ impl HistoryView {
         for summary in commits {
             let graph = self.graph.push(&summary.id, &summary.parents);
             self.max_lanes = self.max_lanes.max(graph.width());
-            let date = commits::format_date(&summary.author).into();
+            let date = commits::short_date(&summary.author, now()).into();
             let sha = summary.id.short(7).to_owned().into();
             self.rows.push(CommitRow {
                 summary,
@@ -633,39 +634,46 @@ fn commit_menu(
     cx: &mut Context<PopupMenu>,
     view: &Entity<HistoryView>,
 ) -> PopupMenu {
-    let operation_item = |label: String, operation: Operation| {
+    // Every item has an icon, like the ref submenus at the top.
+    let operation_item = |icon: Ph, label: String, operation: Operation| {
         let view = view.clone();
-        PopupMenuItem::new(label).on_click(move |_, window, cx| {
-            view.read(cx).run(operation.clone(), window, cx);
-        })
+        PopupMenuItem::new(label)
+            .icon(icon)
+            .on_click(move |_, window, cx| {
+                view.read(cx).run(operation.clone(), window, cx);
+            })
     };
     let short = id.short(7).to_owned();
 
     let new_branch = {
         let view = view.clone();
         let id = id.clone();
-        PopupMenuItem::new(fl!("menu-commit-new-branch")).on_click(move |_, window, cx| {
-            let history = view.read(cx);
-            let (repo, refs) = (history.repo.clone(), history.refs.clone());
-            super::branch_dialog::open(repo, refs.as_ref(), Some(id.0.clone()), window, cx);
-        })
+        PopupMenuItem::new(fl!("menu-commit-new-branch"))
+            .icon(Ph::GitBranch)
+            .on_click(move |_, window, cx| {
+                let history = view.read(cx);
+                let (repo, refs) = (history.repo.clone(), history.refs.clone());
+                super::branch_dialog::open(repo, refs.as_ref(), Some(id.0.clone()), window, cx);
+            })
     };
     let new_tag = {
         let view = view.clone();
         let id = id.clone();
         let short = short.clone();
-        PopupMenuItem::new(fl!("menu-commit-new-tag")).on_click(move |_, window, cx| {
-            let history = view.read(cx);
-            let repo = history.repo.clone();
-            let remote = history.refs.as_ref().and_then(|refs| {
-                refs.remotes
-                    .iter()
-                    .find(|remote| remote.name == "origin")
-                    .or_else(|| refs.remotes.first())
-                    .map(|remote| remote.name.clone())
-            });
-            super::tag_dialog::open(repo, id.0.clone(), short.clone(), remote, window, cx);
-        })
+        PopupMenuItem::new(fl!("menu-commit-new-tag"))
+            .icon(Ph::Tag)
+            .on_click(move |_, window, cx| {
+                let history = view.read(cx);
+                let repo = history.repo.clone();
+                let remote = history.refs.as_ref().and_then(|refs| {
+                    refs.remotes
+                        .iter()
+                        .find(|remote| remote.name == "origin")
+                        .or_else(|| refs.remotes.first())
+                        .map(|remote| remote.name.clone())
+                });
+                super::tag_dialog::open(repo, id.0.clone(), short.clone(), remote, window, cx);
+            })
     };
     let reset_item = {
         let view = view.clone();
@@ -701,29 +709,33 @@ fn commit_menu(
         let id = id.clone();
         move || {
             let (view, id) = (view.clone(), id.clone());
-            PopupMenuItem::new(fl!("menu-commit-interactive-rebase")).on_click(
-                move |_, window, cx| {
+            PopupMenuItem::new(fl!("menu-commit-interactive-rebase"))
+                .icon(Ph::List)
+                .on_click(move |_, window, cx| {
                     let repo = view.read(cx).repo.clone();
                     super::rebase::open(repo, id.clone(), window, cx);
-                },
-            )
+                })
         }
     };
     let save_patch = {
         let view = view.clone();
         let id = id.clone();
-        PopupMenuItem::new(fl!("menu-commit-save-patch")).on_click(move |_, window, cx| {
-            let repo = view.read(cx).repo.clone();
-            super::patch::save_commit(repo, id.clone(), window, cx);
-        })
+        PopupMenuItem::new(fl!("menu-commit-save-patch"))
+            .icon(Ph::DownloadSimple)
+            .on_click(move |_, window, cx| {
+                let repo = view.read(cx).repo.clone();
+                super::patch::save_commit(repo, id.clone(), window, cx);
+            })
     };
     let compare_item = |label: String, with: super::compare::CompareWith| {
         let view = view.clone();
         let id = id.clone();
-        PopupMenuItem::new(label).on_click(move |_, window, cx| {
-            let repo = view.read(cx).repo.clone();
-            super::compare::open(repo, id.clone(), with.clone(), window, cx);
-        })
+        PopupMenuItem::new(label)
+            .icon(Ph::GitDiff)
+            .on_click(move |_, window, cx| {
+                let repo = view.read(cx).repo.clone();
+                super::compare::open(repo, id.clone(), with.clone(), window, cx);
+            })
     };
     // The selected (or, after the right click selected this row, the previously selected)
     // commit, when it is another one.
@@ -755,6 +767,7 @@ fn commit_menu(
     });
     let open_in_browser = web_url.map(|url| {
         PopupMenuItem::new(fl!("menu-commit-open-in-browser"))
+            .icon(Ph::ArrowSquareOut)
             .on_click(move |_, _, cx| cx.open_url(&url))
     });
     let compare_head = compare_item(
@@ -767,18 +780,22 @@ fn commit_menu(
     );
     let copy_sha = {
         let id = id.clone();
-        PopupMenuItem::new(fl!("menu-commit-copy-sha")).on_click(move |_, window, cx| {
-            super::copy_to_clipboard(id.0.clone(), window, cx);
-        })
+        PopupMenuItem::new(fl!("menu-commit-copy-sha"))
+            .icon(Ph::Copy)
+            .on_click(move |_, window, cx| {
+                super::copy_to_clipboard(id.0.clone(), window, cx);
+            })
     };
     let copy_message = {
         let view = view.clone();
         let id = id.clone();
-        PopupMenuItem::new(fl!("menu-commit-copy-message")).on_click(move |_, window, cx| {
-            if let Some(message) = view.read(cx).message_of(&id) {
-                super::copy_to_clipboard(message, window, cx);
-            }
-        })
+        PopupMenuItem::new(fl!("menu-commit-copy-message"))
+            .icon(Ph::Copy)
+            .on_click(move |_, window, cx| {
+                if let Some(message) = view.read(cx).message_of(&id) {
+                    super::copy_to_clipboard(message, window, cx);
+                }
+            })
     };
     let rebase_menu = rebase_submenu(view, &id, cx);
     let head = super::repo_view::head_name(view.read(cx).refs.as_ref());
@@ -786,7 +803,8 @@ fn commit_menu(
     let menu = ref_submenus(menu, view, &id, window, cx);
     menu.item(new_branch)
         .item(new_tag)
-        .submenu(
+        .submenu_with_icon(
+            Some(Icon::new(Ph::List)),
             fl!("menu-commit-interactive-rebase-submenu"),
             window,
             cx,
@@ -794,6 +812,7 @@ fn commit_menu(
         )
         .separator()
         .item(operation_item(
+            Ph::Check,
             fl!("menu-commit-checkout"),
             Operation::Checkout {
                 target: id.0.clone(),
@@ -802,6 +821,7 @@ fn commit_menu(
         // Merging or rebasing the current branch onto its own tip does nothing.
         .when(!is_head_commit, |menu| {
             menu.item(operation_item(
+                Ph::GitMerge,
                 fl!("menu-commit-merge", head = head.as_str()),
                 Operation::Merge {
                     rev: id.0.clone(),
@@ -810,19 +830,34 @@ fn commit_menu(
                 },
             ))
             .item(operation_item(
+                Ph::GitBranch,
                 fl!("menu-commit-rebase", head = head.as_str()),
                 Operation::Rebase { onto: id.0.clone() },
             ))
         })
         .item(operation_item(
+            Ph::GitCommit,
             fl!("menu-commit-cherry-pick"),
             Operation::CherryPick { id: id.clone() },
         ))
         .item(operation_item(
+            Ph::ArrowCounterClockwise,
             fl!("menu-commit-revert"),
             Operation::Revert { id: id.clone() },
         ))
-        .submenu(
+        .separator()
+        .item(save_patch)
+        .item(compare_worktree)
+        .item(compare_head)
+        .when_some(compare_selected, |menu, item| menu.item(item))
+        .separator()
+        .item(copy_sha)
+        .item(copy_message)
+        .when_some(open_in_browser, |menu, item| menu.item(item))
+        // Moving the branch last, on its own: it can throw work away.
+        .separator()
+        .submenu_with_icon(
+            Some(Icon::new(Ph::ArrowUUpLeft)),
             fl!("menu-commit-reset", head = head.as_str()),
             window,
             cx,
@@ -833,15 +868,6 @@ fn commit_menu(
                     .item(reset_item(fl!("menu-commit-reset-hard"), ResetMode::Hard).danger())
             },
         )
-        .separator()
-        .item(save_patch)
-        .item(compare_worktree)
-        .item(compare_head)
-        .when_some(compare_selected, |menu, item| menu.item(item))
-        .separator()
-        .item(copy_sha)
-        .item(copy_message)
-        .when_some(open_in_browser, |menu, item| menu.item(item))
 }
 
 /// The refs on commit `id` (branches, remote branches, tags), each a submenu with what
@@ -1119,6 +1145,7 @@ impl HistoryView {
                             behind,
                             theme.muted_foreground,
                         ))
+                        .group("uncommitted-row")
                         .child(
                             div()
                                 .flex_1()
@@ -1126,6 +1153,24 @@ impl HistoryView {
                                 .truncate()
                                 .text_color(theme.muted_foreground)
                                 .child(fl!("history-uncommitted", count = self.uncommitted)),
+                        )
+                        // A double click opens Local Changes; the button says so.
+                        .child(
+                            div()
+                                .flex_none()
+                                .invisible()
+                                .group_hover("uncommitted-row", |this| this.visible())
+                                .when(is_selected, |this| this.visible())
+                                .child(
+                                    Button::new("show-local-changes")
+                                        .ghost()
+                                        .xsmall()
+                                        .label(fl!("history-show-local-changes"))
+                                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                                            cx.stop_propagation();
+                                            cx.emit(ShowLocalChanges);
+                                        })),
+                                ),
                         )
                         .into_any_element();
                 }
@@ -1190,12 +1235,13 @@ impl HistoryView {
                             .flex_none()
                             .pl_2()
                             .gap_1p5()
-                            .child(super::avatars::avatar(
+                            // Toned down, so the faces do not outshine the messages.
+                            .child(div().flex_none().opacity(0.8).child(super::avatars::avatar(
                                 &row.summary.author.name,
                                 &row.summary.author.email,
                                 super::theme::zoomed(18., cx),
                                 cx,
-                            ))
+                            )))
                             .child(
                                 div()
                                     .min_w_0()
@@ -1221,14 +1267,17 @@ impl HistoryView {
                                 mark,
                             )),
                     )
-                    .child(
+                    .child({
+                        let full: SharedString = commits::format_date(&row.summary.author).into();
                         div()
+                            .id(ElementId::from(("commit-date", ix)))
                             .w(rems(8.5))
                             .flex_none()
                             .text_right()
                             .text_color(theme.muted_foreground)
-                            .child(row.date.clone()),
-                    );
+                            .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
+                            .child(row.date.clone())
+                    });
                 div()
                     .id(ElementId::from(("commit-menu", ix)))
                     .w_full()
@@ -1375,11 +1424,16 @@ impl Render for HistoryView {
                     .border_b_1()
                     .border_color(theme.border)
                     .child(
-                        Input::new(&self.search).small().cleanable(true).prefix(
-                            Icon::new(Ph::MagnifyingGlass)
-                                .size_3p5()
-                                .text_color(theme.muted_foreground),
-                        ),
+                        // Borderless: the bar's hairline already frames it.
+                        Input::new(&self.search)
+                            .small()
+                            .appearance(false)
+                            .cleanable(true)
+                            .prefix(
+                                Icon::new(Ph::MagnifyingGlass)
+                                    .size_3p5()
+                                    .text_color(theme.muted_foreground),
+                            ),
                     ),
             )
             .child(div().flex_1().min_h_0().child(list));
@@ -1422,4 +1476,11 @@ impl Render for HistoryView {
                     ),
             )
     }
+}
+
+/// The current time in Unix seconds, for the commit list's short dates.
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs() as i64)
 }

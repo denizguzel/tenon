@@ -18,6 +18,7 @@ mod file_view;
 mod flow;
 mod history;
 mod icons;
+mod image_diff;
 mod licenses;
 mod local_changes;
 mod palette;

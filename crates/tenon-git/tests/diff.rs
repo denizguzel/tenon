@@ -252,6 +252,35 @@ fn binary_and_too_large() {
 }
 
 #[test]
+fn sides_of_a_binary_change() {
+    let repo = init();
+    let dir = repo.path();
+    std::fs::write(dir.join("logo.png"), b"one\0").unwrap();
+    commit_all(dir, "init");
+    let first = CommitId(git_out(dir, &["rev-parse", "HEAD"]).trim().to_owned());
+    std::fs::write(dir.join("logo.png"), b"two\0").unwrap();
+    git(dir, &["add", "logo.png"]);
+    std::fs::write(dir.join("logo.png"), b"three\0").unwrap();
+    let git_repo = GitRepo::discover(dir).unwrap();
+    let sides = |target: DiffTarget| git_repo.diff_sides(&target, None).unwrap();
+    let path = || "logo.png".to_owned();
+
+    let unstaged = sides(DiffTarget::Unstaged { path: path() });
+    assert_eq!(unstaged.old.as_deref(), Some(&b"two\0"[..]));
+    assert_eq!(unstaged.new.as_deref(), Some(&b"three\0"[..]));
+    let staged = sides(DiffTarget::Staged { path: path() });
+    assert_eq!(staged.old.as_deref(), Some(&b"one\0"[..]));
+    assert_eq!(staged.new.as_deref(), Some(&b"two\0"[..]));
+    // The root commit has nothing before it.
+    let root = sides(DiffTarget::Commit {
+        id: first,
+        path: path(),
+    });
+    assert_eq!(root.old, None);
+    assert_eq!(root.new.as_deref(), Some(&b"one\0"[..]));
+}
+
+#[test]
 fn no_trailing_newline_marker() {
     let repo = init();
     let dir = repo.path();

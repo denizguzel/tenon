@@ -136,7 +136,7 @@ fn open_init(flow: FlowContext, window: &mut Window, cx: &mut App) {
             .w(super::dialogs::width(cx))
             .child(Form::new().label_layout(Axis::Vertical).children(
                 labels.iter().zip(&inputs).map(|(label, input)| {
-                    Field::new().label(label.clone()).child(Input::new(input))
+                    super::dialogs::labeled(label.clone()).child(Input::new(input))
                 }),
             ))
             .footer(super::dialogs::footer(fl!("flow-init-ok"), true, false))
@@ -219,8 +219,7 @@ fn open_start(
             .w(super::dialogs::width(cx))
             .child(
                 Form::new().label_layout(Axis::Vertical).child(
-                    Field::new()
-                        .label(label.clone())
+                    super::dialogs::labeled(label.clone())
                         .description(description)
                         .child(Input::new(&input)),
                 ),
@@ -291,8 +290,7 @@ fn open_finish(
                     .child(Field::new().child(div().text_sm().child(description.clone())))
                     .when(kind.is_tagged(), |form| {
                         form.child(
-                            Field::new()
-                                .label(fl!("flow-tag-message"))
+                            super::dialogs::labeled(fl!("flow-tag-message"))
                                 .child(Input::new(&message)),
                         )
                     })

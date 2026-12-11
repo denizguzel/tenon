@@ -181,7 +181,7 @@ impl TenonColors {
             deleted: color(0xc9463fff),
             renamed: color(0x19808fff),
             conflict: color(0xc2621bff),
-            untracked: color(0x6b6d76ff),
+            untracked: color(0x5a5c65ff),
             tag_foreground: color(0x986c08ff),
             stash_foreground: color(0x7b56c2ff),
             lanes: [
@@ -204,7 +204,7 @@ impl TenonColors {
             deleted: color(0xe07a75ff),
             renamed: color(0x5fb8c2ff),
             conflict: color(0xe0915aff),
-            untracked: color(0x8e9099ff),
+            untracked: color(0xaeb0b8ff),
             tag_foreground: color(0xd9b15cff),
             stash_foreground: color(0xa78bdbff),
             lanes: [

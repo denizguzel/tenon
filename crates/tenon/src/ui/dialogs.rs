@@ -172,11 +172,13 @@ pub(super) fn prompt_fields(
         dialog
             .title(heading(title.clone(), None, cx))
             .w(width(cx))
-            .child(Form::new().label_layout(Axis::Vertical).children(
-                inputs.iter().map(|(label, input)| {
-                    Field::new().label(label.clone()).child(Input::new(input))
-                }),
-            ))
+            .child(
+                Form::new().label_layout(Axis::Vertical).children(
+                    inputs
+                        .iter()
+                        .map(|(label, input)| labeled(label.clone()).child(Input::new(input))),
+                ),
+            )
             .footer(footer(ok_text.clone(), filled, false))
             .on_ok(move |_, window, cx| {
                 let values: Vec<String> = submit
@@ -491,6 +493,19 @@ pub(super) fn footer(ok: impl Into<SharedString>, enabled: bool, danger: bool) -
             Button::new("cancel").label(fl!("dialog-cancel")).ghost(),
         )))
         .child(slot(DialogAction::new().child(ok))))
+}
+
+/// A form field with its label above it, small, medium and muted, so the values stand
+/// out.
+pub(super) fn labeled(label: impl Into<SharedString>) -> Field {
+    let label = label.into();
+    Field::new().label_fn(move |_, cx| {
+        div()
+            .text_xs()
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(cx.theme().muted_foreground)
+            .child(label.clone())
+    })
 }
 
 /// gpui-kit's padding inside a dialog, on every side.

@@ -2,7 +2,7 @@
 //! with progress (and cancel) on the toolbar button.
 
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, WindowExt as _,
+    ActiveTheme as _, Icon, WindowExt as _,
     button::Button,
     checkbox::Checkbox,
     form::{Field, Form},
@@ -120,7 +120,6 @@ impl Render for PullForm {
             .unwrap_or_else(|| fl!("pull-choose-branch"));
         let picker = Button::new("pull-target")
             .outline()
-            .small()
             .w_full()
             .dropdown_caret(true)
             .label(label)
@@ -143,7 +142,7 @@ impl Render for PullForm {
         Form::new()
             .label_layout(Axis::Vertical)
             .child(
-                Field::new().label(fl!("pull-remote-branch")).child(
+                super::dialogs::labeled(fl!("pull-remote-branch")).child(
                     div()
                         .w_full()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -235,7 +234,12 @@ pub(super) fn open_push(
             ))
             .w(super::dialogs::width(cx))
             .child(form.clone())
-            .footer(super::dialogs::footer(fl!("push-ok"), true, false))
+            // Overwriting the remote branch is a destructive push.
+            .footer(super::dialogs::footer(
+                fl!("push-ok"),
+                true,
+                form.read(cx).force,
+            ))
             .on_ok(move |_, window, cx| {
                 let form = ok_form.read(cx);
                 let remote_branch = form.branch.read(cx).value().trim().to_owned();
@@ -265,7 +269,6 @@ impl Render for PushForm {
         let remotes = self.remotes.clone();
         let remote_picker = Button::new("push-remote")
             .outline()
-            .small()
             .dropdown_caret(true)
             .label(current.clone())
             .dropdown_menu(move |menu, _, _| {
@@ -290,12 +293,28 @@ impl Render for PushForm {
         Form::new()
             .label_layout(Axis::Vertical)
             .child(
-                Field::new()
-                    .label(fl!("push-branch"))
-                    .child(div().text_sm().child(self.local.clone())),
+                super::dialogs::labeled(fl!("push-branch")).child(
+                    // The branch as a pill, like the refs elsewhere.
+                    h_flex()
+                        .h_6()
+                        .px_2()
+                        .gap_1()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.muted)
+                        .text_sm()
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .child(
+                            Icon::new(Ph::GitBranch)
+                                .size_3p5()
+                                .text_color(theme.muted_foreground),
+                        )
+                        .child(self.local.clone()),
+                ),
             )
             .child(
-                Field::new().label(fl!("push-to")).child(
+                super::dialogs::labeled(fl!("push-to")).child(
                     h_flex()
                         .w_full()
                         .gap_2()
@@ -305,7 +324,7 @@ impl Render for PushForm {
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                 .child(remote_picker),
                         )
-                        .child(Input::new(&self.branch).small().flex_1()),
+                        .child(Input::new(&self.branch).flex_1()),
                 ),
             )
             .child(Field::new().child(
@@ -340,7 +359,11 @@ impl Render for PushForm {
                             div()
                                 .pl_6()
                                 .text_xs()
-                                .text_color(theme.muted_foreground)
+                                .text_color(if self.force {
+                                    theme.danger
+                                } else {
+                                    theme.muted_foreground
+                                })
                                 .child(fl!("push-force-description")),
                         ),
                 ),

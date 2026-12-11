@@ -29,6 +29,14 @@ impl Default for DiffOptions {
     }
 }
 
+/// Both sides of a change as raw bytes, for previewing files that are not text (images).
+/// A side is `None` when the file does not exist there or is larger than the preview limit.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffSides {
+    pub old: Option<Vec<u8>>,
+    pub new: Option<Vec<u8>>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileDiff {
     /// Path after the change.

@@ -88,6 +88,11 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
             target,
             options,
         } => backend.diff(repo, target, options).map(Reply::Diff),
+        Call::DiffSides {
+            repo,
+            target,
+            old_path,
+        } => backend.diff_sides(repo, target, old_path).map(Reply::Sides),
         Call::Run {
             repo,
             op,

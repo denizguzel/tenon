@@ -27,7 +27,7 @@ pub use server::serve;
 pub use wsl::{BundledAgent, WslLauncher};
 
 use tenon_model::{
-    Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffTarget,
+    Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget,
     FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent, RepoId,
     RepoInfo, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry,
 };
@@ -73,6 +73,15 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
     fn blame(&self, repo: RepoId, path: String, rev: Option<CommitId>) -> Result<Blame>;
 
     fn diff(&self, repo: RepoId, target: DiffTarget, options: DiffOptions) -> Result<FileDiff>;
+
+    /// Both sides of `target` as bytes, for previewing images; `old_path` is where a
+    /// renamed file was before.
+    fn diff_sides(
+        &self,
+        repo: RepoId,
+        target: DiffTarget,
+        old_path: Option<String>,
+    ) -> Result<DiffSides>;
 
     /// Runs a write operation. Progress arrives as [`RepoEvent::Progress`] events carrying
     /// `op`; [`Backend::cancel`] with the same id stops it.

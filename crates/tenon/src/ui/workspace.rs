@@ -839,6 +839,7 @@ impl Workspace {
             &self.settings.recent,
             &found,
             commands,
+            self.active_repo().is_some(),
             window,
             cx,
         );
@@ -1060,47 +1061,71 @@ impl Workspace {
                 )
                 .when(loading, |this| this.child(Spinner::new().xsmall()))
                 .when_some(place.filter(|_| !loading), |this, icon| {
-                    this.child(Icon::new(icon).size_3p5().text_color(if active {
+                    this.child(Icon::new(icon).size_4().text_color(if active {
                         theme.primary
                     } else {
-                        theme.muted_foreground
+                        theme.foreground.opacity(0.7)
                     }))
                 })
                 .when_some(full_path, |this, path| {
                     this.tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
                 })
-                .when(dirty, |this| {
-                    this.child(
-                        div()
-                            .flex_none()
-                            .size_1p5()
-                            .rounded_full()
-                            .bg(theme.muted_foreground),
-                    )
-                })
-                .child(div().min_w_0().truncate().child(tab.title.clone()))
+                .child(div().flex_1().min_w_0().truncate().child(tab.title.clone()))
+                // The trailing slot: a dot while the repository has changes, the close
+                // button on hover (and on the active tab when it is clean), so titles never
+                // move.
                 .child(
                     div()
                         .flex_none()
-                        .when(!active, |this| {
-                            this.invisible().group_hover("tab", |s| s.visible())
+                        .relative()
+                        .size_5()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(dirty, |this| {
+                            this.child(
+                                div()
+                                    .size_1p5()
+                                    .rounded_full()
+                                    .bg(if active {
+                                        theme.primary
+                                    } else {
+                                        theme.muted_foreground
+                                    })
+                                    .group_hover("tab", |s| s.invisible()),
+                            )
                         })
                         .child(
-                            Button::new(ElementId::Name(format!("tab-close-{}", tab.key).into()))
-                                .ghost()
-                                .xsmall()
-                                .compact()
-                                .icon(Ph::X)
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                    cx.stop_propagation();
-                                    this.close(ix, cx)
-                                })),
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .when(!active || dirty, |this| {
+                                    this.invisible().group_hover("tab", |s| s.visible())
+                                })
+                                .child(
+                                    Button::new(ElementId::Name(
+                                        format!("tab-close-{}", tab.key).into(),
+                                    ))
+                                    .ghost()
+                                    .xsmall()
+                                    .compact()
+                                    .icon(Ph::X)
+                                    .on_click(cx.listener(
+                                        move |this, _: &ClickEvent, _, cx| {
+                                            cx.stop_propagation();
+                                            this.close(ix, cx)
+                                        },
+                                    )),
+                                ),
                         ),
                 );
             strip = strip.child(
                 div()
                     .flex_none()
-                    .min_w(rems(7.))
+                    .min_w(rems(5.5))
                     .max_w(rems(15.))
                     .h_full()
                     .border_r_1()
@@ -1408,6 +1433,17 @@ impl Workspace {
     fn render_status_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let line = self.active_repo().map(|view| view.read(cx).status_line());
+        // Without a repository (the Start page), how many there are to open.
+        let known = line.is_none().then(|| {
+            let mut paths: Vec<&String> = self.settings.recent.iter().collect();
+            for (_, repos) in &self.found {
+                paths.extend(repos.iter());
+            }
+            paths.sort();
+            paths.dedup();
+            let count = paths.len() as i64;
+            fl!("status-repositories", count = count)
+        });
         h_flex()
             .flex_none()
             .h_6()
@@ -1418,28 +1454,35 @@ impl Workspace {
             .bg(theme.status_bar)
             .border_t_1()
             .border_color(theme.border)
+            .children(known)
             .when_some(line, |this, line| {
-                this.child(line.location)
-                    .when_some(line.live, |this, pulse| this.child(live_badge(pulse, cx)))
-                    .when_some(line.watch_problem, |this, problem| {
-                        this.child(
-                            h_flex()
-                                .min_w_0()
-                                .gap_1()
-                                .text_color(theme.warning)
-                                .child(Icon::new(Ph::Warning).size_3())
-                                .child(div().truncate().child(problem)),
-                        )
-                    })
-                    .child(div().flex_1())
-                    .when_some(line.progress, |this, progress| {
-                        this.child(
-                            h_flex()
-                                .gap_1()
-                                .child(Spinner::new().xsmall())
-                                .child(progress),
-                        )
-                    })
+                this.child(
+                    h_flex()
+                        .gap_1()
+                        .child(Icon::new(line.place).size_3())
+                        .child(line.location),
+                )
+                .when_some(line.live, |this, pulse| this.child(live_badge(pulse, cx)))
+                .when_some(line.watch_problem, |this, problem| {
+                    this.child(
+                        h_flex()
+                            .min_w_0()
+                            .gap_1()
+                            .text_color(theme.warning)
+                            .child(Icon::new(Ph::Warning).size_3())
+                            .child(div().truncate().child(problem)),
+                    )
+                })
+                .child(div().flex_1())
+                .when_some(line.progress, |this, progress| {
+                    this.child(
+                        h_flex()
+                            .gap_1()
+                            .child(Spinner::new().xsmall())
+                            .child(progress),
+                    )
+                })
+                .children(line.fetched)
             })
     }
 }

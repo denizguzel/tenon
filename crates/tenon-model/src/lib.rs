@@ -14,7 +14,7 @@ mod refs;
 mod repo;
 mod status;
 
-pub use diff::{DiffContent, DiffOptions, DiffTarget, FileDiff};
+pub use diff::{DiffContent, DiffOptions, DiffSides, DiffTarget, FileDiff};
 pub use error::{Error, ErrorKind, GitFailure};
 pub use event::{RefreshTiming, RepoEvent};
 pub use flow::{FlowConfig, FlowKind};

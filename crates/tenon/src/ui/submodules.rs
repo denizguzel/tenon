@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::{
     WindowExt as _,
-    form::{Field, Form},
+    form::Form,
     input::{Input, InputEvent, InputState},
 };
 use gpui_kit::{App, AppContext as _, Axis, Entity, Focusable as _, ParentElement as _, Window};
@@ -69,17 +69,14 @@ pub(super) fn open_add(view: Entity<RepoView>, window: &mut Window, cx: &mut App
             .child(
                 Form::new()
                     .label_layout(Axis::Vertical)
-                    .child(Field::new().label(fl!("clone-url")).child(Input::new(&url)))
+                    .child(super::dialogs::labeled(fl!("clone-url")).child(Input::new(&url)))
                     .child(
-                        Field::new()
-                            .label(fl!("submodule-path"))
+                        super::dialogs::labeled(fl!("submodule-path"))
                             .child(Input::new(&path))
                             .description(fl!("submodule-path-description")),
                     )
                     .child(
-                        Field::new()
-                            .label(fl!("submodule-branch"))
-                            .child(Input::new(&branch)),
+                        super::dialogs::labeled(fl!("submodule-branch")).child(Input::new(&branch)),
                     ),
             )
             .footer(super::dialogs::footer(

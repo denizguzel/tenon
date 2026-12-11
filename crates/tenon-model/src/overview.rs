@@ -2,11 +2,15 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CommitSummary, RemoteInfo, Signature};
+use crate::{CommitSummary, Head, RemoteInfo, Signature, Upstream};
 
 /// A repository at a glance.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepoOverview {
+    /// What is checked out; `None` only in an overview built by hand.
+    pub head: Option<Head>,
+    /// The checked-out branch's upstream and how far apart they are.
+    pub upstream: Option<Upstream>,
     /// Files with changes in the worktree or the index.
     pub uncommitted: u32,
     /// Commits reachable from `HEAD`.

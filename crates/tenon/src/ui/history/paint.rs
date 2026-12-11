@@ -15,11 +15,11 @@ use crate::ui::theme::TenonColors;
 /// Stroke width of the lanes.
 const STROKE: f32 = 1.5;
 /// Side of a commit node: a small square with rounded corners, Tenon's tenon.
-const DOT: f32 = 8.;
+const DOT: f32 = 9.;
 /// Side of the frame around the HEAD commit's node.
-const HEAD_RING: f32 = 14.;
-/// Corner radius of the nodes.
-const CORNER: f32 = 2.5;
+const HEAD_RING: f32 = 15.;
+/// Corner radius of the nodes: small, so they read as squares and not as dots.
+const CORNER: f32 = 1.5;
 
 /// Geometry shared by all graph cells of a list, resolved against the window's rem size.
 #[derive(Clone, Copy)]
@@ -141,7 +141,8 @@ pub(super) fn graph_cell(
                         point(cx - size / 2., center - size / 2.),
                         gpui_kit::size(size, size),
                     ),
-                    px(CORNER),
+                    // The HEAD frame keeps the node's proportions.
+                    px(CORNER * diameter / DOT),
                     fill,
                     px(border),
                     border_color,

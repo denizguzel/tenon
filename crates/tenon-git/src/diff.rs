@@ -9,7 +9,9 @@
 //! are rejected before git reads them) and a commit's parent.
 
 use gix::bstr::ByteSlice;
-use tenon_model::{DiffContent, DiffOptions, DiffTarget, Error, ErrorKind, FileDiff, Result};
+use tenon_model::{
+    DiffContent, DiffOptions, DiffSides, DiffTarget, Error, ErrorKind, FileDiff, Result,
+};
 
 use crate::GitRepo;
 use crate::ops::{CancelToken, exec};
@@ -193,6 +195,84 @@ impl GitRepo {
             path: path.to_owned(),
             old_path,
             content,
+        }
+    }
+
+    /// Both sides of `target` as bytes, for previewing images. `old_path` is where the file
+    /// was before a rename. Sides larger than the diff limit are left out.
+    pub fn diff_sides(&self, target: &DiffTarget, old_path: Option<&str>) -> Result<DiffSides> {
+        let index_blob = |path: &str| -> Result<Option<Vec<u8>>> {
+            let index = self.inner.index_or_empty().map_err(Error::internal)?;
+            match index.entry_by_path(path.as_bytes().as_bstr()) {
+                Some(entry) => self.blob_bytes(entry.id),
+                None => Ok(None),
+            }
+        };
+        let tree_blob = |tree: Option<gix::Tree<'_>>, path: &str| -> Result<Option<Vec<u8>>> {
+            let Some(tree) = tree else { return Ok(None) };
+            match tree.lookup_entry_by_path(path).map_err(Error::internal)? {
+                Some(entry) => self.blob_bytes(entry.object_id()),
+                None => Ok(None),
+            }
+        };
+        let head_tree = || {
+            self.inner
+                .head_commit()
+                .ok()
+                .and_then(|commit| commit.tree().ok())
+        };
+        Ok(match target {
+            DiffTarget::Unstaged { path } => DiffSides {
+                old: index_blob(old_path.unwrap_or(path))?,
+                new: self.worktree_bytes(path)?,
+            },
+            DiffTarget::Staged { path } => DiffSides {
+                old: tree_blob(head_tree(), old_path.unwrap_or(path))?,
+                new: index_blob(path)?,
+            },
+            DiffTarget::Commit { id, path } => {
+                let commit = self.find_commit(id)?;
+                let parent = commit
+                    .parent_ids()
+                    .next()
+                    .and_then(|parent| parent.object().ok())
+                    .and_then(|object| object.try_into_commit().ok())
+                    .and_then(|parent| parent.tree().ok());
+                DiffSides {
+                    old: tree_blob(parent, old_path.unwrap_or(path))?,
+                    new: tree_blob(commit.tree().ok(), path)?,
+                }
+            }
+        })
+    }
+
+    fn blob_bytes(&self, id: gix::ObjectId) -> Result<Option<Vec<u8>>> {
+        match self.blob_size(id)? {
+            Some(size) if size <= MAX_FILE_SIZE => {}
+            _ => return Ok(None),
+        }
+        Ok(self
+            .inner
+            .find_object(id)
+            .ok()
+            .filter(|object| object.kind == gix::object::Kind::Blob)
+            .map(|object| object.data.clone()))
+    }
+
+    fn worktree_bytes(&self, path: &str) -> Result<Option<Vec<u8>>> {
+        let relative = std::path::Path::new(path);
+        if relative
+            .components()
+            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            return Ok(None);
+        }
+        let full = self.workdir().join(relative);
+        match std::fs::metadata(&full) {
+            Ok(meta) if meta.is_file() && meta.len() <= MAX_FILE_SIZE => {
+                std::fs::read(&full).map(Some).map_err(Error::internal)
+            }
+            _ => Ok(None),
         }
     }
 
