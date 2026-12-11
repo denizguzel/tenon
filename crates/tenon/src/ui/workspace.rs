@@ -786,9 +786,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A tab dropped on the tab at `to`. An ungrouped tab stays ungrouped and lands
-    /// beside the target's group (between groups); a grouped one joins the target's group,
-    /// or leaves its own when dropped on an ungrouped tab.
+    /// A tab dropped on the tab at `to` moves there and joins the target's group, or leaves
+    /// its own when dropped on an ungrouped tab. (Between groups is a chip's edge.)
     fn drop_tab(&mut self, key: u64, to: usize, cx: &mut Context<Self>) {
         let Some(from) = self.tabs.iter().position(|tab| tab.key == key) else {
             return;
@@ -798,12 +797,6 @@ impl Workspace {
         };
         let group = tab_group(&self.tabs[from].path, cx);
         let target_group = tab_group(&target.path, cx);
-        if group.is_none() && target_group.is_some() {
-            let order =
-                crate::tab_groups::move_block(&self.tab_groups(cx), from..from + 1, to, false);
-            self.reorder(&order, cx);
-            return;
-        }
         let path = self.tabs[from].path.clone();
         if !path.is_empty() && group != target_group {
             // Dropped at a place inside the group: it stays there rather than going to
@@ -1345,14 +1338,8 @@ impl Workspace {
                     .iter()
                     .filter(|label| label.group.as_deref() == Some(name))
                     .count();
-                // Only the last group in the strip needs a drop edge after it; any other has
-                // the next chip's or tab's edge there.
-                let last = labels[ix..]
-                    .iter()
-                    .all(|label| label.group.as_deref() == Some(name));
                 let chip = GroupChip {
                     first_ix: ix,
-                    last,
                     color: group_color,
                     collapsed,
                     count,
@@ -1545,6 +1532,11 @@ impl Workspace {
                         tab_menu(menu, &workspace, key, window, cx)
                     }),
             );
+        }
+        // After the last group in the strip (expanded or not), a drop edge for what goes
+        // after it; elsewhere the next chip's or tab's edge is that place.
+        if let Some(name) = labels.last().and_then(|label| label.group.as_deref()) {
+            strip = strip.child(group_edge(name, false, &cx.entity()));
         }
         if active_key != self.revealed_tab {
             self.revealed_tab = active_key;
@@ -2432,8 +2424,6 @@ fn text_on(background: gpui_kit::Hsla) -> gpui_kit::Hsla {
 struct GroupChip {
     /// The index of the group's first tab.
     first_ix: usize,
-    /// The group is the last thing in the strip, so the chip has a drop edge after it.
-    last: bool,
     color: Option<gpui_kit::Hsla>,
     collapsed: bool,
     /// How many tabs the group has.
@@ -2450,7 +2440,6 @@ fn group_chip(
 ) -> AnyElement {
     let GroupChip {
         first_ix,
-        last,
         color,
         collapsed,
         count,
@@ -2528,36 +2517,38 @@ fn group_chip(
                 }),
         )
         .context_menu(move |popup, window, cx| group_menu(popup, &menu, &menu_name, window, cx));
-    let edge = |before: bool| {
-        let (tab_target, group_target) = (workspace.clone(), workspace.clone());
-        let (tab_name, group_name) = (name.to_owned(), name.to_owned());
-        div()
-            .flex_none()
-            .w(px(10.))
-            .h_full()
-            .drag_over::<DraggedTab>(move |style, _, _, cx| edge_marker(style, before, cx))
-            .drag_over::<DraggedGroup>(move |style, _, _, cx| edge_marker(style, before, cx))
-            .on_drop(move |drag: &DraggedTab, _, cx| {
-                tab_target.update(cx, |this, cx| {
-                    this.place_tab_beside(drag.key, &tab_name, before, cx)
-                });
-            })
-            .on_drop(move |drag: &DraggedGroup, _, cx| {
-                group_target.update(cx, |this, cx| {
-                    this.place_group_beside(&drag.name, &group_name, before, cx)
-                });
-            })
-    };
     h_flex()
         .flex_none()
         .h_full()
         .items_center()
         .border_r_1()
         .border_color(theme.border)
-        .child(edge(true))
+        .child(group_edge(name, true, workspace))
         .child(chip)
-        .when(last, |this| this.child(edge(false)))
         .into_any_element()
+}
+
+/// Where a tab or group dropped lands right before the group `name` (its chip's left
+/// edge) or, `before` false, right after it (after the last group in the strip).
+fn group_edge(name: &str, before: bool, workspace: &Entity<Workspace>) -> gpui_kit::Div {
+    let (tab_target, group_target) = (workspace.clone(), workspace.clone());
+    let (tab_name, group_name) = (name.to_owned(), name.to_owned());
+    div()
+        .flex_none()
+        .w(px(10.))
+        .h_full()
+        .drag_over::<DraggedTab>(move |style, _, _, cx| edge_marker(style, before, cx))
+        .drag_over::<DraggedGroup>(move |style, _, _, cx| edge_marker(style, before, cx))
+        .on_drop(move |drag: &DraggedTab, _, cx| {
+            tab_target.update(cx, |this, cx| {
+                this.place_tab_beside(drag.key, &tab_name, before, cx)
+            });
+        })
+        .on_drop(move |drag: &DraggedGroup, _, cx| {
+            group_target.update(cx, |this, cx| {
+                this.place_group_beside(&drag.name, &group_name, before, cx)
+            });
+        })
 }
 
 /// The bar of a chip edge a tab or group is dragged over: where it will land.
