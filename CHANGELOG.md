@@ -4,6 +4,21 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.4.1 — 2026-12-11
+
+### New
+
+- **Stage resolved** in the Unstaged header stages every conflicted file you are
+  done with in one go: files whose conflicts are all picked in the conflict
+  editor, and files with no conflict markers left (resolved in another editor).
+  Binary files and files deleted on one side still need **Take ours** or
+  **Take theirs**.
+
+### Changes
+
+- The conflict editor keeps your choices per file, so moving to another file and
+  back no longer starts over.
+
 ## 0.4.0 — 2026-12-11
 
 ### New
