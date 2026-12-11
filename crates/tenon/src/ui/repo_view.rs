@@ -234,6 +234,8 @@ pub(super) struct RepoView {
     collapsed: Vec<Section>,
     /// Open branch folders (`feature/…`), by [`crate::ref_tree::TreeRow::Folder`] key.
     expanded_folders: HashSet<String>,
+    /// Remotes whose branches are folded away in the sidebar.
+    collapsed_remotes: HashSet<String>,
     /// The long-running operation shown in the toolbar and status bar, if any.
     running: Option<Running>,
     /// The latest problem reported while the repository was open.
@@ -342,6 +344,7 @@ impl RepoView {
             filter,
             collapsed: Vec::new(),
             expanded_folders: HashSet::new(),
+            collapsed_remotes: HashSet::new(),
             running: None,
             problem: None,
             changes_seen: 0,
@@ -531,7 +534,17 @@ impl RepoView {
         }
     }
 
-    /// Fetches, or asks how to pull or push; clicking the button again while it runs
+    /// Opens the Pull dialog to pick the remote branch, rebase and autostash for one pull.
+    fn pull_with_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.running.is_some() {
+            return;
+        }
+        if let Some(refs) = self.refs.clone() {
+            sync_dialogs::open_pull(cx.entity(), &refs, window, cx);
+        }
+    }
+
+    /// Fetches, pulls, or asks how to push; clicking the button again while it runs
     /// cancels.
     fn run_remote(&mut self, kind: RunningKind, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(running) = &self.running {
@@ -552,7 +565,7 @@ impl RepoView {
                 };
                 self.start_remote(kind, operation, window, cx);
             }
-            RunningKind::Pull => sync_dialogs::open_pull(view, &refs, window, cx),
+            RunningKind::Pull => sync_dialogs::pull(view, &refs, window, cx),
             RunningKind::Push => sync_dialogs::open_push(view, &refs, None, None, window, cx),
         }
     }
@@ -1312,6 +1325,7 @@ impl RepoView {
                         })
                     };
                 let stash_view = view.clone();
+                let options_view = view.clone();
                 menu.min_w(gpui_kit::px(220.))
                     .item(item(
                         Ph::ArrowsClockwise,
@@ -1325,6 +1339,23 @@ impl RepoView {
                         Some((Ph::ArrowDown, behind)),
                         RunningKind::Pull,
                     ))
+                    .item(
+                        PopupMenuItem::element(move |_, cx| {
+                            let muted = cx.theme().muted_foreground;
+                            h_flex()
+                                .gap_2()
+                                .child(
+                                    Icon::new(Ph::SlidersHorizontal)
+                                        .size_3p5()
+                                        .text_color(muted),
+                                )
+                                .child(fl!("menu-pull-options"))
+                        })
+                        .disabled(running.is_some())
+                        .on_click(move |_, window, cx| {
+                            options_view.update(cx, |this, cx| this.pull_with_options(window, cx));
+                        }),
+                    )
                     .item(item(
                         Ph::ArrowLineUp,
                         fl!("menu-push"),
@@ -1741,16 +1772,34 @@ impl RepoView {
             if !self.collapsed.contains(&Section::Remotes) {
                 for remote in &refs.remotes {
                     let target = remote.name.clone();
+                    let remote_branches: Vec<_> = refs
+                        .remote_branches
+                        .iter()
+                        .filter(|b| b.remote == remote.name)
+                        .filter(|b| matches(&format!("{}/{}", b.remote, b.name)))
+                        .collect();
+                    // A filter shows the matches even in a collapsed remote, as in folders.
+                    let expanded =
+                        !filter.is_empty() || !self.collapsed_remotes.contains(&remote.name);
+                    let toggle = remote.name.clone();
                     let row = self
                         .ref_row(
                             ElementId::Name(format!("remote-{}", remote.name).into()),
                             Ph::Cloud,
                             remote.name.clone(),
-                            String::new(),
+                            remote_branches.len().to_string(),
                             false,
                             1,
                             cx,
                         )
+                        .role(Role::TreeItem)
+                        .aria_expanded(expanded)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            if !this.collapsed_remotes.remove(&toggle) {
+                                this.collapsed_remotes.insert(toggle.clone());
+                            }
+                            cx.notify();
+                        }))
                         .drag_over::<DraggedBranch>(|style, _, _, cx| {
                             style.bg(cx.theme().drop_target)
                         })
@@ -1767,12 +1816,9 @@ impl RepoView {
                     list = list.child(div().child(row).context_menu(move |menu, _, cx| {
                         remote_menu(menu, &view, &menu_remote, cx)
                     }));
-                    let remote_branches: Vec<_> = refs
-                        .remote_branches
-                        .iter()
-                        .filter(|b| b.remote == remote.name)
-                        .filter(|b| matches(&format!("{}/{}", b.remote, b.name)))
-                        .collect();
+                    if !expanded {
+                        continue;
+                    }
                     let tree = crate::ref_tree::rows(
                         &remote_branches,
                         |b| b.name.as_str(),

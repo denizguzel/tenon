@@ -25,8 +25,9 @@ git push origin master v0.3.0
 
 The workflow refuses a tag that differs from the `Cargo.toml` version or has no
 `CHANGELOG.md` section, builds the static Linux agent, embeds it in a Windows build made
-with `TENON_RELEASE=1` (only such builds check for updates by themselves) and publishes
-the release. To rehearse without publishing, run the workflow by hand from the Actions
+with `TENON_RELEASE=1` (only such builds check for updates by themselves), builds the
+installer with Inno Setup and tests installing and uninstalling it on the runner, and
+publishes the release. To rehearse without publishing, run the workflow by hand from the Actions
 tab: the files are attached to the run.
 
 ## What a release contains
@@ -34,6 +35,7 @@ tab: the files are attached to the run.
 | File | For |
 | --- | --- |
 | `tenon-<v>-windows-x64.exe` | The program. Run it as is, or install it for the current user with `tenon-<v>-windows-x64.exe --install` (`%LOCALAPPDATA%\Programs\Tenon`, Start menu entry, "Installed apps" entry; no administrator rights). |
+| `tenon-<v>-windows-x64-setup.exe` | Windows installer (Inno Setup, `packaging/windows/tenon.iss`). Per user, into the same folder as `--install`, no administrator rights; Start menu entry, optional desktop shortcut, uninstaller. It replaces the "Installed apps" entry of an earlier `--install`. The in-app updater updates both kinds of install. |
 | `SHA256SUMS` | Checksums; the updater checks the download against them. |
 
 ## How installed copies update

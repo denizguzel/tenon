@@ -12,6 +12,8 @@ fn main() {
             .manifest_optional()
             .expect("the Windows resources compile");
     }
+    println!("cargo:rerun-if-changed=Cargo.toml");
+    println!("cargo:rustc-env=TENON_WINDOWS_APP_ID={}", windows_app_id());
     // Set by the release workflow: such builds check for updates by themselves.
     println!("cargo:rerun-if-env-changed=TENON_RELEASE");
     println!("cargo:rerun-if-env-changed=TENON_AGENT_LINUX");
@@ -42,6 +44,23 @@ fn main() {
     );
     std::fs::write(out_dir.join("bundled_agent.rs"), code).expect("OUT_DIR is writable");
     std::fs::write(out_dir.join("icons.rs"), icons_code()).expect("OUT_DIR is writable");
+}
+
+/// `windows-app-id` from `[package.metadata.tenon]` in Cargo.toml, the installer's AppId.
+fn windows_app_id() -> String {
+    let manifest = std::fs::read_to_string("Cargo.toml").expect("Cargo.toml is readable");
+    let id = manifest
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("windows-app-id"))
+        .and_then(|rest| rest.split('"').nth(1))
+        .expect("windows-app-id in [package.metadata.tenon]")
+        .to_owned();
+    let groups: Vec<usize> = id.split('-').map(str::len).collect();
+    assert!(
+        groups == [8, 4, 4, 4, 12] && id.chars().all(|c| c == '-' || c.is_ascii_hexdigit()),
+        "windows-app-id is not a GUID: {id}"
+    );
+    id
 }
 
 /// `pub enum Ph`, one variant per `assets/icons/<name>.svg` (Phosphor, written by

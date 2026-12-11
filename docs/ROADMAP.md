@@ -40,7 +40,9 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
   repository header with Sync and the view switcher, the branch card, Local Changes and
   All Commits. Tabs are
   restored, reordered by dragging, show their full path on hover, have a menu and reopen
-  with Ctrl+Shift+T; each repository opens on the page it was left on. "+" and Ctrl+T open
+  with Ctrl+Shift+T; each repository opens on the page it was left on. Tabs take their
+  repository's color and gather in groups (the Start page's groups) behind a colored chip
+  that collapses and expands the group and renames, recolors, ungroups or closes it. "+" and Ctrl+T open
   the Start page (recent and found repositories, an overview and statistics). The command
   palette (Ctrl+K), UI zoom (Ctrl+= / Ctrl+- / Ctrl+0), system folder pickers, scrollbars on
   every pane, Phosphor icons, Help > About Tenon.
@@ -191,6 +193,11 @@ submodule removal, SVG previews, screen reader names and F6 between panes). What
   the executable to `%LOCALAPPDATA%\Programs\Tenon` and registers it under HKCU, so no
   administrator rights are needed. The running executable is renamed to `tenon.exe.old`
   (Windows allows renaming a running executable) and removed by the new version.
+- 2026-12-11: releases also ship an Inno Setup installer (`packaging/windows/tenon.iss`, as
+  in Re-Link): per user, into the folder `--install` uses, so the updater handles both;
+  its "Installed apps" entry is `{<windows-app-id>}_is1` (crates/tenon/Cargo.toml) and
+  replaces the one `--install` wrote. After an update Tenon refreshes the version of
+  whichever entry points at its folder. `--install` stays for the bare executable.
 - 2026-12-10: updates come from GitHub Releases, as in the user's Re-Link project: the
   repository is public so the app needs no token; versions are semver tags; the download
   goes through the system's `curl` (no TLS library) and is checked against `SHA256SUMS`.

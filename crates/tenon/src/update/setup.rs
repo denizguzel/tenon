@@ -43,19 +43,13 @@ fn missing(what: &str) -> io::Error {
 }
 
 fn set_value(name: &str, kind: &str, data: &str) -> io::Result<()> {
+    set_value_in(UNINSTALL_KEY, name, kind, data)
+}
+
+fn set_value_in(key: &str, name: &str, kind: &str, data: &str) -> io::Result<()> {
     run(
         "reg.exe",
-        &[
-            "add",
-            UNINSTALL_KEY,
-            "/v",
-            name,
-            "/t",
-            kind,
-            "/d",
-            data,
-            "/f",
-        ],
+        &["add", key, "/v", name, "/t", kind, "/d", data, "/f"],
     )
 }
 
@@ -98,13 +92,79 @@ pub(crate) fn install(exe: &Path) -> io::Result<PathBuf> {
     Ok(target)
 }
 
-/// After an update of the installed copy, "Installed apps" shows the new version; the
-/// swap itself only replaced the executable.
+/// The "Installed apps" entry of the Windows installer (`packaging/windows/tenon.iss`),
+/// which Inno Setup names after the AppId.
+fn installer_key() -> String {
+    format!(
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{{{}}}_is1",
+        env!("TENON_WINDOWS_APP_ID")
+    )
+}
+
+/// A string value of a registry key, or `None` when the key or the value is missing.
+fn query_value(key: &str, name: &str) -> Option<String> {
+    let output = Command::new("reg.exe")
+        .args(["query", key, "/v", name])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| registry_value(&String::from_utf8_lossy(&output.stdout), name))
+        .flatten()
+}
+
+/// The data of `name` in `reg query` output: `    <name>    REG_SZ    <data>`.
+fn registry_value(output: &str, name: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        let rest = line.trim_start().strip_prefix(name)?;
+        let (_, data) = rest.trim_start().split_once(char::is_whitespace)?;
+        Some(data.trim().to_owned())
+    })
+}
+
+/// Whether `location` (as an installer wrote it) is the folder holding `exe`. Windows
+/// paths compare without case and without a trailing separator.
+fn is_location_of(location: &str, exe: &Path) -> bool {
+    let norm = |path: &str| path.trim().trim_end_matches(['\\', '/']).to_lowercase();
+    exe.parent().is_some_and(|dir| {
+        !location.trim().is_empty() && norm(location) == norm(&dir.to_string_lossy())
+    })
+}
+
+/// After an update the "Installed apps" entry shows the new version; the swap itself only
+/// replaced the executable. Only entries that exist and point at this executable's folder
+/// are touched: the installer's, or the one `--install` writes. A copy run from anywhere
+/// else leaves them alone.
 pub(crate) fn refresh_version(exe: &Path) {
-    if dir().is_some_and(|dir| exe == dir.join(EXECUTABLE))
-        && let Err(err) = set_value("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION"))
-    {
-        tracing::warn!("could not update the installed version: {err}");
+    let version = env!("CARGO_PKG_VERSION");
+    let (major, minor) = {
+        let mut parts = version.split(['.', '-']);
+        (parts.next().unwrap_or("0"), parts.next().unwrap_or("0"))
+    };
+    for key in [installer_key(), UNINSTALL_KEY.to_owned()] {
+        let Some(location) = query_value(&key, "InstallLocation") else {
+            continue;
+        };
+        if !is_location_of(&location, exe) {
+            continue;
+        }
+        let mut values = vec![("DisplayVersion", "REG_SZ", version)];
+        if key != UNINSTALL_KEY {
+            // Inno Setup also writes the version as numbers.
+            for name in ["MajorVersion", "VersionMajor"] {
+                values.push((name, "REG_DWORD", major));
+            }
+            for name in ["MinorVersion", "VersionMinor"] {
+                values.push((name, "REG_DWORD", minor));
+            }
+        }
+        for (name, kind, data) in values {
+            if let Err(err) = set_value_in(&key, name, kind, data) {
+                tracing::warn!("could not update the installed version in {key}: {err}");
+            }
+        }
     }
 }
 
@@ -130,4 +190,39 @@ pub(crate) fn uninstall() -> io::Result<()> {
 /// A string inside PowerShell single quotes.
 fn quote(text: &str) -> String {
     text.replace('\'', "''")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_value_from_reg_query_output() {
+        let output = "\r\nHKEY_CURRENT_USER\\Software\\X\r\n    InstallLocation    REG_SZ    C:\\Users\\me\\AppData\\Local\\Programs\\Tenon\\\r\n\r\n";
+        assert_eq!(
+            registry_value(output, "InstallLocation").as_deref(),
+            Some(r"C:\Users\me\AppData\Local\Programs\Tenon\")
+        );
+        assert_eq!(registry_value(output, "DisplayVersion"), None);
+    }
+
+    #[test]
+    fn only_the_installed_folder_counts() {
+        let exe = Path::new(r"C:\Users\me\AppData\Local\Programs\Tenon\tenon.exe");
+        assert!(is_location_of(
+            r"C:\Users\me\AppData\Local\Programs\Tenon\",
+            exe
+        ));
+        assert!(is_location_of(
+            r"c:\users\ME\appdata\local\programs\tenon",
+            exe
+        ));
+        assert!(!is_location_of(r"C:\Users\me\Downloads", exe));
+        assert!(!is_location_of("", exe));
+    }
+
+    #[test]
+    fn the_installer_key_names_the_app_id() {
+        assert!(installer_key().ends_with(&format!("\\{{{}}}_is1", env!("TENON_WINDOWS_APP_ID"))));
+    }
 }

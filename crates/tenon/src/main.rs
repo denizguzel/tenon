@@ -41,6 +41,8 @@ mod settings;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod ssh;
 mod sync;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod tab_groups;
 mod text;
 #[cfg(windows)]
 mod ui;

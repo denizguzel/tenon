@@ -156,6 +156,14 @@ pub(crate) struct TenonColors {
     pub(crate) untracked: Hsla,
     pub(crate) tag_foreground: Hsla,
     pub(crate) stash_foreground: Hsla,
+    /// The filled HEAD ref badge, under `primary_foreground` (white): darker than `primary` so
+    /// its `text_xs` label stays above 6.5:1.
+    pub(crate) head_badge: Hsla,
+    /// Fill and border of the other ref badges (local branches, tags, stashes; remotes take
+    /// only the border): a step lighter than `muted`/`border` so the pill stands out from
+    /// the row.
+    pub(crate) badge_background: Hsla,
+    pub(crate) badge_border: Hsla,
     /// Commit graph lane colors, indexed by lane color mod 8.
     pub(crate) lanes: [Hsla; 8],
 }
@@ -184,6 +192,9 @@ impl TenonColors {
             untracked: color(0x5a5c65ff),
             tag_foreground: color(0x986c08ff),
             stash_foreground: color(0x7b56c2ff),
+            head_badge: color(0x0d665cff),
+            badge_background: color(0xe6e7ebff),
+            badge_border: color(0xc9cad1ff),
             lanes: [
                 color(0x0f7a6fff),
                 color(0x2f6bdeff),
@@ -207,6 +218,9 @@ impl TenonColors {
             untracked: color(0xaeb0b8ff),
             tag_foreground: color(0xd9b15cff),
             stash_foreground: color(0xa78bdbff),
+            head_badge: color(0x0d665cff),
+            badge_background: color(0x34373dff),
+            badge_border: color(0x4a4d55ff),
             lanes: [
                 color(0x3cc2b0ff),
                 color(0x6ea0f5ff),

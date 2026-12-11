@@ -83,6 +83,33 @@ pub(super) fn update_repo_label(
     cx.set_global(labels);
 }
 
+/// Every group a repository is in, sorted.
+pub(super) fn repo_groups(cx: &gpui_kit::App) -> Vec<String> {
+    let groups: std::collections::BTreeSet<String> = cx
+        .try_global::<RepoLabels>()
+        .map(|labels| {
+            labels
+                .0
+                .values()
+                .filter_map(|label| label.group.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    groups.into_iter().collect()
+}
+
+/// Moves every repository in the group `from` to `to`; `None` ungroups them.
+pub(super) fn regroup_repos(from: &str, to: Option<String>, cx: &mut gpui_kit::App) {
+    let mut labels = cx.try_global::<RepoLabels>().cloned().unwrap_or_default();
+    labels.0.retain(|_, label| {
+        if label.group.as_deref() == Some(from) {
+            label.group = to.clone();
+        }
+        !label.is_empty()
+    });
+    cx.set_global(labels);
+}
+
 /// The View menu's toggles ([`crate::settings::ViewOptions`]), saved when they change.
 pub(super) struct ViewState(pub(super) crate::settings::ViewOptions);
 

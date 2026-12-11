@@ -55,6 +55,9 @@ pub(crate) struct Settings {
     pub(crate) view: ViewOptions,
     /// Names, colors and groups given to repositories on the Start page, by path.
     pub(crate) repo_labels: std::collections::BTreeMap<String, RepoLabel>,
+    /// The color and collapsed state of each repository group's chip in the tab strip, by
+    /// group name (the groups themselves are in `repo_labels`).
+    pub(crate) tab_groups: std::collections::BTreeMap<String, TabGroup>,
 }
 
 impl Default for Settings {
@@ -79,6 +82,7 @@ impl Default for Settings {
             avatar_seeds: std::collections::BTreeMap::new(),
             view: ViewOptions::default(),
             repo_labels: std::collections::BTreeMap::new(),
+            tab_groups: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -98,6 +102,15 @@ impl RepoLabel {
     pub(crate) fn is_empty(&self) -> bool {
         self.name.is_none() && self.color.is_none() && self.group.is_none()
     }
+}
+
+/// How a group of repository tabs is shown.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct TabGroup {
+    pub(crate) color: Option<LabelColor>,
+    /// Only the group's chip shows; its tabs are hidden.
+    pub(crate) collapsed: bool,
 }
 
 /// The colors a repository can be marked with.

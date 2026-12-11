@@ -54,6 +54,7 @@ struct Draft {
     change_signs: bool,
     gravatar: bool,
     sidebar_counts: bool,
+    autostash: bool,
 }
 
 /// The source folders being edited, in the order they were added.
@@ -199,6 +200,7 @@ pub(super) fn open(
         change_signs: settings.diff.change_signs,
         gravatar: settings.diff.gravatar,
         sidebar_counts: settings.diff.sidebar_counts,
+        autostash: settings.pull.autostash,
     });
 
     let language_labels: Vec<SharedString> = languages
@@ -306,6 +308,15 @@ pub(super) fn open(
         window,
         cx,
     );
+    let pull_mode = choice(
+        vec![
+            fl!("preferences-pull-merge").into(),
+            fl!("preferences-pull-rebase").into(),
+        ],
+        Some(usize::from(settings.pull.rebase)),
+        window,
+        cx,
+    );
     let folders = cx.new(|_| Folders(settings.source_folders.clone()));
     let commands = cx.new(|cx| {
         TextareaState::new(window, cx)
@@ -358,7 +369,7 @@ pub(super) fn open(
                 identity(&environments, cx),
                 cx,
             ),
-            2 => git_page(&order, &environments, cx),
+            2 => git_page(&draft, &order, &pull_mode, &environments, cx),
             _ => integrations_page(&commands, &hosting, cx),
         };
         let title = sections()[tab.min(3)].1.clone();
@@ -399,6 +410,7 @@ pub(super) fn open(
             clock_style: clock_style.clone(),
             avatar_style: avatar_style.clone(),
             order: order.clone(),
+            pull_mode: pull_mode.clone(),
             folders: folders.clone(),
             commands: commands.clone(),
             hosting: hosting.clone(),
@@ -966,8 +978,15 @@ fn appearance_page(
     ]
 }
 
-fn git_page(order: &Entity<Choice>, environments: &[Environment], cx: &App) -> Vec<AnyElement> {
+fn git_page(
+    draft: &Entity<Draft>,
+    order: &Entity<Choice>,
+    pull_mode: &Entity<Choice>,
+    environments: &[Environment],
+    cx: &App,
+) -> Vec<AnyElement> {
     let theme = cx.theme();
+    let autostash = draft.read(cx).autostash;
     let mut page = vec![
         group(
             None,
@@ -977,6 +996,26 @@ fn git_page(order: &Entity<Choice>, environments: &[Environment], cx: &App) -> V
                 select(order, "pref-order"),
                 cx,
             )],
+            cx,
+        ),
+        group(
+            Some(fl!("preferences-pull")),
+            vec![
+                row(
+                    fl!("preferences-pull-mode"),
+                    Some(fl!("preferences-pull-mode-description")),
+                    select(pull_mode, "pref-pull-mode"),
+                    cx,
+                ),
+                row(
+                    fl!("preferences-pull-autostash"),
+                    Some(fl!("preferences-pull-autostash-description")),
+                    switch(draft, "pref-autostash", autostash, |draft, on| {
+                        draft.autostash = on
+                    }),
+                    cx,
+                ),
+            ],
             cx,
         ),
         caption(
@@ -1118,6 +1157,7 @@ struct OkState {
     clock_style: Entity<Choice>,
     avatar_style: Entity<Choice>,
     order: Entity<Choice>,
+    pull_mode: Entity<Choice>,
     folders: Entity<Folders>,
     commands: Entity<TextareaState>,
     hosting: Entity<HostRows>,
@@ -1142,6 +1182,10 @@ impl OkState {
         let fetch = FETCH_MINUTES[selected(&self.fetch, cx).unwrap_or(2).min(3)];
         let code_font_size = CODE_FONT_SIZES[selected(&self.font_size, cx).unwrap_or(2).min(4)];
         let topological = selected(&self.order, cx) == Some(1);
+        let pull = crate::settings::PullPreferences {
+            rebase: selected(&self.pull_mode, cx) == Some(1),
+            autostash: draft.autostash,
+        };
         let date_style = selected(&self.date_style, cx)
             .and_then(|ix| crate::commits::DateStyle::ALL.get(ix).copied())
             .unwrap_or_default();
@@ -1167,6 +1211,7 @@ impl OkState {
                 )
             })
             .collect();
+        cx.set_global(super::sync_dialogs::PullSettings(pull));
         super::diff_settings::update(cx, |p| {
             p.syntax_highlight = syntax_highlight;
             p.change_signs = change_signs;

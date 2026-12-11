@@ -46,7 +46,27 @@ struct PullForm {
     autostash: bool,
 }
 
-/// Opens the Pull dialog for the repository shown by `view`.
+/// Pulls at once from the current branch's upstream (or the remote branch of its name),
+/// the way Preferences > Git says; asks with the Pull dialog when there is neither.
+pub(super) fn pull(view: Entity<RepoView>, refs: &RefsSnapshot, window: &mut Window, cx: &mut App) {
+    let Some(target) = sync::pull_default(refs) else {
+        open_pull(view, refs, window, cx);
+        return;
+    };
+    let preferences = pull_preferences(cx);
+    let operation = Operation::Pull {
+        remote: Some(target.remote),
+        branch: Some(target.branch),
+        rebase: preferences.rebase,
+        autostash: preferences.autostash,
+    };
+    view.update(cx, |view, cx| {
+        view.start_remote(RunningKind::Pull, operation, window, cx);
+    });
+}
+
+/// Opens the Pull dialog for the repository shown by `view`. Its choices apply to this
+/// pull only; the defaults are in Preferences > Git.
 pub(super) fn open_pull(
     view: Entity<RepoView>,
     refs: &RefsSnapshot,
@@ -90,17 +110,12 @@ pub(super) fn open_pull(
                 let Some(target) = form.target.clone() else {
                     return false;
                 };
-                let preferences = PullPreferences {
-                    rebase: form.rebase,
-                    autostash: form.autostash,
-                };
                 let operation = Operation::Pull {
                     remote: Some(target.remote),
                     branch: Some(target.branch),
-                    rebase: preferences.rebase,
-                    autostash: preferences.autostash,
+                    rebase: form.rebase,
+                    autostash: form.autostash,
                 };
-                cx.set_global(PullSettings(preferences));
                 view.update(cx, |view, cx| {
                     view.start_remote(RunningKind::Pull, operation, window, cx);
                 });

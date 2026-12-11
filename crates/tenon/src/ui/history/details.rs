@@ -705,7 +705,7 @@ impl HistoryView {
                         .cursor_pointer()
                         .child(parent.short(7).to_owned())
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.select_commit(&target, cx);
+                            this.reveal(target.clone(), cx);
                         }))
                 }))
                 // One parent also shows its subject, as far as it fits.
@@ -727,6 +727,7 @@ impl HistoryView {
                 .into_any_element()
         };
 
+        let checkout = self.checkout_ref(cx);
         let labels = self
             .labels
             .get(&data.id)
@@ -745,6 +746,8 @@ impl HistoryView {
                             colors,
                             &theme,
                             usize::MAX,
+                            &format!("details-{}", data.id.0),
+                            Some(&checkout),
                         )))
                     })
                     .when(!body.is_empty(), |this| {

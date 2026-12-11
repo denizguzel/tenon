@@ -6,6 +6,11 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# The Windows installer's AppId (packaging/windows/tenon.iss), its "Installed apps" entry
+# is `{<id>}_is1` under HKCU. Written only here; never change it.
+[package.metadata.tenon]
+windows-app-id = "8C96D21D-DDC0-4341-A9E4-9A24382FD94F"
+
 [dependencies]
 tenon-model.workspace = true
 tenon-backend.workspace = true

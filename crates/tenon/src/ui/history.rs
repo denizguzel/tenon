@@ -77,6 +77,9 @@ const PAGE: u32 = 300;
 const PREFETCH: usize = 60;
 /// Most commits a reload re-reads in one request, to keep the scroll position.
 const RELOAD_MAX: usize = 3000;
+/// Most commits one request reads while looking for a commit to reveal; the requests
+/// double up to this so an old commit takes a few requests, not hundreds.
+const REVEAL_MAX: u32 = 20_000;
 
 /// Emitted when the user wants the Local Changes view (double click on the uncommitted row).
 pub(super) struct ShowLocalChanges;
@@ -133,6 +136,9 @@ pub(super) struct HistoryView {
     /// Bumped by every reload; results of older requests are dropped.
     revision: u64,
     loading_more: bool,
+    /// A commit to scroll to once the log is read far enough to contain it (a click on an
+    /// old branch or tag in the sidebar).
+    pending_reveal: Option<CommitId>,
     /// Whether the skeleton rows show (the first load took longer than 150 ms).
     show_skeleton: bool,
     load_task: Option<Task<()>>,
@@ -213,6 +219,7 @@ impl HistoryView {
             state: ListState::Loading,
             revision: 0,
             loading_more: false,
+            pending_reveal: None,
             show_skeleton: false,
             load_task: None,
             more_task: None,
@@ -351,6 +358,16 @@ impl HistoryView {
             commits::DoubleClick::Detached => id.0.clone(),
         };
         self.run(Operation::Checkout { target }, window, cx);
+    }
+
+    /// Checks out a ref by name, for a double click on its badge.
+    fn checkout_ref(&self, cx: &mut Context<Self>) -> paint::CheckoutRef {
+        let view = cx.entity().downgrade();
+        Rc::new(move |target, window, cx| {
+            let _ = view.update(cx, |this, cx| {
+                this.run(Operation::Checkout { target }, window, cx);
+            });
+        })
     }
 
     /// The commit's id, author, date and message as text (Copy commit info).
@@ -505,6 +522,7 @@ impl HistoryView {
                     let id = first.summary.id.clone();
                     self.select(Selected::Commit(id), cx);
                 }
+                self.continue_reveal(cx);
             }
             Err(error) => {
                 tracing::warn!("reading the history failed: {error}");
@@ -535,9 +553,16 @@ impl HistoryView {
         }
         self.loading_more = true;
         let revision = self.revision;
+        // Looking for a commit to reveal: read as many again as are loaded, so the requests
+        // double.
+        let limit = if self.pending_reveal.is_some() {
+            (self.rows.len() as u32).clamp(PAGE, REVEAL_MAX)
+        } else {
+            PAGE
+        };
         let query = LogQuery {
             offset: self.rows.len() as u32,
-            limit: PAGE,
+            limit,
             path: None,
             search: self.query.clone(),
             order: log_order(cx),
@@ -566,6 +591,7 @@ impl HistoryView {
                         this.has_more = false;
                     }
                 }
+                this.continue_reveal(cx);
                 cx.notify();
             });
         }));
@@ -637,23 +663,48 @@ impl HistoryView {
         }
     }
 
-    /// Scrolls to a commit and selects it, if it is loaded.
-    fn select_commit(&mut self, id: &CommitId, cx: &mut Context<Self>) -> bool {
-        let offset = usize::from(self.has_uncommitted_row());
-        match self.rows.iter().position(|row| &row.summary.id == id) {
-            Some(ix) => {
-                self.select_index(ix + offset, cx);
-                true
-            }
-            None => false,
+    /// Selects a commit and scrolls it into the middle of the list. A commit further back
+    /// than the loaded rows shows its details at once while the log is read up to it; one
+    /// the log does not contain (a stash, a hidden branch) keeps only its details.
+    pub(super) fn reveal(&mut self, id: CommitId, cx: &mut Context<Self>) {
+        self.pending_reveal = None;
+        if self.scroll_to_commit(&id, cx) {
+            return;
+        }
+        self.select(Selected::Commit(id.clone()), cx);
+        self.pending_reveal = Some(id);
+        // While the first page is loading, `finish_reload` carries on from here.
+        if matches!(self.state, ListState::Ready) {
+            self.load_more(cx);
         }
     }
 
-    /// Selects a commit in the list, or, when it is not loaded (stashes are not part of the
-    /// log), shows its details with nothing highlighted.
-    pub(super) fn reveal(&mut self, id: CommitId, cx: &mut Context<Self>) {
-        if !self.select_commit(&id, cx) {
-            self.select(Selected::Commit(id), cx);
+    /// Selects `id` and centers it, if it is loaded.
+    fn scroll_to_commit(&mut self, id: &CommitId, cx: &mut Context<Self>) -> bool {
+        let offset = usize::from(self.has_uncommitted_row());
+        let Some(ix) = self.rows.iter().position(|row| &row.summary.id == id) else {
+            return false;
+        };
+        self.scroll
+            .scroll_to_item(ix + offset, gpui_kit::ScrollStrategy::Center);
+        self.select(Selected::Commit(id.clone()), cx);
+        true
+    }
+
+    /// After more of the log arrived: scrolls to the commit being revealed, or reads on.
+    fn continue_reveal(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.pending_reveal.clone() else {
+            return;
+        };
+        // The user moved on to another commit meanwhile.
+        if self.selected.as_ref() != Some(&Selected::Commit(id.clone())) {
+            self.pending_reveal = None;
+            return;
+        }
+        if self.scroll_to_commit(&id, cx) || !self.has_more {
+            self.pending_reveal = None;
+        } else {
+            self.load_more(cx);
         }
     }
 
@@ -1199,6 +1250,7 @@ impl HistoryView {
         }
         let theme = cx.theme().clone();
         let colors = TenonColors::get(cx);
+        let checkout = self.checkout_ref(cx);
         let metrics = GraphMetrics::new(window);
         let graph_width = metrics.width(self.max_lanes, window);
         let focused = self.focus.contains_focused(window, cx) || self.search_focused(window, cx);
@@ -1350,7 +1402,14 @@ impl HistoryView {
                             .min_w_0()
                             .gap_1p5()
                             .overflow_hidden()
-                            .children(paint::ref_badges(labels, colors, &theme, 3))
+                            .children(paint::ref_badges(
+                                labels,
+                                colors,
+                                &theme,
+                                3,
+                                &format!("row-{}", row.summary.id.0),
+                                Some(&checkout),
+                            ))
                             .child(
                                 div()
                                     .min_w_0()

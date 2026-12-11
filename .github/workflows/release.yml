@@ -138,10 +138,51 @@ jobs:
           $env:TENON_AGENT_LINUX = "$PWD\agent\tenon-agent"
           cargo build --locked --release -p tenon
           if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue)) { choco install innosetup --no-progress -y }
+          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          # choco may install it without putting it on PATH; the folder is named after the major version.
+          if (-not $iscc) { $iscc = (Get-ChildItem "${env:ProgramFiles}\Inno Setup *\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          # The AppId is written once, as windows-app-id in crates/tenon/Cargo.toml.
+          $appId = (Select-String -Path crates\tenon\Cargo.toml -Pattern '^windows-app-id = "([0-9A-Fa-f-]{36})"').Matches[0].Groups[1].Value
+          if (-not $appId) { throw "windows-app-id missing from crates/tenon/Cargo.toml" }
+          & $iscc "/DAppId=$appId" "/DAppVersion=${{ needs.check.outputs.version }}" "/DExe=$PWD\target\release\tenon.exe" "/DOutputDir=$PWD\dist" packaging\windows\tenon.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+      - name: Test the installer (per-user, no administrator rights)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\*-setup.exe | Select-Object -First 1
+          $dir = Join-Path $env:LOCALAPPDATA "Programs\Tenon"
+          $uninstall = "Software\Microsoft\Windows\CurrentVersion\Uninstall"
+          # An entry as `tenon.exe --install` writes it; the installer replaces it.
+          New-Item -Force "HKCU:\$uninstall\Tenon" | Out-Null
+          Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          if (-not (Test-Path "$dir\tenon.exe")) { throw "tenon.exe was not installed under $dir" }
+          $startMenu = [Environment]::GetFolderPath("Programs")
+          if (-not (Test-Path "$startMenu\Tenon.lnk")) { throw "no Start menu shortcut" }
+          $appId = (Select-String -Path crates\tenon\Cargo.toml -Pattern '^windows-app-id = "([0-9A-Fa-f-]{36})"').Matches[0].Groups[1].Value
+          $tail = "$uninstall\{$appId}_is1"
+          $entry = "HKCU:\$tail"
+          if (-not (Test-Path -LiteralPath $entry)) { throw "no per-user (HKCU) uninstall entry" }
+          $location = (Get-ItemProperty -LiteralPath $entry).InstallLocation.TrimEnd("\")
+          if ($location -ne $dir) { throw "InstallLocation is $location, not $dir (the updater would not refresh the version)" }
+          if (Test-Path -LiteralPath "HKLM:\$tail") { throw "the installer wrote to HKLM (needs administrator rights)" }
+          if (Test-Path -LiteralPath "HKCU:\$uninstall\Tenon") { throw "the --install entry was left next to the installer's" }
+          Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
+          Start-Sleep -Seconds 5
+          if (Test-Path "$dir\tenon.exe") { throw "tenon.exe was not removed" }
+          if (Test-Path "$startMenu\Tenon.lnk") { throw "the Start menu shortcut was not removed" }
+          if (Test-Path -LiteralPath $entry) { throw "the uninstall entry was not removed" }
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: target/release/tenon.exe
+          path: |
+            target/release/tenon.exe
+            dist/*-setup.exe
 
   publish:
     name: Package and publish
@@ -160,7 +201,8 @@ jobs:
       - name: Package
         run: |
           mkdir -p dist
-          cp parts/tenon.exe "dist/tenon-${{ needs.check.outputs.version }}-windows-x64.exe"
+          cp parts/target/release/tenon.exe "dist/tenon-${{ needs.check.outputs.version }}-windows-x64.exe"
+          cp "parts/dist/tenon-${{ needs.check.outputs.version }}-windows-x64-setup.exe" dist/
           (cd dist && sha256sum -- * > SHA256SUMS)
           ls -l dist && cat dist/SHA256SUMS
       - uses: actions/upload-artifact@v4

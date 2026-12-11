@@ -2,9 +2,12 @@
 
 use crate::ui::icons::Ph;
 use gpui_kit::component::{Icon, StyledExt as _, h_flex};
+use std::rc::Rc;
+
 use gpui_kit::{
-    AnyElement, App, BorderStyle, Bounds, Hsla, IntoElement, ParentElement as _, PathBuilder,
-    Pixels, Styled as _, Window, canvas, div, point, px, quad, rems,
+    AnyElement, App, BorderStyle, Bounds, ClickEvent, ElementId, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, PathBuilder, Pixels, StatefulInteractiveElement as _,
+    Styled as _, Window, canvas, div, point, px, quad, rems,
 };
 
 use crate::commits::{RefKind, RefLabel};
@@ -173,17 +176,49 @@ pub(super) fn graph_cell(
     .flex_none()
 }
 
-/// The badges for a commit's refs: at most three, then a neutral `+N`.
+/// Checks out a ref by name; a double click on a badge calls it.
+pub(super) type CheckoutRef = Rc<dyn Fn(String, &mut Window, &mut App)>;
+
+/// The badges for a commit's refs: at most three, then a neutral `+N`. With `checkout`, a
+/// double click on a branch, remote branch or tag badge checks it out; `id` keeps the
+/// badges' element ids apart (the commit, plus where the badges are).
 pub(super) fn ref_badges(
     labels: &[RefLabel],
     colors: TenonColors,
     theme: &gpui_kit::component::Theme,
     max: usize,
+    id: &str,
+    checkout: Option<&CheckoutRef>,
 ) -> Vec<AnyElement> {
     let mut badges: Vec<AnyElement> = labels
         .iter()
         .take(max)
-        .map(|label| ref_badge(label, colors, theme))
+        .enumerate()
+        .map(|(ix, label)| {
+            let badge = ref_badge(label, colors, theme);
+            // HEAD is checked out already; a stash is not something to check out.
+            let target = match label.kind {
+                RefKind::Branch | RefKind::Remote | RefKind::Tag => Some(label.name.clone()),
+                RefKind::Head | RefKind::Stash => None,
+            };
+            match (checkout, target) {
+                (Some(checkout), Some(target)) => {
+                    let checkout = Rc::clone(checkout);
+                    badge
+                        .id(ElementId::Name(format!("ref-badge-{id}-{ix}").into()))
+                        .on_click(move |event: &ClickEvent, window, cx| {
+                            // The second click checks out this ref instead of the row's
+                            // default; the first still selects the row.
+                            if event.click_count() == 2 {
+                                cx.stop_propagation();
+                                checkout(target.clone(), window, cx);
+                            }
+                        })
+                        .into_any_element()
+                }
+                _ => badge.into_any_element(),
+            }
+        })
         .collect();
     if labels.len() > max {
         let more: usize = labels.len() - max;
@@ -212,7 +247,7 @@ fn badge_frame(foreground: Hsla, background: Hsla, border: Hsla) -> gpui_kit::Di
         .bg(background)
         .text_color(foreground)
         .text_xs()
-        .font_medium()
+        .font_semibold()
         .items_center()
 }
 
@@ -220,22 +255,32 @@ fn ref_badge(
     label: &RefLabel,
     colors: TenonColors,
     theme: &gpui_kit::component::Theme,
-) -> AnyElement {
+) -> gpui_kit::Div {
     let (icon, frame) = match label.kind {
         RefKind::Head => (
             Ph::Check,
-            badge_frame(theme.primary_foreground, theme.primary, theme.primary),
+            badge_frame(
+                theme.primary_foreground,
+                colors.head_badge,
+                colors.head_badge,
+            ),
         ),
         RefKind::Branch => (
             Ph::GitBranch,
-            badge_frame(theme.foreground, theme.muted, theme.border),
+            badge_frame(
+                theme.foreground,
+                colors.badge_background,
+                colors.badge_border,
+            ),
         ),
+        // A remote branch without a local one: the same pill as a local branch, told apart by
+        // its cloud icon (a transparent pill read as disabled next to the filled ones).
         RefKind::Remote => (
             Ph::Cloud,
             badge_frame(
-                theme.muted_foreground,
-                gpui_kit::transparent_black(),
-                theme.border,
+                theme.foreground,
+                colors.badge_background,
+                colors.badge_border,
             ),
         ),
         // Tags and stashes keep the neutral frame of a branch; only their icon is colored,
@@ -246,7 +291,11 @@ fn ref_badge(
             } else {
                 Ph::Archive
             },
-            badge_frame(theme.foreground, theme.muted, theme.border),
+            badge_frame(
+                theme.foreground,
+                colors.badge_background,
+                colors.badge_border,
+            ),
         ),
     };
     let icon_color = match label.kind {
@@ -262,14 +311,12 @@ fn ref_badge(
     if label.in_sync_remote.is_some() {
         frame = frame.child(Icon::new(Ph::Cloud).size_3());
     }
-    frame
-        .child(
-            div()
-                .max_w(rems(14.))
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .child(label.name.clone()),
-        )
-        .into_any_element()
+    frame.child(
+        div()
+            .max_w(rems(14.))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .child(label.name.clone()),
+    )
 }

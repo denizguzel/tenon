@@ -34,8 +34,8 @@ rem helpers; `px()` only for hairlines (1px), graph stroke widths and virtual-li
 Fonts: leave `font.family` unset (Segoe UI on Windows). Mono: library default (Consolas); if Cascadia Mono
 is detected at startup, set it at runtime, never name an uninstalled family in the JSON.
 Weights: 400 body; 500 (`font_medium`) for the selected sidebar item, pane titles ("Unstaged"), the HEAD
-commit subject and ref badges; 600 (`font_semibold`) only for the commit subject in the details pane and
-dialog titles. No bold in lists otherwise. No uppercase except the details-pane field labels (AUTHOR, SHA).
+commit subject; 600 (`font_semibold`) for ref badges, the commit subject in the details pane and dialog
+titles. No bold in lists otherwise. No uppercase except the details-pane field labels (AUTHOR, SHA).
 Mono only for: diff text, SHAs, hunk headers, paths inside error details. File names and branch names stay
 in the UI font.
 
@@ -249,19 +249,22 @@ Syntax colors keep running on added/removed lines (the palette in `tenon.json` i
 Word highlights get `rounded(px(2))`. Gutter: old/new line numbers `text_xs` mono, right-aligned, one
 hairline `border` between gutter and code.
 
-**Ref badges**: `h_4`+2px (about 17px) tall, pill-shaped (`rounded_full`, `px_2`), `text_xs` `font_medium`,
+**Ref badges**: `h_4`+2px (about 17px) tall, pill-shaped (`rounded_full`, `px_2`), `text_xs` `font_semibold`,
 icon `size_3`, `gap_1`, 1px border. At most 3 per row, then a neutral `+N` badge.
 
 | Ref | Icon | Text | Background | Border |
 | --- | --- | --- | --- | --- |
-| HEAD / current branch | `check` | `primary_foreground` | `primary` | none |
-| Local branch | `git-branch` | `foreground` | `muted` | `border` |
-| Remote branch | `cloud` | `muted_foreground` | transparent | `border` |
-| Tag | `tag` in yellow (L #986c08, D #d9b15c) | `foreground` | `muted` | `border` |
-| Stash | `archive` in magenta (L #7b56c2, D #a78bdb) | `foreground` | `muted` | `border` |
+| HEAD / current branch | `check` | `primary_foreground` | `head_badge` #0d665c (both modes) | none |
+| Local branch | `git-branch` | `foreground` | `badge_background` (L #e6e7eb, D #34373d) | `badge_border` (L #c9cad1, D #4a4d55) |
+| Remote branch | `cloud` | `foreground` | `badge_background` | `badge_border` |
+| Tag | `tag` in yellow (L #986c08, D #d9b15c) | `foreground` | `badge_background` | `badge_border` |
+| Stash | `archive` in magenta (L #7b56c2, D #a78bdb) | `foreground` | `badge_background` | `badge_border` |
 
 Tags and stashes color only their icon (2026-12-09 review: the yellow frame read as a second accent and
-the yellow text on yellow was under 4.5:1 in Light).
+the yellow text on yellow was under 4.5:1 in Light). 2026-12-11: white on `primary` was 4.4:1 in Dark
+and muted remote text read poorly at `text_xs`, so HEAD got the darker `head_badge` (6.8:1) and remote
+badges full `foreground`. The `muted` fill was hardly distinguishable from the row (1.2:1 in Dark), so
+badges got their own lighter fill and border, and semibold text. Remote badges took the same fill: a transparent pill read as disabled.
 
 A local branch and its in-sync remote merge into one badge (branch icon + cloud icon), to keep
 labels compact. HEAD is the only filled badge on screen.

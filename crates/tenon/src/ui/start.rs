@@ -3,6 +3,7 @@
 //! of the selected one. Everything it shows comes through the repository's backend, so a
 //! WSL repository is read by its agent.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::component::{
@@ -57,8 +58,8 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
     ]
 }
 
-/// The color of a repository's label.
-fn label_color(color: LabelColor, cx: &App) -> Hsla {
+/// The color of a repository's or a group's label.
+pub(super) fn label_color(color: LabelColor, cx: &App) -> Hsla {
     let theme = cx.theme();
     match color {
         LabelColor::Red => theme.red,
@@ -70,7 +71,7 @@ fn label_color(color: LabelColor, cx: &App) -> Hsla {
     }
 }
 
-fn color_name(color: LabelColor) -> String {
+pub(super) fn color_name(color: LabelColor) -> String {
     match color {
         LabelColor::Red => fl!("label-red"),
         LabelColor::Orange => fl!("label-orange"),
@@ -137,6 +138,31 @@ enum Load<T> {
     Loading,
     Ready(T),
     Failed(Error),
+}
+
+/// A repository being dragged onto a group.
+struct DraggedRepo {
+    path: String,
+    name: SharedString,
+}
+
+/// The dragged repository's ghost: its name on a translucent accent pill.
+struct RepoGhost {
+    name: SharedString,
+}
+
+impl Render for RepoGhost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        div()
+            .px_3()
+            .py_1()
+            .rounded(theme.radius)
+            .bg(theme.primary.opacity(0.55))
+            .text_sm()
+            .text_color(theme.primary_foreground.opacity(0.9))
+            .child(self.name.clone())
+    }
 }
 
 pub(super) struct StartView {
@@ -315,7 +341,9 @@ impl StartView {
     fn render_list(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let scanning = self.scanning;
-        let header = |label: String| {
+        // A section header; a repository dropped on a group's header (or on Recent's, with
+        // `Some(None)`) moves to that group (or out of its own).
+        let header = |label: String, drop_group: Option<Option<String>>| {
             div()
                 .px_3()
                 .pt_3()
@@ -324,6 +352,15 @@ impl StartView {
                 .font_semibold()
                 .text_color(theme.muted_foreground)
                 .child(label)
+                .when_some(drop_group, |this, group| {
+                    this.drag_over::<DraggedRepo>(|style, _, _, cx| {
+                        style.bg(cx.theme().drop_target)
+                    })
+                    .on_drop(move |drag: &DraggedRepo, _, cx| {
+                        let group = group.clone();
+                        super::update_repo_label(&drag.path, cx, |label| label.group = group);
+                    })
+                })
         };
         let mut list = v_flex()
             .id("start-list")
@@ -391,22 +428,24 @@ impl StartView {
         }
         // Groups first, by name, then the recent repositories not in one.
         for (group_ix, (group, paths)) in self.groups(cx).into_iter().enumerate() {
-            body = body.child(header(group));
+            body = body.child(header(group.clone(), Some(Some(group.clone()))));
             for (ix, path) in paths.iter().enumerate() {
                 let recent = self.recent.contains(path);
                 let id = ("start-group", group_ix * 10_000 + ix);
-                body = body.child(self.repo_row(id, path, 0, recent, cx));
+                let drop_group = Some(Some(group.clone()));
+                body = body.child(self.repo_row(id, path, 0, recent, drop_group, cx));
             }
         }
         let ungrouped = self.ungrouped_recent(cx);
         if !ungrouped.is_empty() {
-            body = body.child(header(fl!("start-recent")));
+            body = body.child(header(fl!("start-recent"), Some(None)));
             for (ix, path) in ungrouped.iter().enumerate() {
-                body = body.child(self.repo_row(("start-recent", ix), path, 0, true, cx));
+                let id = ("start-recent", ix);
+                body = body.child(self.repo_row(id, path, 0, true, Some(None), cx));
             }
         }
         if self.folders.iter().any(|(_, repos)| !repos.is_empty()) {
-            body = body.child(header(fl!("start-repositories")));
+            body = body.child(header(fl!("start-repositories"), None));
             for (folder_ix, (folder, repos)) in self.folders.iter().enumerate() {
                 if repos.is_empty() {
                     continue;
@@ -444,7 +483,7 @@ impl StartView {
                         }
                         crate::repo_scan::Row::Repo { path, depth } => {
                             let id = ("start-found", folder_ix * 10_000 + ix);
-                            body = body.child(self.repo_row(id, &path, depth + 1, false, cx));
+                            body = body.child(self.repo_row(id, &path, depth + 1, false, None, cx));
                         }
                     }
                 }
@@ -512,14 +551,21 @@ impl StartView {
         self.select(listed[next].clone(), cx);
     }
 
+    /// A repository's row; it can be dragged onto a group. `drop_group` makes it a drop
+    /// target too: a repository dropped on it joins that group (`Some(None)`: none).
     fn repo_row(
         &self,
         id: (&'static str, usize),
         path: &str,
         depth: usize,
         recent: bool,
+        drop_group: Option<Option<String>>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let dragged = DraggedRepo {
+            path: path.to_owned(),
+            name: shown_name(path, cx).into(),
+        };
         let theme = cx.theme().clone();
         let selected = self.selected.as_deref() == Some(path);
         let entity = cx.entity();
@@ -561,6 +607,18 @@ impl StartView {
                     this.select(select_path.clone(), cx);
                 }
             }))
+            .on_drag(dragged, |drag, _, _, cx| {
+                cx.new(|_| RepoGhost {
+                    name: drag.name.clone(),
+                })
+            })
+            .when_some(drop_group, |this, group| {
+                this.drag_over::<DraggedRepo>(|style, _, _, cx| style.bg(cx.theme().drop_target))
+                    .on_drop(move |drag: &DraggedRepo, _, cx| {
+                        let group = group.clone();
+                        super::update_repo_label(&drag.path, cx, |label| label.group = group);
+                    })
+            })
             .context_menu(move |menu, window, cx| {
                 repo_menu(menu, &entity, &menu_path, recent, window, cx)
             })
@@ -802,15 +860,48 @@ fn repo_menu(
             },
         ));
     }
-    let color_path = path.to_owned();
-    let current_color = label.color;
-    menu = menu.submenu(
+    menu = repo_color_menu(menu, path, label.color, window, cx);
+    let groups: Vec<String> = start
+        .read(cx)
+        .groups(cx)
+        .into_iter()
+        .map(|(group, _)| group)
+        .collect();
+    menu = repo_group_menu(menu, path, label.group, groups, window, cx);
+    menu = menu
+        .separator()
+        .item(copy(fl!("tab-menu-copy-path"), path.to_owned()));
+    if let Some(linux) = linux_path(path) {
+        menu = menu.item(copy(fl!("tab-menu-copy-linux-path"), linux));
+    }
+    menu = menu.separator();
+    if recent {
+        menu = menu.item(
+            item(fl!("start-menu-forget"), StartEvent::Forget).action(Box::new(ForgetSelected)),
+        );
+    }
+    menu.item(item(fl!("start-menu-rescan"), |_| StartEvent::Rescan))
+}
+
+/// Applies a color picked in [`color_menu`] (`None`: no color).
+pub(super) type SetColor = Rc<dyn Fn(Option<LabelColor>, &mut App)>;
+
+/// A "Color" submenu: the label colors and "No color", `current` checked; `set` applies
+/// the choice.
+pub(super) fn color_menu(
+    menu: PopupMenu,
+    current: Option<LabelColor>,
+    set: SetColor,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    menu.submenu(
         fl!("start-menu-color"),
         window,
         cx,
         move |mut menu, _, _| {
             for color in LabelColor::ALL {
-                let path = color_path.clone();
+                let set = set.clone();
                 menu = menu.item(
                     PopupMenuItem::element(move |_, cx| {
                         h_flex()
@@ -818,31 +909,49 @@ fn repo_menu(
                             .child(div().size_2p5().rounded_full().bg(label_color(color, cx)))
                             .child(color_name(color))
                     })
-                    .checked(current_color == Some(color))
-                    .on_click(move |_, _, cx| {
-                        super::update_repo_label(&path, cx, |label| label.color = Some(color));
-                    }),
+                    .checked(current == Some(color))
+                    .on_click(move |_, _, cx| set(Some(color), cx)),
                 );
             }
-            let path = color_path.clone();
+            let set = set.clone();
             menu.separator().item(
                 PopupMenuItem::new(fl!("start-menu-no-color"))
-                    .checked(current_color.is_none())
-                    .on_click(move |_, _, cx| {
-                        super::update_repo_label(&path, cx, |label| label.color = None);
-                    }),
+                    .checked(current.is_none())
+                    .on_click(move |_, _, cx| set(None, cx)),
             )
         },
-    );
+    )
+}
+
+/// The "Color" submenu of the repository `path`.
+pub(super) fn repo_color_menu(
+    menu: PopupMenu,
+    path: &str,
+    current: Option<LabelColor>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let path = path.to_owned();
+    color_menu(
+        menu,
+        current,
+        Rc::new(move |color, cx| super::update_repo_label(&path, cx, |label| label.color = color)),
+        window,
+        cx,
+    )
+}
+
+/// The "Move to group" submenu of the repository `path`: the `groups`, a new group, or none.
+pub(super) fn repo_group_menu(
+    menu: PopupMenu,
+    path: &str,
+    current: Option<String>,
+    groups: Vec<String>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
     let group_path = path.to_owned();
-    let current_group = label.group.clone();
-    let groups: Vec<String> = start
-        .read(cx)
-        .groups(cx)
-        .into_iter()
-        .map(|(group, _)| group)
-        .collect();
-    menu = menu.submenu(
+    menu.submenu(
         fl!("start-menu-group"),
         window,
         cx,
@@ -851,7 +960,7 @@ fn repo_menu(
                 let (path, group) = (group_path.clone(), group.clone());
                 menu = menu.item(
                     PopupMenuItem::new(group.clone())
-                        .checked(current_group.as_ref() == Some(&group))
+                        .checked(current.as_ref() == Some(&group))
                         .on_click(move |_, _, cx| {
                             let group = group.clone();
                             super::update_repo_label(&path, cx, |label| label.group = Some(group));
@@ -881,26 +990,13 @@ fn repo_menu(
             let path = group_path.clone();
             menu.item(
                 PopupMenuItem::new(fl!("start-menu-no-group"))
-                    .checked(current_group.is_none())
+                    .checked(current.is_none())
                     .on_click(move |_, _, cx| {
                         super::update_repo_label(&path, cx, |label| label.group = None);
                     }),
             )
         },
-    );
-    menu = menu
-        .separator()
-        .item(copy(fl!("tab-menu-copy-path"), path.to_owned()));
-    if let Some(linux) = linux_path(path) {
-        menu = menu.item(copy(fl!("tab-menu-copy-linux-path"), linux));
-    }
-    menu = menu.separator();
-    if recent {
-        menu = menu.item(
-            item(fl!("start-menu-forget"), StartEvent::Forget).action(Box::new(ForgetSelected)),
-        );
-    }
-    menu.item(item(fl!("start-menu-rescan"), |_| StartEvent::Rescan))
+    )
 }
 
 /// Asks for the name the Start page shows for `path`.
