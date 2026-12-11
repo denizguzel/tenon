@@ -4,6 +4,26 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.4.0 — 2026-12-11
+
+### New
+
+- **A side-by-side conflict editor,** like JetBrains' merge tool: your version on
+  the left, the result in the middle and the incoming version on the right,
+  lined up and scrolled together. Beside each conflict, `»` / `«` take a side
+  into the result (taking the second side adds it after the first) and `×`
+  leaves a side out; in the middle you can edit the result by hand or undo your
+  choices. The arrows in the header jump between unresolved conflicts, and
+  **Mark resolved** saves and stages the file once every conflict is resolved.
+- **Per-repository git config:** **Repository > Settings for this repository…**
+  now lists every entry of the repository's own `.git/config` besides the user
+  name and email: change a value, remove an entry, or add a new one.
+
+### Changes
+
+- In All Commits, drag the line between the commit details and the diff to
+  give either side more room.
+
 ## 0.3.1 — 2026-12-11
 
 ### Fixes
