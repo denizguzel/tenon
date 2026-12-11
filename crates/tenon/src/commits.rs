@@ -143,6 +143,31 @@ pub(crate) fn double_click(labels: &[RefLabel], local: impl Fn(&str) -> bool) ->
     }
 }
 
+/// `text` as Markdown that renders as the text itself, line by line, so a commit message
+/// can go into a (selectable) Markdown view: every ASCII punctuation character is escaped,
+/// leading whitespace kept, and every line break is a hard one.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn literal_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + text.len() / 8);
+    for (ix, line) in text.lines().enumerate() {
+        if ix > 0 {
+            out.push_str("  \n");
+        }
+        let rest = line.trim_start_matches([' ', '\t']);
+        for ch in line[..line.len() - rest.len()].chars() {
+            let width = if ch == '\t' { 4 } else { 1 };
+            out.extend(std::iter::repeat_n('\u{a0}', width));
+        }
+        for ch in rest.chars() {
+            if ch.is_ascii_punctuation() {
+                out.push('\\');
+            }
+            out.push(ch);
+        }
+    }
+    out
+}
+
 /// `YYYY-MM-DD HH:MM` in the signer's own time zone; locale-neutral.
 /// Where `query` occurs in `text`, ignoring case, as byte ranges into `text`; the
 /// matches do not overlap. Empty for an empty query.
@@ -388,6 +413,15 @@ pub(crate) fn month_label(month: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn literal_markdown_escapes_everything_markdown_would_read() {
+        assert_eq!(
+            literal_markdown("- a *b* #1\n\n  1. <x>"),
+            "\\- a \\*b\\* \\#1  \n  \n\u{a0}\u{a0}1\\. \\<x\\>"
+        );
+        assert_eq!(literal_markdown("\tx"), "\u{a0}\u{a0}\u{a0}\u{a0}x");
+    }
 
     #[test]
     fn finds_matches_ignoring_case() {

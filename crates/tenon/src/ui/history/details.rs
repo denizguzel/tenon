@@ -10,6 +10,7 @@ use gpui_kit::component::{
     h_flex,
     menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
     resizable::{h_resizable, resizable_panel},
+    text::TextView,
     tooltip::Tooltip,
     v_flex,
 };
@@ -746,7 +747,11 @@ impl HistoryView {
             .child(
                 v_flex()
                     .gap_1p5()
-                    .child(div().text_base().font_semibold().child(subject))
+                    // Selectable, to copy a part of the message.
+                    .child(div().text_base().font_semibold().child(TextView::markdown(
+                        ElementId::Name(format!("details-subject-{}", data.id.0).into()),
+                        commits::literal_markdown(&subject),
+                    )))
                     .when(!labels.is_empty(), |this| {
                         this.child(h_flex().flex_wrap().gap_1().children(ref_badges(
                             labels,
@@ -758,13 +763,10 @@ impl HistoryView {
                         )))
                     })
                     .when(!body.is_empty(), |this| {
-                        this.child(
-                            v_flex().text_sm().children(
-                                body.lines()
-                                    .map(|line| div().min_h(rems(1.25)).child(line.to_owned()))
-                                    .collect::<Vec<_>>(),
-                            ),
-                        )
+                        this.child(div().text_sm().child(TextView::markdown(
+                            ElementId::Name(format!("details-body-{}", data.id.0).into()),
+                            commits::literal_markdown(&body),
+                        )))
                     }),
             )
             .child(h_flex().h_5().gap_3().text_xs().child(sha).child(parents))
