@@ -12,6 +12,8 @@ Rename this section to the next version (`## 0.3.0 — <date>`) when releasing.
 
 - **Double-click a commit** in All Commits to check it out: its branch (a
   remote branch becomes a local one that tracks it) or the commit itself.
+- After an update, Windows shows the **new app icon** in the Start menu and on the
+  taskbar: Tenon asks Explorer to reload its icons.
 
 ## 0.2.0 — 2026-12-11
 

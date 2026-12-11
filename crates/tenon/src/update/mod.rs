@@ -84,7 +84,8 @@ pub(crate) fn restart(exe: &Path) -> io::Result<()> {
 
 /// Run by the restarted process before anything else: waits (a few seconds at most) for
 /// the old version to exit, which is when its renamed file can be deleted, so the old
-/// process has saved its settings before these are read.
+/// process has saved its settings before these are read. On Windows it also updates the
+/// installed version and has Explorer reload the new executable's icon.
 pub(crate) fn finish(exe: &Path) {
     let old = sibling(exe, "old");
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -92,7 +93,10 @@ pub(crate) fn finish(exe: &Path) {
         std::thread::sleep(Duration::from_millis(100));
     }
     #[cfg(windows)]
-    setup::refresh_version(exe);
+    {
+        setup::refresh_version(exe);
+        setup::refresh_icons();
+    }
 }
 
 /// Removes what an earlier update left behind; harmless when there is nothing.

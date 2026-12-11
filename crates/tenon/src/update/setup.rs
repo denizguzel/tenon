@@ -95,6 +95,8 @@ pub(crate) fn install(exe: &Path) -> io::Result<PathBuf> {
     for (name, kind, data) in values {
         set_value(name, kind, data)?;
     }
+    // Installing over an earlier copy replaces its executable in place.
+    refresh_icons();
     Ok(target)
 }
 
@@ -105,6 +107,20 @@ pub(crate) fn refresh_version(exe: &Path) {
         && let Err(err) = set_value("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION"))
     {
         tracing::warn!("could not update the installed version: {err}");
+    }
+}
+
+/// After an update the executable is a new file at the same path, which Explorer's icon
+/// cache does not notice: the Start menu, the taskbar and pinned items keep the old icon.
+/// `ie4uinit -show` makes Explorer reload its icons. Runs in the background.
+pub(crate) fn refresh_icons() {
+    let started = Command::new("ie4uinit.exe")
+        .arg("-show")
+        .stdin(std::process::Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+    if let Err(err) = started {
+        tracing::warn!("could not refresh the icon cache: {err}");
     }
 }
 
