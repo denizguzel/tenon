@@ -10,8 +10,13 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
 - **Double-click a commit** in All Commits to check it out: its branch (a
   remote branch becomes a local one that tracks it) or the commit itself.
-- After an update, Windows shows the **new app icon** in the Start menu and on the
-  taskbar: Tenon asks Explorer to reload its icons.
+
+### Known issues
+
+- After updating from 0.1.x the taskbar can keep showing the old app icon, which
+  Windows keeps in Explorer's icon cache. Deleting
+  `%LOCALAPPDATA%\Microsoft\Windows\Explorer\iconcache_*.db` while Explorer is
+  stopped, then starting Explorer again, shows the new one.
 
 ## 0.2.0 — 2026-12-11
 
