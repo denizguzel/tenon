@@ -4,6 +4,42 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.7.0 — 2026-12-12
+
+### New
+
+- **File previews.** Changed files with a preview of their own get a switch between
+  the text diff and the preview, in Local Changes, History and the file view.
+- **Images** are compared side by side, with a slider, faded over each other or as a difference;
+  zoom, and animated GIFs play. Pictures kept in Git LFS are shown instead of their
+  pointer, and SVG files show their pictures over the text diff.
+- **Markdown** is shown rendered, or before and after next to each other, scrolled together.
+- **JSON, YAML and TOML** files show the keys that were added, removed or changed.
+- **CSV and TSV** files show a table of the changed rows; an inserted row does not mark every
+  row after it.
+- **Lockfiles** (Cargo, npm, Bun, pnpm, Yarn, Go, Bundler, Composer, Poetry, uv) show
+  the packages that were added, removed, upgraded or downgraded, your direct
+  dependencies first and major upgrades marked.
+- **Jupyter notebooks** are compared cell by cell: added, removed and edited cells with a line diff
+  of their source and outputs, unchanged cells folded away, and a switch to ignore
+  outputs.
+- **Binary files** get a card with their kind and size change: a PDF's pages and
+  title, a font's name with a sample in the font itself, an archive's (zip, tar,
+  tar.gz) added, removed and changed files, and the length, resolution, frame rate
+  and codecs of audio and video files (MP4, MOV, WebM, MKV, WAV, MP3, FLAC, Ogg).
+  A hex view shows the bytes that differ.
+- A file whose mode changed (executable or not), a symlink, a Git LFS file or a
+  submodule says so above its diff; a submodule lists the commits it moved by.
+
+### Fixes
+
+- A file whose only change is its mode no longer shows as unchanged.
+- A submodule that moved to another commit shows its change in Local Changes.
+
+### Notes
+
+- Media files larger than 10 MB show no card yet.
+
 ## 0.6.1 — 2026-12-12
 
 ### Fixes
