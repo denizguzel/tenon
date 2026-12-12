@@ -61,3 +61,25 @@ pub(crate) fn options(cx: &App) -> DiffOptions {
         ignore_whitespace: preferences.ignore_whitespace,
     }
 }
+
+/// The button that shows changed files as a list or as a folder tree.
+pub(crate) fn tree_toggle(id: &'static str, cx: &App) -> gpui_kit::component::button::Button {
+    use gpui_kit::component::{Sizable as _, button::ButtonVariants as _};
+    let tree = get(cx).changes_tree;
+    let label = if tree {
+        crate::i18n::fl!("changes-view-list")
+    } else {
+        crate::i18n::fl!("changes-view-tree")
+    };
+    gpui_kit::component::button::Button::new(id)
+        .ghost()
+        .xsmall()
+        .icon(if tree {
+            super::icons::Ph::TreeStructure
+        } else {
+            super::icons::Ph::List
+        })
+        .accessibility_label(label.clone())
+        .tooltip(label)
+        .on_click(move |_, _, cx| update(cx, |p| p.changes_tree = !tree))
+}

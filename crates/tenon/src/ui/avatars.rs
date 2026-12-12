@@ -132,17 +132,7 @@ pub(super) fn preview(
         None => {
             // While another picture downloads, the one shown before stays.
             let shown = cx.default_global::<Previews>().last.get(email).cloned();
-            let seed = avatar::seed(&hash, shuffled);
-            let dir = avatar::cache_dir();
-            let entry = match dir
-                .as_deref()
-                .and_then(|dir| avatar::cached(dir, &hash, &seed, gravatar, style))
-            {
-                Some(Cached::Picture(path)) => Entry::Ready(path),
-                Some(Cached::Initials) => Entry::Failed,
-                None if dir.is_some() => Entry::Loading(shown),
-                None => Entry::Failed,
-            };
+            let (seed, dir, entry) = cached_entry(&hash, shuffled, gravatar, style, shown);
             cx.default_global::<Previews>()
                 .entries
                 .insert(key.clone(), entry.clone());
@@ -218,6 +208,29 @@ fn picture(name: &str, email: &str, hash: &str, entry: Entry, size: Pixels) -> A
 }
 
 /// The hash and state for `email`, starting a download the first time it is asked for.
+/// The avatar of `hash` as the cache has it, with the seed and cache folder a download
+/// needs; `Loading` (showing `shown` meanwhile) when it has to be downloaded.
+fn cached_entry(
+    hash: &str,
+    shuffled: u32,
+    gravatar: bool,
+    style: AvatarStyle,
+    shown: Option<PathBuf>,
+) -> (String, Option<PathBuf>, Entry) {
+    let seed = avatar::seed(hash, shuffled);
+    let dir = avatar::cache_dir();
+    let entry = match dir
+        .as_deref()
+        .and_then(|dir| avatar::cached(dir, hash, &seed, gravatar, style))
+    {
+        Some(Cached::Picture(path)) => Entry::Ready(path),
+        Some(Cached::Initials) => Entry::Failed,
+        None if dir.is_some() => Entry::Loading(shown),
+        None => Entry::Failed,
+    };
+    (seed, dir, entry)
+}
+
 fn lookup(email: &str, gravatar: bool, style: AvatarStyle, cx: &mut App) -> (String, Entry) {
     let avatars = cx.default_global::<Avatars>();
     let sources = (gravatar, style);
@@ -246,17 +259,7 @@ fn lookup(email: &str, gravatar: bool, style: AvatarStyle, cx: &mut App) -> (Str
         Some((_, _, Entry::Ready(path) | Entry::Loading(Some(path)))) => Some(path.clone()),
         _ => cx.default_global::<Avatars>().previous.get(email).cloned(),
     };
-    let seed = avatar::seed(&hash, shuffled);
-    let dir = avatar::cache_dir();
-    let entry = match dir
-        .as_deref()
-        .and_then(|dir| avatar::cached(dir, &hash, &seed, gravatar, style))
-    {
-        Some(Cached::Picture(path)) => Entry::Ready(path),
-        Some(Cached::Initials) => Entry::Failed,
-        None if dir.is_some() => Entry::Loading(shown),
-        None => Entry::Failed,
-    };
+    let (seed, dir, entry) = cached_entry(&hash, shuffled, gravatar, style, shown);
     cx.default_global::<Avatars>()
         .entries
         .insert(email.to_owned(), (hash.clone(), shuffled, entry.clone()));

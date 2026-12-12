@@ -2,40 +2,12 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::process::Command;
 
 use tenon_git::GitRepo;
 use tenon_model::{
     CommitId, ErrorKind, FileChange, FileContent, Head, LogQuery, RepoState, TreeEntryKind,
 };
-
-fn command(dir: &Path, args: &[&str]) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
-        .args([
-            "-c",
-            "init.defaultBranch=master",
-            "-c",
-            "commit.gpgsign=false",
-            "-c",
-            "protocol.file.allow=always",
-        ])
-        .args(args)
-        .current_dir(dir);
-    cmd
-}
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = command(dir, args)
-        .output()
-        .expect("git must be installed to run these tests");
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap().trim().to_string()
-}
+use tenon_test_support::{command, git_trimmed as git, init, write};
 
 /// Commits everything with the given committer and author time.
 fn commit_at(dir: &Path, message: &str, time: i64) -> CommitId {
@@ -60,18 +32,6 @@ fn commit_with(dir: &Path, message: &str, time: i64, flag: &str) -> CommitId {
         String::from_utf8_lossy(&out.stderr)
     );
     CommitId(git(dir, &["rev-parse", "HEAD"]))
-}
-
-fn write(dir: &Path, rel: &str, contents: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, contents).unwrap();
-}
-
-fn init() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    git(dir.path(), &["init", "-q"]);
-    dir
 }
 
 fn all_log(repo: &GitRepo) -> Vec<tenon_model::CommitSummary> {

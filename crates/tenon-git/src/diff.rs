@@ -14,7 +14,7 @@ use tenon_model::{
 };
 
 use crate::GitRepo;
-use crate::ops::{CancelToken, exec};
+use crate::ops::exec_quiet;
 
 /// Files above this size on either side are not diffed.
 const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024;
@@ -109,14 +109,7 @@ impl GitRepo {
             .map(str::to_owned)
             .into();
         args.extend(range.iter().map(|s| (*s).to_owned()));
-        let finished = exec(
-            self.workdir(),
-            &args,
-            None,
-            &[],
-            &CancelToken::default(),
-            &mut |_, _| {},
-        )?;
+        let finished = exec_quiet(self.workdir(), &args)?;
         let mut fields = finished.stdout.split(|&b| b == 0);
         while let Some(status) = fields.next() {
             if status.is_empty() {
@@ -165,14 +158,7 @@ impl GitRepo {
         args.extend(mode.iter().map(|s| (*s).to_owned()));
         args.push("--".into());
         args.extend(paths.iter().map(|s| (*s).to_owned()));
-        let finished = exec(
-            self.workdir(),
-            &args,
-            None,
-            &[],
-            &CancelToken::default(),
-            &mut |_, _| {},
-        )?;
+        let finished = exec_quiet(self.workdir(), &args)?;
         // `--no-index` reports differences with exit code 1.
         let ok = finished.success() || (mode.contains(&"--no-index") && finished.code == Some(1));
         if !ok {

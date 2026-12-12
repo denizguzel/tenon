@@ -38,6 +38,7 @@ mod scroll;
 mod split;
 mod ssh_keys;
 mod start;
+mod style;
 mod submodules;
 mod sync_dialogs;
 mod tag_dialog;

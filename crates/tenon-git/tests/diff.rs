@@ -1,12 +1,10 @@
 #![allow(clippy::unwrap_used)] // Test helpers may panic; that is how tests fail.
 
-mod common;
-
-use common::*;
 use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
     CommitId, DiffContent, DiffOptions, DiffTarget, FileDiff, Operation, PatchTarget,
 };
+use tenon_test_support::*;
 
 fn diff(dir: &std::path::Path, target: DiffTarget) -> FileDiff {
     GitRepo::discover(dir)

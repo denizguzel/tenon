@@ -2,35 +2,16 @@
 //! `serve` over in-memory pipes, proving both paths behave identically.
 
 #![allow(clippy::unwrap_used)] // Test helpers may panic; that is how tests fail.
-use std::path::Path;
-use std::process::Command;
+
+mod common;
 use std::time::Duration;
 
 use tenon_backend::{Backend, LocalBackend, RemoteBackend, serve};
 use tenon_model::{ErrorKind, FileChange, Head, RepoEvent, RepoId, RepoStatus};
+use tenon_test_support::git;
 use tenon_watch::WatchConfig;
 
 const EVENT_TIMEOUT: Duration = Duration::from_secs(3);
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
-        .args([
-            "-c",
-            "init.defaultBranch=master",
-            "-c",
-            "commit.gpgsign=false",
-        ])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .expect("git must be installed to run these tests");
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
 
 fn repo_with_one_commit() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -126,17 +107,7 @@ fn local_backend() {
 
 #[test]
 fn remote_backend_over_pipes() {
-    let (client_rx, server_tx) = std::io::pipe().unwrap();
-    let (server_rx, client_tx) = std::io::pipe().unwrap();
-    let server = std::thread::spawn(move || {
-        serve(
-            &LocalBackend::new(WatchConfig::default()),
-            server_rx,
-            server_tx,
-        )
-    });
-
-    let remote = RemoteBackend::connect(client_rx, client_tx).unwrap();
+    let (remote, server) = common::remote_over_pipes();
     assert_eq!(remote.agent_version(), env!("CARGO_PKG_VERSION"));
     scenario(&remote);
 

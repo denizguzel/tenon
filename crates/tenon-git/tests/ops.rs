@@ -1,13 +1,11 @@
 #![allow(clippy::unwrap_used)] // Test helpers may panic; that is how tests fail.
 
-mod common;
-
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::*;
 use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{CommitId, ErrorKind, GitFailure, Operation as Op, ResetMode, Result};
+use tenon_test_support::*;
 
 fn run(dir: &Path, op: Op) -> Result<()> {
     GitRepo::discover(dir)

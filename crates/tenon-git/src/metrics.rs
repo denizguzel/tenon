@@ -4,7 +4,7 @@
 use tenon_model::{Error, RepoMetrics, Result};
 
 use crate::GitRepo;
-use crate::ops::{CancelToken, exec};
+use crate::ops::exec_quiet;
 
 impl GitRepo {
     /// Counts the index entries, the commits of `HEAD` and the object store. The watch
@@ -34,14 +34,7 @@ impl GitRepo {
     /// The output of a read-only git command, or its failure.
     fn git_output(&self, args: &[&str]) -> Result<String> {
         let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-        let finished = exec(
-            self.workdir(),
-            &args,
-            None,
-            &[],
-            &CancelToken::default(),
-            &mut |_, _| {},
-        )?;
+        let finished = exec_quiet(self.workdir(), &args)?;
         if !finished.success() {
             return Err(finished.into_error(&args[0]));
         }

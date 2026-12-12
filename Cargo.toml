@@ -15,6 +15,7 @@ tenon-proto = { path = "crates/tenon-proto" }
 tenon-git = { path = "crates/tenon-git" }
 tenon-watch = { path = "crates/tenon-watch" }
 tenon-backend = { path = "crates/tenon-backend" }
+tenon-test-support = { path = "crates/tenon-test-support" }
 
 # External crates
 anyhow = "1"

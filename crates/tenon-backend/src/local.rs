@@ -150,20 +150,55 @@ impl LocalBackend {
         .map_err(|err| Error::internal(format!("{}: {err}", path.display())))
     }
 
+    /// Runs a cancellable git operation: registers it for [`Backend::cancel`], passes it
+    /// the askpass environment and a progress callback that emits events, and refreshes
+    /// the repository afterwards.
+    fn with_op<T>(
+        &self,
+        repo: RepoId,
+        op: OpId,
+        run: impl FnOnce(
+            &GitRepo,
+            &[(String, String)],
+            &CancelToken,
+            &mut tenon_git::ProgressFn<'_>,
+        ) -> Result<T>,
+    ) -> Result<T> {
+        let git = self.git(repo)?;
+        let cancel = CancelToken::default();
+        lock(&self.shared.ops).insert(op, (repo, cancel.clone()));
+        let env = self.askpass_env(op);
+        let events = &self.shared.events;
+        let mut progress = |phase: &str, percent: Option<u8>| {
+            events.send(&RepoEvent::Progress(OpProgress {
+                repo,
+                op,
+                phase: phase.to_owned(),
+                percent,
+            }));
+        };
+        let result = run(&git, &env, &cancel, &mut progress);
+        self.finish_op(op);
+        self.poke(repo);
+        result
+    }
+
     fn repos(&self) -> MutexGuard<'_, HashMap<RepoId, OpenRepo>> {
         lock(&self.shared.repos)
     }
 
-    /// A handle for this thread; computing a status must not hold the lock.
     /// Refreshes the repository's status and refs as if a file had changed.
     fn poke(&self, repo: RepoId) {
-        if let Some(poke) = self.repos().get(&repo).and_then(|open| open.poke.clone()) {
+        // Not sent under the lock.
+        let poke = self.repos().get(&repo).and_then(|open| open.poke.clone());
+        if let Some(poke) = poke {
             let _ = poke.send(WatchSignal::Changed {
                 first_event_at: Instant::now(),
             });
         }
     }
 
+    /// A handle for this thread; computing a status must not hold the lock.
     fn git(&self, repo: RepoId) -> Result<GitRepo> {
         self.repos()
             .get(&repo)
@@ -317,43 +352,15 @@ impl Backend for LocalBackend {
     }
 
     fn run(&self, repo: RepoId, op: OpId, operation: Operation) -> Result<()> {
-        let git = self.git(repo)?;
-        let cancel = CancelToken::default();
-        lock(&self.shared.ops).insert(op, (repo, cancel.clone()));
-        let env = self.askpass_env(op);
-        let events = &self.shared.events;
-        let mut progress = |phase: &str, percent: Option<u8>| {
-            events.send(&RepoEvent::Progress(OpProgress {
-                repo,
-                op,
-                phase: phase.to_owned(),
-                percent,
-            }));
-        };
-        let result = git.run_with_env(&operation, &env, &cancel, &mut progress);
-        self.finish_op(op);
-        self.poke(repo);
-        result
+        self.with_op(repo, op, |git, env, cancel, progress| {
+            git.run_with_env(&operation, env, cancel, progress)
+        })
     }
 
     fn run_git(&self, repo: RepoId, op: OpId, args: Vec<String>) -> Result<String> {
-        let git = self.git(repo)?;
-        let cancel = CancelToken::default();
-        lock(&self.shared.ops).insert(op, (repo, cancel.clone()));
-        let env = self.askpass_env(op);
-        let events = &self.shared.events;
-        let mut progress = |phase: &str, percent: Option<u8>| {
-            events.send(&RepoEvent::Progress(OpProgress {
-                repo,
-                op,
-                phase: phase.to_owned(),
-                percent,
-            }));
-        };
-        let result = git.run_args(&args, &env, &cancel, &mut progress);
-        self.finish_op(op);
-        self.poke(repo);
-        result
+        self.with_op(repo, op, |git, env, cancel, progress| {
+            git.run_args(&args, env, cancel, progress)
+        })
     }
 
     fn cancel(&self, op: OpId) -> Result<()> {

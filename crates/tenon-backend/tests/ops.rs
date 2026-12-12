@@ -2,35 +2,18 @@
 //! in-memory pipes.
 
 #![allow(clippy::unwrap_used)] // Test helpers may panic; that is how tests fail.
+
+mod common;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use tenon_backend::{Backend, LocalBackend, RemoteBackend, serve};
+use tenon_backend::{Backend, LocalBackend};
 use tenon_model::{
     DiffContent, DiffOptions, DiffTarget, ErrorKind, OpId, Operation, PatchTarget, RepoEvent,
 };
+use tenon_test_support::git;
 use tenon_watch::WatchConfig;
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git")
-        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
-        .args([
-            "-c",
-            "init.defaultBranch=master",
-            "-c",
-            "commit.gpgsign=false",
-        ])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .expect("git must be installed to run these tests");
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
 
 fn git_stdout(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -400,16 +383,7 @@ fn ops_through_local_backend() {
 
 #[test]
 fn ops_through_remote_backend() {
-    let (client_rx, server_tx) = std::io::pipe().unwrap();
-    let (server_rx, client_tx) = std::io::pipe().unwrap();
-    let server = std::thread::spawn(move || {
-        serve(
-            &LocalBackend::new(WatchConfig::default()),
-            server_rx,
-            server_tx,
-        )
-    });
-    let remote = RemoteBackend::connect(client_rx, client_tx).unwrap();
+    let (remote, server) = common::remote_over_pipes();
     scenario(&remote);
     clone_and_init(&remote);
     config(&remote);

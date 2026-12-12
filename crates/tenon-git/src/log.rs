@@ -9,6 +9,15 @@ use tenon_model::{
 use crate::GitRepo;
 
 impl GitRepo {
+    /// The tree of the first of `parents`, or `None` for a root commit.
+    fn first_parent_tree(&self, parents: &[gix::ObjectId]) -> Result<Option<gix::Tree<'_>>> {
+        let Some(parent) = parents.first() else {
+            return Ok(None);
+        };
+        let commit = self.inner.find_commit(*parent).map_err(Error::internal)?;
+        commit.tree().map(Some).map_err(Error::internal)
+    }
+
     /// A page of the log of all refs; see [`LogPage`] for the order.
     ///
     /// The order comes from gix's `DateOrder` walk (`git log --all --date-order`), which
@@ -122,16 +131,7 @@ impl GitRepo {
             .to_string();
 
         let new_tree = commit.tree().map_err(Error::internal)?;
-        let old_tree = match parents.first() {
-            Some(parent) => Some(
-                self.inner
-                    .find_commit(*parent)
-                    .map_err(Error::internal)?
-                    .tree()
-                    .map_err(Error::internal)?,
-            ),
-            None => None,
-        };
+        let old_tree = self.first_parent_tree(&parents)?;
         let options = gix::diff::Options::default().with_rewrites(Some(Default::default()));
         let changes = self
             .inner
@@ -274,16 +274,7 @@ impl GitRepo {
             .map_err(Error::internal)?
             .tree()
             .map_err(Error::internal)?;
-        let old_tree = match info.parent_ids.first() {
-            Some(parent) => Some(
-                self.inner
-                    .find_commit(*parent)
-                    .map_err(Error::internal)?
-                    .tree()
-                    .map_err(Error::internal)?,
-            ),
-            None => None,
-        };
+        let old_tree = self.first_parent_tree(&info.parent_ids)?;
         let entry = |tree: &gix::Tree<'_>, name: &str| -> Result<Option<(gix::ObjectId, bool)>> {
             let entry = tree.lookup_entry_by_path(name).map_err(Error::internal)?;
             Ok(entry.map(|e| (e.object_id(), e.mode().is_blob_or_symlink())))

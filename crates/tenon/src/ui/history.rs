@@ -2,6 +2,7 @@
 //! (message, changed files with their diff, file tree). See `docs/DESIGN.md`.
 
 mod details;
+mod menus;
 mod paint;
 
 use std::ops::Range;
@@ -10,11 +11,11 @@ use std::time::Duration;
 
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, Theme,
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{Input, InputEvent, InputState},
-    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    menu::ContextMenuExt as _,
     resizable::{resizable_panel, v_resizable},
     skeleton::Skeleton,
     tooltip::Tooltip,
@@ -29,7 +30,7 @@ use gpui_kit::{
 };
 use tenon_model::{
     CommitId, CommitSummary, Error, LogOrder, LogPage, LogQuery, Operation, RefsSnapshot,
-    RepoStatus, ResetMode, Result,
+    RepoStatus, Result,
 };
 
 use super::dialogs;
@@ -768,480 +769,6 @@ fn marked(text: &str, query: Option<&str>, mark: gpui_kit::Hsla) -> gpui_kit::St
     }))
 }
 
-fn commit_menu(
-    menu: PopupMenu,
-    id: CommitId,
-    window: &mut Window,
-    cx: &mut Context<PopupMenu>,
-    view: &Entity<HistoryView>,
-) -> PopupMenu {
-    // Every item has an icon, like the ref submenus at the top.
-    let operation_item = |icon: Ph, label: String, operation: Operation| {
-        let view = view.clone();
-        PopupMenuItem::new(label)
-            .icon(icon)
-            .on_click(move |_, window, cx| {
-                view.read(cx).run(operation.clone(), window, cx);
-            })
-    };
-    let short = id.short(7).to_owned();
-
-    let new_branch = {
-        let view = view.clone();
-        let id = id.clone();
-        PopupMenuItem::new(fl!("menu-commit-new-branch"))
-            .icon(Ph::GitBranch)
-            .on_click(move |_, window, cx| {
-                let history = view.read(cx);
-                let (repo, refs) = (history.repo.clone(), history.refs.clone());
-                super::branch_dialog::open(repo, refs.as_ref(), Some(id.0.clone()), window, cx);
-            })
-    };
-    let new_tag = {
-        let view = view.clone();
-        let id = id.clone();
-        let short = short.clone();
-        PopupMenuItem::new(fl!("menu-commit-new-tag"))
-            .icon(Ph::Tag)
-            .on_click(move |_, window, cx| {
-                let history = view.read(cx);
-                let repo = history.repo.clone();
-                let remote = history.refs.as_ref().and_then(|refs| {
-                    refs.remotes
-                        .iter()
-                        .find(|remote| remote.name == "origin")
-                        .or_else(|| refs.remotes.first())
-                        .map(|remote| remote.name.clone())
-                });
-                super::tag_dialog::open(repo, id.0.clone(), short.clone(), remote, window, cx);
-            })
-    };
-    let reset_item = {
-        let view = view.clone();
-        let id = id.clone();
-        move |label: String, mode: ResetMode| {
-            let view = view.clone();
-            let id = id.clone();
-            let short = short.clone();
-            PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                let operation = Operation::Reset {
-                    target: id.0.clone(),
-                    mode,
-                };
-                if mode == ResetMode::Hard {
-                    let repo = view.read(cx).repo.clone();
-                    dialogs::confirm(
-                        window,
-                        cx,
-                        fl!("history-reset-hard-title"),
-                        fl!("history-reset-hard-description", commit = short.as_str()),
-                        fl!("history-reset-hard-ok"),
-                        true,
-                        move |window, cx| repo.run(operation.clone(), window, cx).detach(),
-                    );
-                } else {
-                    view.read(cx).run(operation, window, cx);
-                }
-            })
-        }
-    };
-    let interactive_rebase = {
-        let view = view.clone();
-        let id = id.clone();
-        move || {
-            let (view, id) = (view.clone(), id.clone());
-            PopupMenuItem::new(fl!("menu-commit-interactive-rebase"))
-                .icon(Ph::List)
-                .on_click(move |_, window, cx| {
-                    let repo = view.read(cx).repo.clone();
-                    super::rebase::open(repo, id.clone(), window, cx);
-                })
-        }
-    };
-    let save_patch = {
-        let view = view.clone();
-        let id = id.clone();
-        PopupMenuItem::new(fl!("menu-commit-save-patch"))
-            .icon(Ph::DownloadSimple)
-            .on_click(move |_, window, cx| {
-                let repo = view.read(cx).repo.clone();
-                super::patch::save_commit(repo, id.clone(), window, cx);
-            })
-    };
-    let compare_item = |label: String, with: super::compare::CompareWith| {
-        let view = view.clone();
-        let id = id.clone();
-        PopupMenuItem::new(label)
-            .icon(Ph::GitDiff)
-            .on_click(move |_, window, cx| {
-                let repo = view.read(cx).repo.clone();
-                super::compare::open(repo, id.clone(), with.clone(), window, cx);
-            })
-    };
-    // The selected (or, after the right click selected this row, the previously selected)
-    // commit, when it is another one.
-    let history = view.read(cx);
-    let compare_selected = [&history.selected, &history.previous]
-        .into_iter()
-        .find_map(|selected| match selected {
-            Some(Selected::Commit(other)) if *other != id => Some(other.clone()),
-            _ => None,
-        })
-        .map(|other| {
-            compare_item(
-                fl!("menu-commit-compare-selected", commit = other.short(7)),
-                super::compare::CompareWith::Commit(other),
-            )
-        });
-    // The commit's page on the hosting service of `origin` (or the first remote).
-    let web_url = history.refs.as_ref().and_then(|refs| {
-        let remote = refs
-            .remotes
-            .iter()
-            .find(|remote| remote.name == "origin")
-            .or(refs.remotes.first())?;
-        crate::hosting::commit_url(
-            remote.fetch_url.as_deref()?,
-            &id.0,
-            super::host_services(cx),
-        )
-    });
-    let open_in_browser = web_url.map(|url| {
-        PopupMenuItem::new(fl!("menu-commit-open-in-browser"))
-            .icon(Ph::ArrowSquareOut)
-            .on_click(move |_, _, cx| cx.open_url(&url))
-    });
-    let compare_head = compare_item(
-        fl!("menu-commit-compare-head"),
-        super::compare::CompareWith::Head,
-    );
-    let compare_worktree = compare_item(
-        fl!("menu-commit-compare-worktree"),
-        super::compare::CompareWith::WorkingTree,
-    );
-    let copy_sha = {
-        let id = id.clone();
-        PopupMenuItem::new(fl!("menu-commit-copy-sha"))
-            .icon(Ph::Copy)
-            .on_click(move |_, window, cx| {
-                super::copy_to_clipboard(id.0.clone(), window, cx);
-            })
-    };
-    let copy_info = {
-        let view = view.clone();
-        let id = id.clone();
-        PopupMenuItem::new(fl!("menu-commit-copy-info"))
-            .icon(Ph::Copy)
-            .action(Box::new(CopyCommitInfo))
-            .on_click(move |_, window, cx| {
-                if let Some(info) = view.read(cx).info_of(&id) {
-                    super::copy_to_clipboard(info, window, cx);
-                }
-            })
-    };
-    let bisect_items = view.read(cx).bisecting.then(|| {
-        let item = |label: String, step: crate::bisect::Step| {
-            let view = view.clone();
-            let id = id.clone();
-            PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                let history = view.read(cx);
-                let handle = history.repo.clone();
-                super::repo_view::run_bisect(
-                    handle,
-                    true,
-                    view.downgrade(),
-                    step,
-                    Some(id.0.clone()),
-                    window,
-                    cx,
-                );
-            })
-        };
-        (
-            item(fl!("bisect-mark-good"), crate::bisect::Step::Good),
-            item(fl!("bisect-mark-bad"), crate::bisect::Step::Bad),
-        )
-    });
-    let copy_message = {
-        let view = view.clone();
-        let id = id.clone();
-        PopupMenuItem::new(fl!("menu-commit-copy-message"))
-            .icon(Ph::Copy)
-            .on_click(move |_, window, cx| {
-                if let Some(message) = view.read(cx).message_of(&id) {
-                    super::copy_to_clipboard(message, window, cx);
-                }
-            })
-    };
-    let rebase_menu = rebase_submenu(view, &id, cx);
-    let head = super::repo_view::head_name(view.read(cx).refs.as_ref());
-    let is_head_commit = view.read(cx).head_commit.as_ref() == Some(&id);
-    let menu = ref_submenus(menu, view, &id, window, cx);
-    menu.item(new_branch)
-        .item(new_tag)
-        .submenu_with_icon(
-            Some(Icon::new(Ph::List)),
-            fl!("menu-commit-interactive-rebase-submenu"),
-            window,
-            cx,
-            move |sub, _, _| rebase_menu(sub.item(interactive_rebase())),
-        )
-        .separator()
-        .item(operation_item(
-            Ph::Check,
-            fl!("menu-commit-checkout"),
-            Operation::Checkout {
-                target: id.0.clone(),
-            },
-        ))
-        // Merging or rebasing the current branch onto its own tip does nothing.
-        .when(!is_head_commit, |menu| {
-            menu.item(operation_item(
-                Ph::GitMerge,
-                fl!("menu-commit-merge", head = head.as_str()),
-                Operation::Merge {
-                    rev: id.0.clone(),
-                    no_ff: false,
-                    squash: false,
-                },
-            ))
-            .item(operation_item(
-                Ph::GitBranch,
-                fl!("menu-commit-rebase", head = head.as_str()),
-                Operation::Rebase { onto: id.0.clone() },
-            ))
-        })
-        .item(operation_item(
-            Ph::GitCommit,
-            fl!("menu-commit-cherry-pick"),
-            Operation::CherryPick { id: id.clone() },
-        ))
-        .item(operation_item(
-            Ph::ArrowCounterClockwise,
-            fl!("menu-commit-revert"),
-            Operation::Revert { id: id.clone() },
-        ))
-        .separator()
-        .item(save_patch)
-        .item(compare_worktree)
-        .item(compare_head)
-        .when_some(compare_selected, |menu, item| menu.item(item))
-        .separator()
-        .when_some(bisect_items, |menu, (good, bad)| {
-            menu.item(good).item(bad).separator()
-        })
-        .item(copy_sha)
-        .item(copy_info)
-        .item(copy_message)
-        .when_some(open_in_browser, |menu, item| menu.item(item))
-        // Moving the branch last, on its own: it can throw work away.
-        .separator()
-        .submenu_with_icon(
-            Some(Icon::new(Ph::ArrowUUpLeft)),
-            fl!("menu-commit-reset", head = head.as_str()),
-            window,
-            cx,
-            move |sub, _, _| {
-                sub.item(reset_item(fl!("menu-commit-reset-soft"), ResetMode::Soft))
-                    .item(reset_item(fl!("menu-commit-reset-mixed"), ResetMode::Mixed))
-                    .separator()
-                    .item(reset_item(fl!("menu-commit-reset-hard"), ResetMode::Hard).danger())
-            },
-        )
-}
-
-/// The refs on commit `id` (branches, remote branches, tags), each a submenu with what
-/// the sidebar offers for it, followed by a separator; nothing when there are none.
-fn ref_submenus(
-    mut menu: PopupMenu,
-    view: &Entity<HistoryView>,
-    id: &CommitId,
-    window: &mut Window,
-    cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
-    let history = view.read(cx);
-    let Some(repo_view) = history.repo_view.upgrade() else {
-        return menu;
-    };
-    let Some(refs) = history.refs.clone() else {
-        return menu;
-    };
-    let labels = history.labels.get(id).cloned().unwrap_or_default();
-    let head_branch = match &refs.head {
-        tenon_model::Head::Branch(name) => Some(name.clone()),
-        _ => None,
-    };
-    let remotes: Vec<String> = refs.remotes.iter().map(|r| r.name.clone()).collect();
-    let mut any = false;
-    for label in labels {
-        // A local branch's badge also stands for its remote branch at the same commit.
-        let names: Vec<(commits::RefKind, String)> = match label.kind {
-            commits::RefKind::Head | commits::RefKind::Branch => {
-                let mut names = Vec::new();
-                if refs.branches.iter().any(|branch| branch.name == label.name) {
-                    names.push((commits::RefKind::Branch, label.name.clone()));
-                }
-                names.extend(
-                    label
-                        .in_sync_remote
-                        .iter()
-                        .map(|remote| (commits::RefKind::Remote, remote.clone())),
-                );
-                names
-            }
-            commits::RefKind::Remote | commits::RefKind::Tag => vec![(label.kind, label.name)],
-            commits::RefKind::Stash => Vec::new(),
-        };
-        for (kind, name) in names {
-            let repo_view = repo_view.clone();
-            any = true;
-            match kind {
-                commits::RefKind::Branch => {
-                    let is_head = head_branch.as_deref() == Some(name.as_str());
-                    let icon = Some(gpui_kit::component::Icon::new(Ph::GitBranch));
-                    menu = menu.submenu_with_icon(
-                        icon,
-                        name.clone(),
-                        window,
-                        cx,
-                        move |sub, window, cx| {
-                            super::repo_view::branch_menu(
-                                sub, &repo_view, &name, is_head, window, cx,
-                            )
-                        },
-                    );
-                }
-                commits::RefKind::Remote => {
-                    let Some(branch) = refs
-                        .remote_branches
-                        .iter()
-                        .find(|branch| format!("{}/{}", branch.remote, branch.name) == name)
-                    else {
-                        continue;
-                    };
-                    let (remote, branch) = (branch.remote.clone(), branch.name.clone());
-                    let icon = Some(gpui_kit::component::Icon::new(Ph::Cloud));
-                    menu = menu.submenu_with_icon(
-                        icon,
-                        name.clone(),
-                        window,
-                        cx,
-                        move |sub, _, cx| {
-                            super::repo_view::remote_branch_menu(
-                                sub, &repo_view, &remote, &branch, cx,
-                            )
-                        },
-                    );
-                }
-                _ => {
-                    let remotes = remotes.clone();
-                    let icon = Some(gpui_kit::component::Icon::new(Ph::Tag));
-                    menu =
-                        menu.submenu_with_icon(icon, name.clone(), window, cx, move |sub, _, _| {
-                            super::repo_view::tag_menu(sub, &repo_view, &name, &remotes)
-                        });
-                }
-            }
-        }
-    }
-    if any { menu.separator() } else { menu }
-}
-
-/// The quick actions of the Interactive Rebase submenu for commit `id`, after the item
-/// that opens the dialog. Merge and root commits get none: a rebase would flatten or
-/// cannot reach them.
-fn rebase_submenu(
-    view: &Entity<HistoryView>,
-    id: &CommitId,
-    cx: &App,
-) -> impl Fn(PopupMenu) -> PopupMenu + 'static {
-    let history = view.read(cx);
-    let parents = |id: &CommitId| {
-        history
-            .rows
-            .iter()
-            .find(|row| &row.summary.id == id)
-            .map(|row| row.summary.parents.clone())
-    };
-    // `None` outside: a merge (a rebase would flatten it) or a commit not loaded.
-    // `Some(None)` is the root commit.
-    let parent: Option<Option<CommitId>> =
-        parents(id).and_then(|parents| match parents.as_slice() {
-            [] => Some(None),
-            [parent] => Some(Some(parent.clone())),
-            _ => None,
-        });
-    // Melding into the parent needs the parent to be an ordinary commit too;
-    // `Some(None)` is a parent that is the root commit.
-    let grandparent: Option<Option<CommitId>> = parent.clone().flatten().and_then(|parent| {
-        parents(&parent).and_then(|parents| match parents.as_slice() {
-            [] => Some(None),
-            [grandparent] => Some(Some(grandparent.clone())),
-            _ => None,
-        })
-    });
-    let is_head = history.head_commit.as_ref() == Some(id);
-    let view = view.clone();
-    let id = id.clone();
-    move |menu: PopupMenu| {
-        let Some(parent) = parent.clone() else {
-            return menu;
-        };
-        let melds = grandparent.is_some();
-        let item = |label: String, quick: super::rebase::Quick, enabled: bool| {
-            let view = view.clone();
-            let id = id.clone();
-            let parent = parent.clone();
-            let grandparent = grandparent.clone();
-            PopupMenuItem::new(label)
-                .disabled(!enabled)
-                .on_click(move |_, window, cx| {
-                    let history = view.read(cx);
-                    let repo = history.repo.clone();
-                    let message = history.message_of(&id).unwrap_or_default();
-                    if quick == super::rebase::Quick::Reword && is_head {
-                        // `HEAD`'s message changes in place, with local changes around.
-                        super::dialogs::prompt_message(
-                            window,
-                            cx,
-                            fl!("commit-reword-title"),
-                            message,
-                            fl!("commit-reword-ok"),
-                            move |message, window, cx| {
-                                repo.run(Operation::RewordHead { message }, window, cx)
-                                    .detach();
-                            },
-                        );
-                        return;
-                    }
-                    let target = super::rebase::QuickTarget {
-                        commit: id.clone(),
-                        parent: parent.clone(),
-                        grandparent: grandparent.clone().flatten(),
-                        message,
-                    };
-                    super::rebase::quick(repo, target, quick, window, cx);
-                })
-        };
-        use super::rebase::Quick;
-        menu.separator()
-            .item(item(fl!("menu-commit-quick-reword"), Quick::Reword, true))
-            .item(item(fl!("menu-commit-quick-edit"), Quick::Edit, true))
-            .item(item(
-                fl!("menu-commit-quick-squash"),
-                Quick::SquashIntoParent,
-                melds,
-            ))
-            .item(item(
-                fl!("menu-commit-quick-fixup"),
-                Quick::FixupIntoParent,
-                melds,
-            ))
-            .separator()
-            .item(item(fl!("menu-commit-quick-drop"), Quick::Drop, true).danger())
-    }
-}
-
 impl HistoryView {
     // Rendering
 
@@ -1255,236 +782,215 @@ impl HistoryView {
             self.load_more(cx);
         }
         let theme = cx.theme().clone();
-        let colors = TenonColors::get(cx);
-        let checkout = self.checkout_ref(cx);
         let metrics = GraphMetrics::new(window);
-        let graph_width = metrics.width(self.max_lanes, window);
-        let focused = self.focus.contains_focused(window, cx) || self.search_focused(window, cx);
-        let selected_ix = self.selected_index();
-        let uncommitted = self.has_uncommitted_row();
+        let paint = RowPaint {
+            colors: TenonColors::get(cx),
+            checkout: self.checkout_ref(cx),
+            metrics,
+            graph_width: metrics.width(self.max_lanes, window),
+            focused: self.focus.contains_focused(window, cx) || self.search_focused(window, cx),
+            selected_ix: self.selected_index(),
+            uncommitted: self.has_uncommitted_row(),
+            // Rows found by a search show where the text matched.
+            query: self.query.as_deref(),
+            mark: theme.warning.opacity(0.35),
+            theme,
+        };
         let view = cx.entity();
-        // Rows found by a search show where the text matched.
-        let query = self.query.as_deref();
-        let mark = theme.warning.opacity(0.35);
-
         range
-            .map(|ix| {
-                let is_selected = selected_ix == Some(ix);
-                let fill = if is_selected {
-                    if focused {
-                        theme.list_active
-                    } else {
-                        theme.sidebar_accent
-                    }
-                } else {
-                    gpui_kit::transparent_black()
-                };
-                // What the ring dots are filled with: the row's visible background.
-                let behind = theme.background.blend(fill);
-                let base = h_flex()
-                    .id(ElementId::from(("commit-row", ix)))
-                    .role(Role::ListItem)
-                    .aria_selected(is_selected)
-                    .w_full()
-                    .h_7()
-                    .pr_2()
-                    .items_center()
-                    .bg(fill)
-                    .when(!is_selected, |this| {
-                        this.hover(|this| this.bg(theme.list_hover))
-                    })
-                    .text_sm();
+            .map(|ix| self.render_row(ix, &paint, &view, cx))
+            .collect()
+    }
 
-                if uncommitted && ix == 0 {
-                    let (column, color) = self
-                        .head_commit
-                        .as_ref()
-                        .and_then(|id| self.rows.iter().find(|row| &row.summary.id == id))
-                        .map_or((0, 0), |row| (row.graph.column, row.graph.color));
-                    let cell = GraphRow {
-                        column,
-                        color,
-                        segments: vec![crate::graph::Segment {
-                            from: (column, crate::graph::Anchor::Center),
-                            to: (column, crate::graph::Anchor::Bottom),
-                            color,
-                        }],
-                        is_merge: false,
-                    };
-                    return base
-                        .aria_label(fl!("history-uncommitted", count = self.uncommitted))
-                        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                            this.focus.focus(window, cx);
-                            this.select(Selected::Uncommitted, cx);
-                            if event.click_count() >= 2 {
-                                cx.emit(ShowLocalChanges);
-                            }
-                        }))
-                        .child(paint::graph_cell(
-                            cell,
-                            DotStyle::Hollow,
-                            metrics,
-                            graph_width,
-                            colors,
-                            behind,
-                            theme.muted_foreground,
-                        ))
-                        .group("uncommitted-row")
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(theme.muted_foreground)
-                                .child(fl!("history-uncommitted", count = self.uncommitted)),
-                        )
-                        // A double click opens Local Changes; the button says so.
-                        .child(
-                            div()
-                                .flex_none()
-                                .invisible()
-                                .group_hover("uncommitted-row", |this| this.visible())
-                                .when(is_selected, |this| this.visible())
-                                .child(
-                                    Button::new("show-local-changes")
-                                        .ghost()
-                                        .xsmall()
-                                        .label(fl!("history-show-local-changes"))
-                                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
-                                            cx.stop_propagation();
-                                            cx.emit(ShowLocalChanges);
-                                        })),
-                                ),
-                        )
-                        .into_any_element();
+    /// The row at list position `ix`: the uncommitted changes row, a commit, or an empty
+    /// row for a commit that is not loaded yet.
+    fn render_row(
+        &self,
+        ix: usize,
+        paint: &RowPaint<'_>,
+        view: &Entity<Self>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = &paint.theme;
+        let is_selected = paint.selected_ix == Some(ix);
+        let fill = if is_selected {
+            if paint.focused {
+                theme.list_active
+            } else {
+                theme.sidebar_accent
+            }
+        } else {
+            gpui_kit::transparent_black()
+        };
+        // What the ring dots are filled with: the row's visible background.
+        let behind = theme.background.blend(fill);
+        let base = h_flex()
+            .id(ElementId::from(("commit-row", ix)))
+            .role(Role::ListItem)
+            .aria_selected(is_selected)
+            .w_full()
+            .h_7()
+            .pr_2()
+            .items_center()
+            .bg(fill)
+            .when(!is_selected, |this| {
+                this.hover(|this| this.bg(theme.list_hover))
+            })
+            .text_sm();
+
+        if paint.uncommitted && ix == 0 {
+            return self.render_uncommitted_row(base, behind, is_selected, paint, cx);
+        }
+        let row_ix = ix - usize::from(paint.uncommitted);
+        let Some(row) = self.rows.get(row_ix) else {
+            return base.into_any_element();
+        };
+        let id = row.summary.id.clone();
+        let is_head = self.head_commit.as_ref() == Some(&id);
+        let dot = if is_head {
+            DotStyle::Head
+        } else if row.graph.is_merge {
+            DotStyle::Merge
+        } else {
+            DotStyle::Normal
+        };
+        let labels = self.labels.get(&id).map(Vec::as_slice).unwrap_or_default();
+        let click_id = id.clone();
+        let menu_id = id.clone();
+        let menu_view = view.clone();
+        let right_click_id = id.clone();
+        let element = base
+            .aria_label(row.summary.summary.clone())
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.focus.focus(window, cx);
+                this.select(Selected::Commit(click_id.clone()), cx);
+                if event.click_count() == 2 {
+                    this.check_out(&click_id, window, cx);
                 }
-
-                let row_ix = ix - usize::from(uncommitted);
-                let Some(row) = self.rows.get(row_ix) else {
-                    return base.into_any_element();
-                };
-                let id = row.summary.id.clone();
-                let is_head = self.head_commit.as_ref() == Some(&id);
-                let dot = if is_head {
-                    DotStyle::Head
-                } else if row.graph.is_merge {
-                    DotStyle::Merge
-                } else {
-                    DotStyle::Normal
-                };
-                let labels = self.labels.get(&id).map(Vec::as_slice).unwrap_or_default();
-                let click_id = id.clone();
-                let menu_id = id.clone();
-                let menu_view = view.clone();
-                let right_click_id = id.clone();
-                let element = base
-                    .aria_label(row.summary.summary.clone())
-                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        this.focus.focus(window, cx);
-                        this.select(Selected::Commit(click_id.clone()), cx);
-                        if event.click_count() == 2 {
-                            this.check_out(&click_id, window, cx);
-                        }
-                    }))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, _, window, cx| {
-                            this.focus.focus(window, cx);
-                            this.select(Selected::Commit(right_click_id.clone()), cx);
-                        }),
-                    )
-                    .child(paint::graph_cell(
-                        row.graph.clone(),
-                        dot,
-                        metrics,
-                        graph_width,
-                        colors,
-                        behind,
-                        theme.muted_foreground,
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, window, cx| {
+                    this.focus.focus(window, cx);
+                    this.select(Selected::Commit(right_click_id.clone()), cx);
+                }),
+            )
+            .child(paint::graph_cell(
+                row.graph.clone(),
+                dot,
+                paint.metrics,
+                paint.graph_width,
+                paint.colors,
+                behind,
+                theme.muted_foreground,
+            ))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1p5()
+                    .overflow_hidden()
+                    .children(paint::ref_badges(
+                        labels,
+                        paint.colors,
+                        theme,
+                        3,
+                        &format!("row-{}", row.summary.id.0),
+                        Some(&paint.checkout),
                     ))
                     .child(
-                        h_flex()
-                            .flex_1()
+                        div()
                             .min_w_0()
-                            .gap_1p5()
-                            .overflow_hidden()
-                            .children(paint::ref_badges(
-                                labels,
-                                colors,
-                                &theme,
-                                3,
-                                &format!("row-{}", row.summary.id.0),
-                                Some(&checkout),
-                            ))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .when(is_head, |this| this.font_medium())
-                                    .child(marked(&row.summary.summary, query, mark)),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .w(rems(10.))
-                            .flex_none()
-                            .pl_2()
-                            .gap_1p5()
-                            // Toned down, so the faces do not outshine the messages.
-                            .child(div().flex_none().opacity(0.8).child(super::avatars::avatar(
-                                &row.summary.author.name,
-                                &row.summary.author.email,
-                                super::theme::zoomed(18., cx),
-                                cx,
-                            )))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_color(theme.muted_foreground)
-                                    .child(marked(&row.summary.author.name, query, mark)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .w(rems(4.5))
-                            .flex_none()
-                            .pl_2()
-                            .font_family(theme.mono_font_family.clone())
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(marked(
-                                &row.sha,
-                                // The search matches ids by their start only.
-                                query.filter(|query| {
-                                    row.sha.starts_with(&query.trim().to_lowercase())
-                                }),
-                                mark,
-                            )),
-                    )
-                    .child({
-                        let full: SharedString = commits::format_date(&row.summary.author).into();
-                        div()
-                            .id(ElementId::from(("commit-date", ix)))
-                            .w(rems(8.5))
-                            .flex_none()
-                            .text_right()
-                            .text_color(theme.muted_foreground)
-                            .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
-                            .child(row.date.clone())
-                    });
-                div()
-                    .id(ElementId::from(("commit-menu", ix)))
-                    .w_full()
-                    .child(element)
-                    .context_menu(move |menu, window, cx| {
-                        let view = menu_view.clone();
-                        let id = menu_id.clone();
-                        commit_menu(menu, id, window, cx, &view)
-                    })
-                    .into_any_element()
+                            .truncate()
+                            .when(is_head, |this| this.font_medium())
+                            .child(marked(&row.summary.summary, paint.query, paint.mark)),
+                    ),
+            )
+            .child(author_cell(row, paint, cx))
+            .child(sha_cell(row, paint))
+            .child(date_cell(ix, row, theme));
+        div()
+            .id(ElementId::from(("commit-menu", ix)))
+            .w_full()
+            .child(element)
+            .context_menu(move |menu, window, cx| {
+                let view = menu_view.clone();
+                let id = menu_id.clone();
+                menus::commit_menu(menu, id, window, cx, &view)
             })
-            .collect()
+            .into_any_element()
+    }
+
+    /// The row on top that stands for the uncommitted changes; a double click opens Local
+    /// Changes, and the button says so.
+    fn render_uncommitted_row(
+        &self,
+        base: gpui_kit::Stateful<gpui_kit::Div>,
+        behind: gpui_kit::Hsla,
+        is_selected: bool,
+        paint: &RowPaint<'_>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = &paint.theme;
+        let (column, color) = self
+            .head_commit
+            .as_ref()
+            .and_then(|id| self.rows.iter().find(|row| &row.summary.id == id))
+            .map_or((0, 0), |row| (row.graph.column, row.graph.color));
+        let cell = GraphRow {
+            column,
+            color,
+            segments: vec![crate::graph::Segment {
+                from: (column, crate::graph::Anchor::Center),
+                to: (column, crate::graph::Anchor::Bottom),
+                color,
+            }],
+            is_merge: false,
+        };
+        base.aria_label(fl!("history-uncommitted", count = self.uncommitted))
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.focus.focus(window, cx);
+                this.select(Selected::Uncommitted, cx);
+                if event.click_count() >= 2 {
+                    cx.emit(ShowLocalChanges);
+                }
+            }))
+            .child(paint::graph_cell(
+                cell,
+                DotStyle::Hollow,
+                paint.metrics,
+                paint.graph_width,
+                paint.colors,
+                behind,
+                theme.muted_foreground,
+            ))
+            .group("uncommitted-row")
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(theme.muted_foreground)
+                    .child(fl!("history-uncommitted", count = self.uncommitted)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .invisible()
+                    .group_hover("uncommitted-row", |this| this.visible())
+                    .when(is_selected, |this| this.visible())
+                    .child(
+                        Button::new("show-local-changes")
+                            .ghost()
+                            .xsmall()
+                            .label(fl!("history-show-local-changes"))
+                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                cx.emit(ShowLocalChanges);
+                            })),
+                    ),
+            )
+            .into_any_element()
     }
 
     fn search_focused(&self, window: &Window, cx: &App) -> bool {
@@ -1704,4 +1210,75 @@ fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs() as i64)
+}
+
+/// What every row of one render pass shares.
+struct RowPaint<'a> {
+    theme: Theme,
+    colors: TenonColors,
+    checkout: paint::CheckoutRef,
+    metrics: GraphMetrics,
+    graph_width: gpui_kit::Pixels,
+    /// The list (or the search box) has the keyboard focus.
+    focused: bool,
+    selected_ix: Option<usize>,
+    uncommitted: bool,
+    /// The search text, to mark where it matched.
+    query: Option<&'a str>,
+    mark: gpui_kit::Hsla,
+}
+
+/// The author's avatar and name.
+fn author_cell(row: &CommitRow, paint: &RowPaint<'_>, cx: &mut App) -> gpui_kit::Div {
+    h_flex()
+        .w(rems(10.))
+        .flex_none()
+        .pl_2()
+        .gap_1p5()
+        // Toned down, so the faces do not outshine the messages.
+        .child(div().flex_none().opacity(0.8).child(super::avatars::avatar(
+            &row.summary.author.name,
+            &row.summary.author.email,
+            super::theme::zoomed(18., cx),
+            cx,
+        )))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(paint.theme.muted_foreground)
+                .child(marked(&row.summary.author.name, paint.query, paint.mark)),
+        )
+}
+
+/// The short id.
+fn sha_cell(row: &CommitRow, paint: &RowPaint<'_>) -> gpui_kit::Div {
+    div()
+        .w(rems(4.5))
+        .flex_none()
+        .pl_2()
+        .font_family(paint.theme.mono_font_family.clone())
+        .text_xs()
+        .text_color(paint.theme.muted_foreground)
+        .child(marked(
+            &row.sha,
+            // The search matches ids by their start only.
+            paint
+                .query
+                .filter(|query| row.sha.starts_with(&query.trim().to_lowercase())),
+            paint.mark,
+        ))
+}
+
+/// The relative date, with the full date as a tooltip.
+fn date_cell(ix: usize, row: &CommitRow, theme: &Theme) -> impl IntoElement {
+    let full: SharedString = commits::format_date(&row.summary.author).into();
+    div()
+        .id(ElementId::from(("commit-date", ix)))
+        .w(rems(8.5))
+        .flex_none()
+        .text_right()
+        .text_color(theme.muted_foreground)
+        .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
+        .child(row.date.clone())
 }

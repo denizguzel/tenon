@@ -2,33 +2,15 @@
 //! a `RemoteBackend` talking to `serve` over in-memory pipes.
 
 #![allow(clippy::unwrap_used)] // Test helpers may panic; that is how tests fail.
+
+mod common;
 use std::path::Path;
 use std::process::Command;
 
-use tenon_backend::{Backend, LocalBackend, RemoteBackend, serve};
+use tenon_backend::{Backend, LocalBackend};
 use tenon_model::{CommitId, ErrorKind, FileChange, Head, LogQuery};
+use tenon_test_support::git_trimmed as git;
 use tenon_watch::WatchConfig;
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
-        .args([
-            "-c",
-            "init.defaultBranch=master",
-            "-c",
-            "commit.gpgsign=false",
-        ])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .expect("git must be installed to run these tests");
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap().trim().to_string()
-}
 
 /// Commits with a distinct, increasing time so that the log order is unambiguous.
 fn commit(dir: &Path, args: &[&str], time: u32) {
@@ -154,16 +136,7 @@ fn local_backend_history() {
 
 #[test]
 fn remote_backend_history_over_pipes() {
-    let (client_rx, server_tx) = std::io::pipe().unwrap();
-    let (server_rx, client_tx) = std::io::pipe().unwrap();
-    let server = std::thread::spawn(move || {
-        serve(
-            &LocalBackend::new(WatchConfig::default()),
-            server_rx,
-            server_tx,
-        )
-    });
-    let remote = RemoteBackend::connect(client_rx, client_tx).unwrap();
+    let (remote, server) = common::remote_over_pipes();
     scenario(&remote);
     drop(remote);
     server.join().unwrap().unwrap();

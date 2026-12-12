@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, Theme, WindowExt as _,
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
     dialog::{DialogClose, DialogFooter},
@@ -15,9 +15,9 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
-    Window, div, prelude::FluentBuilder as _,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Task, Window, div, prelude::FluentBuilder as _,
 };
 
 use super::icons::Ph;
@@ -217,235 +217,27 @@ impl Performance {
 
     fn render_report(&self, report: &Report, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let section = |title: String| {
-            div()
-                .text_xs()
-                .font_semibold()
-                .text_color(theme.muted_foreground)
-                .child(title)
-        };
-        let card = || {
-            v_flex()
-                .rounded(theme.radius_lg)
-                .border_1()
-                .border_color(theme.border)
-        };
-        let row = |ix: usize| {
-            h_flex()
-                .px_3()
-                .py_2()
-                .gap_3()
-                .text_sm()
-                .when(ix > 0, |this| this.border_t_1().border_color(theme.border))
-        };
-
-        // Timings: what was measured, its median and slowest run, and a verdict.
-        let timings = card()
-            .child(
-                h_flex()
-                    .px_3()
-                    .py_1p5()
-                    .gap_3()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .child(div().flex_1())
-                    .child(div().w_20().text_right().child(fl!("perf-median")))
-                    .child(div().w_20().text_right().child(fl!("perf-slowest")))
-                    .child(div().w_16()),
-            )
-            .children(
-                report
-                    .steps
-                    .iter()
-                    .enumerate()
-                    .map(|(ix, (step, measured))| {
-                        let label = div().flex_1().min_w_0().child(step.label());
-                        match measured {
-                            Measured::Done(samples) => {
-                                let tag = match perf::rating(*step, samples.median()) {
-                                    Rating::Fast => Tag::success().child(fl!("perf-rating-fast")),
-                                    Rating::Fine => Tag::warning().child(fl!("perf-rating-fine")),
-                                    Rating::Slow => Tag::danger().child(fl!("perf-rating-slow")),
-                                };
-                                row(ix)
-                                    .child(label)
-                                    .child(
-                                        div()
-                                            .w_20()
-                                            .text_right()
-                                            .font_medium()
-                                            .child(perf::duration(samples.median())),
-                                    )
-                                    .child(
-                                        div()
-                                            .w_20()
-                                            .text_right()
-                                            .text_color(theme.muted_foreground)
-                                            .child(perf::duration(samples.slowest())),
-                                    )
-                                    .child(h_flex().w_16().justify_end().child(tag.xsmall()))
-                            }
-                            Measured::Skipped => row(ix).child(label).child(
-                                div()
-                                    .text_color(theme.muted_foreground)
-                                    .child(fl!("perf-skipped")),
-                            ),
-                            Measured::Failed(reason) => row(ix).items_start().child(label).child(
-                                div()
-                                    .flex_1()
-                                    .text_xs()
-                                    .text_color(theme.danger)
-                                    .child(reason.clone()),
-                            ),
-                        }
-                    }),
-            );
-
-        // The repository: sizes and watching.
-        let facts: AnyElement = match &report.metrics {
-            Ok(metrics) => card()
-                .children(perf::facts(report, metrics).into_iter().enumerate().map(
-                    |(ix, (label, value))| {
-                        row(ix)
-                            .py_1p5()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_color(theme.muted_foreground)
-                                    .child(label),
-                            )
-                            .child(div().font_medium().child(value))
-                    },
-                ))
-                .into_any_element(),
-            Err(reason) => div()
-                .text_sm()
-                .text_color(theme.danger)
-                .child(reason.clone())
-                .into_any_element(),
-        };
-
-        // Suggestions, each with a way to act on it.
-        let tips = perf::suggestions(report);
-        let tips: AnyElement = if tips.is_empty() {
-            h_flex()
-                .gap_2()
-                .px_3()
-                .py_2p5()
-                .rounded(theme.radius_lg)
-                .bg(theme.success.opacity(0.1))
-                .text_sm()
-                .child(
-                    Icon::new(Ph::CheckCircle)
-                        .size_4()
-                        .text_color(theme.success),
-                )
-                .child(fl!("perf-no-tips"))
-                .into_any_element()
-        } else {
-            v_flex()
-                .gap_2()
-                .children(tips.into_iter().enumerate().map(|(ix, tip)| {
-                    let applied = self.applied.contains(&ix);
-                    let action: Option<AnyElement> = if applied {
-                        Some(
-                            h_flex()
-                                .gap_1()
-                                .text_xs()
-                                .text_color(theme.success)
-                                .child(Icon::new(Ph::CheckCircle).size_3p5())
-                                .child(fl!("perf-tip-applied"))
-                                .into_any_element(),
-                        )
-                    } else if tip.git_args().is_some() {
-                        let tip = tip.clone();
-                        Some(
-                            Button::new(("perf-apply", ix))
-                                .small()
-                                .outline()
-                                .label(fl!("perf-apply"))
-                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                    this.apply(ix, tip.clone(), window, cx)
-                                }))
-                                .into_any_element(),
-                        )
-                    } else {
-                        tip.manual_command().map(|command| {
-                            Button::new(("perf-copy-command", ix))
-                                .small()
-                                .outline()
-                                .icon(Ph::Copy)
-                                .label(fl!("perf-copy-command"))
-                                .on_click(move |_, window, cx| {
-                                    super::copy_to_clipboard(command.clone(), window, cx)
-                                })
-                                .into_any_element()
-                        })
-                    };
-                    h_flex()
-                        .items_start()
-                        .gap_3()
-                        .p_3()
-                        .rounded(theme.radius_lg)
-                        .border_1()
-                        .border_color(theme.border)
-                        .child(
-                            Icon::new(Ph::Lightbulb)
-                                .size_4()
-                                .mt_0p5()
-                                .text_color(theme.warning),
-                        )
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_0p5()
-                                .child(div().text_sm().font_medium().child(tip.title()))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(tip.body()),
-                                )
-                                .when_some(tip.git_args(), |this, args| {
-                                    this.child(
-                                        div()
-                                            .mt_1()
-                                            .text_xs()
-                                            .font_family(theme.mono_font_family.clone())
-                                            .text_color(theme.muted_foreground)
-                                            .child(SharedString::from(format!(
-                                                "git {}",
-                                                args.join(" ")
-                                            ))),
-                                    )
-                                }),
-                        )
-                        .children(action)
-                }))
-                .into_any_element()
-        };
-
+        let timings = render_timings(report, &theme);
+        let tips = self.render_tips(report, &theme, cx);
+        let facts = render_facts(report, &theme);
         v_flex()
             .gap_4()
             .child(
                 v_flex()
                     .gap_2()
-                    .child(section(fl!("perf-timings")))
+                    .child(section_title(&theme, fl!("perf-timings")))
                     .child(timings),
             )
             .child(
                 v_flex()
                     .gap_2()
-                    .child(section(fl!("perf-tips")))
+                    .child(section_title(&theme, fl!("perf-tips")))
                     .child(tips),
             )
             .child(
                 v_flex()
                     .gap_2()
-                    .child(section(fl!("perf-repository")))
+                    .child(section_title(&theme, fl!("perf-repository")))
                     .child(facts),
             )
             .child(
@@ -460,6 +252,243 @@ impl Performance {
             )
             .into_any_element()
     }
+
+    /// Suggestions, each with a way to act on it.
+    fn render_tips(&self, report: &Report, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let tips = perf::suggestions(report);
+        if tips.is_empty() {
+            return h_flex()
+                .gap_2()
+                .px_3()
+                .py_2p5()
+                .rounded(theme.radius_lg)
+                .bg(theme.success.opacity(0.1))
+                .text_sm()
+                .child(
+                    Icon::new(Ph::CheckCircle)
+                        .size_4()
+                        .text_color(theme.success),
+                )
+                .child(fl!("perf-no-tips"))
+                .into_any_element();
+        }
+        v_flex()
+            .gap_2()
+            .children(tips.into_iter().enumerate().map(|(ix, tip)| {
+                let action = self.tip_action(ix, &tip, theme, cx);
+                tip_card(&tip, theme).children(action)
+            }))
+            .into_any_element()
+    }
+
+    /// What a suggestion offers: its applied mark, a button that runs it, or one that
+    /// copies the command to run by hand.
+    fn tip_action(
+        &self,
+        ix: usize,
+        tip: &Suggestion,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if self.applied.contains(&ix) {
+            Some(
+                h_flex()
+                    .gap_1()
+                    .text_xs()
+                    .text_color(theme.success)
+                    .child(Icon::new(Ph::CheckCircle).size_3p5())
+                    .child(fl!("perf-tip-applied"))
+                    .into_any_element(),
+            )
+        } else if tip.git_args().is_some() {
+            let tip = tip.clone();
+            Some(
+                Button::new(("perf-apply", ix))
+                    .small()
+                    .outline()
+                    .label(fl!("perf-apply"))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.apply(ix, tip.clone(), window, cx)
+                    }))
+                    .into_any_element(),
+            )
+        } else {
+            tip.manual_command().map(|command| {
+                Button::new(("perf-copy-command", ix))
+                    .small()
+                    .outline()
+                    .icon(Ph::Copy)
+                    .label(fl!("perf-copy-command"))
+                    .on_click(move |_, window, cx| {
+                        super::copy_to_clipboard(command.clone(), window, cx)
+                    })
+                    .into_any_element()
+            })
+        }
+    }
+}
+
+/// The small heading above a block of the report.
+fn section_title(theme: &Theme, title: String) -> Div {
+    div()
+        .text_xs()
+        .font_semibold()
+        .text_color(theme.muted_foreground)
+        .child(title)
+}
+
+/// The bordered box around a table of the report.
+fn card(theme: &Theme) -> Div {
+    v_flex()
+        .rounded(theme.radius_lg)
+        .border_1()
+        .border_color(theme.border)
+}
+
+/// Row `ix` of a table in a [`card`]; every row but the first has a line above it.
+fn table_row(theme: &Theme, ix: usize) -> Div {
+    h_flex()
+        .px_3()
+        .py_2()
+        .gap_3()
+        .text_sm()
+        .when(ix > 0, |this| this.border_t_1().border_color(theme.border))
+}
+
+/// Timings: what was measured, its median and slowest run, and a verdict.
+fn render_timings(report: &Report, theme: &Theme) -> Div {
+    card(theme)
+        .child(
+            h_flex()
+                .px_3()
+                .py_1p5()
+                .gap_3()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .border_b_1()
+                .border_color(theme.border)
+                .child(div().flex_1())
+                .child(div().w_20().text_right().child(fl!("perf-median")))
+                .child(div().w_20().text_right().child(fl!("perf-slowest")))
+                .child(div().w_16()),
+        )
+        .children(
+            report
+                .steps
+                .iter()
+                .enumerate()
+                .map(|(ix, (step, measured))| timing_row(theme, ix, *step, measured)),
+        )
+}
+
+/// One measured step of the timings table.
+fn timing_row(theme: &Theme, ix: usize, step: Step, measured: &Measured) -> Div {
+    let label = div().flex_1().min_w_0().child(step.label());
+    match measured {
+        Measured::Done(samples) => {
+            let tag = match perf::rating(step, samples.median()) {
+                Rating::Fast => Tag::success().child(fl!("perf-rating-fast")),
+                Rating::Fine => Tag::warning().child(fl!("perf-rating-fine")),
+                Rating::Slow => Tag::danger().child(fl!("perf-rating-slow")),
+            };
+            table_row(theme, ix)
+                .child(label)
+                .child(
+                    div()
+                        .w_20()
+                        .text_right()
+                        .font_medium()
+                        .child(perf::duration(samples.median())),
+                )
+                .child(
+                    div()
+                        .w_20()
+                        .text_right()
+                        .text_color(theme.muted_foreground)
+                        .child(perf::duration(samples.slowest())),
+                )
+                .child(h_flex().w_16().justify_end().child(tag.xsmall()))
+        }
+        Measured::Skipped => table_row(theme, ix).child(label).child(
+            div()
+                .text_color(theme.muted_foreground)
+                .child(fl!("perf-skipped")),
+        ),
+        Measured::Failed(reason) => table_row(theme, ix).items_start().child(label).child(
+            div()
+                .flex_1()
+                .text_xs()
+                .text_color(theme.danger)
+                .child(reason.clone()),
+        ),
+    }
+}
+
+/// The repository: sizes and watching.
+fn render_facts(report: &Report, theme: &Theme) -> AnyElement {
+    match &report.metrics {
+        Ok(metrics) => card(theme)
+            .children(perf::facts(report, metrics).into_iter().enumerate().map(
+                |(ix, (label, value))| {
+                    table_row(theme, ix)
+                        .py_1p5()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_color(theme.muted_foreground)
+                                .child(label),
+                        )
+                        .child(div().font_medium().child(value))
+                },
+            ))
+            .into_any_element(),
+        Err(reason) => div()
+            .text_sm()
+            .text_color(theme.danger)
+            .child(reason.clone())
+            .into_any_element(),
+    }
+}
+
+/// The box of one suggestion: title, explanation and the git command it would run.
+/// The caller adds the action.
+fn tip_card(tip: &Suggestion, theme: &Theme) -> Div {
+    h_flex()
+        .items_start()
+        .gap_3()
+        .p_3()
+        .rounded(theme.radius_lg)
+        .border_1()
+        .border_color(theme.border)
+        .child(
+            Icon::new(Ph::Lightbulb)
+                .size_4()
+                .mt_0p5()
+                .text_color(theme.warning),
+        )
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(div().text_sm().font_medium().child(tip.title()))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(tip.body()),
+                )
+                .when_some(tip.git_args(), |this, args| {
+                    this.child(
+                        div()
+                            .mt_1()
+                            .text_xs()
+                            .font_family(theme.mono_font_family.clone())
+                            .text_color(theme.muted_foreground)
+                            .child(SharedString::from(format!("git {}", args.join(" ")))),
+                    )
+                }),
+        )
 }
 
 impl Render for Performance {

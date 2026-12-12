@@ -8388,6 +8388,7 @@ dependencies = [
  "tenon-git",
  "tenon-model",
  "tenon-proto",
+ "tenon-test-support",
  "tenon-watch",
  "tracing",
 ]
@@ -8399,6 +8400,7 @@ dependencies = [
  "gix",
  "tempfile",
  "tenon-model",
+ "tenon-test-support",
  "tracing",
 ]
 
@@ -8430,6 +8432,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tenon-test-support"
+version = "0.4.3"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "tenon-watch"
 version = "0.4.3"
 dependencies = [
@@ -8438,6 +8447,7 @@ dependencies = [
  "tempfile",
  "tenon-git",
  "tenon-model",
+ "tenon-test-support",
  "tracing",
 ]
 

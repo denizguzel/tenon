@@ -450,9 +450,9 @@ impl FileView {
     fn render_history(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let list: AnyElement = match &self.history {
             Load::Idle | Load::Loading => div().into_any_element(),
-            Load::Failed(error) => centered_text(text::error(error), theme),
+            Load::Failed(error) => crate::ui::style::centered_text(text::error(error), theme),
             Load::Ready(list) if list.rows.is_empty() => {
-                centered_text(fl!("file-history-empty"), theme)
+                crate::ui::style::centered_text(fl!("file-history-empty"), theme)
             }
             Load::Ready(list) => super::scroll::with_scrollbar(
                 uniform_list(
@@ -486,16 +486,22 @@ impl FileView {
             }))
             .children(selected.map(|row| div().min_w_0().truncate().child(row.path.clone())));
         let right = match &self.diff_shown {
-            DiffShown::Idle => centered_text(fl!("file-history-select"), theme),
+            DiffShown::Idle => crate::ui::style::centered_text(fl!("file-history-select"), theme),
             DiffShown::Loading => div().into_any_element(),
             DiffShown::Text(image) => {
                 super::image_diff::with_band(image.as_ref(), diff_view::diff(&self.diff, cx), cx)
             }
-            DiffShown::Binary => centered_text(fl!("commit-detail-binary"), theme),
+            DiffShown::Binary => {
+                crate::ui::style::centered_text(fl!("commit-detail-binary"), theme)
+            }
             DiffShown::Image(preview) => preview.render(cx),
-            DiffShown::TooLarge => centered_text(fl!("diff-too-large-title"), theme),
-            DiffShown::Unchanged => centered_text(fl!("commit-detail-unchanged"), theme),
-            DiffShown::Failed(error) => centered_text(text::error(error), theme),
+            DiffShown::TooLarge => {
+                crate::ui::style::centered_text(fl!("diff-too-large-title"), theme)
+            }
+            DiffShown::Unchanged => {
+                crate::ui::style::centered_text(fl!("commit-detail-unchanged"), theme)
+            }
+            DiffShown::Failed(error) => crate::ui::style::centered_text(text::error(error), theme),
         };
         h_flex()
             .size_full()
@@ -595,9 +601,9 @@ impl FileView {
     ) -> AnyElement {
         match &self.blamed {
             Load::Idle | Load::Loading => div().into_any_element(),
-            Load::Failed(error) => centered_text(text::error(error), theme),
+            Load::Failed(error) => crate::ui::style::centered_text(text::error(error), theme),
             Load::Ready(blamed) if blamed.text.is_empty() => {
-                centered_text(fl!("file-blame-empty"), theme)
+                crate::ui::style::centered_text(fl!("file-blame-empty"), theme)
             }
             Load::Ready(blamed) => CodeView::new("file-blame", &blamed.text, &self.blame_scroll)
                 .margin(
@@ -683,17 +689,4 @@ impl FileView {
             }),
         }
     }
-}
-
-fn centered_text(text: String, theme: &Theme) -> AnyElement {
-    div()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .p_4()
-        .text_sm()
-        .text_color(theme.muted_foreground)
-        .child(text)
-        .into_any_element()
 }

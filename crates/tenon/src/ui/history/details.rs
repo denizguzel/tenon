@@ -402,7 +402,7 @@ impl HistoryView {
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let body = match (&self.selected, &self.details) {
-            (None, _) => centered_text(fl!("history-select-commit"), &theme),
+            (None, _) => crate::ui::style::centered_text(fl!("history-select-commit"), &theme),
             (Some(Selected::Uncommitted), _) => v_flex()
                 .size_full()
                 .items_center()
@@ -422,7 +422,9 @@ impl HistoryView {
             (Some(_), None) => div().into_any_element(),
             (Some(_), Some(details)) => match &details.data {
                 Loadable::Loading => div().into_any_element(),
-                Loadable::Failed(error) => centered_text(text::error(error), &theme),
+                Loadable::Failed(error) => {
+                    crate::ui::style::centered_text(text::error(error), &theme)
+                }
                 Loadable::Ready(data) => self.render_commit(data, details, window, cx),
             },
         };
@@ -477,7 +479,6 @@ impl HistoryView {
                 .child(label)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_tab(tab, cx)))
         };
-        let tree = diff_settings::get(cx).changes_tree;
         let files_bar = h_flex()
             .flex_none()
             .h_8()
@@ -507,25 +508,7 @@ impl HistoryView {
             )
             .child(div().flex_1())
             .when(self.tab == DetailTab::Changes, |this| {
-                this.child(
-                    Button::new("history-files-tree")
-                        .ghost()
-                        .xsmall()
-                        .icon(if tree { Ph::TreeStructure } else { Ph::List })
-                        .accessibility_label(if tree {
-                            fl!("changes-view-list")
-                        } else {
-                            fl!("changes-view-tree")
-                        })
-                        .tooltip(if tree {
-                            fl!("changes-view-list")
-                        } else {
-                            fl!("changes-view-tree")
-                        })
-                        .on_click(move |_, _, cx| {
-                            diff_settings::update(cx, |p| p.changes_tree = !tree);
-                        }),
-                )
+                this.child(diff_settings::tree_toggle("history-files-tree", cx))
             });
         // The message fits its text (up to 60%) until the divider under it is dragged.
         let left = crate::ui::split::vertical(
@@ -791,7 +774,7 @@ impl HistoryView {
     ) -> AnyElement {
         let theme = cx.theme().clone();
         if data.files.is_empty() {
-            return centered_text(fl!("commit-detail-no-files"), &theme);
+            return crate::ui::style::centered_text(fl!("commit-detail-no-files"), &theme);
         }
         crate::ui::scroll::with_scrollbar(
             uniform_list(
@@ -811,20 +794,27 @@ impl HistoryView {
     fn render_changes_body(&self, details: &Details, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let body = match &details.diff {
-            DiffShown::Idle => centered_text(fl!("commit-detail-select-file"), &theme),
+            DiffShown::Idle => {
+                crate::ui::style::centered_text(fl!("commit-detail-select-file"), &theme)
+            }
             DiffShown::Loading => div().into_any_element(),
             DiffShown::Text(image) => crate::ui::image_diff::with_band(
                 image.as_ref(),
                 diff_view::diff(&self.diff, cx),
                 cx,
             ),
-            DiffShown::Binary => centered_text(fl!("commit-detail-binary"), &theme),
-            DiffShown::Image(preview) => preview.render(cx),
-            DiffShown::TooLarge(size) => {
-                centered_text(fl!("commit-detail-too-large", size = bytes(*size)), &theme)
+            DiffShown::Binary => {
+                crate::ui::style::centered_text(fl!("commit-detail-binary"), &theme)
             }
-            DiffShown::Unchanged => centered_text(fl!("commit-detail-unchanged"), &theme),
-            DiffShown::Failed(error) => centered_text(text::error(error), &theme),
+            DiffShown::Image(preview) => preview.render(cx),
+            DiffShown::TooLarge(size) => crate::ui::style::centered_text(
+                fl!("commit-detail-too-large", size = bytes(*size)),
+                &theme,
+            ),
+            DiffShown::Unchanged => {
+                crate::ui::style::centered_text(fl!("commit-detail-unchanged"), &theme)
+            }
+            DiffShown::Failed(error) => crate::ui::style::centered_text(text::error(error), &theme),
         };
         let title = div()
             .min_w_0()
@@ -974,7 +964,7 @@ impl HistoryView {
                                         .text_color(theme.muted_foreground)
                                         .child(dir),
                                 )
-                                .child(status_badge(letter, color)),
+                                .child(crate::ui::style::status_badge(color, 0.16).child(letter)),
                         )
                         .into_any_element(),
                 )
@@ -1011,13 +1001,18 @@ impl HistoryView {
     ) -> AnyElement {
         let theme = cx.theme().clone();
         match &details.tree.content {
-            FileShown::Idle => centered_text(fl!("commit-detail-select-tree-file"), &theme),
-            FileShown::Loading => div().into_any_element(),
-            FileShown::Binary => centered_text(fl!("commit-detail-binary"), &theme),
-            FileShown::TooLarge(size) => {
-                centered_text(fl!("commit-detail-too-large", size = bytes(*size)), &theme)
+            FileShown::Idle => {
+                crate::ui::style::centered_text(fl!("commit-detail-select-tree-file"), &theme)
             }
-            FileShown::Failed(error) => centered_text(text::error(error), &theme),
+            FileShown::Loading => div().into_any_element(),
+            FileShown::Binary => {
+                crate::ui::style::centered_text(fl!("commit-detail-binary"), &theme)
+            }
+            FileShown::TooLarge(size) => crate::ui::style::centered_text(
+                fl!("commit-detail-too-large", size = bytes(*size)),
+                &theme,
+            ),
+            FileShown::Failed(error) => crate::ui::style::centered_text(text::error(error), &theme),
             FileShown::Text(text) => {
                 CodeView::new("history-file-content", text, &self.content_scroll).render(window, cx)
             }
@@ -1149,38 +1144,6 @@ fn icon_slot(icon: Ph) -> impl IntoElement {
         .flex()
         .justify_center()
         .child(Icon::new(icon).size_3p5())
-}
-
-/// A file's status letter on a tinted background, at the end of its row.
-fn status_badge(letter: &'static str, color: Hsla) -> impl IntoElement {
-    div()
-        .flex_none()
-        .min_w_5()
-        .h_4()
-        .ml_1()
-        .px_1()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(gpui_kit::px(4.))
-        .bg(color.opacity(0.16))
-        .text_xs()
-        .font_semibold()
-        .text_color(color)
-        .child(letter)
-}
-
-fn centered_text(text: String, theme: &gpui_kit::component::Theme) -> AnyElement {
-    div()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .p_4()
-        .text_sm()
-        .text_color(theme.muted_foreground)
-        .child(text)
-        .into_any_element()
 }
 
 /// A byte count for messages.

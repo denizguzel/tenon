@@ -4,7 +4,7 @@
 use tenon_model::{ConfigValue, Error, ErrorKind, FlowConfig, Result};
 
 use crate::GitRepo;
-use crate::ops::{CancelToken, exec};
+use crate::ops::{CancelToken, exec, exec_quiet};
 
 impl GitRepo {
     /// The effective and the repository-local value of each key.
@@ -24,14 +24,7 @@ impl GitRepo {
     /// set more than once (such as `remote.origin.fetch`) appears once per value.
     pub fn local_config(&self) -> Result<Vec<(String, String)>> {
         let args = ["config", "--local", "-z", "--list"].map(str::to_owned);
-        let finished = exec(
-            self.workdir(),
-            &args,
-            None,
-            &[],
-            &CancelToken::default(),
-            &mut |_, _| {},
-        )?;
+        let finished = exec_quiet(self.workdir(), &args)?;
         if finished.code != Some(0) {
             return Err(finished.into_error("config"));
         }
@@ -53,14 +46,7 @@ impl GitRepo {
             args.push("--local".into());
         }
         args.extend(["--get".into(), "--".into(), key.to_owned()]);
-        let finished = exec(
-            self.workdir(),
-            &args,
-            None,
-            &[],
-            &CancelToken::default(),
-            &mut |_, _| {},
-        )?;
+        let finished = exec_quiet(self.workdir(), &args)?;
         match finished.code {
             Some(0) => Ok(Some(
                 String::from_utf8_lossy(&finished.stdout)
@@ -76,14 +62,7 @@ impl GitRepo {
     /// The git-flow settings; `None` if git-flow is not set up.
     pub fn flow_config(&self) -> Result<Option<FlowConfig>> {
         let args = ["config", "-z", "--get-regexp", r"^gitflow\."].map(str::to_owned);
-        let finished = exec(
-            self.workdir(),
-            &args,
-            None,
-            &[],
-            &CancelToken::default(),
-            &mut |_, _| {},
-        )?;
+        let finished = exec_quiet(self.workdir(), &args)?;
         match finished.code {
             // `-z`: every entry is `key\nvalue\0`.
             Some(0) => {

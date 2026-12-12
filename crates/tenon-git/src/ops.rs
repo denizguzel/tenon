@@ -132,14 +132,7 @@ pub fn clone_repository(
 pub fn init_repository(path: &Path) -> Result<()> {
     std::fs::create_dir_all(path).map_err(Error::internal)?;
     let args = vec!["init".to_owned()];
-    let finished = exec(
-        path,
-        &args,
-        None,
-        &[],
-        &CancelToken::default(),
-        &mut |_, _| {},
-    )?;
+    let finished = exec_quiet(path, &args)?;
     if finished.success() {
         Ok(())
     } else {
@@ -158,20 +151,25 @@ impl GitRepo {
             return Ok(());
         }
         let args = ["commit-graph", "write", "--reachable"].map(String::from);
-        let finished = exec(
-            self.workdir(),
-            &args,
-            None,
-            &[],
-            &CancelToken::default(),
-            &mut |_, _| {},
-        )?;
+        let finished = exec_quiet(self.workdir(), &args)?;
         if finished.success() {
             Ok(())
         } else {
             Err(finished.into_error("commit-graph"))
         }
     }
+}
+
+/// Runs git in `workdir` without input, extra environment, cancelling or progress.
+pub(crate) fn exec_quiet(workdir: &Path, args: &[String]) -> Result<Finished> {
+    exec(
+        workdir,
+        args,
+        None,
+        &[],
+        &CancelToken::default(),
+        &mut |_, _| {},
+    )
 }
 
 /// Runs `git <args>` in `workdir`, feeding `stdin`, reporting progress and honoring

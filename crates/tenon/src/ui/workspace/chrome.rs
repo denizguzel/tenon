@@ -1,0 +1,197 @@
+//! The window's chrome: the title bar with its theme menu, and the status bar.
+
+use crate::ui::icons::Ph;
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Sizable as _, TitleBar,
+    button::{Button, ButtonVariants as _},
+    h_flex,
+    menu::{DropdownMenu as _, PopupMenuItem},
+    spinner::Spinner,
+    tooltip::Tooltip,
+};
+use gpui_kit::{
+    ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
+    prelude::FluentBuilder as _,
+};
+
+use crate::i18n::fl;
+use crate::settings::ThemePreference;
+
+use super::Workspace;
+
+impl Workspace {
+    /// The first row: the menu bar, the app's name in the middle, then the
+    /// badges, theme and preferences next to the window buttons.
+    pub(super) fn render_title_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let title = if crate::update::RELEASE_BUILD {
+            fl!("app-name")
+        } else {
+            fl!("app-name-dev")
+        };
+        TitleBar::new().h(gpui_kit::rems(2.25)).child(
+            h_flex()
+                .relative()
+                .size_full()
+                .justify_between()
+                .child(
+                    h_flex()
+                        .absolute()
+                        .inset_0()
+                        .justify_center()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(title),
+                )
+                .child(div().flex_none().h_full().child(self.menu_bar.clone()))
+                .child(
+                    h_flex()
+                        .px_1()
+                        .gap_1()
+                        .when(!crate::update::RELEASE_BUILD, |this| {
+                            this.child(self.render_dev_badge(cx))
+                        })
+                        .children(self.render_update_badge(cx))
+                        .child(self.render_theme_menu(cx))
+                        .child(
+                            div()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .child(
+                                    Button::new("preferences")
+                                        .ghost()
+                                        .small()
+                                        .icon(Ph::Gear)
+                                        .accessibility_label(fl!("preferences-tooltip"))
+                                        .tooltip(fl!("preferences-tooltip"))
+                                        .on_click(cx.listener(
+                                            |this, _: &ClickEvent, window, cx| {
+                                                this.open_preferences(window, cx)
+                                            },
+                                        )),
+                                ),
+                        ),
+                ),
+        )
+    }
+
+    pub(super) fn render_theme_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let current = self.settings.theme;
+        let this = cx.entity();
+        let icon = match current {
+            ThemePreference::Light => Ph::Sun,
+            ThemePreference::Dark => Ph::Moon,
+            ThemePreference::System => Ph::Monitor,
+        };
+        div()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                Button::new("theme")
+                    .ghost()
+                    .small()
+                    .icon(icon)
+                    .accessibility_label(fl!("theme-menu"))
+                    .tooltip(fl!("theme-menu"))
+                    .dropdown_menu(move |menu, _, _| {
+                        let item = |label: String, preference: ThemePreference| {
+                            let this = this.clone();
+                            PopupMenuItem::new(label)
+                                .checked(current == preference)
+                                .on_click(move |_, window, cx| {
+                                    this.update(cx, |this, cx| {
+                                        this.set_theme(preference, window, cx)
+                                    });
+                                })
+                        };
+                        menu.item(item(fl!("theme-light"), ThemePreference::Light))
+                            .item(item(fl!("theme-dark"), ThemePreference::Dark))
+                            .item(item(fl!("theme-system"), ThemePreference::System))
+                    }),
+            )
+    }
+
+    pub(super) fn render_status_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let line = self.active_repo().map(|view| view.read(cx).status_line());
+        // Without a repository (the Start page), how many there are to open.
+        let known = line.is_none().then(|| {
+            let mut paths: Vec<&String> = self.settings.recent.iter().collect();
+            for (_, repos) in &self.found {
+                paths.extend(repos.iter());
+            }
+            paths.sort();
+            paths.dedup();
+            let count = paths.len() as i64;
+            fl!("status-repositories", count = count)
+        });
+        h_flex()
+            .flex_none()
+            .h_6()
+            .px_2()
+            .gap_3()
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .bg(theme.status_bar)
+            .border_t_1()
+            .border_color(theme.border)
+            .children(known)
+            .when_some(line, |this, line| {
+                this.child(
+                    h_flex()
+                        .gap_1()
+                        .child(Icon::new(line.place).size_3())
+                        .child(line.location),
+                )
+                .when_some(line.live, |this, pulse| this.child(live_badge(pulse, cx)))
+                .when_some(line.watch_problem, |this, problem| {
+                    this.child(
+                        h_flex()
+                            .min_w_0()
+                            .gap_1()
+                            .text_color(theme.warning)
+                            .child(Icon::new(Ph::Warning).size_3())
+                            .child(div().truncate().child(problem)),
+                    )
+                })
+                .child(div().flex_1())
+                .when_some(line.progress, |this, progress| {
+                    this.child(
+                        h_flex()
+                            .gap_1()
+                            .child(Spinner::new().xsmall())
+                            .child(progress),
+                    )
+                })
+                .children(line.fetched)
+            })
+    }
+}
+
+/// "Live" with a green dot that lights up once for every change the watcher reports.
+fn live_badge(pulse: u64, cx: &gpui_kit::App) -> impl IntoElement {
+    use gpui_kit::{Animation, AnimationExt as _};
+    let green = cx.theme().success;
+    let dot = div().size_2().rounded_full().bg(green).with_animation(
+        ElementId::NamedInteger("live-dot".into(), pulse),
+        Animation::new(std::time::Duration::from_millis(700))
+            .with_easing(gpui_kit::ease_out_quint()),
+        // Bright and large when a change arrives, settling back to a quiet dot.
+        move |dot, delta| {
+            let grow = 1. - delta;
+            dot.opacity(0.55 + 0.45 * grow)
+                .shadow(vec![gpui_kit::BoxShadow {
+                    color: green.opacity(0.6 * grow),
+                    offset: gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(0.)),
+                    blur_radius: gpui_kit::px(6. * grow),
+                    spread_radius: gpui_kit::px(3. * grow),
+                    inset: false,
+                }])
+        },
+    );
+    h_flex()
+        .id("live")
+        .gap_1p5()
+        .child(dot)
+        .child(fl!("status-live"))
+        .tooltip(|window, cx| Tooltip::new(fl!("status-live-tooltip")).build(window, cx))
+}
