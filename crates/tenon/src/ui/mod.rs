@@ -13,6 +13,7 @@ mod branch_dialog;
 mod clone;
 mod code_view;
 mod compare;
+mod dev_badge;
 mod dialogs;
 mod diff_settings;
 mod diff_view;

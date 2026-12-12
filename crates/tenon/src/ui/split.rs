@@ -6,7 +6,8 @@
 use gpui_kit::component::{h_flex, resizable::resize_handle, v_flex};
 use gpui_kit::{
     AppContext as _, Axis, Context, DragMoveEvent, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div, relative, rems,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    prelude::FluentBuilder as _, relative, rems,
 };
 
 /// What is dragged: the divider of the split with this id. Each split only follows its
@@ -20,13 +21,14 @@ impl Render for SplitDrag {
     }
 }
 
-/// A vertical split: the top pane takes `fraction` of the height, each pane keeps at
-/// least `min_rems`, and with `snap_middle` the divider snaps to the middle within 1.5 rem
-/// of it.
+/// A vertical split: the top pane takes `fraction` of the height (with `None`, as much
+/// as its content needs, up to 60%, until the divider is first dragged), each pane keeps
+/// at least `min_rems`, and with `snap_middle` the divider snaps to the middle within
+/// 1.5 rem of it.
 #[derive(Clone, Copy)]
 pub(super) struct Vertical {
     pub id: &'static str,
-    pub fraction: f32,
+    pub fraction: Option<f32>,
     pub min_rems: f32,
     pub snap_middle: bool,
 }
@@ -69,13 +71,22 @@ pub(super) fn vertical<V: 'static>(
                 } else {
                     y.as_f32() / height.as_f32()
                 };
-                if (split - fraction).abs() > f32::EPSILON {
+                if fraction.is_none_or(|fraction| (split - fraction).abs() > f32::EPSILON) {
                     set(this, split);
                     cx.notify();
                 }
             }),
         )
-        .child(div().w_full().h(relative(fraction)).min_h_0().child(top))
+        .child(
+            div()
+                .w_full()
+                .min_h_0()
+                .map(|this| match fraction {
+                    Some(fraction) => this.h(relative(fraction)),
+                    None => this.flex_none().max_h(relative(0.6)),
+                })
+                .child(top),
+        )
         .child(
             div()
                 .relative()

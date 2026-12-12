@@ -527,21 +527,30 @@ impl HistoryView {
                         }),
                 )
             });
-        let left = v_flex()
-            .size_full()
-            .child(
-                div()
-                    .id("history-commit-header")
-                    .flex_none()
-                    .max_h(gpui_kit::relative(0.6))
-                    .overflow_y_scroll()
-                    .p_3()
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .child(header),
-            )
-            .child(files_bar)
-            .child(div().flex_1().min_h_0().child(list));
+        // The message fits its text (up to 60%) until the divider under it is dragged.
+        let left = crate::ui::split::vertical(
+            crate::ui::split::Vertical {
+                id: "history-commit-split",
+                fraction: self.header_split,
+                min_rems: 4.,
+                snap_middle: false,
+            },
+            div()
+                .id("history-commit-header")
+                .max_h_full()
+                .overflow_y_scroll()
+                .p_3()
+                .child(header),
+            v_flex()
+                .size_full()
+                .border_t_1()
+                .border_color(theme.border)
+                .child(files_bar)
+                .child(div().flex_1().min_h_0().child(list)),
+            |this: &mut Self, split| this.header_split = Some(split),
+            cx,
+        )
+        .into_any_element();
         h_resizable("history-detail-columns")
             .with_state(&self.detail_columns)
             .child(

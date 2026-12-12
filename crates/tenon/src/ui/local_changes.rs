@@ -1983,7 +1983,7 @@ impl LocalChangesView {
         super::split::vertical(
             super::split::Vertical {
                 id: "local-changes-lists",
-                fraction: self.lists_split,
+                fraction: Some(self.lists_split),
                 min_rems: 4.,
                 snap_middle: true,
             },

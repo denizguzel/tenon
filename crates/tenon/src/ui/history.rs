@@ -166,6 +166,8 @@ pub(super) struct HistoryView {
     diff: Entity<gpui_kit::component::diff::DiffState>,
     /// The width of the commit details column beside the diff; kept across commits.
     detail_columns: Entity<gpui_kit::component::resizable::ResizableState>,
+    /// The commit message's share of the details column once its divider was dragged.
+    header_split: Option<f32>,
     /// The options the shown diff was made with.
     diff_options: tenon_model::DiffOptions,
     /// The order the rows were loaded in.
@@ -211,6 +213,7 @@ impl HistoryView {
             repo_view: gpui_kit::WeakEntity::new_invalid(),
             focus: cx.focus_handle(),
             detail_columns: cx.new(|_| gpui_kit::component::resizable::ResizableState::default()),
+            header_split: None,
             scroll: UniformListScrollHandle::new(),
             files_scroll: UniformListScrollHandle::new(),
             tree_scroll: UniformListScrollHandle::new(),

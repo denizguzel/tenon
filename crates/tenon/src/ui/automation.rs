@@ -34,6 +34,13 @@ use gpui_kit::{
 
 type Request = (String, flume::Sender<Result<(), String>>);
 
+static PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+
+/// The port this window listens on, once it does.
+pub(super) fn port() -> Option<u16> {
+    PORT.get().copied()
+}
+
 /// Starts listening when `TENON_AUTOMATION` names the file for the port number.
 pub(super) fn start(window: AnyWindowHandle, cx: &mut App) {
     let Some(port_file) = std::env::var_os("TENON_AUTOMATION")
@@ -61,6 +68,7 @@ pub(super) fn start(window: AnyWindowHandle, cx: &mut App) {
         return;
     }
     tracing::info!("automation: listening on 127.0.0.1:{port}");
+    let _ = PORT.set(port);
 
     let (requests, incoming) = flume::unbounded::<Request>();
     std::thread::spawn(move || {

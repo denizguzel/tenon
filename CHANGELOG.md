@@ -24,6 +24,8 @@ Rename this section to the next version (`## X.Y.Z — <date>`) when releasing.
   the whole report on the clipboard.
 - The hunk under the pointer in Local Changes is marked with a bar beside its lines
   instead of a tint, which made red and green lines harder to read.
+- The commit message in a commit's details has a divider under it: drag it to give the
+  message or the list of files more room.
 
 ## 0.4.3 — 2026-12-12
 

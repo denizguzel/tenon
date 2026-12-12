@@ -12,7 +12,22 @@
 app-name = Tenon
 # Window title and title bar badge of a development build (not from the release workflow).
 app-name-dev = Tenon Dev
-dev-badge = DEV
+dev-badge = dev
+dev-badge-revision = dev · { $branch } · { $commit }
+dev-info-title = Development build
+dev-info-revision = Branch: { $branch }, commit: { $commit }
+dev-info-dirty = Built with uncommitted changes (*)
+dev-info-built = Built: { $age }
+dev-info-settings = Settings: { $path }
+dev-info-agent = WSL agent: { $path }
+dev-info-agent-embedded = WSL agent: embedded
+dev-info-port = Automation port: { $port }
+dev-info-port-off = Automation: off
+dev-menu-open-settings = Open settings folder
+dev-menu-open-logs = Open logs folder
+dev-menu-copy-port = Copy automation port
+dev-menu-copy-info = Copy build info
+dev-menu-restart = Restart
 
 ## Where HEAD points
 

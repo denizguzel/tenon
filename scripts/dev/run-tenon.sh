@@ -10,8 +10,10 @@
 #   installed app keeps its agent.
 # - It runs as tenon-dev.exe with settings and logs in %USERPROFILE%\.cache\tenon\dev-config
 #   (seeded once from the installed app's settings), so an installed Tenon keeps running
-#   untouched. The window opens maximized. Its title is "Tenon Dev" with a DEV badge. shot.ps1 and input.ps1 look for
-#   tenon-dev by default.
+#   untouched. The window opens maximized. Its title is "Tenon Dev", an amber line runs
+#   along its top and the title bar's dev badge shows the branch and commit it was built
+#   from (TENON_DEV_BRANCH, TENON_DEV_COMMIT; * after the commit for uncommitted changes).
+#   shot.ps1 looks for tenon-dev by default.
 # - It is built with the `automation` feature and listens on a loopback port (written to
 #   dev-config\automation-port), which scripts/dev/input.sh drives; the screenshot is
 #   taken through it too.
@@ -49,7 +51,13 @@ agent_build=$!
 mkdir -p "$mirror"
 rsync -a --delete --exclude /target --exclude /.git --exclude /docs "$root/" "$mirror/"
 taskkill.exe /IM tenon-dev.exe /F >/dev/null 2>&1 || true
-if ! (cd "$mirror" && env -u TENON_AGENT_LINUX "$cargo_exe" build -p tenon --profile windev --features automation \
+# What the title bar's dev badge shows: the branch and commit, with * for uncommitted changes.
+branch=$(git -C "$root" rev-parse --abbrev-ref HEAD)
+commit=$(git -C "$root" rev-parse --short HEAD)
+[ -z "$(git -C "$root" status --porcelain)" ] || commit="$commit*"
+if ! (cd "$mirror" && env -u TENON_AGENT_LINUX TENON_DEV_BRANCH="$branch" TENON_DEV_COMMIT="$commit" \
+    WSLENV="${WSLENV:+$WSLENV:}TENON_DEV_BRANCH:TENON_DEV_COMMIT" \
+    "$cargo_exe" build -p tenon --profile windev --features automation \
     --target-dir "$target_dir" --message-format short >"$log" 2>&1); then
     grep -E "^(error|warning)|error(\[|:)" "$log" || cat "$log"
     exit 1

@@ -5,7 +5,22 @@
 
 app-name = Tenon
 app-name-dev = Tenon Dev
-dev-badge = DEV
+dev-badge = dev
+dev-badge-revision = dev · { $branch } · { $commit }
+dev-info-title = Geliştirme sürümü
+dev-info-revision = Dal: { $branch }, commit: { $commit }
+dev-info-dirty = Commit edilmemiş değişikliklerle derlendi (*)
+dev-info-built = Derleme: { $age }
+dev-info-settings = Ayarlar: { $path }
+dev-info-agent = WSL ajanı: { $path }
+dev-info-agent-embedded = WSL ajanı: gömülü
+dev-info-port = Otomasyon portu: { $port }
+dev-info-port-off = Otomasyon: kapalı
+dev-menu-open-settings = Ayar klasörünü aç
+dev-menu-open-logs = Log klasörünü aç
+dev-menu-copy-port = Otomasyon portunu kopyala
+dev-menu-copy-info = Derleme bilgisini kopyala
+dev-menu-restart = Yeniden başlat
 
 ## Where HEAD points
 

@@ -96,7 +96,8 @@ fi
 [ -n "$commands" ] || exit 0
 
 if ! reply=$(printf '%s' "$commands" |
-    "$(win curl.exe)" -sS --fail-with-body --data-binary @- "http://127.0.0.1:$port/" 2>&1); then
+    "$(win curl.exe)" -sS --fail-with-body --max-time 120 --data-binary @- \
+        "http://127.0.0.1:$port/" 2>&1); then
     echo "$reply" | grep -v '^ok$' >&2
     echo "input.sh: is tenon-dev running (scripts/dev/run-tenon.sh)?" >&2
     exit 1

@@ -13,7 +13,6 @@ use gpui_kit::component::{
     h_flex,
     menu::{AppMenuBar, ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
     spinner::Spinner,
-    tag::Tag,
     tooltip::Tooltip,
     v_flex,
 };
@@ -108,7 +107,7 @@ struct Tab {
 pub(super) struct Workspace {
     router: Arc<Router>,
     settings: Settings,
-    settings_path: Option<PathBuf>,
+    pub(super) settings_path: Option<PathBuf>,
     tabs: Vec<Tab>,
     /// Each tab's group when the strip was last arranged, by tab key; a tab whose group
     /// changed since joined it and goes to the group's end (see `arrange_groups`).
@@ -1799,7 +1798,7 @@ impl Workspace {
                         .px_1()
                         .gap_1()
                         .when(!crate::update::RELEASE_BUILD, |this| {
-                            this.child(Tag::warning().xsmall().child(fl!("dev-badge")))
+                            this.child(self.render_dev_badge(cx))
                         })
                         .children(self.render_update_badge(cx))
                         .child(self.render_theme_menu(cx))
@@ -2291,9 +2290,24 @@ impl Render for Workspace {
         v_flex()
             .key_context("Workspace")
             .track_focus(&self.focus_handle)
+            .relative()
             .size_full()
             .bg(background)
             .text_color(foreground)
+            // A development build's window is marked along its top edge, so it is not
+            // mistaken for the installed Tenon.
+            .when(!crate::update::RELEASE_BUILD, |this| {
+                // Drawn last, over the title bar.
+                this.child(gpui_kit::deferred(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .h(px(2.))
+                        .bg(theme.warning),
+                ))
+            })
             .on_action(
                 cx.listener(|this, _: &CommandPalette, window, cx| this.open_palette(window, cx)),
             )
