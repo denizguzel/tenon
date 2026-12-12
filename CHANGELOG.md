@@ -4,6 +4,15 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.6.1 — 2026-12-12
+
+### Fixes
+
+- **Preferences > Git** shows your name and email when they are kept in a file your
+  global git config includes (for example a per-machine `~/.config/git/macos.conf` of a
+  dotfiles setup); they showed as empty though git used them. Changing them there
+  updates that file, so the change takes effect instead of being overridden.
+
 ## 0.6.0 — 2026-12-12
 
 ### New
