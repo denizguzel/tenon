@@ -34,6 +34,9 @@ pub(crate) struct Settings {
     pub(crate) source_folders: Vec<String>,
     /// Minutes between automatic fetches; 0 turns it off.
     pub(crate) auto_fetch_minutes: u32,
+    /// The git program for repositories on the Windows disk; `None` finds one (`PATH`,
+    /// then where Git for Windows installs itself).
+    pub(crate) git_program: Option<String>,
     /// The folder the last clone went into, offered for the next one.
     pub(crate) clone_folder: Option<String>,
     pub(crate) diff: DiffPreferences,
@@ -70,6 +73,7 @@ impl Default for Settings {
             recent: Vec::new(),
             source_folders: Vec::new(),
             auto_fetch_minutes: 10,
+            git_program: None,
             clone_folder: None,
             diff: DiffPreferences::default(),
             pull: PullPreferences::default(),

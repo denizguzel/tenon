@@ -184,7 +184,7 @@ pub(crate) fn exec(
     cancel: &CancelToken,
     progress: &mut ProgressFn<'_>,
 ) -> Result<Finished> {
-    let mut command = crate::process::command("git");
+    let mut command = crate::process::command(crate::program::program());
     crate::env::apply(&mut command);
     command
         .envs(env.iter().map(|(k, v)| (k, v)))

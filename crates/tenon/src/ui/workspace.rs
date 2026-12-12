@@ -130,6 +130,7 @@ pub(super) struct Workspace {
     found: Vec<(String, Vec<String>)>,
     pub(super) updates: Updates,
     menu_bar: Entity<AppMenuBar>,
+    pub(super) git: super::git_setup::GitSetup,
     _update_checks: Task<()>,
     _auto_fetch: Task<()>,
     _subscriptions: Vec<Subscription>,
@@ -182,6 +183,7 @@ pub(super) struct AppliedPreferences {
     pub(super) auto_fetch_minutes: u32,
     pub(super) custom_commands: Vec<crate::custom::CustomCommand>,
     pub(super) hosting: Vec<crate::hosting::HostService>,
+    pub(super) git_program: Option<String>,
 }
 
 impl Workspace {
@@ -241,6 +243,7 @@ impl Workspace {
             focus_handle,
             found: Vec::new(),
             updates: Updates::default(),
+            git: Default::default(),
             _update_checks: Task::ready(()),
             _auto_fetch: auto_fetch,
             _subscriptions: vec![
@@ -292,6 +295,8 @@ impl Workspace {
             ],
             settings,
         };
+        // Before any tab opens, so Windows repositories run the git from the settings.
+        this.detect_git(false, window, cx);
         let restored = std::mem::take(&mut this.settings.open_tabs);
         let active = this.settings.active_tab;
         for path in restored {
@@ -1298,7 +1303,12 @@ impl Workspace {
         self.open_preferences_at(0, window, cx);
     }
 
-    fn open_preferences_at(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_preferences_at(
+        &mut self,
+        tab: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // WSL distributions with a repository open or a source folder, for their identity.
         let mut distros: Vec<String> = Vec::new();
         let paths = self.tabs.iter().map(|tab| tab.path.as_str());
@@ -1324,8 +1334,13 @@ impl Workspace {
     pub(super) fn apply_preferences(
         &mut self,
         applied: AppliedPreferences,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.settings.git_program != applied.git_program {
+            self.settings.git_program = applied.git_program;
+            self.detect_git(true, window, cx);
+        }
         cx.set_global(super::HostServices(applied.hosting.clone()));
         self.settings.hosting = applied.hosting;
         self.settings.custom_commands = applied.custom_commands;
@@ -1340,6 +1355,16 @@ impl Workspace {
             self.rescan(cx);
         }
         cx.notify();
+    }
+
+    /// The git program set in Preferences, if any.
+    pub(super) fn configured_git(&self) -> Option<PathBuf> {
+        self.settings
+            .git_program
+            .as_deref()
+            .map(str::trim)
+            .filter(|program| !program.is_empty())
+            .map(PathBuf::from)
     }
 
     fn active_repo(&self) -> Option<&Entity<RepoView>> {
@@ -1862,12 +1887,30 @@ impl Workspace {
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
         let Some(tab) = self.tabs.get(self.active) else {
-            return self.render_welcome(cx);
+            let welcome = self.render_welcome(cx);
+            return match self.render_git_notice(cx) {
+                Some(notice) => v_flex()
+                    .size_full()
+                    .child(notice)
+                    .child(div().flex_1().min_h_0().child(welcome))
+                    .into_any_element(),
+                None => welcome,
+            };
         };
         let centered = || v_flex().size_full().items_center().justify_center().gap_2();
         match &tab.state {
             TabState::Open(view) => view.clone().into_any_element(),
-            TabState::Start(start) => start.clone().into_any_element(),
+            TabState::Start(start) => {
+                let start = start.clone();
+                match self.render_git_notice(cx) {
+                    Some(notice) => v_flex()
+                        .size_full()
+                        .child(notice)
+                        .child(div().flex_1().min_h_0().child(start))
+                        .into_any_element(),
+                    None => start.into_any_element(),
+                }
+            }
             TabState::Cloning(cloning) => {
                 let phase = cloning
                     .progress

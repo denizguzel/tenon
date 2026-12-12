@@ -26,6 +26,12 @@ Rename this section to the next version (`## X.Y.Z — <date>`) when releasing.
   instead of a tint, which made red and green lines harder to read.
 - The commit message in a commit's details has a divider under it: drag it to give the
   message or the list of files more room.
+- Tenon checks **which git** repositories on the Windows disk use. Without Git for
+  Windows, or with one older than 2.35, the Start page says so and offers **Install
+  with winget** (or **Update with winget**), **Download Git**, **Choose git…** and
+  **Check again**; a git installed while Tenon runs is found without restarting.
+  **Preferences > Git > Git program** sets the git to use and shows the one found.
+  WSL repositories keep using the git inside WSL.
 
 ## 0.4.3 — 2026-12-12
 

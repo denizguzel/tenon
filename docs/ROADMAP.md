@@ -250,6 +250,12 @@ submodule removal, SVG previews, screen reader names and F6 between panes). What
   which folded its details away) went with it; each file's diff is a click away.
 - 2026-12-11: notifications stack like Sonner's without patching the kit: the ones behind
   the newest take its height while the stack is closed (`ui/toast.rs`).
+- 2026-12-12: Tenon does not bundle git. Windows repositories use the system's Git for
+  Windows (its config, credential manager and SSH setup are what users expect), found on
+  `PATH`, then where Git for Windows installs itself, or set in Preferences
+  (`tenon-git/src/program.rs`); WSL repositories use WSL's git through the agent. Without a
+  usable git (2.35 or later), the Start page offers to install it with winget
+  (`ui/git_setup.rs`).
 
 ## Blocked
 

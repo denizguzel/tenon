@@ -26,6 +26,11 @@ pub use router::{AgentLauncher, Resolved, Router};
 pub use server::serve;
 pub use wsl::{BundledAgent, WslLauncher};
 
+/// Choosing and checking the git program that Windows repositories use.
+pub mod git_program {
+    pub use tenon_git::{Detection, GitVersion, MIN_VERSION, detect, set_program, version_of};
+}
+
 use tenon_model::{
     Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget,
     FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent, RepoId,

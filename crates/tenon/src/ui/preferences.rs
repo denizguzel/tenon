@@ -317,6 +317,11 @@ pub(super) fn open(
         window,
         cx,
     );
+    let git_program = cx.new(|cx| {
+        InputState::new(window, cx)
+            .placeholder(fl!("preferences-git-program-placeholder"))
+            .default_value(settings.git_program.clone().unwrap_or_default())
+    });
     let folders = cx.new(|_| Folders(settings.source_folders.clone()));
     let commands = cx.new(|cx| {
         TextareaState::new(window, cx)
@@ -372,7 +377,20 @@ pub(super) fn open(
                 identity(&environments, cx),
                 cx,
             ),
-            2 => git_page(&draft, &order, &pull_mode, &environments, cx),
+            2 => {
+                let status = workspace
+                    .upgrade()
+                    .map(|workspace| workspace.read(cx).git.status_text())
+                    .unwrap_or_default();
+                git_page(
+                    &draft,
+                    &order,
+                    &pull_mode,
+                    (&git_program, status),
+                    &environments,
+                    cx,
+                )
+            }
             _ => integrations_page(&commands, &hosting, cx),
         };
         let title = sections()[tab.min(3)].1.clone();
@@ -414,6 +432,7 @@ pub(super) fn open(
             avatar_style: avatar_style.clone(),
             order: order.clone(),
             pull_mode: pull_mode.clone(),
+            git_program: git_program.clone(),
             folders: folders.clone(),
             commands: commands.clone(),
             hosting: hosting.clone(),
@@ -471,6 +490,30 @@ pub(super) fn open(
                 }
             })
     });
+}
+
+/// Lets the user pick the git program with the system's file dialog.
+fn pick_git(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
+    let picked = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some(fl!("preferences-git-program-pick").into()),
+    });
+    let input = input.clone();
+    window
+        .spawn(cx, async move |cx| {
+            if let Ok(Ok(Some(paths))) = picked.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = cx.update(|window, cx| {
+                    input.update(cx, |input, cx| {
+                        input.set_value(path.display().to_string(), window, cx)
+                    })
+                });
+            }
+        })
+        .detach();
 }
 
 fn avatar_style_label(style: crate::avatar::AvatarStyle) -> String {
@@ -1001,20 +1044,50 @@ fn git_page(
     draft: &Entity<Draft>,
     order: &Entity<Choice>,
     pull_mode: &Entity<Choice>,
+    (git_program, git_status): (&Entity<InputState>, String),
     environments: &[Environment],
     cx: &App,
 ) -> Vec<AnyElement> {
     let theme = cx.theme();
     let autostash = draft.read(cx).autostash;
+    let browse = {
+        let input = git_program.clone();
+        Button::new("pref-git-browse")
+            .small()
+            .outline()
+            .label(fl!("preferences-git-program-browse"))
+            .on_click(move |_, window, cx| pick_git(&input, window, cx))
+    };
     let mut page = vec![
         group(
             None,
-            vec![row(
-                fl!("preferences-commit-order"),
-                None,
-                select(order, "pref-order"),
-                cx,
-            )],
+            vec![
+                wide_row(
+                    fl!("preferences-git-program"),
+                    Some(fl!("preferences-git-program-description")),
+                    v_flex()
+                        .gap_1p5()
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .child(div().flex_1().child(Input::new(git_program).small()))
+                                .child(browse),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(git_status),
+                        ),
+                    cx,
+                ),
+                row(
+                    fl!("preferences-commit-order"),
+                    None,
+                    select(order, "pref-order"),
+                    cx,
+                ),
+            ],
             cx,
         ),
         group(
@@ -1177,6 +1250,7 @@ struct OkState {
     avatar_style: Entity<Choice>,
     order: Entity<Choice>,
     pull_mode: Entity<Choice>,
+    git_program: Entity<InputState>,
     folders: Entity<Folders>,
     commands: Entity<TextareaState>,
     hosting: Entity<HostRows>,
@@ -1202,6 +1276,7 @@ struct Values {
     date_style: crate::commits::DateStyle,
     clock_style: crate::commits::ClockStyle,
     avatar_style: crate::avatar::AvatarStyle,
+    git_program: Option<String>,
     folders: Vec<String>,
     commands: Vec<crate::custom::CustomCommand>,
     hosting: Vec<HostService>,
@@ -1236,6 +1311,8 @@ impl OkState {
             avatar_style: selected(&self.avatar_style, cx)
                 .and_then(|ix| crate::avatar::AvatarStyle::ALL.get(ix).copied())
                 .unwrap_or_default(),
+            git_program: Some(self.git_program.read(cx).value().trim().to_owned())
+                .filter(|program| !program.is_empty()),
             folders: self.folders.read(cx).0.clone(),
             commands: crate::custom::parse_lines(&self.commands.read(cx).value()),
             hosting: self
@@ -1290,7 +1367,9 @@ impl OkState {
                     auto_fetch_minutes: values.fetch,
                     custom_commands: values.commands,
                     hosting: values.hosting,
+                    git_program: values.git_program,
                 },
+                window,
                 cx,
             );
         });

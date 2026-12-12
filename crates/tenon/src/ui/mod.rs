@@ -19,6 +19,7 @@ mod diff_settings;
 mod diff_view;
 mod file_view;
 mod flow;
+mod git_setup;
 mod history;
 mod icons;
 mod image_diff;
