@@ -37,7 +37,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Rust crates (592)
+## Rust crates (599)
 
 Each license text below is followed by the crates it applies to.
 
@@ -381,7 +381,7 @@ For more information, please refer to <http://unlicense.org/>
 
 ---
 
-Used by: aligned 0.4.3, arc-swap 1.9.5, arrayvec 0.7.9, as-slice 0.2.1, async-channel 2.5.0, async-executor 1.14.1, async-fs 2.3.0, async-io 2.6.0, async-lock 3.5.0, async-net 2.0.0, async-process 2.6.0, async-task 4.8.0, atomic-waker 1.1.2, backtrace 0.3.77, base64 0.23.1, bitflags 1.3.2, bitflags 2.13.2, bitstream-io 4.10.0, blocking 1.7.0, bstr 1.14.0, bumpalo 3.20.4, cfg-if 1.0.5, concurrent-queue 2.5.0, core_detect 1.0.0, crossbeam-channel 0.5.17, crossbeam-deque 0.8.8, crossbeam-epoch 0.9.21, crossbeam-utils 0.8.23, data-url 0.3.2, displaydoc 0.2.7, either 1.19.0, embedded-io 0.4.0, embedded-io 0.6.1, encoding_rs_io 0.1.8, equivalent 1.0.3, errno 0.3.15, euclid 0.22.14, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, filetime 0.2.30, flate2 1.1.11, fnv 1.0.7, form_urlencoded 1.2.3, futf 0.1.5, futures-lite 2.7.0, gif 0.14.2, gix-imara-diff 0.3.4, glob 0.3.4, hash32 0.2.1, hash32 0.3.1, hashbrown 0.14.5, hashbrown 0.16.1, hashbrown 0.17.2, heapless 0.7.17, heapless 0.9.4, heck 0.5.0, html5ever 0.27.0, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, itertools 0.11.0, itertools 0.14.0, lazy_static 1.5.1, linux-raw-sys 0.12.1, lock_api 0.4.14, lock_api 0.5.0, log 0.4.35, markup5ever 0.12.1, markup5ever_rcdom 0.3.0, mime 0.3.18, num-bigint 0.4.8, num-derive 0.4.2, num-integer 0.1.47, num-rational 0.4.2, num-traits 0.2.19, num_cpus 1.17.0, once_cell 1.21.4, parking 2.2.1, parking_lot 0.12.5, parking_lot 0.13.0, parking_lot_core 0.10.0, parking_lot_core 0.9.12, percent-encoding 2.3.2, piper 0.2.5, png 0.18.1, polling 3.12.0, pollster 0.4.0, postcard 1.2.0, rayon 1.12.0, rayon-core 1.13.0, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, roxmltree 0.21.2, rustc-demangle 0.1.28, rustix 1.1.6, scopeguard 1.2.0, shellexpand 3.1.2, similar 2.7.0, simplecss 0.2.2, smallvec 1.16.6, smol 2.0.2, smol_str 0.3.7, stable_deref_trait 1.2.1, string_cache 0.8.9, svgtypes 0.16.2, tempfile 3.27.0, tendril 0.4.3, thread_local 1.1.10, toml 0.5.11, ttf-parser 0.25.1, unic-langid 0.9.6, unic-langid-impl 0.9.6, unicase 2.10.0, unicode-bidi 0.3.18, unicode-id 0.3.7, unicode-normalization 0.1.26, unicode-segmentation 1.14.0, unicode-vo 0.1.0, unicode-width 0.2.3, url 2.5.9, uuid 1.29.3, waker-fn 1.2.0, wasm-bindgen 0.2.130, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, weezl 0.1.12, xml5ever 0.18.1
+Used by: aligned 0.4.3, arc-swap 1.9.5, arrayvec 0.7.9, as-slice 0.2.1, async-channel 2.5.0, async-executor 1.14.1, async-fs 2.3.0, async-io 2.6.0, async-lock 3.5.0, async-net 2.0.0, async-process 2.6.0, async-task 4.8.0, atomic-waker 1.1.2, backtrace 0.3.77, base64 0.23.1, bitflags 1.3.2, bitflags 2.13.2, bitstream-io 4.10.0, blocking 1.7.0, bstr 1.14.0, bumpalo 3.20.4, cfg-if 1.0.5, concurrent-queue 2.5.0, core_detect 1.0.0, crossbeam-channel 0.5.17, crossbeam-deque 0.8.8, crossbeam-epoch 0.9.21, crossbeam-utils 0.8.23, data-url 0.3.2, displaydoc 0.2.7, either 1.19.0, embedded-io 0.4.0, embedded-io 0.6.1, encoding_rs_io 0.1.8, equivalent 1.0.3, errno 0.3.15, euclid 0.22.14, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, filetime 0.2.30, flate2 1.1.11, fnv 1.0.7, form_urlencoded 1.2.3, futf 0.1.5, futures-lite 2.7.0, gif 0.14.2, gix-imara-diff 0.3.4, glob 0.3.4, hash32 0.2.1, hash32 0.3.1, hashbrown 0.14.5, hashbrown 0.15.5, hashbrown 0.16.1, hashbrown 0.17.2, heapless 0.7.17, heapless 0.9.4, heck 0.5.0, html5ever 0.27.0, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, itertools 0.11.0, itertools 0.14.0, lazy_static 1.5.1, linux-raw-sys 0.12.1, lock_api 0.4.14, lock_api 0.5.0, log 0.4.35, markup5ever 0.12.1, markup5ever_rcdom 0.3.0, mime 0.3.18, num-bigint 0.4.8, num-derive 0.4.2, num-integer 0.1.47, num-rational 0.4.2, num-traits 0.2.19, num_cpus 1.17.0, once_cell 1.21.4, parking 2.2.1, parking_lot 0.12.5, parking_lot 0.13.0, parking_lot_core 0.10.0, parking_lot_core 0.9.12, percent-encoding 2.3.2, piper 0.2.5, png 0.18.1, polling 3.12.0, pollster 0.4.0, postcard 1.2.0, rayon 1.12.0, rayon-core 1.13.0, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, roxmltree 0.21.2, rustc-demangle 0.1.28, rustix 1.1.6, scopeguard 1.2.0, shellexpand 3.1.2, similar 2.7.0, simplecss 0.2.2, smallvec 1.16.6, smol 2.0.2, smol_str 0.3.7, stable_deref_trait 1.2.1, string_cache 0.8.9, svgtypes 0.16.2, tempfile 3.27.0, tendril 0.4.3, thread_local 1.1.10, toml 0.5.11, ttf-parser 0.25.1, unic-langid 0.9.6, unic-langid-impl 0.9.6, unicase 2.10.0, unicode-bidi 0.3.18, unicode-id 0.3.7, unicode-normalization 0.1.26, unicode-segmentation 1.14.0, unicode-vo 0.1.0, unicode-width 0.2.3, url 2.5.9, uuid 1.29.3, waker-fn 1.2.0, wasm-bindgen 0.2.130, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, weezl 0.1.12, xml5ever 0.18.1
 
 License: Apache License 2.0
 
@@ -840,7 +840,7 @@ END OF TERMS AND CONDITIONS
 
 ---
 
-Used by: annotate-snippets 0.12.18, toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.25.21+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0
+Used by: annotate-snippets 0.12.18, serde_spanned 1.1.3, toml 1.2.3+spec-1.1.0, toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.25.21+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_writer 1.2.0+spec-1.1.0
 
 License: Apache License 2.0
 
@@ -1050,7 +1050,7 @@ Apache License
 
 ---
 
-Used by: annotate-snippets 0.12.18, anstyle 1.0.15, serde_spanned 0.6.9, toml 0.8.23, toml_datetime 0.6.11, toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.22.27, toml_edit 0.25.21+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_write 0.1.2
+Used by: annotate-snippets 0.12.18, anstyle 1.0.15, serde_spanned 0.6.9, serde_spanned 1.1.3, toml 0.8.23, toml 1.2.3+spec-1.1.0, toml_datetime 0.6.11, toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.22.27, toml_edit 0.25.21+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_write 0.1.2, toml_writer 1.2.0+spec-1.1.0
 
 License: MIT License
 
@@ -3380,7 +3380,7 @@ DEALINGS IN THE SOFTWARE.
 
 ---
 
-Used by: defmt 1.2.0, defmt-macros 1.2.0, defmt-parser 1.1.0, qoi 0.4.1
+Used by: defmt 1.2.0, defmt-macros 1.2.0, defmt-parser 1.1.0, hashlink 0.10.0, qoi 0.4.1
 
 License: Apache License 2.0
 
@@ -5361,7 +5361,7 @@ DEALINGS IN THE SOFTWARE.
 
 ---
 
-Used by: foldhash 0.2.0
+Used by: foldhash 0.1.5, foldhash 0.2.0
 
 License: zlib License
 
@@ -7050,12 +7050,47 @@ SOFTWARE.
 
 ---
 
-Used by: hashbrown 0.14.5, hashbrown 0.16.1, hashbrown 0.17.2
+Used by: hashbrown 0.14.5, hashbrown 0.15.5, hashbrown 0.16.1, hashbrown 0.17.2
 
 License: MIT License
 
 ```
 Copyright (c) 2016 Amanieu d'Antras
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+---
+
+Used by: hashlink 0.10.0
+
+License: MIT License
+
+```
+This work is derived in part from the `linked-hash-map` crate, Copyright (c)
+2015 The Rust Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -17550,4 +17585,5 @@ Their license is the one named in their package metadata:
 - tree-sitter-toml-ng 0.7.0 (MIT)
 - tree-sitter-typescript 0.23.2 (MIT)
 - tree-sitter-zig 1.1.2 (MIT)
+- yaml-rust2 0.10.4 (MIT OR Apache-2.0)
 - zune-inflate 0.2.54 (MIT OR Apache-2.0 OR Zlib)

@@ -1,0 +1,153 @@
+<p align="center"><img src="crates/tenon/assets/tenon.png" alt="Tenon" width="96"></p>
+
+<h1 align="center">Tenon</h1>
+
+<p align="center">
+  <b>The git client that keeps up.</b><br>
+  Every change shows up the moment it's made, whether it came from your terminal, your
+  editor or Tenon itself. Repositories in WSL included.
+</p>
+
+<p align="center">
+  <a href="https://github.com/denizguzel/tenon/releases/latest"><img src="https://img.shields.io/github/v/release/denizguzel/tenon?label=download&color=1f9d74" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20WSL%20%C2%B7%20macOS-555" alt="Windows, WSL and macOS">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-555" alt="Apache-2.0"></a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/history-light.png">
+    <img src="docs/images/history-dark.png" alt="Tenon showing a repository's history: the commit graph, the selected commit and its diff" width="900">
+  </picture>
+</p>
+
+## Why Tenon
+
+Most Windows git clients treat WSL as an afterthought. They read your Linux files over a
+network share, so they don't notice when something changes, and every refresh takes a
+while.
+
+Tenon is built for exactly this setup. For a repository in WSL it starts a small
+companion process inside Linux, right next to your files. The companion watches the
+repository, reads git data at native speed and sends the window only what changed. WSL
+repositories end up as quick and as current as the ones on your Windows disk.
+
+<p align="center"><img src="docs/images/live-refresh.gif" alt="Files edited and staged in a WSL terminal appear in Tenon as soon as each command runs" width="780"></p>
+
+- **Always current.** Save a file, stage from a terminal, switch branches in your
+  editor: Tenon shows it within milliseconds. There is nothing to refresh.
+- **Native speed in WSL.** Reading a repository's status takes about 5 ms through Tenon,
+  compared with about 255 ms over the network share Windows programs normally use.
+- **Opens like any folder.** Pick a folder under `\\wsl.localhost\`. Tenon sets up its
+  companion on first use, with no ports, firewall rules or sign-in.
+- **Uses your git.** Commits, pulls and pushes run the git already installed in WSL,
+  with your config, SSH keys, hooks and credential helpers.
+
+## Built for everyday work
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Local Changes**<br>
+Review each change in a highlighted diff and stage exactly what you mean to: whole
+files, hunks or single lines. Amend, reuse recent messages, or stash just a few files.
+
+**History**<br>
+A clear commit graph that stays fast on large repositories. Search by message, author or
+SHA, follow a file through renames, blame any line, compare any two commits.
+
+**Branches and remotes**<br>
+Checkout, merge, rebase, cherry-pick, revert and reset. Drag a branch onto another to
+merge it, or onto a remote to push it. Fetch, pull and push show their progress and can
+be cancelled.
+
+</td>
+<td width="50%" valign="top">
+
+**Conflicts**<br>
+Yours, the result and theirs, lined up in three columns. Pick a side, keep both or edit
+by hand, then stage every resolved file in one click.
+
+**Advanced git**<br>
+Interactive rebase, stashes, worktrees, submodules, tags, patches, git-flow, Git LFS and
+your own custom commands.
+
+**Pleasant to use**<br>
+Tabs and tab groups, a command palette, syntax-highlighted diffs (unified or side by
+side), light and dark themes, English and Turkish, automatic updates.
+
+</td>
+</tr>
+</table>
+
+<p align="center"><img src="docs/images/local-changes.png" alt="Local Changes: unstaged and staged files, the highlighted diff of the selected file and the commit box" width="900"></p>
+
+<p align="center"><img src="docs/images/conflict-editor.png" alt="The conflict editor: yours, the result and theirs in three aligned columns" width="900"></p>
+
+## Download
+
+Get the latest version from the [releases page](https://github.com/denizguzel/tenon/releases/latest).
+
+| File | For |
+| --- | --- |
+| `tenon-<version>-windows-x64-setup.exe` | **Windows**, the installer. Per user, no administrator rights. |
+| `tenon-<version>-windows-x64.exe` | Windows, a single file you can run as is. |
+| `tenon-<version>-macos-universal.dmg` | **macOS** (Apple Silicon and Intel). Drag Tenon to Applications. |
+
+Tenon keeps itself up to date: when a new version is out it shows what changed and
+updates with one click.
+
+- **Windows:** SmartScreen may warn the first time you run the download. Repositories
+  on the Windows disk use Git for Windows; repositories in WSL use the git installed in
+  the distribution.
+- **macOS:** the app is not notarized yet. The first time, right-click Tenon and choose
+  **Open**; later updates start without asking.
+- **Git** 2.35 or newer. Tenon finds it on its own, or you can pick one in Preferences.
+
+## How it works
+
+```
+Windows                                          WSL (Linux)
+┌──────────────────────────┐   stdin / stdout   ┌──────────────────────────────┐
+│ Tenon window             │ ◄────────────────► │ tenon-agent                  │
+│                          │                    │  · inotify: instant changes  │
+│ Windows repositories are │                    │  · reads git data on ext4    │
+│ read and watched here    │                    │  · runs your git for writes  │
+└──────────────────────────┘                    └──────────────────────────────┘
+```
+
+Windows gets no file change notifications from WSL, and reading Linux files from Windows
+is slow. Tenon avoids both by doing the work where the files are, the same approach
+editors take for remote development. The window and the companion run the same git code,
+so a repository behaves the same wherever it lives.
+
+Measured on [ripgrep](https://github.com/BurntSushi/ripgrep) (time from a file change
+to the window knowing about it, median):
+
+| Repository | Change to update |
+| --- | --- |
+| In WSL, through Tenon's companion | 17 ms |
+| On the Windows disk | 29 ms |
+| In WSL, read from Windows directly | not noticed until a manual refresh |
+
+## Building from source
+
+Tenon is written in Rust with [gpui-kit](https://github.com/longbridge/gpui-kit).
+
+```sh
+cargo test --workspace           # needs the git CLI
+cargo build -p tenon             # macOS and Windows
+scripts/build-windows.sh         # Windows build from WSL, with the Linux companion embedded
+```
+
+The plan and what's done so far are in [docs/ROADMAP.md](docs/ROADMAP.md), releases in
+[RELEASING.md](RELEASING.md), changes in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[Apache-2.0](LICENSE). Third-party components are listed in
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) and under Help > About.
+
+*Tenon* is the tongue of a mortise-and-tenon joint, the piece that locks two pieces of
+wood together. Here it joins Windows and WSL.

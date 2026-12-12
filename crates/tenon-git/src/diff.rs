@@ -44,7 +44,10 @@ impl GitRepo {
         if let Some(too_large) = too_large(index, worktree) {
             return Ok(plain_result(path, None, too_large));
         }
-        let out = if index.is_none() {
+        // A submodule's entry has no size here (its commit is not in this repository), so
+        // ask the index whether the path is tracked.
+        let tracked = index.is_some() || self.in_index(path)?;
+        let out = if !tracked {
             if worktree.is_none() {
                 return Err(Error::new(
                     ErrorKind::NotFound { what: path.into() },
@@ -185,7 +188,8 @@ impl GitRepo {
     }
 
     /// Both sides of `target` as bytes, for previewing images. `old_path` is where the file
-    /// was before a rename. Sides larger than the diff limit are left out.
+    /// was before a rename. Sides larger than the diff limit are left out. A Git LFS
+    /// pointer is replaced by the file it points to when that is in the local LFS store.
     pub fn diff_sides(&self, target: &DiffTarget, old_path: Option<&str>) -> Result<DiffSides> {
         let index_blob = |path: &str| -> Result<Option<Vec<u8>>> {
             let index = self.inner.index_or_empty().map_err(Error::internal)?;
@@ -242,7 +246,29 @@ impl GitRepo {
             .find_object(id)
             .ok()
             .filter(|object| object.kind == gix::object::Kind::Blob)
-            .map(|object| object.data.clone()))
+            .map(|object| {
+                self.lfs_content(&object.data)
+                    .unwrap_or_else(|| object.data.clone())
+            }))
+    }
+
+    /// The file a Git LFS pointer stands for, from the local LFS store, if `blob` is a
+    /// pointer and the object has been downloaded (and is within the diff limit).
+    fn lfs_content(&self, blob: &[u8]) -> Option<Vec<u8>> {
+        let pointer = LfsPointer::parse(blob)?;
+        if pointer.size > MAX_FILE_SIZE {
+            return None;
+        }
+        let oid = &pointer.oid;
+        let path = self
+            .common_dir()
+            .join("lfs/objects")
+            .join(&oid[..2])
+            .join(&oid[2..4])
+            .join(oid);
+        std::fs::read(path)
+            .ok()
+            .filter(|bytes| bytes.len() as u64 == pointer.size)
     }
 
     fn worktree_bytes(&self, path: &str) -> Result<Option<Vec<u8>>> {
@@ -260,6 +286,11 @@ impl GitRepo {
             }
             _ => Ok(None),
         }
+    }
+
+    fn in_index(&self, path: &str) -> Result<bool> {
+        let index = self.inner.index_or_empty().map_err(Error::internal)?;
+        Ok(index.entry_by_path(path.as_bytes().as_bstr()).is_some())
     }
 
     fn index_blob_size(&self, path: &str) -> Result<Option<u64>> {
@@ -287,6 +318,41 @@ impl GitRepo {
     fn blob_size(&self, id: gix::ObjectId) -> Result<Option<u64>> {
         // Submodule entries point at commits that are not in this object database.
         Ok(self.inner.find_header(id).ok().map(|h| h.size()))
+    }
+}
+
+/// A Git LFS pointer file: the object's SHA-256 and size.
+struct LfsPointer {
+    oid: String,
+    size: u64,
+}
+
+impl LfsPointer {
+    /// `blob` read as a pointer (`version https://git-lfs.github.com/spec/v1`, `oid
+    /// sha256:<hex>`, `size <bytes>`), if it is one.
+    fn parse(blob: &[u8]) -> Option<Self> {
+        if blob.len() > 1024 {
+            return None;
+        }
+        let text = std::str::from_utf8(blob).ok()?;
+        let mut lines = text.lines();
+        if !lines
+            .next()?
+            .starts_with("version https://git-lfs.github.com/spec/")
+        {
+            return None;
+        }
+        let (mut oid, mut size) = (None, None);
+        for line in lines {
+            if let Some(hex) = line.strip_prefix("oid sha256:") {
+                oid = Some(hex.trim().to_owned());
+            } else if let Some(bytes) = line.strip_prefix("size ") {
+                size = bytes.trim().parse().ok();
+            }
+        }
+        let oid =
+            oid.filter(|oid| oid.len() == 64 && oid.bytes().all(|b| b.is_ascii_hexdigit()))?;
+        Some(Self { oid, size: size? })
     }
 }
 
@@ -323,14 +389,15 @@ fn classify(patch: &str) -> DiffContent {
         }
         has_structure |= line.starts_with("new file mode")
             || line.starts_with("deleted file mode")
-            || line.starts_with("rename from");
+            || line.starts_with("rename from")
+            || line.starts_with("old mode");
     }
     if has_hunk || has_structure {
         DiffContent::Text {
             patch: patch.to_owned(),
         }
     } else {
-        // Only a mode change, or nothing but whitespace with `-w`.
+        // Nothing but whitespace with `-w`.
         DiffContent::Unchanged
     }
 }

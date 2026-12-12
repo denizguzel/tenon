@@ -40,6 +40,8 @@ mod patch;
 mod paths;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod perf;
+#[cfg_attr(not(gui), allow(dead_code))]
+mod preview;
 mod ref_tree;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod repo_scan;

@@ -189,6 +189,39 @@ pub(crate) struct DiffPreferences {
     pub(crate) sidebar_counts: bool,
     pub(crate) date_style: crate::commits::DateStyle,
     pub(crate) clock_style: crate::commits::ClockStyle,
+    /// How two versions of a changed picture are compared.
+    pub(crate) image_mode: ImageMode,
+    /// How files with a preview of their own (Markdown, data files…) show their changes.
+    pub(crate) preview_mode: PreviewMode,
+}
+
+/// How a changed file that has a preview of its own (rendered Markdown, a data file's
+/// tree…) is shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum PreviewMode {
+    /// The text diff.
+    #[default]
+    Changes,
+    /// The preview of the new version (or the old one when the file was deleted).
+    Preview,
+    /// The previews of both versions next to each other.
+    BeforeAfter,
+}
+
+/// How the image preview compares the two versions of a picture.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ImageMode {
+    /// Before and after next to each other.
+    #[default]
+    SideBySide,
+    /// One picture over the other, split by a handle dragged across them.
+    Swipe,
+    /// The new picture over the old one, see-through by a chosen amount.
+    Onion,
+    /// The changed pixels highlighted.
+    Difference,
 }
 
 impl Default for DiffPreferences {
@@ -209,6 +242,8 @@ impl Default for DiffPreferences {
             sidebar_counts: false,
             date_style: crate::commits::DateStyle::Iso,
             clock_style: crate::commits::ClockStyle::TwentyFourHour,
+            image_mode: ImageMode::SideBySide,
+            preview_mode: PreviewMode::Changes,
         }
     }
 }

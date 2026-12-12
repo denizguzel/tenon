@@ -32,8 +32,8 @@ use tenon_model::{CommitId, Operation, PatchTarget, RefsSnapshot, RepoStatus};
 use super::dialogs;
 use super::diff_settings;
 use super::diff_view;
-use super::image_diff::ImagePreview;
 use super::merge_view;
+use super::preview::PreviewView;
 use super::repo::RepoHandle;
 use crate::changes::{self, ChangeRow, Section};
 use crate::i18n::fl;
@@ -226,8 +226,8 @@ struct LoadedDiff {
     conflicted: bool,
     additions: usize,
     deletions: usize,
-    /// An SVG's pictures, shown above its text diff.
-    image: Option<ImagePreview>,
+    /// The file's preview (an SVG's pictures, rendered Markdown…), if it has one.
+    preview: Option<PreviewView>,
 }
 
 /// A conflicted file shown in the conflict editor.
@@ -253,8 +253,8 @@ enum DiffPane {
         reason: OpaqueReason,
     },
     Binary,
-    /// An image, before and after.
-    Image(ImagePreview),
+    /// A binary file's preview (an image, before and after).
+    Preview(PreviewView),
     TooLarge,
     Unchanged,
     Failed(String),

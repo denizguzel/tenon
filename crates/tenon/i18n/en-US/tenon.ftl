@@ -240,8 +240,8 @@ menu-mac-minimize = Minimize
 menu-log-folder = Open log folder
 about-version = Version { $version }
 about-development = { $version } (development build)
-about-description = A git client that keeps Windows and WSL repositories up to date as they change.
-about-description-macos = A git client that keeps repositories up to date as they change.
+about-description = A git client that shows every change the moment it happens, in Windows and WSL repositories alike.
+about-description-macos = A git client that shows every change the moment it happens.
 about-built-with = Written in Rust with GPUI and gpui-kit.
 about-license = Licensed under the Apache License 2.0.
 about-licenses = Open source licenses
@@ -490,6 +490,122 @@ image-before = Before
 image-after = After
 image-added = Added
 image-deleted = Deleted
+preview-changes = Changes
+preview-rendered = Preview
+preview-before-after = Before and after
+preview-keys = Keys
+preview-table = Table
+preview-change-counts = { $added } added · { $changed } changed · { $removed } removed
+preview-same-data = The data is the same; only the formatting changed.
+preview-data-root = (whole document)
+preview-unreadable-old = The old version is not valid { $format }.
+preview-unreadable-new = The new version is not valid { $format }.
+preview-cut = Only the first { $count } changes are listed.
+preview-rows-cut = Only the first { $rows } rows are shown.
+preview-all-rows = All rows
+preview-changed-rows = Changed rows
+preview-packages = Packages
+preview-package-counts = { $added } added · { $updated } updated · { $removed } removed
+preview-same-packages = The same packages are locked; only the file's details changed.
+preview-unreadable-lockfile-old = The old version of this lockfile could not be read.
+preview-unreadable-lockfile-new = The new version of this lockfile could not be read.
+preview-major = major
+preview-direct = direct
+preview-mode = Mode
+preview-now-executable = now executable
+preview-no-longer-executable = no longer executable
+preview-symlink = Symbolic link to
+preview-lfs = Stored in Git LFS
+preview-submodule = Submodule commit
+preview-submodule-dirty = has uncommitted changes
+preview-submodule-added = { $count ->
+    [one] 1 new commit
+   *[other] { $count } new commits
+}
+preview-submodule-removed = { $count ->
+    [one] 1 commit no longer included
+   *[other] { $count } commits no longer included
+}
+preview-submodule-commits-missing = The commits in between are not in the submodule's checkout. Update the submodule to list them.
+preview-submodule-no-move = The submodule points at the same commit.
+binary-kind-pdf = PDF document
+binary-kind-zip = ZIP archive
+binary-kind-tar = Tar archive
+binary-kind-gzip = Gzip archive
+binary-kind-7z = 7-Zip archive
+binary-kind-rar = RAR archive
+binary-kind-font = Font
+binary-kind-web-font = Web font
+binary-kind-wasm = WebAssembly module
+binary-kind-sqlite = SQLite database
+binary-kind-elf = Linux executable
+binary-kind-exe = Windows executable
+binary-kind-macho = macOS executable
+binary-kind-unknown = Binary file
+binary-kind-video = Video
+binary-kind-audio = Audio
+binary-format = Format
+binary-duration = Duration
+binary-resolution = Resolution
+binary-frame-rate = Frame rate
+binary-fps = { $fps } fps
+binary-video-codec = Video codec
+binary-audio-codec = Audio codec
+binary-sample-rate = Sample rate
+binary-khz = { $khz } kHz
+binary-channels = Channels
+binary-channel-count = { $count ->
+    [1] Mono
+    [2] Stereo
+   *[other] { $count } channels
+}
+binary-bit-depth = Bit depth
+binary-bits = { $bits } bit
+binary-bitrate = Bitrate
+binary-kbps = { $kbps } kbit/s
+binary-size-change = { $change } ({ $percent }%)
+binary-pages = Pages
+binary-title = Title
+binary-pdf-version = PDF version
+binary-font-family = Family
+binary-font-version = Version
+binary-font-glyphs = Glyphs
+binary-contents = Contents
+binary-sample = Sample
+binary-hex = Hex
+binary-same-contents = The archive holds the same files.
+binary-same-bytes = The bytes are the same.
+binary-differing-rows = { $count ->
+    [one] 1 row differs, starting at { $offset }
+   *[other] { $count } rows differ, the first at { $offset }
+}
+binary-font-pangram = The quick brown fox jumps over the lazy dog
+binary-font-in-use = This font has the same name as one Tenon uses, so it is not shown.
+binary-font-unreadable = This font could not be loaded.
+image-mode-side-by-side = Side by side
+image-mode-swipe = Swipe
+image-mode-onion = Onion skin
+image-mode-difference = Difference
+image-zoom-in = Zoom in
+image-zoom-out = Zoom out
+image-zoom-fit = Fit
+image-zoom-percent = { $percent }%
+image-zoom-toggle = Switch between fitting the pane and actual size (Ctrl + wheel zooms)
+image-zoom-toggle-macos = Switch between fitting the pane and actual size (⌘ + scroll zooms)
+image-play = Play animation
+image-pause = Pause animation
+image-size = { $width } × { $height }
+image-frames = { $count ->
+    [one] 1 frame
+   *[other] { $count } frames
+}
+image-difference-comparing = Comparing pixels…
+image-difference-none = No pixels changed
+image-difference-changed = { $count ->
+    [one] 1 pixel changed ({ $percent }%)
+   *[other] { $count } pixels changed ({ $percent }%)
+}
+image-difference-unavailable = These pictures can't be compared pixel by pixel
 menu-commit-checkout = Check out
 menu-commit-new-branch = New branch…
 menu-commit-new-tag = New tag…

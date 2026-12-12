@@ -115,9 +115,9 @@ enum DiffShown {
     Idle,
     Loading,
     /// The text is in the view's `DiffState`; an SVG also has its pictures.
-    Text(Option<crate::ui::image_diff::ImagePreview>),
+    Text(Option<crate::ui::preview::PreviewView>),
     Binary,
-    Image(crate::ui::image_diff::ImagePreview),
+    Preview(crate::ui::preview::PreviewView),
     TooLarge(u64),
     Unchanged,
     Failed(tenon_model::Error),
@@ -270,11 +270,12 @@ impl HistoryView {
         };
         let options = self.diff_options.clone();
         let task = self.repo.call(cx, move |backend, repo| {
-            crate::ui::image_diff::diff(backend, repo, target, options)
+            crate::ui::preview::diff(backend, repo, target, options)
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
+                let root = this.repo.path.clone();
                 let current = this
                     .details
                     .as_ref()
@@ -287,14 +288,16 @@ impl HistoryView {
                         DiffContent::Text { patch } => match DiffFile::parse(&patch) {
                             Ok(files) => {
                                 this.diff.update(cx, |state, cx| state.set_files(files, cx));
-                                DiffShown::Text(image)
+                                DiffShown::Text(image.map(|image| image.into_view(&root, None, cx)))
                             }
                             Err(error) => DiffShown::Failed(tenon_model::Error::new(
                                 tenon_model::ErrorKind::Internal,
                                 format!("cannot parse the diff of {path}: {error}"),
                             )),
                         },
-                        DiffContent::Binary => image.map_or(DiffShown::Binary, DiffShown::Image),
+                        DiffContent::Binary => image.map_or(DiffShown::Binary, |image| {
+                            DiffShown::Preview(image.into_view(&root, None, cx))
+                        }),
                         DiffContent::TooLarge { old_size, new_size } => {
                             DiffShown::TooLarge(old_size.max(new_size))
                         }
@@ -798,15 +801,13 @@ impl HistoryView {
                 crate::ui::style::centered_text(fl!("commit-detail-select-file"), &theme)
             }
             DiffShown::Loading => div().into_any_element(),
-            DiffShown::Text(image) => crate::ui::image_diff::with_band(
-                image.as_ref(),
-                diff_view::diff(&self.diff, cx),
-                cx,
-            ),
+            DiffShown::Text(image) => {
+                crate::ui::preview::with_diff(image.as_ref(), diff_view::diff(&self.diff, cx), cx)
+            }
             DiffShown::Binary => {
                 crate::ui::style::centered_text(fl!("commit-detail-binary"), &theme)
             }
-            DiffShown::Image(preview) => preview.render(cx),
+            DiffShown::Preview(view) => crate::ui::preview::alone(view, cx),
             DiffShown::TooLarge(size) => crate::ui::style::centered_text(
                 fl!("commit-detail-too-large", size = bytes(*size)),
                 &theme,

@@ -1,6 +1,6 @@
 [package]
 name = "tenon"
-description = "The Tenon desktop git client."
+description = "A fast desktop git client for Windows, WSL and macOS."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -23,11 +23,21 @@ i18n-embed.workspace = true
 i18n-embed-fl.workspace = true
 rust-embed.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 # Checks downloaded updates against the release's SHA256SUMS.
 sha2 = "0.10"
+# Image sizes, frame counts and pixel differences for the image preview (GPUI decodes
+# with the same crate, so it adds nothing new to the build).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"] }
+# Reading TOML and YAML files for the key-level preview of data files.
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde", "preserve_order"] }
+yaml-rust2 = { version = "0.10", default-features = false }
+# Font names for the font preview, and unpacking .tar.gz to list it (both already built
+# for GPUI and PNG).
+ttf-parser = "0.25"
+flate2 = "1"
 
 # The window, on Windows and macOS (the `gui` cfg set by build.rs). Not on Linux yet:
 # building GPUI there needs system libraries (wayland, xkbcommon) that WSL does not have

@@ -27,7 +27,7 @@ use crate::text;
 use crate::ui::dialogs;
 use crate::ui::diff_settings;
 use crate::ui::diff_view;
-use crate::ui::image_diff::{self, ImagePreview};
+use crate::ui::preview::{self, Preview, PreviewView};
 use crate::ui::theme::TenonColors;
 
 impl LocalChangesView {
@@ -67,7 +67,7 @@ impl LocalChangesView {
         };
         let options = diff_settings::options(cx);
         let task = self.repo.call(cx, move |backend, id| {
-            image_diff::diff(backend, id, target, options)
+            preview::diff(backend, id, target, options)
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -85,10 +85,10 @@ impl LocalChangesView {
         section: Section,
         path: String,
         conflicted: bool,
-        result: tenon_model::Result<(tenon_model::FileDiff, Option<ImagePreview>)>,
+        result: tenon_model::Result<(tenon_model::FileDiff, Option<Preview>)>,
         cx: &mut Context<Self>,
     ) {
-        let (diff, image) = match result {
+        let (diff, preview) = match result {
             Err(error) => {
                 tracing::warn!("diff of {path} failed: {error}");
                 self.set_diff_pane(DiffPane::Failed(text::error(&error)), cx);
@@ -98,7 +98,10 @@ impl LocalChangesView {
         };
         let patch_text = match diff.content {
             DiffContent::Binary => {
-                let pane = image.map_or(DiffPane::Binary, DiffPane::Image);
+                let pane = match preview {
+                    None => DiffPane::Binary,
+                    Some(preview) => DiffPane::Preview(self.preview_view(preview, cx)),
+                };
                 return self.set_diff_pane(pane, cx);
             }
             DiffContent::TooLarge { .. } => return self.set_diff_pane(DiffPane::TooLarge, cx),
@@ -126,6 +129,7 @@ impl LocalChangesView {
         };
         let same_file = matches!(&self.diff, DiffPane::Text(current)
             if current.section == section && current.path == path);
+        let preview = preview.map(|preview| self.preview_view(preview, cx));
         let loaded = LoadedDiff {
             section,
             path,
@@ -135,7 +139,7 @@ impl LocalChangesView {
             conflicted,
             additions: file.additions(),
             deletions: file.deletions(),
-            image,
+            preview,
         };
         self.diff_state.update(cx, |state, cx| {
             // A live update of the same file keeps the line at the top of the viewport
@@ -161,6 +165,17 @@ impl LocalChangesView {
         self.hovered_hunk = None;
         self.diff = DiffPane::Text(loaded);
         cx.notify();
+    }
+
+    /// The view for `preview`, keeping the one on screen when it can (a refresh keeps its
+    /// zoom and handles).
+    fn preview_view(&self, preview: Preview, cx: &mut Context<Self>) -> PreviewView {
+        let current = match &self.diff {
+            DiffPane::Preview(view) => Some(view),
+            DiffPane::Text(loaded) => loaded.preview.as_ref(),
+            _ => None,
+        };
+        preview.into_view(&self.repo.path, current, cx)
     }
 
     pub(super) fn set_diff_pane(&mut self, pane: DiffPane, cx: &mut Context<Self>) {
@@ -291,7 +306,7 @@ impl LocalChangesView {
                     )
                 }
             }
-            DiffPane::Image(preview) => preview.render(cx),
+            DiffPane::Preview(view) => preview::alone(view, cx),
             DiffPane::Binary => self.empty_state(
                 Ph::File,
                 fl!("diff-binary-title"),
@@ -345,7 +360,7 @@ impl LocalChangesView {
                 self.empty_state(Ph::Warning, fl!("diff-error-title"), Some(message), cx)
             }
             DiffPane::Text(loaded) => {
-                let image = loaded.image.clone();
+                let file_preview = loaded.preview.clone();
                 let actions_allowed = !loaded.conflicted;
                 let section = loaded.section;
                 let mut diff = diff_view::diff(&self.diff_state, cx);
@@ -385,7 +400,7 @@ impl LocalChangesView {
                         }
                     })
                     .into_any_element();
-                image_diff::with_band(image.as_ref(), diff, cx)
+                preview::with_diff(file_preview.as_ref(), diff, cx)
             }
         }
     }

@@ -65,9 +65,9 @@ enum DiffShown {
     Idle,
     Loading,
     /// The text is in the view's `DiffState`; an SVG also has its pictures.
-    Text(Option<super::image_diff::ImagePreview>),
+    Text(Option<super::preview::PreviewView>),
     Binary,
-    Image(super::image_diff::ImagePreview),
+    Preview(super::preview::PreviewView),
     TooLarge,
     Unchanged,
     Failed(Error),
@@ -293,11 +293,12 @@ impl FileView {
         };
         let options = self.diff_options.clone();
         let task = self.repo.call(cx, move |backend, repo| {
-            super::image_diff::diff(backend, repo, target, options)
+            super::preview::diff(backend, repo, target, options)
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
+                let root = this.repo.path.clone();
                 if this.selected.as_ref() != Some(&id) {
                     return;
                 }
@@ -306,14 +307,16 @@ impl FileView {
                         DiffContent::Text { patch } => match DiffFile::parse(&patch) {
                             Ok(files) => {
                                 this.diff.update(cx, |state, cx| state.set_files(files, cx));
-                                DiffShown::Text(image)
+                                DiffShown::Text(image.map(|image| image.into_view(&root, None, cx)))
                             }
                             Err(error) => DiffShown::Failed(Error::new(
                                 ErrorKind::Internal,
                                 format!("cannot parse the diff of {}: {error}", this.path),
                             )),
                         },
-                        DiffContent::Binary => image.map_or(DiffShown::Binary, DiffShown::Image),
+                        DiffContent::Binary => image.map_or(DiffShown::Binary, |image| {
+                            DiffShown::Preview(image.into_view(&root, None, cx))
+                        }),
                         DiffContent::TooLarge { .. } => DiffShown::TooLarge,
                         DiffContent::Unchanged => DiffShown::Unchanged,
                     },
@@ -489,12 +492,12 @@ impl FileView {
             DiffShown::Idle => crate::ui::style::centered_text(fl!("file-history-select"), theme),
             DiffShown::Loading => div().into_any_element(),
             DiffShown::Text(image) => {
-                super::image_diff::with_band(image.as_ref(), diff_view::diff(&self.diff, cx), cx)
+                super::preview::with_diff(image.as_ref(), diff_view::diff(&self.diff, cx), cx)
             }
             DiffShown::Binary => {
                 crate::ui::style::centered_text(fl!("commit-detail-binary"), theme)
             }
-            DiffShown::Image(preview) => preview.render(cx),
+            DiffShown::Preview(view) => super::preview::alone(view, cx),
             DiffShown::TooLarge => {
                 crate::ui::style::centered_text(fl!("diff-too-large-title"), theme)
             }

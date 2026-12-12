@@ -465,3 +465,100 @@ fn typical_file_diff_is_fast() {
     }
     eprintln!("diff latency: {:?} per call", start.elapsed() / 10);
 }
+
+#[test]
+fn a_mode_change_alone_keeps_its_header() {
+    let repo = init();
+    let dir = repo.path();
+    write(dir, "run.sh", "echo hi\n");
+    commit_all(dir, "script");
+    git(dir, &["update-index", "--chmod=+x", "run.sh"]);
+    let patch = patch_of(diff(
+        dir,
+        DiffTarget::Staged {
+            path: "run.sh".into(),
+        },
+    ));
+    assert!(
+        patch.contains("old mode 100644\nnew mode 100755"),
+        "{patch}"
+    );
+    assert!(!patch.contains("@@"));
+}
+
+#[test]
+fn lfs_pointers_are_read_from_the_local_store() {
+    let repo = init();
+    let dir = repo.path();
+    // A pointer as Git LFS writes it, and its object where Git LFS keeps it.
+    let content = b"real picture bytes";
+    let oid = "4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393";
+    let pointer = format!(
+        "version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize {}\n",
+        content.len()
+    );
+    write(dir, "logo.png", &pointer);
+    commit_all(dir, "logo");
+    let store = dir
+        .join(".git/lfs/objects")
+        .join(&oid[..2])
+        .join(&oid[2..4]);
+    std::fs::create_dir_all(&store).unwrap();
+    std::fs::write(store.join(oid), content).unwrap();
+    let id = git_trimmed(dir, &["rev-parse", "HEAD"]);
+    let sides = GitRepo::discover(dir)
+        .unwrap()
+        .diff_sides(
+            &DiffTarget::Commit {
+                id: CommitId(id),
+                path: "logo.png".into(),
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(sides.new.as_deref(), Some(&content[..]));
+    // Without the object, the pointer itself.
+    std::fs::remove_file(store.join(oid)).unwrap();
+    let id = git_trimmed(dir, &["rev-parse", "HEAD"]);
+    let sides = GitRepo::discover(dir)
+        .unwrap()
+        .diff_sides(
+            &DiffTarget::Commit {
+                id: CommitId(id),
+                path: "logo.png".into(),
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(sides.new.as_deref(), Some(pointer.as_bytes()));
+}
+
+#[test]
+fn a_moved_submodule_shows_its_commits() {
+    let library = init();
+    write(library.path(), "lib.txt", "one\n");
+    commit_all(library.path(), "one");
+    write(library.path(), "lib.txt", "two\n");
+    commit_all(library.path(), "two");
+    let repo = init();
+    let dir = repo.path();
+    let url = library.path().to_str().unwrap();
+    git(
+        dir,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            url,
+            "lib",
+        ],
+    );
+    git(&dir.join("lib"), &["checkout", "-q", "HEAD~1"]);
+    commit_all(dir, "add lib");
+    git(&dir.join("lib"), &["checkout", "-q", "-"]);
+    let patch = patch_of(diff(dir, DiffTarget::Unstaged { path: "lib".into() }));
+    assert!(patch.contains("-Subproject commit "), "{patch}");
+    assert!(patch.contains("+Subproject commit "), "{patch}");
+}
