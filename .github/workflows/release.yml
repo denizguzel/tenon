@@ -3,19 +3,16 @@ name: Release
 # A release is made by pushing a version tag (see RELEASING.md):
 #   v0.3.0       a release
 #   v0.3.0-rc.1  a pre-release (never offered by the in-app updater)
-# Pushes to master build the same files without publishing them. Besides catching a
-# broken release build early, that keeps the build cache warm: a tag's run can only
-# restore caches saved on master (or on that tag), so without it every release would
-# compile all dependencies from scratch. Running the workflow by hand also builds
-# without publishing; the files are attached to the run.
+# Only tags run it; pushes to master are checked by ci.yml alone. Running the workflow by
+# hand builds without publishing; the files are attached to the run. There is no build
+# cache: a tag's run can only restore caches saved on master or on that same tag, so
+# every release compiles from scratch.
 on:
   push:
-    branches: [master]
     tags: ["v*"]
-    paths-ignore: ["**.md", "docs/**", "LICENSE*"]
   workflow_dispatch:
 
-# A newer push to master makes an older build pointless; tags are never cancelled.
+# A tag's run is never cancelled; a newer manual run replaces an older one.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
@@ -31,10 +28,6 @@ env:
 jobs:
   check:
     name: Check the tag
-    # A release commit reaches master together with its tag, whose run builds the same
-    # commit; the master run would only duplicate it. Every other job needs this one, so
-    # skipping it skips the run.
-    if: github.ref_type == 'tag' || !startsWith(github.event.head_commit.message, 'Release v')
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.v.outputs.version }}
@@ -68,15 +61,6 @@ jobs:
           targets: x86_64-unknown-linux-musl
       - name: musl C compiler (mimalloc is C)
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - uses: Swatinem/rust-cache@v2
-        with:
-          # The job names match ci.yml's, which would give both workflows the same cache
-          # key: this one would then restore CI's debug build, compile every dependency
-          # in release, and never save it (rust-cache does not save after an exact hit).
-          key: release
-          # Only master's caches can be restored elsewhere (tags, pull requests); saving
-          # anywhere else costs minutes for nothing.
-          save-if: ${{ github.ref == 'refs/heads/master' }}
       - run: cargo build --locked --release -p tenon-agent --target x86_64-unknown-linux-musl
       - uses: actions/upload-artifact@v4
         with:
@@ -93,15 +77,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          # The job names match ci.yml's, which would give both workflows the same cache
-          # key: this one would then restore CI's debug build, compile every dependency
-          # in release, and never save it (rust-cache does not save after an exact hit).
-          key: release
-          # Only master's caches can be restored elsewhere (tags, pull requests); saving
-          # anywhere else costs minutes for nothing.
-          save-if: ${{ github.ref == 'refs/heads/master' }}
       # Everything but the agent compiles while the agent job runs; the agent is embedded
       # afterwards, which rebuilds only the tenon crate. TENON_RELEASE makes the build
       # check for updates by itself.
@@ -193,12 +168,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       # One app for Apple Silicon and Intel; the pinned toolchain gets both targets.
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: release
-          # Only master's caches can be restored elsewhere (tags, pull requests); saving
-          # anywhere else costs minutes for nothing.
-          save-if: ${{ github.ref == 'refs/heads/master' }}
       # No WSL on macOS, so no agent is embedded. Signed ad hoc unless a Developer ID
       # is set up (see RELEASING.md).
       - name: Build Tenon.app, the zip and the disk image
@@ -225,8 +194,6 @@ jobs:
   publish:
     name: Package and publish
     needs: [check, agent, windows, macos]
-    # Master pushes only warm the cache.
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
