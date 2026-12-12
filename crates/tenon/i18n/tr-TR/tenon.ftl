@@ -573,6 +573,33 @@ preview-rows-cut = Yalnızca ilk { $rows } satır gösteriliyor.
 preview-all-rows = Tüm satırlar
 preview-changed-rows = Değişen satırlar
 preview-packages = Paketler
+preview-cells = Hücreler
+notebook-code-cell = Kod hücresi { $number }
+notebook-markdown-cell = Markdown hücresi { $number }
+notebook-raw-cell = Ham hücre { $number }
+notebook-code = Kod hücresi
+notebook-markdown = Markdown hücresi
+notebook-raw = Ham hücre
+notebook-was = eski sırası { $number }
+notebook-added = Eklendi
+notebook-removed = Silindi
+notebook-edited = Düzenlendi
+notebook-outputs-changed = Çıktılar değişti
+notebook-output = Çıktı
+notebook-unchanged-cells = { $count ->
+    [one] 1 hücre değişmedi
+   *[other] { $count } hücre değişmedi
+}
+notebook-image = Görsel · { $format } · { $size }
+notebook-other-output = { $mime } çıktısı
+notebook-with-outputs = Çıktılarla
+notebook-without-outputs = Çıktısız
+notebook-all-cells = Tüm hücreler
+notebook-changed-cells = Değişen hücreler
+notebook-same = Hücreler aynı.
+notebook-only-outputs = Yalnızca çıktılar değişti.
+notebook-unreadable-old = Eski sürüm okunabilir bir notebook değil.
+notebook-unreadable-new = Yeni sürüm okunabilir bir notebook değil.
 preview-package-counts = { $added } eklendi · { $updated } güncellendi · { $removed } kaldırıldı
 preview-same-packages = Kilitli paketler aynı; yalnızca dosyanın ayrıntıları değişmiş.
 preview-unreadable-lockfile-old = Bu lockfile'ın eski sürümü okunamadı.

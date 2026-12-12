@@ -62,8 +62,27 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
   menu (refs as submenus, interactive rebase quick actions).
 - **One diff component** for every diff: previous/next change, whitespace, context lines,
   entire file, wrap, side by side, +/− marks, tree-sitter highlighting (every grammar gpui-kit
-  ships), the same toolbar everywhere (View menu, unified | side by side). Changed images show
-  before and after side by side (`Backend::diff_sides`, `ui/image_diff.rs`).
+  ships), the same toolbar everywhere (View menu, unified | side by side).
+- **File previews (2026-12-12):** files with a preview of their own switch between the text
+  diff and the preview (`preview/` holds the GPUI-free readers, `ui/preview/` the views;
+  sides come from `Backend::diff_sides`, which reads at most 10 MB per side):
+  - images side by side, swiped, faded or as a difference, also from Git LFS; SVG pictures
+    over their text diff;
+  - rendered Markdown, before and after scrolled together;
+  - JSON, YAML and TOML as changed keys; CSV and TSV as a table of changed rows (aligned
+    with patience diff, so one inserted row does not shift the rest);
+  - lockfiles as package changes (Cargo, npm, Bun, pnpm, Yarn, Go, Bundler, Composer,
+    Poetry, uv), direct dependencies first, major upgrades marked;
+  - what git says about the file: mode changes, symlink targets, LFS objects, a
+    submodule's commits;
+  - binary files as a card (kind, size change, PDF pages and title, font names and a
+    sample, audio and video duration, resolution, frame rate and codecs from MP4/MOV,
+    Matroska/WebM, WAV, MP3, FLAC and Ogg headers), archive contents (zip, tar, tar.gz)
+    and a hex view of the differing rows;
+  - Jupyter notebooks cell by cell, matched by cell id, with or without outputs.
+
+  Media larger than 10 MB get no card yet: that needs a backend call that reads only the
+  head and tail of a file.
 - **Design review round (2026-12-11):** a UI review of every panel was carried out: Sync names
   its action, relative commit dates, a compact commit header, a folding Staged pane, the
   palette with commands first and shortcuts, the Start page's stat strip, sentence-case menus,

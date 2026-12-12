@@ -769,10 +769,11 @@ fn audio_info(codec: &str, rate: Option<u32>, channels: Option<u16>) -> MediaInf
     }
 }
 
-/// `1:02:03`, `2:03` or, under ten seconds, `0:04.5`.
+/// `1:02:03`, `2:03`, `0:04` or, under ten seconds, `0:04.5`.
 pub(crate) fn duration_text(seconds: f64) -> String {
-    if seconds < 10.0 {
-        return format!("0:{:04.1}", seconds);
+    // Short sounds keep their tenths, unless they are whole seconds.
+    if seconds < 9.95 && (seconds * 10.0).round() % 10.0 != 0.0 {
+        return format!("0:{seconds:04.1}");
     }
     let total = seconds.round() as u64;
     let (hours, minutes, seconds) = (total / 3600, total / 60 % 60, total % 60);
@@ -1105,6 +1106,8 @@ mod tests {
     #[test]
     fn durations() {
         assert_eq!(duration_text(4.52), "0:04.5");
+        assert_eq!(duration_text(4.0), "0:04");
+        assert_eq!(duration_text(0.3), "0:00.3");
         assert_eq!(duration_text(83.4), "1:23");
         assert_eq!(duration_text(3723.0), "1:02:03");
     }

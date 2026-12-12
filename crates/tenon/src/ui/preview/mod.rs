@@ -14,6 +14,7 @@ mod git_file;
 mod image;
 mod lockfile;
 mod markdown;
+mod notebook;
 mod table;
 
 pub(crate) use image::ImageView;
@@ -38,6 +39,7 @@ pub(crate) enum Preview {
     Data(data::DataPreview),
     Table(table::TablePreview),
     Lockfile(lockfile::LockfilePreview),
+    Notebook(notebook::NotebookPreview),
     Git(git_file::GitPreview),
     Binary(Box<binary::BinaryPreview>),
 }
@@ -50,6 +52,7 @@ pub(crate) enum PreviewView {
     Data(Rc<data::DataView>),
     Table(Rc<table::TableView>),
     Lockfile(Rc<lockfile::LockfileView>),
+    Notebook(Rc<notebook::NotebookView>),
     Git(Rc<git_file::GitPreview>),
     Binary(Rc<binary::BinaryView>),
 }
@@ -61,6 +64,7 @@ enum Kind {
     Data(crate::preview::data::Format),
     Table(char),
     Lockfile(crate::preview::lockfile::Kind),
+    Notebook,
     Binary,
 }
 
@@ -88,6 +92,9 @@ pub(crate) fn diff(
         DiffContent::Text { .. } if lfs_picture => Some(Kind::Image),
         DiffContent::Text { .. } if image::format(path) == Some(ImageFormat::Svg) => {
             Some(Kind::Image)
+        }
+        DiffContent::Text { .. } if crate::preview::notebook::is_notebook(path) => {
+            Some(Kind::Notebook)
         }
         DiffContent::Text { .. } if crate::preview::markdown::is_markdown(path) => {
             Some(Kind::Markdown)
@@ -118,6 +125,7 @@ pub(crate) fn diff(
             Kind::Data(format) => data::load(&diff, format, sides).map(Preview::Data),
             Kind::Table(delimiter) => table::load(&diff, delimiter, sides).map(Preview::Table),
             Kind::Lockfile(kind) => lockfile::load(&diff, kind, sides).map(Preview::Lockfile),
+            Kind::Notebook => notebook::load(&diff, sides).map(Preview::Notebook),
             Kind::Binary => {
                 binary::load(&diff, sides).map(|preview| Preview::Binary(Box::new(preview)))
             }
@@ -176,6 +184,13 @@ impl Preview {
                 };
                 PreviewView::Binary(Rc::new(binary::BinaryView::new(*preview, previous)))
             }
+            (Preview::Notebook(preview), current) => {
+                let previous = match current {
+                    Some(PreviewView::Notebook(view)) => Some(view.as_ref()),
+                    _ => None,
+                };
+                PreviewView::Notebook(Rc::new(notebook::NotebookView::new(preview, previous)))
+            }
             (Preview::Lockfile(preview), current) => {
                 let previous = match current {
                     Some(PreviewView::Lockfile(view)) => Some(view.as_ref()),
@@ -209,6 +224,7 @@ pub(crate) fn with_diff(
         Some(PreviewView::Data(view)) => data::with_diff(view, diff, cx),
         Some(PreviewView::Table(view)) => table::with_diff(view, diff, cx),
         Some(PreviewView::Lockfile(view)) => lockfile::with_diff(view, diff, cx),
+        Some(PreviewView::Notebook(view)) => notebook::with_diff(view, diff, cx),
     }
 }
 
@@ -222,6 +238,7 @@ pub(crate) fn alone(preview: &PreviewView, cx: &App) -> AnyElement {
         | PreviewView::Data(_)
         | PreviewView::Table(_)
         | PreviewView::Lockfile(_)
+        | PreviewView::Notebook(_)
         | PreviewView::Git(_) => div().into_any_element(),
     }
 }

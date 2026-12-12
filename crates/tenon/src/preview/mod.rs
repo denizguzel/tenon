@@ -9,4 +9,5 @@ pub(crate) mod image;
 pub(crate) mod lockfile;
 pub(crate) mod markdown;
 pub(crate) mod media;
+pub(crate) mod notebook;
 pub(crate) mod table;

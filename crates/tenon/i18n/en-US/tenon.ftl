@@ -505,6 +505,33 @@ preview-rows-cut = Only the first { $rows } rows are shown.
 preview-all-rows = All rows
 preview-changed-rows = Changed rows
 preview-packages = Packages
+preview-cells = Cells
+notebook-code-cell = Code cell { $number }
+notebook-markdown-cell = Markdown cell { $number }
+notebook-raw-cell = Raw cell { $number }
+notebook-code = Code cell
+notebook-markdown = Markdown cell
+notebook-raw = Raw cell
+notebook-was = was cell { $number }
+notebook-added = Added
+notebook-removed = Removed
+notebook-edited = Edited
+notebook-outputs-changed = Outputs changed
+notebook-output = Output
+notebook-unchanged-cells = { $count ->
+    [one] 1 unchanged cell
+   *[other] { $count } unchanged cells
+}
+notebook-image = Image · { $format } · { $size }
+notebook-other-output = { $mime } output
+notebook-with-outputs = With outputs
+notebook-without-outputs = Without outputs
+notebook-all-cells = All cells
+notebook-changed-cells = Changed cells
+notebook-same = The cells are the same.
+notebook-only-outputs = Only the outputs changed.
+notebook-unreadable-old = The old version is not a readable notebook.
+notebook-unreadable-new = The new version is not a readable notebook.
 preview-package-counts = { $added } added · { $updated } updated · { $removed } removed
 preview-same-packages = The same packages are locked; only the file's details changed.
 preview-unreadable-lockfile-old = The old version of this lockfile could not be read.
