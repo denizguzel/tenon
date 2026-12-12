@@ -36,6 +36,8 @@ mod net;
 mod patch;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod paths;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod perf;
 mod ref_tree;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod repo_scan;

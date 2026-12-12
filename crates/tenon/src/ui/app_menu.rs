@@ -59,6 +59,7 @@ actions!(
         BisectSkip,
         BisectReset,
         RepositoryStatistics,
+        MeasurePerformance,
         ConfigureSshKeys,
         Accounts,
         FocusNextPane,
@@ -162,6 +163,8 @@ fn menus(view: crate::settings::ViewOptions) -> Vec<Menu> {
             MenuItem::action(fl!("menu-zoom-out"), ZoomOut),
             MenuItem::action(fl!("menu-zoom-reset"), ResetZoom),
         ]),
+        // gpui-kit turns a menu with more than 20 entries (separators count)
+        // into a short scrolling one, so this menu stays at 20.
         Menu::new(fl!("menu-repository")).items([
             MenuItem::action(fl!("menu-fetch"), Fetch),
             MenuItem::action(fl!("menu-pull"), Pull),
@@ -206,8 +209,8 @@ fn menus(view: crate::settings::ViewOptions) -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::action(fl!("menu-open-explorer"), OpenInExplorer),
             MenuItem::action(fl!("menu-open-console"), OpenInConsole),
-            MenuItem::separator(),
             MenuItem::action(fl!("menu-statistics"), RepositoryStatistics),
+            MenuItem::action(fl!("menu-measure-performance"), MeasurePerformance),
             MenuItem::action(fl!("menu-repo-settings"), RepositorySettings),
         ]),
         Menu::new(fl!("menu-window")).items([
@@ -220,4 +223,23 @@ fn menus(view: crate::settings::ViewOptions) -> Vec<Menu> {
             MenuItem::action(fl!("menu-about"), ShowAbout),
         ]),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// gpui-kit turns a menu with more than 20 entries into a short scrolling
+    /// one; the menu bar's menus should open in full.
+    #[test]
+    fn menus_do_not_scroll() {
+        for menu in menus(Default::default()) {
+            assert!(
+                menu.items.len() <= 20,
+                "{} has {} entries",
+                menu.name,
+                menu.items.len()
+            );
+        }
+    }
 }

@@ -43,7 +43,10 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
   with Ctrl+Shift+T; each repository opens on the page it was left on. Tabs take their
   repository's color and gather in groups (the Start page's groups) behind a colored chip
   that collapses and expands the group and renames, recolors, ungroups or closes it. "+" and Ctrl+T open
-  the Start page (recent and found repositories, an overview and statistics). The command
+  the Start page (recent and found repositories, an overview and statistics). Repository > Measure performance
+  times status, branches, history, a diff and a live update, shows the repository's size
+  and watch usage and suggests fixes (git gc, untracked cache, manyFiles, fsmonitor, the
+  inotify limit). The command
   palette (Ctrl+K), UI zoom (Ctrl+= / Ctrl+- / Ctrl+0), system folder pickers, scrollbars on
   every pane, Phosphor icons, Help > About Tenon.
 - **Local Changes:** flat list or folder tree, hunk and line staging, a snapping

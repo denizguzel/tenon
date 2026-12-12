@@ -29,6 +29,8 @@ impl Error {
 /// instead of putting prose into `Error::detail`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ErrorKind {
+    /// The path does not exist (a folder that was moved, renamed or deleted).
+    PathNotFound { path: String },
     /// The path is not inside a git repository.
     NotARepository { path: String },
     /// The repository has no worktree.

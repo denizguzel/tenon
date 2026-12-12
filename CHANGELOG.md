@@ -4,6 +4,27 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## Unreleased
+
+Rename this section to the next version (`## X.Y.Z — <date>`) when releasing.
+
+### Changes
+
+- **Preferences** has **Close** and **Save**: Save keeps the dialog open and says the
+  preferences were saved, so you can save and look at one change after another. Save
+  is only enabled when something changed.
+- A tab whose repository **cannot be opened** explains why in words: a folder that
+  is gone offers **Remove from recent**, a folder that is not a repository offers
+  **Create a repository here**, and the others offer **Try again**. git's own message
+  waits behind **Show details**, with a button to copy it.
+- **Repository > Measure performance** times status, branches, history, a diff and a
+  live update (a file written and removed again) for the open repository, shows its
+  size, packs and watched folders, and suggests what would make it faster, such as
+  `git gc` or git's untracked cache, with an **Apply** button. **Copy results** puts
+  the whole report on the clipboard.
+- The hunk under the pointer in Local Changes is marked with a bar beside its lines
+  instead of a tint, which made red and green lines harder to read.
+
 ## 0.4.3 — 2026-12-12
 
 ### Changes

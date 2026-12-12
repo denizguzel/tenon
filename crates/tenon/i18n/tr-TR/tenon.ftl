@@ -44,6 +44,7 @@ change-intent-to-add = Eklenecek olarak işaretli
 
 ## Errors and warnings
 
+error-path-not-found = Bu klasör yok: { $path }
 error-not-a-repository = Bir git reposunun içinde değil: { $path }
 error-bare-repository = Bu bir bare repo, çalışma dizini yok: { $path }
 error-unknown-repo = Bu repo artık açık değil.
@@ -64,6 +65,20 @@ error-details = Ayrıntılar: { $detail }
 ## Window
 
 open-button = Aç
+failure-missing-title = Klasör bulunamadı
+failure-missing-body = Tenon bu klasörü bulamıyor. Taşınmış, yeniden adlandırılmış ya da silinmiş olabilir.
+failure-not-repo-title = Git reposu değil
+failure-not-repo-body = Bu klasör bir git reposunun içinde değil. Dosyalarını izlemeye başlamak için burada bir repo oluşturabilirsin.
+failure-bare-title = Bare repo
+failure-bare-body = Bu reponun çalışma dizini yok; gösterilecek dosya yok.
+failure-title = Bu repo açılamadı
+failure-init = Burada repo oluştur
+failure-retry = Yeniden dene
+failure-forget = Son açılanlardan kaldır
+failure-close = Sekmeyi kapat
+failure-show-details = Ayrıntıları göster
+failure-hide-details = Ayrıntıları gizle
+failure-copy-details = Ayrıntıları kopyala
 open-in-progress = Repo açılıyor…
 
 ## Window and tabs
@@ -309,6 +324,7 @@ preferences-fetch-minutes = { $minutes ->
    *[other] { $minutes } dakikada bir
 }
 preferences-save = Kaydet
+preferences-saved = Tercihler kaydedildi
 preferences-tab-general = Genel
 preferences-tab-appearance = Görünüm
 preferences-tab-git = Git
@@ -1011,3 +1027,71 @@ label-green = Yeşil
 label-blue = Mavi
 label-purple = Mor
 menu-next-pane = Sonraki panel
+
+## Repository > Measure performance
+menu-measure-performance = Performansı ölç…
+perf-title = Performansı ölç
+perf-hint = Tenon'un bu repoyu ne kadar hızlı okuduğu, pencerenin okuduğu yoldan ölçülür.
+perf-start = Başlat
+perf-again = Yeniden ölç
+perf-running = Ölçülüyor: { $step }…
+perf-live-option = Canlı güncellemeyi de ölç (repoya küçük bir dosya yazar ve siler)
+perf-intro = Status, branch'ler, geçmiş ve bir diff birkaç kez ölçülür, ardından reponun büyüklüğüne bakılır. Birkaç saniye sürer.
+perf-step-status = Status
+perf-step-refs = Branch'ler ve tag'ler
+perf-step-log = Geçmiş
+perf-step-diff = Diff
+perf-step-live = Canlı güncelleme
+perf-ms = { $n } ms
+perf-median = Ortanca
+perf-slowest = En yavaş
+perf-skipped = Atlandı
+perf-live-timeout = Değişiklik 3 saniye içinde geri gelmedi. Repo izlenmiyor olabilir ya da test dosyasını yok sayıyor olabilir.
+perf-rating-fast = Hızlı
+perf-rating-fine = İyi
+perf-rating-slow = Yavaş
+perf-timings = Süreler
+perf-repository = Repo
+perf-tips = Öneriler
+perf-no-tips = İyileştirilecek bir şey yok: bu repo iyi durumda.
+perf-apply = Uygula
+perf-copy-command = Komutu kopyala
+perf-applied = Uygulandı: { $title }
+perf-tip-applied = Uygulandı
+perf-apply-failed = Öneri uygulanamadı
+perf-copy = Sonuçları kopyala
+perf-fact-tracked = İzlenen dosyalar
+perf-fact-changed = Değişen dosyalar
+perf-fact-untracked = İzlenmeyen dosyalar
+perf-fact-commits = HEAD'deki commit'ler
+perf-fact-loose = Gevşek nesneler
+perf-fact-packed = Paketlenmiş nesneler
+perf-fact-objects = { $count } ({ $size })
+perf-fact-packs = { $packs ->
+        [one] 1 pakette { $count } ({ $size })
+       *[other] { $packs } pakette { $count } ({ $size })
+    }
+perf-fact-watched = İzlenen klasörler
+perf-fact-watched-of = { $watched } / { $limit }
+perf-fact-watched-recursive = Klasörün tamamı, tek bir izlemeyle
+perf-fact-system = Okunduğu sistem
+perf-summary-title = Tenon { $version } performans ölçümü
+perf-summary-path = Repo: { $path }
+perf-summary-timing = ortanca { $median }, en yavaş { $slowest }
+perf-summary-failed = başarısız: { $reason }
+perf-tip-pack-title = Nesne deposunu paketle
+perf-tip-pack-body = { $packs ->
+        [0] { $loose } nesne ayrı ayrı dosyalarda duruyor. git gc bunları paketler; geçmiş ve diff'ler daha hızlı okunur.
+        [one] { $loose } nesne ayrı ayrı dosyalarda, 1 paketin yanında duruyor. git gc bunları bir araya paketler; geçmiş ve diff'ler daha hızlı okunur.
+       *[other] { $loose } nesne ayrı ayrı dosyalarda, geri kalanı { $packs } pakete dağılmış durumda. git gc bunları bir araya paketler; geçmiş ve diff'ler daha hızlı okunur.
+    }
+perf-tip-untracked-cache-title = Untracked cache'i aç
+perf-tip-untracked-cache-body = git yeni dosya olmayan klasörleri hatırlar, böylece status her seferinde hepsine bakmak zorunda kalmaz.
+perf-tip-many-files-title = git'in çok dosyalı repo ayarlarını kullan
+perf-tip-many-files-body = feature.manyFiles, git'in bu büyüklükteki repolar için önerdiği index biçimini ve önbellekleri açar.
+perf-tip-fsmonitor-title = git'in dosya sistemi izleyicisini aç
+perf-tip-fsmonitor-body = Windows'ta git, her dosyayı tek tek kontrol etmek yerine hangi dosyaların değiştiğini sisteme sorabilir; büyük repolarda status çok hızlanır.
+perf-tip-untracked-title = Çok sayıda izlenmeyen dosya
+perf-tip-untracked-body = { $count } dosya izlenmiyor ve her status bunları listeliyor. Derleme çıktılarını ve bağımlılıkları .gitignore'a ekle.
+perf-tip-watch-limit-title = Dosya izleme sınırına yaklaşıldı
+perf-tip-watch-limit-body = Sistemin Tenon'a izin verdiği { $limit } klasörden { $watched } tanesi kullanılıyor. Sınır aşılınca bazı klasörlerdeki değişiklikler kaçırılır. Sınırı yükseltmek yönetici yetkisi ister.

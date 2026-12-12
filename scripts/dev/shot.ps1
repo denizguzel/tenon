@@ -1,11 +1,10 @@
 # Saves a screenshot of the largest visible window of process $Name (default tenon-dev, what run-tenon.sh starts).
-# Usage: shot.ps1 -Out C:\path\shot.png [-Name tenon] [-Timeout SECONDS] [-Settle MS] [-Maximize]
+# Usage: shot.ps1 [-Out C:\path\shot.png] [-Name tenon] [-Timeout SECONDS] [-Settle MS] [-Maximize]
 #   -Timeout waits up to that long for the window to appear (a process just started);
 #   -Settle then waits before capturing, so the content can load.
 #   -Maximize moves the window to the secondary monitor (the user's "monitor 2"; the primary
 #   one if there is no other) and maximizes it; run-tenon.sh always passes it.
-# The window is kept on top while it is captured, since Windows may not let it come to the
-# front while the user works in another app.
+# It is captured with PrintWindow, so it need not be in front: other windows may cover it.
 param([string]$Out, [string]$Name = "tenon-dev", [double]$Timeout = 0, [int]$Settle = 0, [switch]$Maximize)
 Add-Type @"
 using System; using System.Collections.Generic; using System.Runtime.InteropServices;
@@ -15,11 +14,11 @@ public class Win32 {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   public struct RECT { public int Left, Top, Right, Bottom; }
   // The largest visible top-level window of any of the given processes.
   public static IntPtr Largest(uint[] pids) {
@@ -57,16 +56,16 @@ if ($Maximize) {
   [Win32]::ShowWindow($h, 3) | Out-Null  # SW_MAXIMIZE, on that monitor
 }
 if ($Settle -gt 0) { Start-Sleep -Milliseconds $Settle }
-if ([Win32]::IsIconic($h)) { [Win32]::ShowWindow($h, 9) | Out-Null; Start-Sleep -Milliseconds 600 }  # SW_RESTORE
-[Win32]::SetForegroundWindow($h) | Out-Null
-[Win32]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x13) | Out-Null  # TOPMOST, NOSIZE|NOMOVE|NOACTIVATE
-Start-Sleep -Milliseconds 400
+# A minimized window neither draws nor can be captured: restore it without activating it.
+if ($Out -eq "") { exit 0 }  # only waited for it (and moved it)
+if ([Win32]::IsIconic($h)) { [Win32]::ShowWindow($h, 4) | Out-Null; Start-Sleep -Milliseconds 600 }  # SW_SHOWNOACTIVATE
 $r = New-Object Win32+RECT
 [Win32]::GetWindowRect($h, [ref]$r) | Out-Null
 $w = $r.Right - $r.Left; $hgt = $r.Bottom - $r.Top
 $bmp = New-Object System.Drawing.Bitmap $w, $hgt
 $g = [System.Drawing.Graphics]::FromImage($bmp)
-$g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
+$dc = $g.GetHdc()
+[Win32]::PrintWindow($h, $dc, 2) | Out-Null  # PW_RENDERFULLCONTENT: the GPU-drawn content too
+$g.ReleaseHdc($dc); $g.Dispose()
 $bmp.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
-[Win32]::SetWindowPos($h, [IntPtr](-2), 0, 0, 0, 0, 0x13) | Out-Null  # NOTOPMOST
 "$w x $hgt"

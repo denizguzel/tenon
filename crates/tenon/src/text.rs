@@ -67,6 +67,7 @@ pub(crate) fn status_summary(changed_files: usize) -> String {
 /// [`error_details`], for users who want to dig in.
 pub(crate) fn error(error: &Error) -> String {
     match &error.kind {
+        ErrorKind::PathNotFound { path } => fl!("error-path-not-found", path = path.as_str()),
         ErrorKind::NotARepository { path } => fl!("error-not-a-repository", path = path.as_str()),
         ErrorKind::BareRepository { path } => fl!("error-bare-repository", path = path.as_str()),
         ErrorKind::UnknownRepo => fl!("error-unknown-repo"),

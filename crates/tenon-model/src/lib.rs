@@ -8,6 +8,7 @@ mod error;
 mod event;
 mod flow;
 mod history;
+mod metrics;
 mod ops;
 mod overview;
 mod refs;
@@ -22,6 +23,7 @@ pub use history::{
     Blame, BlameHunk, ChangedFile, CommitDetails, CommitId, CommitSummary, FileContent, LogOrder,
     LogPage, LogQuery, Signature, TreeEntry, TreeEntryKind,
 };
+pub use metrics::RepoMetrics;
 pub use ops::{
     ConflictResolution, CredentialRequest, LfsCommand, OpId, OpProgress, Operation, PatchTarget,
     RebaseAction, RebaseStep, ResetMode,

@@ -14,8 +14,8 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
     diff::{
-        Diff, DiffDecoration, DiffEvent, DiffFile, DiffGutterMarker, DiffLinePosition,
-        DiffLineRange, DiffSide, DiffState,
+        Diff, DiffEvent, DiffFile, DiffGutterMarker, DiffLinePosition, DiffLineRange, DiffSide,
+        DiffState,
     },
     h_flex,
     input::{Input, InputEvent, InputState, Textarea, TextareaState},
@@ -2158,27 +2158,28 @@ impl LocalChangesView {
             Side::Old => DiffSide::Original,
             Side::New => DiffSide::Modified,
         };
+        // A marker at each hunk's first line carries its buttons when hovered; the hovered
+        // hunk gets one on every line, which draw a bar beside it. A tinted background
+        // would make the red and green lines harder to read.
         let markers: Vec<DiffGutterMarker> = (0..patch.hunk_count())
-            .filter_map(|hunk| {
-                let (side, line) = patch.hunk_start(hunk)?;
-                Some(DiffGutterMarker::new(
-                    ElementId::named_usize("hunk", hunk),
-                    DiffLinePosition::new(path.clone(), to_diff_side(side), line),
-                ))
-            })
-            .collect();
-        let decorations: Vec<DiffDecoration> = hovered
-            .map(|hunk| patch.hunk_spans(hunk))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(side, first, last)| {
-                DiffDecoration::new(DiffLineRange::new(
-                    path.clone(),
-                    to_diff_side(side),
-                    first,
-                    last,
-                ))
-                .with_background(theme.primary.opacity(0.08))
+            .flat_map(|hunk| {
+                let rows = if hovered == Some(hunk) {
+                    patch.hunk_rows(hunk)
+                } else {
+                    patch.hunk_start(hunk).into_iter().collect()
+                };
+                let path = path.clone();
+                rows.into_iter()
+                    .enumerate()
+                    .map(move |(row, (side, line))| {
+                        DiffGutterMarker::new(
+                            ElementId::NamedInteger(
+                                format!("hunk-{hunk}").into(),
+                                u64::try_from(row).unwrap_or(u64::MAX),
+                            ),
+                            DiffLinePosition::new(path.clone(), to_diff_side(side), line),
+                        )
+                    })
             })
             .collect();
         let view = cx.entity();
@@ -2187,7 +2188,6 @@ impl LocalChangesView {
         let hover_view = view.clone();
         let patch = Rc::clone(patch);
         diff.gutter_markers(markers)
-            .decorations(decorations)
             .on_line_hover(move |position, _, cx| {
                 // Leaving a line for the buttons or a gap keeps the hunk; leaving the diff
                 // clears it (`on_hover` on the diff's container).
@@ -2226,6 +2226,19 @@ impl LocalChangesView {
                     .size_full(),
                 );
                 if hovered != Some(hunk) {
+                    return lane.into_any_element();
+                }
+                let lane = lane.child(
+                    h_flex()
+                        .absolute()
+                        .inset_0()
+                        .justify_center()
+                        .child(div().w(px(2.)).h_full().bg(theme.primary)),
+                );
+                let start = patch
+                    .hunk_start(hunk)
+                    .map(|(side, line)| (to_diff_side(side), line));
+                if start != Some((marker.position().side(), marker.position().line())) {
                     return lane.into_any_element();
                 }
                 let Some(left) = overlay.lanes.borrow().get(&hunk).copied() else {

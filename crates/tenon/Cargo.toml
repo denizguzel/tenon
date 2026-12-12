@@ -14,6 +14,7 @@ windows-app-id = "8C96D21D-DDC0-4341-A9E4-9A24382FD94F"
 [dependencies]
 tenon-model.workspace = true
 tenon-backend.workspace = true
+flume.workspace = true
 tenon-watch.workspace = true
 i18n-embed.workspace = true
 i18n-embed-fl.workspace = true
@@ -29,7 +30,15 @@ sha2 = "0.10"
 # (wayland, xkbcommon) that WSL does not have by default.
 [target.'cfg(windows)'.dependencies]
 gpui-kit.workspace = true
-flume.workspace = true
+# Only for the `automation` feature: GPUI's `Window::render_to_image` (screenshots of the
+# window without bringing it to the front) is behind their `test-support`.
+gpui-pre = { version = "0.3.16", optional = true, features = ["test-support"] }
+gpui-pre-windows = { version = "0.3.16", optional = true, features = ["test-support"] }
+
+[features]
+# Remote control for development builds (`src/ui/automation.rs`), turned on by
+# scripts/dev/run-tenon.sh. Never in release builds.
+automation = ["dep:gpui-pre", "dep:gpui-pre-windows"]
 
 [dev-dependencies]
 tempfile.workspace = true

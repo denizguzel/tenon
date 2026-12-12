@@ -9,7 +9,8 @@ use std::thread::JoinHandle;
 use tenon_model::{
     Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget,
     Error, ErrorKind, FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot,
-    RepoEvent, RepoId, RepoInfo, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry,
+    RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result,
+    TreeEntry,
 };
 use tenon_proto::{
     Call, CallId, ClientMessage, DebugCall, FrameReader, FrameWriter, PROTOCOL_VERSION, Reply,
@@ -395,6 +396,22 @@ impl Backend for RemoteBackend {
             Reply::Done => Ok(()),
             other => Err(unexpected(&other)),
         }
+    }
+
+    fn metrics(&self, repo: RepoId) -> Result<RepoMetrics> {
+        match self.call(Call::Metrics { repo })? {
+            Reply::Metrics(metrics) => Ok(metrics),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn write_probe_file(
+        &self,
+        repo: RepoId,
+        rel_path: String,
+        contents: Option<Vec<u8>>,
+    ) -> Result<()> {
+        self.debug_write_file(repo, &rel_path, contents)
     }
 
     fn overview(&self, path: String) -> Result<RepoOverview> {

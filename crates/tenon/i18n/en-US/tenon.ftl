@@ -52,6 +52,7 @@ change-intent-to-add = Intent to add
 
 ## Errors and warnings
 
+error-path-not-found = This folder does not exist: { $path }
 error-not-a-repository = Not inside a git repository: { $path }
 error-bare-repository = This is a bare repository, which has no working tree: { $path }
 error-unknown-repo = This repository is no longer open.
@@ -72,6 +73,20 @@ error-details = Details: { $detail }
 ## Window
 
 open-button = Open
+failure-missing-title = Folder not found
+failure-missing-body = Tenon can't find this folder. It may have been moved, renamed or deleted.
+failure-not-repo-title = Not a git repository
+failure-not-repo-body = This folder is not inside a git repository. Create one here to start tracking its files.
+failure-bare-title = Bare repository
+failure-bare-body = This repository has no working tree, so there are no files to show.
+failure-title = This repository could not be opened
+failure-init = Create a repository here
+failure-retry = Try again
+failure-forget = Remove from recent
+failure-close = Close tab
+failure-show-details = Show details
+failure-hide-details = Hide details
+failure-copy-details = Copy details
 open-in-progress = Opening the repository…
 
 ## Window and tabs
@@ -317,6 +332,7 @@ preferences-fetch-minutes = { $minutes ->
    *[other] Every { $minutes } minutes
 }
 preferences-save = Save
+preferences-saved = Preferences saved
 preferences-tab-general = General
 preferences-tab-appearance = Appearance
 preferences-tab-git = Git
@@ -1026,3 +1042,71 @@ label-green = Green
 label-blue = Blue
 label-purple = Purple
 menu-next-pane = Next pane
+
+## Repository > Measure performance
+menu-measure-performance = Measure performance…
+perf-title = Measure performance
+perf-hint = How fast Tenon reads this repository, measured the way the window reads it.
+perf-start = Start
+perf-again = Measure again
+perf-running = Measuring { $step }…
+perf-live-option = Also time a live update (writes a small file into the repository and removes it)
+perf-intro = Times the status, branches, history and a diff a few times each, then looks at how big the repository is. Takes a few seconds.
+perf-step-status = Status
+perf-step-refs = Branches and tags
+perf-step-log = History
+perf-step-diff = Diff
+perf-step-live = Live update
+perf-ms = { $n } ms
+perf-median = Median
+perf-slowest = Slowest
+perf-skipped = Skipped
+perf-live-timeout = The change did not come back within 3 seconds. The repository may not be watched, or it ignores the test file.
+perf-rating-fast = Fast
+perf-rating-fine = Fine
+perf-rating-slow = Slow
+perf-timings = Timings
+perf-repository = Repository
+perf-tips = Suggestions
+perf-no-tips = Nothing to improve: this repository is in good shape.
+perf-apply = Apply
+perf-copy-command = Copy command
+perf-applied = Applied: { $title }
+perf-tip-applied = Applied
+perf-apply-failed = Could not apply the suggestion
+perf-copy = Copy results
+perf-fact-tracked = Tracked files
+perf-fact-changed = Changed files
+perf-fact-untracked = Untracked files
+perf-fact-commits = Commits on HEAD
+perf-fact-loose = Loose objects
+perf-fact-packed = Packed objects
+perf-fact-objects = { $count } ({ $size })
+perf-fact-packs = { $packs ->
+        [one] { $count } in 1 pack ({ $size })
+       *[other] { $count } in { $packs } packs ({ $size })
+    }
+perf-fact-watched = Watched folders
+perf-fact-watched-of = { $watched } of { $limit }
+perf-fact-watched-recursive = The whole folder, with one watch
+perf-fact-system = Read on
+perf-summary-title = Tenon { $version } performance check
+perf-summary-path = Repository: { $path }
+perf-summary-timing = median { $median }, slowest { $slowest }
+perf-summary-failed = failed: { $reason }
+perf-tip-pack-title = Pack the object store
+perf-tip-pack-body = { $packs ->
+        [0] { $loose } objects are stored one file each. git gc packs them, which makes reading history and diffs faster.
+        [one] { $loose } objects are stored one file each, next to 1 pack. git gc packs them together, which makes reading history and diffs faster.
+       *[other] { $loose } objects are stored one file each, and the rest is spread over { $packs } packs. git gc packs them together, which makes reading history and diffs faster.
+    }
+perf-tip-untracked-cache-title = Turn on the untracked cache
+perf-tip-untracked-cache-body = git remembers which folders have no new files, so the status does not have to look through all of them every time.
+perf-tip-many-files-title = Use git's settings for many files
+perf-tip-many-files-body = feature.manyFiles switches on the index format and caches git recommends for repositories this large.
+perf-tip-fsmonitor-title = Turn on git's file system monitor
+perf-tip-fsmonitor-body = On Windows, git can ask the system which files changed instead of checking every one, which makes the status much faster in large repositories.
+perf-tip-untracked-title = Many untracked files
+perf-tip-untracked-body = { $count } files are untracked, and every status lists them. Add build output and dependencies to .gitignore.
+perf-tip-watch-limit-title = Close to the file watch limit
+perf-tip-watch-limit-body = { $watched } of the { $limit } folders the system lets Tenon watch are in use. Past the limit, changes in some folders are missed. Raising it needs administrator rights.

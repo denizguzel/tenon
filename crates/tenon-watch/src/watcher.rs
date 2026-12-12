@@ -1,4 +1,7 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -69,6 +72,9 @@ pub enum WatchSignal {
 pub struct RepoWatcher {
     messages: flume::Sender<Message>,
     thread: Option<JoinHandle<()>>,
+    strategy: Strategy,
+    /// Paths given their own watch so far (see [`RepoWatcher::watched_dirs`]).
+    watched: Arc<AtomicUsize>,
 }
 
 enum Message {
@@ -97,6 +103,8 @@ impl RepoWatcher {
         })
         .map_err(Error::internal)?;
 
+        let strategy = config.strategy;
+        let watched = Arc::new(AtomicUsize::new(0));
         let mut worker = Worker {
             repo,
             layout,
@@ -105,6 +113,8 @@ impl RepoWatcher {
                 watcher,
                 on_signal: Box::new(on_signal),
                 limit_reported: false,
+                watched: HashSet::new(),
+                count: Arc::clone(&watched),
             },
         };
         worker.watch_everything()?;
@@ -116,8 +126,25 @@ impl RepoWatcher {
         Ok(Self {
             messages,
             thread: Some(thread),
+            strategy,
+            watched,
         })
     }
+
+    /// How many directories are watched one by one, with [`Strategy::PerDirectory`];
+    /// `None` with a single recursive watch. Directories deleted since they were added
+    /// still count, so this is an upper bound.
+    pub fn watched_dirs(&self) -> Option<usize> {
+        (self.strategy == Strategy::PerDirectory).then(|| self.watched.load(Ordering::Relaxed))
+    }
+}
+
+/// The most directories one user may watch (`fs.inotify.max_user_watches`), where the
+/// operating system has such a limit.
+pub fn watch_limit() -> Option<u64> {
+    std::fs::read_to_string("/proc/sys/fs/inotify/max_user_watches")
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
 }
 
 impl Drop for RepoWatcher {
@@ -142,6 +169,10 @@ struct Sink {
     watcher: notify::RecommendedWatcher,
     on_signal: Box<dyn FnMut(WatchSignal) + Send>,
     limit_reported: bool,
+    /// Every path given a watch; adding one again is a no-op for the operating system.
+    watched: HashSet<PathBuf>,
+    /// `watched.len()`, readable from other threads.
+    count: Arc<AtomicUsize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,6 +197,7 @@ impl Worker {
                     .watcher
                     .watch(&layout.workdir, RecursiveMode::NonRecursive)
                     .map_err(Error::internal)?;
+                self.sink.watched.insert(layout.workdir.clone());
                 let mut ignore = self.repo.ignore_matcher()?;
                 watch_tree(&mut self.sink, &mut ignore, layout, &layout.workdir);
             }
@@ -328,7 +360,12 @@ impl Worker {
 impl Sink {
     fn add_watch(&mut self, path: &Path, mode: RecursiveMode) -> WatchOutcome {
         match self.watcher.watch(path, mode) {
-            Ok(()) => WatchOutcome::Added,
+            Ok(()) => {
+                if self.watched.insert(path.to_path_buf()) {
+                    self.count.store(self.watched.len(), Ordering::Relaxed);
+                }
+                WatchOutcome::Added
+            }
             Err(err) if matches!(err.kind, notify::ErrorKind::MaxFilesWatch) => {
                 self.report_limit();
                 WatchOutcome::LimitReached
@@ -345,9 +382,7 @@ impl Sink {
         if std::mem::replace(&mut self.limit_reported, true) {
             return;
         }
-        let limit = std::fs::read_to_string("/proc/sys/fs/inotify/max_user_watches")
-            .ok()
-            .and_then(|value| value.trim().parse().ok());
+        let limit = watch_limit();
         tracing::warn!("file watch limit reached ({limit:?}); some changes will be missed");
         (self.on_signal)(WatchSignal::Problem(Error::new(
             ErrorKind::WatchLimitReached { limit },

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use gpui_kit::base::IndexPath;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     dialog::{DialogAction, DialogClose, DialogFooter},
     h_flex,
@@ -347,8 +347,11 @@ pub(super) fn open(
         load_identity(environment, &router, window, cx);
     }
 
-    let original_theme = settings.theme;
-    let confirmed = Rc::new(Cell::new(false));
+    // The theme last saved; closing the dialog goes back to it from a preview.
+    let saved_theme = Rc::new(Cell::new(settings.theme));
+    // The settings last saved (or as the dialog opened), to tell whether Save has
+    // anything to do. Taken at the first render, when every field is set.
+    let saved_values: Rc<RefCell<Option<Values>>> = Rc::new(RefCell::new(None));
     // The dialog focuses its first focusable element; the rail takes that, so the dialog
     // does not open with a focus ring on the first setting.
     let rail_focus = cx.focus_handle();
@@ -418,9 +421,15 @@ pub(super) fn open(
             router: Arc::clone(&router),
             workspace: workspace.clone(),
         };
-        let ok_confirmed = Rc::clone(&confirmed);
-        let cancel_workspace = workspace.clone();
-        let cancel_confirmed = Rc::clone(&confirmed);
+        let changed = {
+            let mut saved = saved_values.borrow_mut();
+            let saved = saved.get_or_insert_with(|| ok.values(cx));
+            ok.changed(saved, cx)
+        };
+        let ok_values = Rc::clone(&saved_values);
+        let ok_saved = Rc::clone(&saved_theme);
+        let close_workspace = workspace.clone();
+        let close_saved = Rc::clone(&saved_theme);
         dialog
             .title(super::dialogs::heading_with(
                 Ph::Gear,
@@ -433,22 +442,32 @@ pub(super) fn open(
             .footer(super::dialogs::bar(
                 DialogFooter::new()
                     .child(super::dialogs::slot(DialogClose::new().child(
-                        Button::new("cancel").label(fl!("dialog-cancel")).ghost(),
+                        Button::new("close").label(fl!("dialog-close")).ghost(),
                     )))
-                    .child(super::dialogs::slot(DialogAction::new().child(
-                        Button::new("ok").label(fl!("preferences-save")).primary(),
-                    ))),
+                    .child(super::dialogs::slot(
+                        DialogAction::new().child(
+                            Button::new("ok")
+                                .label(fl!("preferences-save"))
+                                .primary()
+                                .disabled(!changed),
+                        ),
+                    )),
             ))
+            // Saving keeps the dialog open, so several changes can be saved and seen in
+            // turn; Close leaves.
             .on_ok(move |_, window, cx| {
-                ok_confirmed.set(true);
-                ok.apply(window, cx);
-                true
+                let values = ok.apply(window, cx);
+                ok_saved.set(values.theme);
+                *ok_values.borrow_mut() = Some(values);
+                window.push_notification(super::toast::success(fl!("preferences-saved")), cx);
+                false
             })
             .on_close(move |_, window, cx| {
-                // Cancelling restores the theme that was previewed.
-                if !cancel_confirmed.get() {
-                    super::theme::set_preference(original_theme, Some(window), cx);
-                    let _ = cancel_workspace.update(cx, |_, cx| cx.notify());
+                // A theme that was only previewed goes back to the saved one.
+                let saved = close_saved.get();
+                if super::theme::preference(cx) != saved {
+                    super::theme::set_preference(saved, Some(window), cx);
+                    let _ = close_workspace.update(cx, |_, cx| cx.notify());
                 }
             })
     });
@@ -1166,72 +1185,111 @@ struct OkState {
     workspace: WeakEntity<Workspace>,
 }
 
+/// Every setting the dialog shows apart from the git identities, as Save would store
+/// them; two equal ones mean nothing changed.
+#[derive(Clone, PartialEq)]
+struct Values {
+    theme: ThemePreference,
+    syntax_highlight: bool,
+    change_signs: bool,
+    gravatar: bool,
+    sidebar_counts: bool,
+    language: Option<String>,
+    fetch: u32,
+    code_font_size: u32,
+    topological: bool,
+    pull: crate::settings::PullPreferences,
+    date_style: crate::commits::DateStyle,
+    clock_style: crate::commits::ClockStyle,
+    avatar_style: crate::avatar::AvatarStyle,
+    folders: Vec<String>,
+    commands: Vec<crate::custom::CustomCommand>,
+    hosting: Vec<HostService>,
+}
+
 impl OkState {
-    fn apply(&self, window: &mut Window, cx: &mut App) {
+    /// What the dialog shows now.
+    fn values(&self, cx: &App) -> Values {
         let draft = self.draft.read(cx);
-        let theme = THEMES[draft.theme];
-        let (syntax_highlight, change_signs, gravatar, sidebar_counts) = (
-            draft.syntax_highlight,
-            draft.change_signs,
-            draft.gravatar,
-            draft.sidebar_counts,
-        );
-        let language = selected(&self.language, cx)
-            .and_then(|ix| self.languages.get(ix).cloned())
-            .flatten();
-        let fetch = FETCH_MINUTES[selected(&self.fetch, cx).unwrap_or(2).min(3)];
-        let code_font_size = CODE_FONT_SIZES[selected(&self.font_size, cx).unwrap_or(2).min(4)];
-        let topological = selected(&self.order, cx) == Some(1);
-        let pull = crate::settings::PullPreferences {
-            rebase: selected(&self.pull_mode, cx) == Some(1),
-            autostash: draft.autostash,
-        };
-        let date_style = selected(&self.date_style, cx)
-            .and_then(|ix| crate::commits::DateStyle::ALL.get(ix).copied())
-            .unwrap_or_default();
-        let avatar_style = selected(&self.avatar_style, cx)
-            .and_then(|ix| crate::avatar::AvatarStyle::ALL.get(ix).copied())
-            .unwrap_or_default();
-        let clock_style = selected(&self.clock_style, cx)
-            .and_then(|ix| crate::commits::ClockStyle::ALL.get(ix).copied())
-            .unwrap_or_default();
-        let folders = self.folders.read(cx).0.clone();
-        let commands = crate::custom::parse_lines(&self.commands.read(cx).value());
-        let hosting = self
-            .hosting
-            .read(cx)
-            .0
-            .iter()
-            .filter_map(|row| {
-                let kind = selected(&row.kind, cx).unwrap_or(0);
-                crate::hosting::HostService::new(
-                    &row.host.read(cx).value(),
-                    ServiceKind::ALL[kind.min(ServiceKind::ALL.len() - 1)],
-                    &row.web.read(cx).value(),
-                )
-            })
-            .collect();
-        cx.set_global(super::sync_dialogs::PullSettings(pull));
+        Values {
+            theme: THEMES[draft.theme],
+            syntax_highlight: draft.syntax_highlight,
+            change_signs: draft.change_signs,
+            gravatar: draft.gravatar,
+            sidebar_counts: draft.sidebar_counts,
+            language: selected(&self.language, cx)
+                .and_then(|ix| self.languages.get(ix).cloned())
+                .flatten(),
+            fetch: FETCH_MINUTES[selected(&self.fetch, cx).unwrap_or(2).min(3)],
+            code_font_size: CODE_FONT_SIZES[selected(&self.font_size, cx).unwrap_or(2).min(4)],
+            topological: selected(&self.order, cx) == Some(1),
+            pull: crate::settings::PullPreferences {
+                rebase: selected(&self.pull_mode, cx) == Some(1),
+                autostash: draft.autostash,
+            },
+            date_style: selected(&self.date_style, cx)
+                .and_then(|ix| crate::commits::DateStyle::ALL.get(ix).copied())
+                .unwrap_or_default(),
+            clock_style: selected(&self.clock_style, cx)
+                .and_then(|ix| crate::commits::ClockStyle::ALL.get(ix).copied())
+                .unwrap_or_default(),
+            avatar_style: selected(&self.avatar_style, cx)
+                .and_then(|ix| crate::avatar::AvatarStyle::ALL.get(ix).copied())
+                .unwrap_or_default(),
+            folders: self.folders.read(cx).0.clone(),
+            commands: crate::custom::parse_lines(&self.commands.read(cx).value()),
+            hosting: self
+                .hosting
+                .read(cx)
+                .0
+                .iter()
+                .filter_map(|row| {
+                    let kind = selected(&row.kind, cx).unwrap_or(0);
+                    HostService::new(
+                        &row.host.read(cx).value(),
+                        ServiceKind::ALL[kind.min(ServiceKind::ALL.len() - 1)],
+                        &row.web.read(cx).value(),
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    /// Whether Save has anything to store: a setting differs from `saved`, or a git
+    /// identity differs from what was read or last written.
+    fn changed(&self, saved: &Values, cx: &App) -> bool {
+        self.values(cx) != *saved
+            || self
+                .environments
+                .iter()
+                .any(|environment| !identity_changes(environment, cx).is_empty())
+    }
+
+    /// Saves every setting and returns what was saved.
+    fn apply(&self, window: &mut Window, cx: &mut App) -> Values {
+        let values = self.values(cx);
+        let saved = values.clone();
+        cx.set_global(super::sync_dialogs::PullSettings(values.pull));
         super::diff_settings::update(cx, |p| {
-            p.syntax_highlight = syntax_highlight;
-            p.change_signs = change_signs;
-            p.gravatar = gravatar;
-            p.sidebar_counts = sidebar_counts;
-            p.topological = topological;
-            p.code_font_size = code_font_size;
-            p.date_style = date_style;
-            p.clock_style = clock_style;
-            p.avatar_style = avatar_style;
+            p.syntax_highlight = values.syntax_highlight;
+            p.change_signs = values.change_signs;
+            p.gravatar = values.gravatar;
+            p.sidebar_counts = values.sidebar_counts;
+            p.topological = values.topological;
+            p.code_font_size = values.code_font_size;
+            p.date_style = values.date_style;
+            p.clock_style = values.clock_style;
+            p.avatar_style = values.avatar_style;
         });
         let _ = self.workspace.update(cx, |workspace, cx| {
             workspace.apply_preferences(
                 super::workspace::AppliedPreferences {
-                    theme,
-                    language,
-                    source_folders: folders,
-                    auto_fetch_minutes: fetch,
-                    custom_commands: commands,
-                    hosting,
+                    theme: values.theme,
+                    language: values.language,
+                    source_folders: values.folders,
+                    auto_fetch_minutes: values.fetch,
+                    custom_commands: values.commands,
+                    hosting: values.hosting,
                 },
                 cx,
             );
@@ -1239,7 +1297,27 @@ impl OkState {
         for environment in self.environments.iter() {
             save_identity(environment, &self.router, window, cx);
         }
+        saved
     }
+}
+
+/// The identity keys of `environment` edited in the dialog, with their new values (`None`
+/// unsets one). Empty until the current values have been read.
+fn identity_changes(environment: &Environment, cx: &App) -> Vec<(String, Option<String>)> {
+    let Some(original) = environment.loaded.borrow().clone() else {
+        return Vec::new();
+    };
+    let edited = [
+        environment.name.read(cx).value().trim().to_owned(),
+        environment.email.read(cx).value().trim().to_owned(),
+    ];
+    IDENTITY_KEYS
+        .iter()
+        .zip(edited)
+        .zip(original)
+        .filter(|((_, new), old)| *new != old.clone().unwrap_or_default())
+        .map(|((key, new), _)| ((*key).to_owned(), (!new.is_empty()).then_some(new)))
+        .collect()
 }
 
 /// Writes the identity keys of an environment that were changed in the dialog.
@@ -1249,22 +1327,17 @@ fn save_identity(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let Some(original) = environment.loaded.borrow().clone() else {
-        return;
-    };
-    let edited = [
-        environment.name.read(cx).value().trim().to_owned(),
-        environment.email.read(cx).value().trim().to_owned(),
-    ];
-    let changes: Vec<(String, Option<String>)> = IDENTITY_KEYS
-        .iter()
-        .zip(edited)
-        .zip(original)
-        .filter(|((_, new), old)| *new != old.clone().unwrap_or_default())
-        .map(|((key, new), _)| ((*key).to_owned(), (!new.is_empty()).then_some(new)))
-        .collect();
+    let changes = identity_changes(environment, cx);
     if changes.is_empty() {
         return;
+    }
+    // What is written now is what a later save compares against.
+    if let Some(loaded) = environment.loaded.borrow_mut().as_mut() {
+        for (key, value) in &changes {
+            if let Some(ix) = IDENTITY_KEYS.iter().position(|k| k == key) {
+                loaded[ix] = value.clone();
+            }
+        }
     }
     let router = Arc::clone(router);
     let distro = environment.distro.clone();

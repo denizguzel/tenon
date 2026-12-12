@@ -12,6 +12,12 @@
 #   (seeded once from the installed app's settings), so an installed Tenon keeps running
 #   untouched. The window opens maximized. Its title is "Tenon Dev" with a DEV badge. shot.ps1 and input.ps1 look for
 #   tenon-dev by default.
+# - It is built with the `automation` feature and listens on a loopback port (written to
+#   dev-config\automation-port), which scripts/dev/input.sh drives; the screenshot is
+#   taken through it too.
+# - It is started with PowerShell, which also moves it to the secondary monitor and
+#   maximizes it. Without powershell.exe (or with TENON_DEV_NO_POWERSHELL=1) cmd.exe starts
+#   it instead, where its settings last left it.
 # Usage: scripts/dev/run-tenon.sh OUT.png [REPO_PATH] [SETTLE_MS]
 #   REPO_PATH as Windows sees it, e.g. '\\wsl.localhost\Ubuntu\home\me\repo'.
 #   SETTLE_MS: how long to wait after the window appears before the screenshot (1500).
@@ -43,7 +49,7 @@ agent_build=$!
 mkdir -p "$mirror"
 rsync -a --delete --exclude /target --exclude /.git --exclude /docs "$root/" "$mirror/"
 taskkill.exe /IM tenon-dev.exe /F >/dev/null 2>&1 || true
-if ! (cd "$mirror" && env -u TENON_AGENT_LINUX "$cargo_exe" build -p tenon --profile windev \
+if ! (cd "$mirror" && env -u TENON_AGENT_LINUX "$cargo_exe" build -p tenon --profile windev --features automation \
     --target-dir "$target_dir" --message-format short >"$log" 2>&1); then
     grep -E "^(error|warning)|error(\[|:)" "$log" || cat "$log"
     exit 1
@@ -53,7 +59,10 @@ wait "$agent_build"
 exe="$target_dir\\windev\\tenon-dev.exe"
 config="$profile\\.cache\\tenon\\dev-config"
 agent="$root/target/x86_64-unknown-linux-musl/release/tenon-agent"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "
+port_file="$(wslpath "$profile")/.cache/tenon/dev-config/automation-port"
+rm -f "$port_file"
+if [ -z "${TENON_DEV_NO_POWERSHELL:-}" ] && command -v powershell.exe >/dev/null 2>&1; then
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "
     Copy-Item -Force '$target_dir\\windev\\tenon.exe' '$exe'
     if (-not (Test-Path '$config\\settings.json')) {
         New-Item -ItemType Directory -Force '$config' | Out-Null
@@ -62,8 +71,46 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "
     }
     \$env:TENON_CONFIG_DIR = '$config'
     \$env:TENON_WSL_AGENT = '$agent'
+    \$env:TENON_AUTOMATION = '$config\\automation-port'
     \$env:TENON_PRETEND_VERSION = '${TENON_PRETEND_VERSION:-}'
     if ('$repo') { Start-Process -FilePath '$exe' -ArgumentList '$repo' }
     else { Start-Process -FilePath '$exe' }
-    & '$(wslpath -w "$here/shot.ps1")' -Name tenon-dev -Timeout 30 -Settle $settle -Maximize \
-        -Out '$(wslpath -w "$out")'"
+    & '$(wslpath -w "$here/shot.ps1")' -Name tenon-dev -Timeout 30 -Maximize"
+else
+    # Without PowerShell: batch files run by cmd.exe (from C:\, which it accepts as its
+    # working directory). It starts where its settings last left it, without moving it to
+    # the secondary monitor. The window inherits cmd's output pipe, so cmd only returns
+    # once the window closes: the second batch file runs in the background.
+    prepare="$cache/run-tenon-prepare$suffix.cmd"
+    start="$cache/run-tenon-start$suffix.cmd"
+    printf '%s\r\n' \
+        '@echo off' \
+        "copy /y \"$target_dir\\windev\\tenon.exe\" \"$exe\" >nul || exit /b 1" \
+        "if not exist \"$config\\settings.json\" (" \
+        "  mkdir \"$config\" 2>nul" \
+        "  if exist \"%APPDATA%\\tenon\\settings.json\" copy \"%APPDATA%\\tenon\\settings.json\" \"$config\\settings.json\" >nul" \
+        ")" >"$prepare"
+    run='start "" "'"$exe"'"'
+    [ -z "$repo" ] || run="$run \"$repo\""
+    printf '%s\r\n' \
+        '@echo off' \
+        "set \"TENON_CONFIG_DIR=$config\"" \
+        "set \"TENON_WSL_AGENT=$agent\"" \
+        "set \"TENON_AUTOMATION=$config\\automation-port\"" \
+        "set \"TENON_PRETEND_VERSION=${TENON_PRETEND_VERSION:-}\"" \
+        "$run" >"$start"
+    (cd /mnt/c && cmd.exe /d /c "$(wslpath -w "$prepare")")
+    (cd /mnt/c && cmd.exe /d /c "$(wslpath -w "$start")" </dev/null >/dev/null 2>&1 &)
+fi
+
+# The window writes its automation port once it is up; then wait, and take the screenshot.
+tries=0
+until [ -s "$port_file" ]; do
+    tries=$((tries + 1))
+    if [ $tries -gt 300 ]; then
+        echo "run-tenon.sh: tenon-dev did not start (no $port_file after 30 s)" >&2
+        exit 1
+    fi
+    sleep 0.1
+done
+"$here/input.sh" --wait "$settle" --out "$out"

@@ -6,6 +6,8 @@
 //! `docs/DESIGN.md` for the rules).
 
 mod app_menu;
+#[cfg(feature = "automation")]
+mod automation;
 mod avatars;
 mod branch_dialog;
 mod clone;
@@ -24,6 +26,7 @@ mod local_changes;
 mod merge_view;
 mod palette;
 mod patch;
+mod performance;
 mod preferences;
 mod rebase;
 mod repo;
@@ -223,6 +226,8 @@ pub(crate) fn run(
                 ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
+                #[cfg(feature = "automation")]
+                automation::start(window.window_handle(), cx);
                 cx.new(|cx| {
                     Workspace::new(router, settings, settings_path, initial_path, window, cx)
                 })

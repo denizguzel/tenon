@@ -29,7 +29,7 @@ pub use wsl::{BundledAgent, WslLauncher};
 use tenon_model::{
     Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget,
     FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent, RepoId,
-    RepoInfo, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry,
+    RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry,
 };
 
 /// Access to git repositories, wherever they live.
@@ -104,6 +104,19 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
 
     /// Creates a new repository in `path`, creating the directory if needed.
     fn init_repo(&self, path: String) -> Result<()>;
+
+    /// How big an open repository is and how it is watched, for the performance check.
+    fn metrics(&self, repo: RepoId) -> Result<RepoMetrics>;
+
+    /// Writes `contents` to `rel_path` (a plain relative path) in the worktree, or deletes
+    /// the file if `None`, on this backend's side of any pipe: the performance check
+    /// times how long such a change takes to come back as a status event.
+    fn write_probe_file(
+        &self,
+        repo: RepoId,
+        rel_path: String,
+        contents: Option<Vec<u8>>,
+    ) -> Result<()>;
 
     /// A summary of the repository at `path` for the Start page, read without
     /// opening (and watching) it.

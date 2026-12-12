@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use tenon_model::{
     Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget,
     Error, FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent,
-    RepoId, RepoInfo, RepoOverview, RepoStatistics, RepoStatus, TreeEntry,
+    RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, TreeEntry,
 };
 
 /// Stays at 1 until the first release; from then on, bump it on every incompatible change
@@ -124,6 +124,10 @@ pub enum Call {
     InitRepo {
         path: String,
     },
+    /// Sizes and watch facts of an open repository.
+    Metrics {
+        repo: RepoId,
+    },
     /// [`Backend::overview`] of the repository at `path`, without opening it.
     Overview {
         path: String,
@@ -180,5 +184,6 @@ pub enum Reply {
     Sides(DiffSides),
     Overview(RepoOverview),
     Statistics(RepoStatistics),
+    Metrics(RepoMetrics),
     Done,
 }

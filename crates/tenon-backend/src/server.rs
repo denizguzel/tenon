@@ -111,6 +111,7 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
             .map(|()| Reply::Done),
         Call::InitRepo { path } => backend.init_repo(path).map(|()| Reply::Done),
         Call::Overview { path } => backend.overview(path).map(Reply::Overview),
+        Call::Metrics { repo } => backend.metrics(repo).map(Reply::Metrics),
         Call::Statistics { path, since, until } => backend
             .statistics(path, since, until)
             .map(Reply::Statistics),

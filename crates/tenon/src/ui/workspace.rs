@@ -115,6 +115,8 @@ pub(super) struct Workspace {
     known_groups: std::collections::HashMap<u64, Option<String>>,
     active: usize,
     closed: Vec<String>,
+    /// The tab (by key) whose failure shows its technical details.
+    failure_details: Option<u64>,
     next_key: u64,
     /// The scroll position of the tab strip, which scrolls sideways once the tabs no longer
     /// fit at their narrowest.
@@ -232,6 +234,7 @@ impl Workspace {
             known_groups: Default::default(),
             active: 0,
             closed: Vec::new(),
+            failure_details: None,
             next_key: 0,
             tab_scroll: ScrollHandle::new(),
             revealed_tab: None,
@@ -337,16 +340,7 @@ impl Workspace {
         }
         let key = self.next_key;
         self.next_key += 1;
-        let router = Arc::clone(&self.router);
-        let task_path = path.clone();
-        let task = cx.spawn(async move |this, cx| {
-            let opened = cx
-                .background_spawn(async move { OpenedRepo::open(&router, &task_path) })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.opened(key, opened, window, cx);
-            });
-        });
+        let task = self.start_opening(key, path.clone(), cx);
         self.tabs.push(Tab {
             key,
             title: repo_title(&path).into(),
@@ -362,6 +356,80 @@ impl Workspace {
         self.save(cx);
         self.refresh_start_pages(cx);
         cx.notify();
+    }
+
+    /// Opens `path` in the background for the tab `key`.
+    fn start_opening(&mut self, key: u64, path: String, cx: &mut Context<Self>) -> Task<()> {
+        let router = Arc::clone(&self.router);
+        cx.spawn(async move |this, cx| {
+            let opened = cx
+                .background_spawn(async move { OpenedRepo::open(&router, &path) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.opened(key, opened, window, cx);
+            });
+        })
+    }
+
+    /// Opens a tab's repository again after it failed to open.
+    fn retry_opening(&mut self, key: u64, cx: &mut Context<Self>) {
+        let Some(path) = self
+            .tabs
+            .iter()
+            .find(|tab| tab.key == key)
+            .map(|tab| tab.path.clone())
+        else {
+            return;
+        };
+        let task = self.start_opening(key, path, cx);
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.key == key) {
+            tab.state = TabState::Opening;
+            tab._task = task;
+        }
+        cx.notify();
+    }
+
+    /// Creates a repository in the folder of the tab `key`, which is not one yet, then
+    /// opens it there.
+    fn init_in_tab(&mut self, key: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self
+            .tabs
+            .iter()
+            .find(|tab| tab.key == key)
+            .map(|tab| tab.path.clone())
+        else {
+            return;
+        };
+        let router = Arc::clone(&self.router);
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    let resolved = router.resolve(&path)?;
+                    resolved.backend.init_repo(resolved.path)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(()) => this.retry_opening(key, cx),
+                Err(error) => window.push_notification(
+                    super::toast::error(text::error(&error)).title(fl!("init-failed")),
+                    cx,
+                ),
+            });
+        })
+        .detach();
+    }
+
+    /// Closes the tab `key` and takes its path off the recent list, for a folder that
+    /// is gone.
+    fn forget_tab(&mut self, key: u64, cx: &mut Context<Self>) {
+        let Some(ix) = self.tabs.iter().position(|tab| tab.key == key) else {
+            return;
+        };
+        let path = self.tabs[ix].path.clone();
+        self.settings.recent.retain(|recent| *recent != path);
+        self.close(ix, cx);
+        self.closed.retain(|closed| *closed != path);
+        self.refresh_start_pages(cx);
     }
 
     /// Opens the Start page, or switches to it if a tab shows it already.
@@ -1836,26 +1904,230 @@ impl Workspace {
                 .child(Spinner::new())
                 .child(fl!("open-in-progress"))
                 .into_any_element(),
-            TabState::Failed(error) => centered()
-                .px_8()
-                .child(Icon::new(Ph::Warning).size_8().text_color(theme.danger))
-                .child(
-                    div()
-                        .text_sm()
-                        .max_w_128()
-                        .text_center()
-                        .child(text::error(error)),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .font_family(theme.mono_font_family.clone())
-                        .text_color(muted)
-                        .max_w_128()
-                        .child(text::error_details(error)),
-                )
-                .into_any_element(),
+            TabState::Failed(error) => {
+                let (key, path, error) = (tab.key, tab.path.clone(), error.clone());
+                self.render_failure(key, path, &error, cx)
+            }
         }
+    }
+
+    /// A tab whose repository did not open: what happened in words, what can be done,
+    /// and git's own message behind "Show details".
+    fn render_failure(
+        &self,
+        key: u64,
+        path: String,
+        error: &Error,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let missing = matches!(error.kind, ErrorKind::PathNotFound { .. });
+        let (icon, title, body) = match &error.kind {
+            ErrorKind::PathNotFound { .. } => (
+                Ph::FolderDashed,
+                fl!("failure-missing-title"),
+                fl!("failure-missing-body"),
+            ),
+            ErrorKind::NotARepository { .. } => (
+                Ph::Folder,
+                fl!("failure-not-repo-title"),
+                fl!("failure-not-repo-body"),
+            ),
+            ErrorKind::BareRepository { .. } => (
+                Ph::Folder,
+                fl!("failure-bare-title"),
+                fl!("failure-bare-body"),
+            ),
+            _ => (Ph::Warning, fl!("failure-title"), text::error(error)),
+        };
+        let not_a_repo = matches!(error.kind, ErrorKind::NotARepository { .. });
+        // Red only for a real failure; a missing folder or a plain folder is a state.
+        let alarming = !matches!(
+            error.kind,
+            ErrorKind::PathNotFound { .. }
+                | ErrorKind::NotARepository { .. }
+                | ErrorKind::BareRepository { .. }
+        );
+        let recent = self.settings.recent.contains(&path);
+        let details_shown = self.failure_details == Some(key);
+        let detail = error.detail.trim().to_owned();
+
+        let retry = Button::new("failure-retry")
+            .icon(Ph::ArrowClockwise)
+            .label(fl!("failure-retry"))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.retry_opening(key, cx)));
+        let leave = if missing && recent {
+            Button::new("failure-forget")
+                .label(fl!("failure-forget"))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.forget_tab(key, cx)))
+        } else {
+            Button::new("failure-close")
+                .label(fl!("failure-close"))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    if let Some(ix) = this.tabs.iter().position(|tab| tab.key == key) {
+                        this.close(ix, cx);
+                    }
+                }))
+        };
+        // The way out is the main action when the folder is gone, making it a repository
+        // when it is not one, and trying again otherwise.
+        let actions = if missing {
+            h_flex()
+                .gap_2()
+                .child(retry.outline())
+                .child(leave.primary())
+        } else if not_a_repo {
+            h_flex()
+                .gap_2()
+                .child(
+                    Button::new("failure-init")
+                        .icon(Ph::GitBranch)
+                        .label(fl!("failure-init"))
+                        .primary()
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.init_in_tab(key, window, cx)
+                        })),
+                )
+                .child(leave.outline())
+        } else {
+            h_flex()
+                .gap_2()
+                .child(retry.primary())
+                .child(leave.outline())
+        };
+
+        v_flex()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .px_8()
+            .child(
+                v_flex()
+                    .w_full()
+                    .max_w(rems(32.))
+                    .items_center()
+                    .gap_4()
+                    .child(
+                        div()
+                            .size(rems(3.5))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(theme.radius_lg)
+                            .bg(if alarming {
+                                theme.danger.opacity(0.12)
+                            } else {
+                                theme.muted
+                            })
+                            .child(Icon::new(icon).size_7().text_color(if alarming {
+                                theme.danger
+                            } else {
+                                theme.muted_foreground
+                            })),
+                    )
+                    .child(
+                        v_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(div().text_lg().font_semibold().child(title))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_center()
+                                    .text_color(theme.muted_foreground)
+                                    .child(body),
+                            ),
+                    )
+                    .when(!path.is_empty(), |this| {
+                        this.child(
+                            h_flex()
+                                .max_w_full()
+                                .gap_1p5()
+                                .px_2()
+                                .py_1()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(theme.border)
+                                .bg(theme.muted.opacity(0.5))
+                                .child(
+                                    Icon::new(Ph::Folder)
+                                        .size_3p5()
+                                        .text_color(theme.muted_foreground),
+                                )
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_xs()
+                                        .font_family(theme.mono_font_family.clone())
+                                        .child(path.clone()),
+                                ),
+                        )
+                    })
+                    .child(actions)
+                    .when(!detail.is_empty(), |this| {
+                        this.child(
+                            Button::new("failure-details")
+                                .ghost()
+                                .xsmall()
+                                .icon(if details_shown {
+                                    Ph::CaretUp
+                                } else {
+                                    Ph::CaretDown
+                                })
+                                .label(if details_shown {
+                                    fl!("failure-hide-details")
+                                } else {
+                                    fl!("failure-show-details")
+                                })
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    this.failure_details =
+                                        (this.failure_details != Some(key)).then_some(key);
+                                    cx.notify();
+                                })),
+                        )
+                        .when(details_shown, |this| {
+                            let copied = detail.clone();
+                            this.child(
+                                v_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .p_3()
+                                    .rounded(theme.radius)
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .bg(theme.muted.opacity(0.5))
+                                    .child(
+                                        div()
+                                            .id("failure-detail-text")
+                                            .max_h(rems(12.))
+                                            .overflow_y_scroll()
+                                            .text_xs()
+                                            .font_family(theme.mono_font_family.clone())
+                                            .text_color(theme.muted_foreground)
+                                            .child(detail.clone()),
+                                    )
+                                    .child(
+                                        h_flex().justify_end().child(
+                                            Button::new("failure-copy")
+                                                .ghost()
+                                                .xsmall()
+                                                .icon(Ph::Copy)
+                                                .label(fl!("failure-copy-details"))
+                                                .on_click(move |_, window, cx| {
+                                                    super::copy_to_clipboard(
+                                                        copied.clone(),
+                                                        window,
+                                                        cx,
+                                                    )
+                                                }),
+                                        ),
+                                    ),
+                            )
+                        })
+                    }),
+            )
+            .into_any_element()
     }
 
     fn render_welcome(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -2228,6 +2500,11 @@ impl Render for Workspace {
                     if let Some(repo) = this.active_repo().cloned() {
                         repo.update(cx, |repo, cx| repo.open_terminal(window, cx));
                     }
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &app_menu::MeasurePerformance, window, cx| {
+                    this.with_repo(cx, |repo, cx| repo.measure_performance(window, cx));
                 }),
             )
             .on_action(

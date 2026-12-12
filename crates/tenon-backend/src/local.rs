@@ -9,8 +9,8 @@ use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
     Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget,
     Error, ErrorKind, FileContent, FileDiff, LogPage, LogQuery, OpId, OpProgress, Operation,
-    RefreshTiming, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoOverview, RepoStatistics,
-    RepoStatus, Result, TreeEntry,
+    RefreshTiming, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview,
+    RepoStatistics, RepoStatus, Result, TreeEntry,
 };
 use tenon_watch::{RepoWatcher, WatchConfig, WatchSignal};
 
@@ -401,6 +401,29 @@ impl Backend for LocalBackend {
 
     fn init_repo(&self, path: String) -> Result<()> {
         tenon_git::init_repository(Path::new(&path))
+    }
+
+    fn metrics(&self, repo: RepoId) -> Result<RepoMetrics> {
+        let watched_dirs = self
+            .repos()
+            .get(&repo)
+            .and_then(|open| open.watcher.as_ref())
+            .and_then(RepoWatcher::watched_dirs);
+        let metrics = self.git(repo)?.metrics()?;
+        Ok(RepoMetrics {
+            watched_dirs: watched_dirs.map(|dirs| dirs as u64),
+            watch_limit: watched_dirs.and_then(|_| tenon_watch::watch_limit()),
+            ..metrics
+        })
+    }
+
+    fn write_probe_file(
+        &self,
+        repo: RepoId,
+        rel_path: String,
+        contents: Option<Vec<u8>>,
+    ) -> Result<()> {
+        self.debug_write_file(repo, &rel_path, contents.as_deref())
     }
 
     fn overview(&self, path: String) -> Result<RepoOverview> {

@@ -419,6 +419,11 @@ impl RepoView {
         cx.notify();
     }
 
+    /// Repository > Measure performance.
+    pub(super) fn measure_performance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        super::performance::open(self.handle.clone(), window, cx);
+    }
+
     pub(super) fn handle(&self) -> RepoHandle {
         self.handle.clone()
     }

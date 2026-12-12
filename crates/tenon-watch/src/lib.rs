@@ -8,4 +8,4 @@
 mod classify;
 mod watcher;
 
-pub use watcher::{RepoWatcher, Strategy, WatchConfig, WatchSignal};
+pub use watcher::{RepoWatcher, Strategy, WatchConfig, WatchSignal, watch_limit};

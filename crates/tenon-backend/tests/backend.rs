@@ -82,6 +82,29 @@ fn scenario(backend: &dyn Backend) {
     std::fs::write(dir.path().join("README.md"), "hello\n").unwrap();
     assert!(next_status(&events, info.id).entries.is_empty());
 
+    let metrics = backend.metrics(info.id).unwrap();
+    assert_eq!(metrics.tracked_files, 1);
+    assert_eq!(metrics.commits, 1);
+    assert_eq!(metrics.os, std::env::consts::OS);
+    if cfg!(target_os = "linux") {
+        assert!(metrics.watched_dirs.unwrap() >= 1);
+        assert!(metrics.watch_limit.is_some());
+    }
+
+    backend
+        .write_probe_file(info.id, "probe.txt".into(), Some(b"x".to_vec()))
+        .unwrap();
+    assert!(
+        next_status(&events, info.id)
+            .entries
+            .iter()
+            .any(|entry| entry.path == "probe.txt")
+    );
+    backend
+        .write_probe_file(info.id, "probe.txt".into(), None)
+        .unwrap();
+    assert!(next_status(&events, info.id).entries.is_empty());
+
     let missing = tempfile::tempdir().unwrap();
     let err = backend
         .open_repo(missing.path().to_str().unwrap())

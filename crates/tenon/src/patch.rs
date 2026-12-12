@@ -156,23 +156,23 @@ impl Patch {
         }
     }
 
-    /// The lines a hunk covers on each side that has any, as first and last line numbers.
-    pub(crate) fn hunk_spans(&self, hunk: usize) -> Vec<(Side, usize, usize)> {
-        let Some(hunk) = self.hunks.get(hunk) else {
-            return Vec::new();
-        };
-        let span = |numbers: &mut dyn Iterator<Item = usize>| {
-            let first = numbers.next()?;
-            Some(numbers.fold((first, first), |(low, high), n| (low.min(n), high.max(n))))
-        };
-        let mut spans = Vec::new();
-        if let Some((first, last)) = span(&mut hunk.lines.iter().filter_map(|line| line.old_no)) {
-            spans.push((Side::Old, first, last));
-        }
-        if let Some((first, last)) = span(&mut hunk.lines.iter().filter_map(|line| line.new_no)) {
-            spans.push((Side::New, first, last));
-        }
-        spans
+    /// Where the lines of a hunk are found in a diff, in order: the new side's line number
+    /// for context and added lines, the old side's for context and removed ones (a context
+    /// line on both sides, new first).
+    pub(crate) fn hunk_rows(&self, hunk: usize) -> Vec<(Side, usize)> {
+        self.hunks
+            .get(hunk)
+            .map(|hunk| {
+                hunk.lines
+                    .iter()
+                    .flat_map(|line| {
+                        let new = line.new_no.map(|number| (Side::New, number));
+                        let old = line.old_no.map(|number| (Side::Old, number));
+                        new.into_iter().chain(old)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// The line at number `number` on `side`.
@@ -467,18 +467,40 @@ index 1111111..2222222 100644
     }
 
     #[test]
-    fn hunk_start_and_spans() {
+    fn hunk_start_and_rows() {
         let patch = parse(SAMPLE);
         assert_eq!(patch.hunk_start(0), Some((Side::New, 1)));
         assert_eq!(
-            patch.hunk_spans(0),
-            vec![(Side::Old, 1, 6), (Side::New, 1, 7)]
+            patch.hunk_rows(0),
+            vec![
+                (Side::New, 1),
+                (Side::Old, 1),
+                (Side::Old, 2),
+                (Side::New, 2),
+                (Side::New, 3),
+                (Side::New, 4),
+                (Side::Old, 3),
+                (Side::New, 5),
+                (Side::Old, 4),
+                (Side::New, 6),
+                (Side::Old, 5),
+                (Side::New, 7),
+                (Side::Old, 6),
+            ]
         );
         assert_eq!(
-            patch.hunk_spans(1),
-            vec![(Side::Old, 20, 23), (Side::New, 21, 22)]
+            patch.hunk_rows(1),
+            vec![
+                (Side::New, 21),
+                (Side::Old, 20),
+                (Side::Old, 21),
+                (Side::New, 22),
+                (Side::Old, 22),
+                (Side::Old, 23)
+            ]
         );
-        assert!(patch.hunk_spans(2).is_empty());
+        assert_eq!(patch.hunk_rows(1).first(), patch.hunk_start(1).as_ref());
+        assert!(patch.hunk_rows(2).is_empty());
     }
 
     #[test]

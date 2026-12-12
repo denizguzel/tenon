@@ -131,6 +131,9 @@ fn classifies_open_failures() {
         "{err}"
     );
 
+    let err = GitRepo::discover(&tmp.path().join("gone")).unwrap_err();
+    assert!(matches!(err.kind, ErrorKind::PathNotFound { .. }), "{err}");
+
     git(tmp.path(), &["init", "-q", "--bare", "bare.git"]);
     let err = GitRepo::discover(&tmp.path().join("bare.git")).unwrap_err();
     assert!(

@@ -29,6 +29,14 @@ impl GitRepo {
     /// Opens the repository containing `path`, which may be anywhere inside the worktree.
     pub fn discover(path: &Path) -> Result<Self> {
         let path = &std::path::absolute(path).map_err(Error::internal)?;
+        if !path.exists() {
+            return Err(Error::new(
+                ErrorKind::PathNotFound {
+                    path: path.display().to_string(),
+                },
+                format!("{} does not exist", path.display()),
+            ));
+        }
         let inner = gix::discover(path).map_err(|err| {
             // gix's own error type is not matchable, so classify with the typed lookup.
             match gix::discover::upwards(path) {
