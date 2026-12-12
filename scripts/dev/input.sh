@@ -40,10 +40,20 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-profile=$("$(win cmd.exe)" /d /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')
-port_file="$(wslpath "$profile")/.cache/tenon/dev-config/automation-port"
+# On macOS the window runs here (scripts/dev/run-tenon-macos.sh); from WSL it is the
+# Windows one.
+if [ "$(uname -s)" = Darwin ]; then
+    port_file="$HOME/.cache/tenon/dev-config/automation-port"
+    curl_cmd=curl
+    native_path() { echo "$1"; }
+else
+    profile=$("$(win cmd.exe)" /d /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')
+    port_file="$(wslpath "$profile")/.cache/tenon/dev-config/automation-port"
+    curl_cmd=$(win curl.exe)
+    native_path() { wslpath -w "$1"; }
+fi
 if [ ! -s "$port_file" ]; then
-    echo "input.sh: no $port_file; start the window with scripts/dev/run-tenon.sh" >&2
+    echo "input.sh: no $port_file; start the window with scripts/dev/run-tenon.sh (run-tenon-macos.sh on macOS)" >&2
     exit 1
 fi
 port=$(tr -dc '0-9' <"$port_file")
@@ -91,14 +101,15 @@ elif [ -n "$commands" ]; then
 fi
 if [ -n "$out" ]; then
     add wait "$wait"
-    add screenshot "$(wslpath -w "$out")"
+    case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
+    add screenshot "$(native_path "$out")"
 fi
 [ -n "$commands" ] || exit 0
 
 if ! reply=$(printf '%s' "$commands" |
-    "$(win curl.exe)" -sS --fail-with-body --max-time 120 --data-binary @- \
+    "$curl_cmd" -sS --fail-with-body --max-time 120 --data-binary @- \
         "http://127.0.0.1:$port/" 2>&1); then
     echo "$reply" | grep -v '^ok$' >&2
-    echo "input.sh: is tenon-dev running (scripts/dev/run-tenon.sh)?" >&2
+    echo "input.sh: is tenon-dev running (scripts/dev/run-tenon.sh, run-tenon-macos.sh)?" >&2
     exit 1
 fi

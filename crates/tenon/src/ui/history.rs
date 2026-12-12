@@ -67,8 +67,8 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("pagedown", PageDown, context),
         KeyBinding::new("home", SelectFirst, context),
         KeyBinding::new("end", SelectLast, context),
-        KeyBinding::new("ctrl-f", FocusSearch, context),
-        KeyBinding::new("ctrl-shift-c", CopyCommitInfo, context),
+        KeyBinding::new(crate::ui::primary!("f"), FocusSearch, context),
+        KeyBinding::new(crate::ui::primary!("shift-c"), CopyCommitInfo, context),
     ]
 }
 

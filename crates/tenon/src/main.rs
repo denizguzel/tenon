@@ -1,56 +1,58 @@
 //! Tenon, the desktop git client.
 //!
-//! `tenon [REPO_PATH]` opens the window (Windows only for now); `tenon --console REPO_PATH`
+//! `tenon [REPO_PATH]` opens the window (Windows and macOS); `tenon --console REPO_PATH`
 //! prints the live status in the terminal instead.
 
 // Release builds of the window have no console; logs go to a file (see `logging`).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod agent;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 mod avatar;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 mod bisect;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 mod blame;
 mod changes;
 mod commits;
 mod console;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 mod custom;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 mod editors;
-// Only the window (Windows for now) draws the graph.
-#[cfg_attr(not(windows), allow(dead_code))]
+// Only the window (Windows and macOS) draws the graph.
+#[cfg_attr(not(gui), allow(dead_code))]
 mod graph;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 mod hosting;
 mod i18n;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 mod licenses;
 mod logging;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 mod merge;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 mod net;
+#[cfg_attr(not(gui), allow(dead_code))]
+mod os;
 mod patch;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 mod paths;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 mod perf;
 mod ref_tree;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 mod repo_scan;
 mod settings;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 mod ssh;
 mod sync;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 mod tab_groups;
 mod text;
-#[cfg(windows)]
+#[cfg(gui)]
 mod ui;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 mod update;
 
 use std::process::ExitCode;
@@ -92,13 +94,17 @@ fn main() -> ExitCode {
         .map(settings::Settings::load)
         .unwrap_or_default();
     i18n::init(settings.language.as_deref());
+    // Started from Finder or the Dock, the app has launchd's bare environment: no PATH
+    // entries from the shell profile (Homebrew, git-lfs, hooks' tools), no SSH_AUTH_SOCK.
+    #[cfg(target_os = "macos")]
+    tenon_backend::resolve_login_environment();
 
     let router = Arc::new(Router::with_boxed_launcher(
         local_backend(),
         agent::launcher(),
     ));
 
-    #[cfg(windows)]
+    #[cfg(gui)]
     if !console {
         ui::run(router, settings, settings_path, args.into_iter().next());
         return ExitCode::SUCCESS;

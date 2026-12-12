@@ -114,8 +114,14 @@ impl Workspace {
                             .ghost()
                             .xsmall()
                             .icon(Ph::Plus)
-                            .accessibility_label(fl!("tab-new-tooltip"))
-                            .tooltip(fl!("tab-new-tooltip"))
+                            .accessibility_label(crate::i18n::fl_os!(
+                                "tab-new-tooltip",
+                                "tab-new-tooltip-macos"
+                            ))
+                            .tooltip(crate::i18n::fl_os!(
+                                "tab-new-tooltip",
+                                "tab-new-tooltip-macos"
+                            ))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                 this.open_start_page(window, cx)
                             })),
@@ -180,7 +186,7 @@ impl Workspace {
         // Where the repository lives: a WSL distribution or Windows.
         let place = (!tab.path.is_empty()).then(|| match tenon_backend::locate(&tab.path) {
             tenon_backend::Location::Wsl { .. } => Ph::LinuxLogo,
-            tenon_backend::Location::Local(_) => Ph::WindowsLogo,
+            tenon_backend::Location::Local(_) => crate::ui::icons::LOCAL_LOGO,
         });
         h_flex()
             .id(ElementId::Name(format!("tab-{}", tab.key).into()))
@@ -420,7 +426,11 @@ fn tab_menu(
         menu = menu
             .separator()
             .item(
-                PopupMenuItem::new(fl!("menu-open-explorer")).on_click(move |_, window, cx| {
+                PopupMenuItem::new(crate::i18n::fl_os!(
+                    "menu-open-explorer",
+                    "menu-open-explorer-macos"
+                ))
+                .on_click(move |_, window, cx| {
                     view.update(cx, |view, cx| view.open_in_explorer(window, cx))
                 }),
             )

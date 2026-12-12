@@ -44,7 +44,13 @@ impl Workspace {
                         .text_color(theme.muted_foreground)
                         .child(title),
                 )
-                .child(div().flex_none().h_full().child(self.menu_bar.clone()))
+                // macOS has the menus in its own menu bar at the top of the screen; an
+                // empty start keeps the badges on the right.
+                .child(if cfg!(target_os = "macos") {
+                    div()
+                } else {
+                    div().flex_none().h_full().child(self.menu_bar.clone())
+                })
                 .child(
                     h_flex()
                         .px_1()
@@ -62,8 +68,14 @@ impl Workspace {
                                         .ghost()
                                         .small()
                                         .icon(Ph::Gear)
-                                        .accessibility_label(fl!("preferences-tooltip"))
-                                        .tooltip(fl!("preferences-tooltip"))
+                                        .accessibility_label(crate::i18n::fl_os!(
+                                            "preferences-tooltip",
+                                            "preferences-tooltip-macos"
+                                        ))
+                                        .tooltip(crate::i18n::fl_os!(
+                                            "preferences-tooltip",
+                                            "preferences-tooltip-macos"
+                                        ))
                                         .on_click(cx.listener(
                                             |this, _: &ClickEvent, window, cx| {
                                                 this.open_preferences(window, cx)

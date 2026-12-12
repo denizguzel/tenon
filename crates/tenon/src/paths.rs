@@ -33,7 +33,7 @@ pub(crate) fn join(folder: &str, name: &str) -> String {
 /// The highlighter's name for the language of `path` (as gpui-kit's diff detects it),
 /// `"text"` when there is none. Only the file name counts; paths may come from another
 /// platform.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 pub(crate) fn syntax_language(path: &str) -> &'static str {
     let name = path.rsplit(['/', '\\']).next().unwrap_or("").to_lowercase();
     match name.as_str() {

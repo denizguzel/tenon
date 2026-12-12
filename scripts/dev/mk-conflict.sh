@@ -17,12 +17,13 @@ printf '\000\001bin' > blob.bin
 git add .
 git commit -qm base
 git checkout -q -b feature
-sed -i '5s/.*/feature five/;30s/.*/feature thirty/;35s/.*/feature 35/' app.txt
+# perl -pi rather than sed -i, whose syntax differs between GNU (Linux) and BSD (macOS).
+perl -pi -e 's/.*/feature five/ if $. == 5; s/.*/feature thirty/ if $. == 30; s/.*/feature 35/ if $. == 35' app.txt
 echo feature >> deleted.txt
 printf '\000\002feat' > blob.bin
 git commit -qam feature
 git checkout -q main
-sed -i '5s/.*/main five/;30s/.*/main thirty/;35s/.*/main 35/' app.txt
+perl -pi -e 's/.*/main five/ if $. == 5; s/.*/main thirty/ if $. == 30; s/.*/main 35/ if $. == 35' app.txt
 git rm -q deleted.txt
 printf '\000\003main' > blob.bin
 git commit -qam main

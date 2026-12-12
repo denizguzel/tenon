@@ -337,7 +337,9 @@ impl Suggestion {
             ),
             Suggestion::UntrackedCache => fl!("perf-tip-untracked-cache-body"),
             Suggestion::ManyFiles => fl!("perf-tip-many-files-body"),
-            Suggestion::Fsmonitor => fl!("perf-tip-fsmonitor-body"),
+            Suggestion::Fsmonitor => {
+                crate::i18n::fl_os!("perf-tip-fsmonitor-body", "perf-tip-fsmonitor-body-macos")
+            }
             &Suggestion::Untracked { count } => {
                 fl!("perf-tip-untracked-body", count = count.to_string())
             }

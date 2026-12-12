@@ -441,7 +441,9 @@ impl RepoView {
     pub(super) fn status_line(&self) -> StatusLine {
         let location = match &self.handle.distro {
             Some(distro) => fl!("location-wsl", distro = distro.as_ref()),
-            None => fl!("location-windows"),
+            None => {
+                crate::i18n::fl_os!("location-windows", "location-windows-macos")
+            }
         };
         let watch_problem = self
             .info
@@ -475,7 +477,7 @@ impl RepoView {
             place: if self.handle.distro.is_some() {
                 Ph::LinuxLogo
             } else {
-                Ph::WindowsLogo
+                super::icons::LOCAL_LOGO
             },
             location: location.into(),
             fetched,
@@ -1023,11 +1025,7 @@ impl RepoView {
 
     pub(super) fn open_in_explorer(&self, window: &mut Window, cx: &mut gpui_kit::App) {
         let path: &str = self.handle.path.as_ref();
-        super::launch(
-            std::process::Command::new("explorer.exe").arg(path),
-            window,
-            cx,
-        );
+        super::launch(&mut crate::os::open_path(path), window, cx);
     }
 
     pub(super) fn open_terminal(&self, window: &mut Window, cx: &mut gpui_kit::App) {
@@ -1048,14 +1046,9 @@ impl RepoView {
             tenon_backend::Location::Wsl { distro, path } => Some((distro.as_str(), path.as_str())),
             tenon_backend::Location::Local(_) => None,
         };
-        let mut command = std::process::Command::new(launcher);
-        command.args(crate::editors::arguments(wsl, std::path::Path::new(path)));
-        {
-            // The launchers are batch files; without this a console window flashes up.
-            use std::os::windows::process::CommandExt as _;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
+        let mut command = crate::editors::command(launcher, wsl, std::path::Path::new(path));
+        // The Windows launchers are batch files; without this a console window flashes up.
+        crate::os::hide_console(&mut command);
         super::launch(&mut command, window, cx);
     }
 
@@ -1366,18 +1359,17 @@ pub(super) fn run_bisect(
 }
 
 /// The last component of a path, for tab titles.
-/// Opens Windows Terminal in the repository at `path`: a shell of its WSL distribution
-/// for a WSL path, the default profile otherwise.
+/// Opens a terminal in the repository at `path`: Windows Terminal with a shell of its WSL
+/// distribution for a WSL path, the platform's terminal otherwise.
 pub(super) fn open_terminal_at(path: &str, window: &mut Window, cx: &mut gpui_kit::App) {
-    let mut command = std::process::Command::new("wt.exe");
-    match tenon_backend::locate(path) {
+    let mut command = match tenon_backend::locate(path) {
         tenon_backend::Location::Wsl { distro, path } => {
+            let mut command = std::process::Command::new("wt.exe");
             command.args(["wsl.exe", "-d", &distro, "--cd", &path]);
+            command
         }
-        tenon_backend::Location::Local(_) => {
-            command.args(["-d", path]);
-        }
-    }
+        tenon_backend::Location::Local(_) => crate::os::terminal_at(path),
+    };
     super::launch(&mut command, window, cx);
 }
 

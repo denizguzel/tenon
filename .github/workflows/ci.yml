@@ -69,3 +69,24 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - uses: taiki-e/install-action@nextest
       - run: cargo nextest run --workspace
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Only master's caches can be restored elsewhere (tags, pull requests); saving
+          # anywhere else costs minutes for nothing.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - name: Git identity for the tests' commits
+        run: |
+          git config --global user.name "Tenon CI"
+          git config --global user.email "ci@tenon.invalid"
+          git config --global init.defaultBranch master
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - uses: taiki-e/install-action@nextest
+      - run: cargo nextest run --workspace

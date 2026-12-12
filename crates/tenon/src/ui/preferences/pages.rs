@@ -288,7 +288,10 @@ pub(super) fn general_page(
             None,
             vec![wide_row(
                 fl!("preferences-folders"),
-                Some(fl!("preferences-folders-description")),
+                Some(crate::i18n::fl_os!(
+                    "preferences-folders-description",
+                    "preferences-folders-description-macos"
+                )),
                 folder_list(folders, cx),
                 cx,
             )],
@@ -317,9 +320,11 @@ fn folder_list(folders: &Entity<Folders>, cx: &App) -> AnyElement {
     for (ix, path) in paths.iter().enumerate() {
         let (icon, place, shown) = match tenon_backend::locate(path) {
             tenon_backend::Location::Wsl { distro, path } => (Ph::LinuxLogo, distro, path),
-            tenon_backend::Location::Local(path) => {
-                (Ph::WindowsLogo, fl!("preferences-windows"), path)
-            }
+            tenon_backend::Location::Local(path) => (
+                crate::ui::icons::LOCAL_LOGO,
+                crate::i18n::fl_os!("preferences-windows", "preferences-windows-macos"),
+                path,
+            ),
         };
         let remove = {
             let folders = folders.clone();
@@ -582,7 +587,10 @@ pub(super) fn git_page(
             vec![
                 wide_row(
                     fl!("preferences-git-program"),
-                    Some(fl!("preferences-git-program-description")),
+                    Some(crate::i18n::fl_os!(
+                        "preferences-git-program-description",
+                        "preferences-git-program-description-macos"
+                    )),
                     v_flex()
                         .gap_1p5()
                         .child(
@@ -630,7 +638,10 @@ pub(super) fn git_page(
         ),
         caption(
             fl!("preferences-identity"),
-            Some(fl!("preferences-identity-description")),
+            Some(crate::i18n::fl_os!(
+                "preferences-identity-description",
+                "preferences-identity-description-macos"
+            )),
             cx,
         )
         .px_1()
@@ -638,7 +649,10 @@ pub(super) fn git_page(
     ];
     for environment in environments {
         let (icon, place) = match &environment.distro {
-            None => (Ph::WindowsLogo, fl!("preferences-windows")),
+            None => (
+                crate::ui::icons::LOCAL_LOGO,
+                crate::i18n::fl_os!("preferences-windows", "preferences-windows-macos"),
+            ),
             Some(distro) => (Ph::LinuxLogo, fl!("location-wsl", distro = distro.as_str())),
         };
         let input =
@@ -690,7 +704,10 @@ pub(super) fn integrations_page(
             None,
             vec![wide_row(
                 fl!("preferences-commands"),
-                Some(fl!("preferences-commands-description")),
+                Some(crate::i18n::fl_os!(
+                    "preferences-commands-description",
+                    "preferences-commands-description-macos"
+                )),
                 Textarea::new(commands).small(),
                 cx,
             )],

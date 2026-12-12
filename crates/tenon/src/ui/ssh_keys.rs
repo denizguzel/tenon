@@ -74,7 +74,7 @@ pub(super) fn open(
             .title(super::dialogs::heading_with(
                 Ph::Key,
                 fl!("ssh-title"),
-                Some(fl!("ssh-hint").into()),
+                Some(crate::i18n::fl_os!("ssh-hint", "ssh-hint-macos").into()),
                 cx,
             ))
             .w(super::theme::zoomed(620., cx))
@@ -90,7 +90,9 @@ pub(super) fn open(
 
 fn place_name(place: &Place) -> String {
     match place {
-        Place::Windows => fl!("ssh-place-windows"),
+        Place::Windows => {
+            crate::i18n::fl_os!("ssh-place-windows", "ssh-place-windows-macos")
+        }
         Place::Wsl(distro) => distro.clone(),
     }
 }

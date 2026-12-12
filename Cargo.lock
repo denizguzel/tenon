@@ -8349,6 +8349,7 @@ dependencies = [
  "flume",
  "gpui-kit",
  "gpui-pre",
+ "gpui-pre-macos",
  "gpui-pre-windows",
  "i18n-embed",
  "i18n-embed-fl",

@@ -114,20 +114,14 @@ pub(crate) fn dicebear_url(style: &str, hash: &str) -> String {
 }
 
 /// Where avatars are kept: `%LOCALAPPDATA%\tenon\avatars` on Windows,
-/// `$XDG_CACHE_HOME/tenon/avatars` (or `~/.cache`) elsewhere; with `TENON_CONFIG_DIR`
+/// `~/Library/Caches/tenon/avatars` on macOS, `$XDG_CACHE_HOME/tenon/avatars` (or
+/// `~/.cache`) elsewhere; with `TENON_CONFIG_DIR`
 /// (development builds), `avatars` inside it.
 pub(crate) fn cache_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("TENON_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
         return Some(PathBuf::from(dir).join("avatars"));
     }
-    let base = if cfg!(windows) {
-        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
-    } else {
-        std::env::var_os("XDG_CACHE_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
-    };
-    base.map(|base| base.join("tenon").join("avatars"))
+    crate::os::cache_base().map(|base| base.join("tenon").join("avatars"))
 }
 
 fn fresh(path: &Path) -> bool {

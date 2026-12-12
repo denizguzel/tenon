@@ -14,10 +14,7 @@ use crate::text;
 
 /// Where the save dialog starts.
 fn start_directory() -> PathBuf {
-    std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(PathBuf::from)
-        .unwrap_or_default()
+    crate::os::home_dir().unwrap_or_default()
 }
 
 /// Asks where to save `id` as a patch and writes it there.

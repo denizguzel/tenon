@@ -10,6 +10,9 @@ publish.workspace = true
 # is `{<id>}_is1` under HKCU. Written only here; never change it.
 [package.metadata.tenon]
 windows-app-id = "8C96D21D-DDC0-4341-A9E4-9A24382FD94F"
+# The macOS bundle identifier (Info.plist, written by scripts/build-macos.sh). Settings
+# and permissions macOS keeps per app hang on it; never change it.
+macos-bundle-id = "io.github.denizguzel.tenon"
 
 [dependencies]
 tenon-model.workspace = true
@@ -26,19 +29,25 @@ tracing-subscriber.workspace = true
 # Checks downloaded updates against the release's SHA256SUMS.
 sha2 = "0.10"
 
-# The window. Only Windows for now: building GPUI on Linux needs system libraries
-# (wayland, xkbcommon) that WSL does not have by default.
-[target.'cfg(windows)'.dependencies]
+# The window, on Windows and macOS (the `gui` cfg set by build.rs). Not on Linux yet:
+# building GPUI there needs system libraries (wayland, xkbcommon) that WSL does not have
+# by default.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 gpui-kit.workspace = true
 # Only for the `automation` feature: GPUI's `Window::render_to_image` (screenshots of the
 # window without bringing it to the front) is behind their `test-support`.
 gpui-pre = { version = "0.3.16", optional = true, features = ["test-support"] }
+
+[target.'cfg(windows)'.dependencies]
 gpui-pre-windows = { version = "0.3.16", optional = true, features = ["test-support"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui-pre-macos = { version = "0.3.16", optional = true, features = ["test-support"] }
 
 [features]
 # Remote control for development builds (`src/ui/automation.rs`), turned on by
 # scripts/dev/run-tenon.sh. Never in release builds.
-automation = ["dep:gpui-pre", "dep:gpui-pre-windows"]
+automation = ["dep:gpui-pre", "dep:gpui-pre-windows", "dep:gpui-pre-macos"]
 
 [dev-dependencies]
 tempfile.workspace = true

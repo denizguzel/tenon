@@ -108,6 +108,13 @@ submodule removal, SVG previews, screen reader names and F6 between panes). What
 - **Bisect:** the band's buttons act on the checked-out commit only; "bisect run" with a
   script is not offered.
 
+- **macOS (started 2026-12-12):** the window runs natively with local repositories
+  (native menu bar, Cmd shortcuts, Finder/Terminal.app, editors found as app bundles,
+  login shell environment), as `Tenon.app` (icon, ad hoc signature, zip and disk image)
+  with in-app updates, CI and release jobs, and the dev loop (`run-tenon-macos.sh`).
+  Missing: Developer ID signing and notarization, and a review of every screen and
+  dialog on macOS.
+
 ## Notes for UI work
 
 - **gpui-kit 0.13 sources:** `~/.cargo/registry/src/index.crates.io-*/gpui-component-0.13.0`

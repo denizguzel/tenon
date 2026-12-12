@@ -11,6 +11,10 @@ pub(crate) struct Editor {
     pub(crate) name: &'static str,
     /// The launcher's file name without extension, looked up on `PATH`.
     launcher: &'static str,
+    /// The application bundle's name on macOS, looked up in the Applications folders:
+    /// apps started from Finder do not see the shell's `PATH`, and the editors' command
+    /// line launchers are often not installed there.
+    mac_app: &'static str,
 }
 
 /// Editors built on VS Code, which all open WSL folders with `--remote wsl+<distro>`.
@@ -18,23 +22,44 @@ pub(crate) const KNOWN: [Editor; 4] = [
     Editor {
         name: "Visual Studio Code",
         launcher: "code",
+        mac_app: "Visual Studio Code",
     },
     Editor {
         name: "Visual Studio Code Insiders",
         launcher: "code-insiders",
+        mac_app: "Visual Studio Code - Insiders",
     },
     Editor {
         name: "Cursor",
         launcher: "cursor",
+        mac_app: "Cursor",
     },
     Editor {
         name: "Windsurf",
         launcher: "windsurf",
+        mac_app: "Windsurf",
     },
 ];
 
-/// The editors installed, each with its launcher's full path.
+/// The editors installed, each with its launcher's full path (on macOS, its application
+/// bundle).
 pub(crate) fn installed() -> Vec<(Editor, PathBuf)> {
+    if cfg!(target_os = "macos") {
+        let mut dirs = vec![PathBuf::from("/Applications")];
+        if let Some(home) = crate::os::home_dir() {
+            dirs.push(home.join("Applications"));
+        }
+        return KNOWN
+            .into_iter()
+            .filter_map(|editor| {
+                let bundle = format!("{}.app", editor.mac_app);
+                dirs.iter()
+                    .map(|dir| dir.join(&bundle))
+                    .find(|app| app.is_dir())
+                    .map(|app| (editor, app))
+            })
+            .collect();
+    }
     let path = std::env::var_os("PATH").unwrap_or_default();
     let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
     KNOWN
@@ -60,6 +85,24 @@ fn find(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
             candidate.is_file().then_some(candidate)
         })
     })
+}
+
+/// The command that opens `folder` with the editor at `launcher` (from [`installed`]); see
+/// [`arguments`]. An application bundle (macOS) gets the folder through `open -a`, which
+/// also reaches an editor that is already running.
+pub(crate) fn command(
+    launcher: &Path,
+    wsl: Option<(&str, &str)>,
+    folder: &Path,
+) -> std::process::Command {
+    if launcher.extension().is_some_and(|ext| ext == "app") {
+        let mut command = std::process::Command::new("open");
+        command.arg("-a").arg(launcher).arg(folder);
+        return command;
+    }
+    let mut command = std::process::Command::new(launcher);
+    command.args(arguments(wsl, folder));
+    command
 }
 
 /// The launcher's arguments for opening `folder`: a WSL folder (`distro`, Linux path)

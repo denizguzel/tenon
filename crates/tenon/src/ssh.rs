@@ -25,9 +25,10 @@ pub(crate) struct Key {
     pub(crate) public: String,
 }
 
-/// The `.ssh` folder of the Windows user.
+/// The `.ssh` folder of the user on this machine (`Place::Windows`, which is macOS on a
+/// Mac).
 fn windows_dir() -> Option<PathBuf> {
-    std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join(".ssh"))
+    crate::os::home_dir().map(|home| home.join(".ssh"))
 }
 
 /// Reads one public key line; `None` for anything that is not one.
@@ -137,11 +138,14 @@ fn free_name(taken: impl Fn(&str) -> bool) -> String {
 pub(crate) fn generate(place: &Place, comment: &str) -> std::io::Result<String> {
     let output = match place {
         Place::Windows => {
-            let dir =
-                windows_dir().ok_or_else(|| std::io::Error::other("USERPROFILE is not set"))?;
+            let dir = windows_dir().ok_or_else(|| std::io::Error::other("no home folder"))?;
             std::fs::create_dir_all(&dir)?;
             let name = free_name(|name| dir.join(name).exists());
-            let mut command = Command::new("ssh-keygen.exe");
+            let mut command = Command::new(if cfg!(windows) {
+                "ssh-keygen.exe"
+            } else {
+                "ssh-keygen"
+            });
             command
                 .args(["-q", "-t", "ed25519", "-N", "", "-C", comment, "-f"])
                 .arg(dir.join(&name))

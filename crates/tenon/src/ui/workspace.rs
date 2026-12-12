@@ -55,19 +55,19 @@ pub(super) fn key_bindings() -> Vec<gpui_kit::KeyBinding> {
     use gpui_kit::KeyBinding;
     let context = Some("Workspace");
     vec![
-        KeyBinding::new("ctrl-t", OpenStartPage, context),
-        KeyBinding::new("ctrl-o", OpenRepository, context),
-        KeyBinding::new("ctrl-n", CloneRepository, context),
-        KeyBinding::new("ctrl-shift-n", InitRepository, context),
-        KeyBinding::new("ctrl-w", CloseTab, context),
-        KeyBinding::new("ctrl-shift-t", ReopenClosedTab, context),
+        KeyBinding::new(crate::ui::primary!("t"), OpenStartPage, context),
+        KeyBinding::new(crate::ui::primary!("o"), OpenRepository, context),
+        KeyBinding::new(crate::ui::primary!("n"), CloneRepository, context),
+        KeyBinding::new(crate::ui::primary!("shift-n"), InitRepository, context),
+        KeyBinding::new(crate::ui::primary!("w"), CloseTab, context),
+        KeyBinding::new(crate::ui::primary!("shift-t"), ReopenClosedTab, context),
         KeyBinding::new("ctrl-tab", NextTab, context),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, context),
-        KeyBinding::new("ctrl-1", ShowLocalChanges, context),
-        KeyBinding::new("ctrl-2", ShowHistory, context),
-        KeyBinding::new("ctrl-p", CommandPalette, context),
-        KeyBinding::new("ctrl-k", CommandPalette, context),
-        KeyBinding::new("ctrl-,", OpenPreferences, context),
+        KeyBinding::new(crate::ui::primary!("1"), ShowLocalChanges, context),
+        KeyBinding::new(crate::ui::primary!("2"), ShowHistory, context),
+        KeyBinding::new(crate::ui::primary!("p"), CommandPalette, context),
+        KeyBinding::new(crate::ui::primary!("k"), CommandPalette, context),
+        KeyBinding::new(crate::ui::primary!(","), OpenPreferences, context),
     ]
 }
 

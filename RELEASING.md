@@ -26,8 +26,10 @@ git push origin master v0.3.0
 The workflow refuses a tag that differs from the `Cargo.toml` version or has no
 `CHANGELOG.md` section, builds the static Linux agent, embeds it in a Windows build made
 with `TENON_RELEASE=1` (only such builds check for updates by themselves), builds the
-installer with Inno Setup and tests installing and uninstalling it on the runner, and
-publishes the release. To rehearse without publishing, run the workflow by hand from the Actions
+installer with Inno Setup and tests installing and uninstalling it on the runner, builds
+`Tenon.app` for Apple Silicon and Intel with `scripts/build-macos.sh --universal`
+(checking the bundle, its signature and the zip the updater unpacks), and publishes the
+release. To rehearse without publishing, run the workflow by hand from the Actions
 tab: the files are attached to the run.
 
 ## What a release contains
@@ -36,6 +38,8 @@ tab: the files are attached to the run.
 | --- | --- |
 | `tenon-<v>-windows-x64.exe` | The program. Run it as is, or install it for the current user with `tenon-<v>-windows-x64.exe --install` (`%LOCALAPPDATA%\Programs\Tenon`, Start menu entry, "Installed apps" entry; no administrator rights). |
 | `tenon-<v>-windows-x64-setup.exe` | Windows installer (Inno Setup, `packaging/windows/tenon.iss`). Per user, into the same folder as `--install`, no administrator rights; Start menu entry, optional desktop shortcut, uninstaller. It replaces the "Installed apps" entry of an earlier `--install`. The in-app updater updates both kinds of install. |
+| `tenon-<v>-macos-universal.dmg` | macOS disk image: drag `Tenon.app` to Applications. |
+| `tenon-<v>-macos-universal.zip` | The same `Tenon.app`, zipped with `ditto`; what the in-app updater downloads on macOS. |
 | `SHA256SUMS` | Checksums; the updater checks the download against them. |
 
 ## How installed copies update
@@ -49,6 +53,12 @@ the old one to exit (so its settings are saved), deletes the `.old` file and upd
 version under "Installed apps". **Later** keeps an **Update** badge in the title bar that
 opens the dialog again. Quick Launch (Ctrl+P) has **Check for updates** in every build.
 
+- On macOS the updater downloads `tenon-<v>-macos-universal.zip`, checks it, unpacks
+  it with `ditto` next to the running `Tenon.app`, renames that to `Tenon.app.old`, moves
+  the new bundle in, and starts it with `open -n … --args --updated`; the new process
+  removes `Tenon.app.old`. A copy not running from an app bundle (a `cargo` build) is sent
+  to the release page instead. The folder holding `Tenon.app` must be writable by the
+  user (it is for `/Applications` on an administrator account).
 - The updater only fetches files of this repository's releases, over HTTPS.
 - `TENON_PRETEND_VERSION=0.0.1` makes a build act as that version, to try the flow
   against a published release.
@@ -59,3 +69,15 @@ opens the dialog again. Quick Launch (Ctrl+P) has **Check for updates** in every
   `git tag -d vX`), fix, tag again. Never move a published tag.
 - *A published file is wrong*: publish a new patch version. Installed copies trust the
   published files and their checksums.
+
+## macOS signing
+
+Without a certificate the app is signed ad hoc. macOS then blocks the downloaded disk
+image's app the first time ("Apple could not verify…"): open it once with right click >
+Open, or allow it in System Settings > Privacy & Security. Updates made by the app itself
+are not quarantined and start without asking.
+
+With an Apple Developer ID, set `TENON_SIGN_IDENTITY` ("Developer ID Application: …")
+for `scripts/build-macos.sh` (in CI: import the certificate into a keychain first) and
+notarize the disk image with `xcrun notarytool submit --wait` and `xcrun stapler staple`.
+Not set up yet.

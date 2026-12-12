@@ -24,6 +24,9 @@ pub use location::{Location, locate};
 pub use remote::{AgentCommand, RemoteBackend};
 pub use router::{AgentLauncher, Resolved, Router};
 pub use server::serve;
+/// Reads the login shell's environment for git processes (the agent, and the macOS app,
+/// which Finder starts without the shell's `PATH` or `SSH_AUTH_SOCK`).
+pub use tenon_git::resolve_login_environment;
 pub use wsl::{BundledAgent, WslLauncher};
 
 /// Choosing and checking the git program that Windows repositories use.

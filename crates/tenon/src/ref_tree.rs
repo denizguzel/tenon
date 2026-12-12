@@ -1,4 +1,4 @@
-#![cfg_attr(not(windows), allow(dead_code))]
+#![cfg_attr(not(gui), allow(dead_code))]
 
 //! Branch names with `/` shown as folders in the sidebar: `feature/login` is
 //! `login` inside a `feature` folder. GPUI-free.

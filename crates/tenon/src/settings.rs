@@ -101,7 +101,7 @@ pub(crate) struct RepoLabel {
     pub(crate) group: Option<String>,
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 impl RepoLabel {
     pub(crate) fn is_empty(&self) -> bool {
         self.name.is_none() && self.color.is_none() && self.group.is_none()
@@ -129,7 +129,7 @@ pub(crate) enum LabelColor {
     Purple,
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 impl LabelColor {
     pub(crate) const ALL: [LabelColor; 6] = [
         LabelColor::Red,
@@ -237,7 +237,7 @@ pub(crate) struct BranchView {
 }
 
 /// One of [`BranchView`]'s marks.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BranchMark {
     Pinned,
@@ -245,7 +245,7 @@ pub(crate) enum BranchMark {
     Hidden,
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 impl BranchView {
     fn list(&self, mark: BranchMark) -> &Vec<String> {
         match mark {
@@ -320,7 +320,7 @@ pub(crate) struct WindowGeometry {
 }
 
 /// How many entries [`Settings::recent`] keeps.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 const RECENT_LIMIT: usize = 30;
 
 impl Settings {
@@ -329,14 +329,7 @@ impl Settings {
         if let Some(dir) = std::env::var_os("TENON_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
             return Some(PathBuf::from(dir).join("settings.json"));
         }
-        let base = if cfg!(windows) {
-            std::env::var_os("APPDATA").map(PathBuf::from)
-        } else {
-            std::env::var_os("XDG_CONFIG_HOME")
-                .map(PathBuf::from)
-                .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".config")))
-        };
-        base.map(|base| base.join("tenon").join("settings.json"))
+        crate::os::config_base().map(|base| base.join("tenon").join("settings.json"))
     }
 
     /// Loads `path`; a missing or unreadable file gives the defaults.
@@ -355,7 +348,7 @@ impl Settings {
     }
 
     /// Writes atomically: a crash mid-write leaves the previous file intact.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(gui), allow(dead_code))]
     pub(crate) fn save(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -367,7 +360,7 @@ impl Settings {
     }
 
     /// Moves `path` to the front of the recent list.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(gui), allow(dead_code))]
     pub(crate) fn remember(&mut self, path: &str) {
         self.recent.retain(|recent| recent != path);
         self.recent.insert(0, path.to_owned());
@@ -376,12 +369,12 @@ impl Settings {
 }
 
 /// The zoom levels Zoom In and Zoom Out step through, as in a browser.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 const ZOOM_LEVELS: [f32; 11] = [0.67, 0.75, 0.8, 0.9, 1., 1.1, 1.25, 1.5, 1.75, 2., 2.5];
 
 /// The next zoom level in `direction` (+1 in, -1 out) from `current`, which need not be
 /// one of the levels; stays put at either end.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 pub(crate) fn zoom_step(current: f32, direction: i32) -> f32 {
     let current = clamp_zoom(current);
     let next = if direction > 0 {
@@ -396,7 +389,7 @@ pub(crate) fn zoom_step(current: f32, direction: i32) -> f32 {
 }
 
 /// A zoom read from the settings file, kept within the levels' range.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 pub(crate) fn clamp_zoom(zoom: f32) -> f32 {
     if zoom.is_finite() {
         zoom.clamp(ZOOM_LEVELS[0], ZOOM_LEVELS[ZOOM_LEVELS.len() - 1])

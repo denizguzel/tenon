@@ -14,7 +14,7 @@
 //!   the new side. An unselected `+` line becomes context; an unselected `-` line is dropped.
 
 // Only the Windows window uses most of this for now.
-#![cfg_attr(not(windows), allow(dead_code))]
+#![cfg_attr(not(gui), allow(dead_code))]
 
 use std::collections::BTreeSet;
 

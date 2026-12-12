@@ -274,6 +274,10 @@ fn bind_app_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
         cx.quit();
     }))
     .on_action(|_: &app_menu::ShowAbout, window, cx| dialogs::about(window, cx))
+    .on_action(|_: &app_menu::HideApp, _, cx| cx.hide())
+    .on_action(|_: &app_menu::HideOtherApps, _, cx| cx.hide_other_apps())
+    .on_action(|_: &app_menu::ShowAllApps, _, cx| cx.unhide_other_apps())
+    .on_action(|_: &app_menu::MinimizeWindow, window, _| window.minimize_window())
     .on_action(|_: &app_menu::OpenLogFolder, _, cx| {
         if let Some(dir) = crate::logging::log_file().and_then(|f| f.parent().map(Into::into)) {
             let dir: PathBuf = dir;

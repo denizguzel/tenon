@@ -52,7 +52,7 @@ impl LocalChangesView {
         self.last_click = Some(row);
         // Only the second click of a double click on the same row stages: a third click, or
         // a second one on a file that moved under the mouse, is a plain click.
-        if event.click_count() == 2 && repeated && !modifiers.control && !modifiers.shift {
+        if event.click_count() == 2 && repeated && !modifiers.secondary(cx) && !modifiers.shift {
             self.select_only(section, path);
             self.toggle_stage(section, vec![path.to_owned()], window, cx);
             return;
@@ -73,7 +73,7 @@ impl LocalChangesView {
                 .iter()
                 .map(|row| row.path.clone())
                 .collect();
-        } else if modifiers.control {
+        } else if modifiers.secondary(cx) {
             let list = self.list_mut(section);
             if !list.selected.remove(path) {
                 list.selected.insert(path.to_owned());
@@ -120,7 +120,7 @@ impl LocalChangesView {
         let Some((first, last)) = self.list(section).folder_span(folder) else {
             return;
         };
-        if event.click_count() == 2 && repeated && !modifiers.control && !modifiers.shift {
+        if event.click_count() == 2 && repeated && !modifiers.secondary(cx) && !modifiers.shift {
             self.toggle_stage(section, files, window, cx);
             return;
         }
@@ -140,7 +140,7 @@ impl LocalChangesView {
                 .iter()
                 .map(|row| row.path.clone())
                 .collect();
-        } else if modifiers.control {
+        } else if modifiers.secondary(cx) {
             if list.folders.remove(folder) {
                 for path in &files {
                     list.selected.remove(path);
@@ -258,7 +258,7 @@ impl LocalChangesView {
                 let paths = self.selected_files(section);
                 self.toggle_stage(section, paths, window, cx);
             }
-            "a" if keystroke.modifiers.control => {
+            "a" if keystroke.modifiers.secondary(cx) => {
                 let list = self.list_mut(section);
                 list.selected = list.rows.iter().map(|row| row.path.clone()).collect();
                 cx.notify();
@@ -344,20 +344,11 @@ impl LocalChangesView {
     /// Opens the file with its default application.
     pub(super) fn open_file(&self, path: &str, window: &mut Window, cx: &mut App) {
         let full = self.full_path(path);
-        crate::ui::launch(
-            std::process::Command::new("explorer.exe").arg(full),
-            window,
-            cx,
-        );
+        crate::ui::launch(&mut crate::os::open_path(&full), window, cx);
     }
 
     pub(super) fn show_in_explorer(&self, path: &str, window: &mut Window, cx: &mut App) {
-        use std::os::windows::process::CommandExt as _;
         let full = self.full_path(path);
-        crate::ui::launch(
-            std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{full}\"")),
-            window,
-            cx,
-        );
+        crate::ui::launch(&mut crate::os::reveal_path(&full), window, cx);
     }
 }

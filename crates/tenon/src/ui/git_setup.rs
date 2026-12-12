@@ -20,7 +20,11 @@ use super::icons::Ph;
 use super::workspace::Workspace;
 use crate::i18n::fl;
 
-const DOWNLOAD_URL: &str = "https://git-scm.com/downloads/win";
+const DOWNLOAD_URL: &str = if cfg!(target_os = "macos") {
+    "https://git-scm.com/downloads/mac"
+} else {
+    "https://git-scm.com/downloads/win"
+};
 /// The Preferences section with the git program.
 const GIT_TAB: usize = 2;
 
@@ -168,12 +172,12 @@ impl Workspace {
             Detection::Found { version, .. } if version.is_supported() => return None,
             Detection::Found { version, .. } => (
                 fl!("git-old-title", version = version.text.clone()),
-                fl!("git-old-body", min = min_version()),
+                crate::i18n::fl_os!("git-old-body", "git-old-body-macos", min = min_version()),
                 Some(true),
             ),
             Detection::Missing => (
                 fl!("git-missing-title"),
-                fl!("git-missing-body"),
+                crate::i18n::fl_os!("git-missing-body", "git-missing-body-macos"),
                 Some(false),
             ),
             Detection::NotRunnable { program } => (
@@ -185,8 +189,9 @@ impl Workspace {
         let theme = cx.theme().clone();
         let mut buttons = h_flex().gap_2().flex_wrap();
         if let Some(update) = winget {
-            buttons = buttons
-                .child(
+            // winget is only on Windows; elsewhere the download page explains the options.
+            if cfg!(windows) {
+                buttons = buttons.child(
                     Button::new("git-winget")
                         .small()
                         .primary()
@@ -199,15 +204,16 @@ impl Workspace {
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.run_winget(update, window, cx)
                         })),
-                )
-                .child(
-                    Button::new("git-download")
-                        .small()
-                        .outline()
-                        .icon(Ph::ArrowSquareOut)
-                        .label(fl!("git-download"))
-                        .on_click(|_, _, cx| cx.open_url(DOWNLOAD_URL)),
                 );
+            }
+            buttons = buttons.child(
+                Button::new("git-download")
+                    .small()
+                    .outline()
+                    .icon(Ph::ArrowSquareOut)
+                    .label(fl!("git-download"))
+                    .on_click(|_, _, cx| cx.open_url(DOWNLOAD_URL)),
+            );
         }
         buttons = buttons
             .child(
@@ -282,6 +288,13 @@ impl Workspace {
 }
 
 /// Starts `cmd.exe` with `script` (its raw command line) in a console window of its own.
+#[cfg(not(windows))]
+fn winget_console(_script: &str) -> std::io::Result<std::process::Child> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+/// Starts `cmd.exe` with `script` (its raw command line) in a console window of its own.
+#[cfg(windows)]
 fn winget_console(script: &str) -> std::io::Result<std::process::Child> {
     use std::os::windows::process::CommandExt as _;
     const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;

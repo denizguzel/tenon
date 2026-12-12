@@ -179,6 +179,23 @@ pub(super) fn launch(
     }
 }
 
+/// A shortcut with the platform's main modifier: `primary!("shift-t")` is `cmd-shift-t`
+/// on macOS and `ctrl-shift-t` elsewhere. GPUI's `secondary-` prefix only works with
+/// `KeyBinding::load`, not with the `KeyBinding::new` used here.
+#[cfg(target_os = "macos")]
+macro_rules! primary {
+    ($keys:literal) => {
+        concat!("cmd-", $keys)
+    };
+}
+#[cfg(not(target_os = "macos"))]
+macro_rules! primary {
+    ($keys:literal) => {
+        concat!("ctrl-", $keys)
+    };
+}
+pub(crate) use primary;
+
 use crate::settings::Settings;
 use workspace::Workspace;
 
@@ -236,6 +253,14 @@ pub(crate) fn run(
                 })
             })
             .detach_and_log_err(cx);
+            // macOS apps stay running without windows; Tenon has one, so closing it quits.
+            #[cfg(target_os = "macos")]
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
             cx.activate(true);
         });
 }

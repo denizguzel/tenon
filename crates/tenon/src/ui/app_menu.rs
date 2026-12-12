@@ -64,6 +64,10 @@ actions!(
         Accounts,
         FocusNextPane,
         FocusPreviousPane,
+        HideApp,
+        HideOtherApps,
+        ShowAllApps,
+        MinimizeWindow,
     ]
 );
 
@@ -71,36 +75,109 @@ actions!(
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     let context = Some("Workspace");
     vec![
-        KeyBinding::new("ctrl-shift-f", Fetch, context),
-        KeyBinding::new("ctrl-shift-l", Pull, context),
-        KeyBinding::new("ctrl-shift-p", Push, context),
-        KeyBinding::new("ctrl-shift-h", Stash, context),
-        KeyBinding::new("ctrl-shift-b", NewBranch, context),
-        KeyBinding::new("ctrl-shift-g", NewTag, context),
-        KeyBinding::new("ctrl-b", ToggleSidebar, context),
-        KeyBinding::new("ctrl-shift-d", ToggleCommitDetails, context),
-        KeyBinding::new("ctrl-shift-a", ToggleActiveBranch, context),
-        KeyBinding::new("ctrl-alt-h", ShowHead, context),
+        KeyBinding::new(crate::ui::primary!("shift-f"), Fetch, context),
+        KeyBinding::new(crate::ui::primary!("shift-l"), Pull, context),
+        KeyBinding::new(crate::ui::primary!("shift-p"), Push, context),
+        KeyBinding::new(crate::ui::primary!("shift-h"), Stash, context),
+        KeyBinding::new(crate::ui::primary!("shift-b"), NewBranch, context),
+        KeyBinding::new(crate::ui::primary!("shift-g"), NewTag, context),
+        KeyBinding::new(crate::ui::primary!("b"), ToggleSidebar, context),
+        KeyBinding::new(crate::ui::primary!("shift-d"), ToggleCommitDetails, context),
+        KeyBinding::new(crate::ui::primary!("shift-a"), ToggleActiveBranch, context),
+        KeyBinding::new(crate::ui::primary!("alt-h"), ShowHead, context),
         KeyBinding::new("f6", FocusNextPane, context),
         KeyBinding::new("shift-f6", FocusPreviousPane, context),
-        KeyBinding::new("ctrl-alt-o", OpenInExplorer, context),
-        KeyBinding::new("ctrl-alt-t", OpenInConsole, context),
+        KeyBinding::new(crate::ui::primary!("alt-o"), OpenInExplorer, context),
+        KeyBinding::new(crate::ui::primary!("alt-t"), OpenInConsole, context),
         // Ctrl+= is the unshifted key of Ctrl++ on US layouts; Ctrl++ covers the others.
-        KeyBinding::new("ctrl-=", ZoomIn, context),
-        KeyBinding::new("ctrl-+", ZoomIn, context),
-        KeyBinding::new("ctrl--", ZoomOut, context),
-        KeyBinding::new("ctrl-0", ResetZoom, context),
+        KeyBinding::new(crate::ui::primary!("="), ZoomIn, context),
+        KeyBinding::new(crate::ui::primary!("+"), ZoomIn, context),
+        KeyBinding::new(crate::ui::primary!("-"), ZoomOut, context),
+        KeyBinding::new(crate::ui::primary!("0"), ResetZoom, context),
+        // The shortcuts every macOS app has; the native menu bar shows them.
+        #[cfg(target_os = "macos")]
+        KeyBinding::new("cmd-q", Exit, context),
+        #[cfg(target_os = "macos")]
+        KeyBinding::new("cmd-h", HideApp, context),
+        #[cfg(target_os = "macos")]
+        KeyBinding::new("cmd-m", MinimizeWindow, context),
     ]
 }
 
 /// Registers the menus for the in-window menu bar. Call before creating `AppMenuBar`, and
 /// again (then reload the bar) when the View menu's checks change.
 pub(super) fn install(cx: &mut App) {
-    let menus = menus(super::view_options(cx))
-        .into_iter()
-        .map(Menu::owned)
-        .collect();
+    let view = super::view_options(cx);
+    #[cfg(target_os = "macos")]
+    cx.set_menus(mac_menus(menus(view)));
+    let menus = menus(view).into_iter().map(Menu::owned).collect();
     GlobalState::global_mut(cx).set_app_menus(menus);
+}
+
+/// The menus for macOS's own menu bar: the application menu first (About, Preferences,
+/// Services, Hide, Quit, where every macOS app has them), then the same menus as the
+/// in-window bar elsewhere, without the items that moved into the application menu.
+#[cfg(target_os = "macos")]
+fn mac_menus(menus: Vec<Menu>) -> Vec<Menu> {
+    use gpui_kit::SystemMenuType;
+
+    let moved = |item: &MenuItem| match item {
+        MenuItem::Action { action, .. } => {
+            action.as_any().is::<Exit>()
+                || action.as_any().is::<OpenPreferences>()
+                || action.as_any().is::<ShowAbout>()
+        }
+        _ => false,
+    };
+    let app = Menu::new(fl!("app-name")).items([
+        MenuItem::action(fl!("menu-about"), ShowAbout),
+        MenuItem::action(fl!("menu-check-updates"), CheckForUpdates),
+        MenuItem::separator(),
+        MenuItem::action(fl!("menu-preferences"), OpenPreferences),
+        MenuItem::separator(),
+        MenuItem::os_submenu(fl!("menu-mac-services"), SystemMenuType::Services),
+        MenuItem::separator(),
+        MenuItem::action(fl!("menu-mac-hide"), HideApp),
+        MenuItem::action(fl!("menu-mac-hide-others"), HideOtherApps),
+        MenuItem::action(fl!("menu-mac-show-all"), ShowAllApps),
+        MenuItem::separator(),
+        MenuItem::action(fl!("menu-mac-quit"), Exit),
+    ]);
+    let mut result = vec![app];
+    for mut menu in menus {
+        menu.items.retain(|item| {
+            !moved(item)
+                && !matches!(item, MenuItem::Action { action, .. } if action.as_any().is::<CheckForUpdates>())
+        });
+        // No separator may end a menu or follow another once items are gone.
+        let mut items: Vec<MenuItem> = Vec::with_capacity(menu.items.len());
+        for item in menu.items {
+            let separator = matches!(item, MenuItem::Separator);
+            if separator && (items.is_empty() || matches!(items.last(), Some(MenuItem::Separator)))
+            {
+                continue;
+            }
+            items.push(item);
+        }
+        while matches!(items.last(), Some(MenuItem::Separator)) {
+            items.pop();
+        }
+        menu.items = items;
+        if !menu.items.is_empty() {
+            result.push(menu);
+        }
+    }
+    if let Some(window) = result
+        .iter_mut()
+        .find(|menu| menu.name.as_ref() == fl!("menu-window"))
+    {
+        window.items.insert(
+            0,
+            MenuItem::action(fl!("menu-mac-minimize"), MinimizeWindow),
+        );
+        window.items.insert(1, MenuItem::separator());
+    }
+    result
 }
 
 /// A View menu item with a check mark when `checked`.
@@ -207,7 +284,10 @@ fn menus(view: crate::settings::ViewOptions) -> Vec<Menu> {
                 MenuItem::action(fl!("menu-bisect-reset"), BisectReset),
             ])),
             MenuItem::separator(),
-            MenuItem::action(fl!("menu-open-explorer"), OpenInExplorer),
+            MenuItem::action(
+                crate::i18n::fl_os!("menu-open-explorer", "menu-open-explorer-macos"),
+                OpenInExplorer,
+            ),
             MenuItem::action(fl!("menu-open-console"), OpenInConsole),
             MenuItem::action(fl!("menu-statistics"), RepositoryStatistics),
             MenuItem::action(fl!("menu-measure-performance"), MeasurePerformance),

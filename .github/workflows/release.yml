@@ -184,9 +184,47 @@ jobs:
             target/release/tenon.exe
             dist/*-setup.exe
 
+  macos:
+    name: macOS build
+    needs: check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # One app for Apple Silicon and Intel; the pinned toolchain gets both targets.
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+          # Only master's caches can be restored elsewhere (tags, pull requests); saving
+          # anywhere else costs minutes for nothing.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      # No WSL on macOS, so no agent is embedded. Signed ad hoc unless a Developer ID
+      # is set up (see RELEASING.md).
+      - name: Build Tenon.app, the zip and the disk image
+        env:
+          TENON_RELEASE: "1"
+        run: scripts/build-macos.sh --universal --out dist
+      - name: Check the bundle
+        run: |
+          version=${{ needs.check.outputs.version }}
+          archs=$(lipo -archs dist/Tenon.app/Contents/MacOS/tenon)
+          case "$archs" in *arm64*x86_64*|*x86_64*arm64*) ;; *) echo "::error::not universal: $archs"; exit 1 ;; esac
+          # The updater unpacks the zip with ditto and expects Tenon.app inside.
+          mkdir unpacked && ditto -x -k "dist/tenon-$version-macos-universal.zip" unpacked
+          codesign --verify --strict unpacked/Tenon.app
+          test -x unpacked/Tenon.app/Contents/MacOS/tenon
+          hdiutil verify "dist/tenon-$version-macos-universal.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: |
+            dist/*.zip
+            dist/*.dmg
+
   publish:
     name: Package and publish
-    needs: [check, agent, windows]
+    needs: [check, agent, windows, macos]
     # Master pushes only warm the cache.
     if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -198,11 +236,16 @@ jobs:
         with:
           name: windows
           path: parts
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos
+          path: parts/macos
       - name: Package
         run: |
           mkdir -p dist
           cp parts/target/release/tenon.exe "dist/tenon-${{ needs.check.outputs.version }}-windows-x64.exe"
           cp "parts/dist/tenon-${{ needs.check.outputs.version }}-windows-x64-setup.exe" dist/
+          cp parts/macos/*.zip parts/macos/*.dmg dist/
           (cd dist && sha256sum -- * > SHA256SUMS)
           ls -l dist && cat dist/SHA256SUMS
       - uses: actions/upload-artifact@v4

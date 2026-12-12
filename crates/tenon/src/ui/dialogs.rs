@@ -384,7 +384,10 @@ pub(super) fn about(window: &mut Window, cx: &mut App) {
                     )
                     .child(div().mt_3().text_xl().font_semibold().child("Tenon"))
                     .child(div().text_sm().text_color(muted).child(version.clone()))
-                    .child(div().mt_3().text_sm().child(fl!("about-description")))
+                    .child(div().mt_3().text_sm().child(crate::i18n::fl_os!(
+                        "about-description",
+                        "about-description-macos"
+                    )))
                     .child(
                         div()
                             .mt_2()

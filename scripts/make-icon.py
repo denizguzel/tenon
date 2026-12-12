@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Draws Tenon's app icon (crates/tenon/assets/tenon.ico) without third-party packages.
+"""Draws Tenon's app icon (crates/tenon/assets/tenon.ico; with `--iconset DIR`, the PNGs of
+the macOS icon, crates/tenon/assets/tenon.icns) without third-party packages.
 
 Two rounded cards in the accent teal, a bright one at the top left and a deep one at the
 bottom right, overlap diagonally: the two worlds Tenon joins. Where they overlap, a white
@@ -55,11 +56,13 @@ def pixel(u, v):
     return (0, 0, 0, 0)
 
 
-def master():
+def master(pad=0.0):
+    """The drawing at SUPER pixels, inset by `pad` (a fraction of the side) on each edge."""
     rows = []
+    scale = 1.0 - 2 * pad
     for j in range(SUPER):
-        v = (j + 0.5) / SUPER
-        rows.append([pixel((i + 0.5) / SUPER, v) for i in range(SUPER)])
+        v = ((j + 0.5) / SUPER - pad) / scale
+        rows.append([pixel(((i + 0.5) / SUPER - pad) / scale, v) for i in range(SUPER)])
     return rows
 
 
@@ -125,7 +128,30 @@ def ico(images):
     return header + entries + b"".join(data for _, data in images)
 
 
+# macOS: the drawing fills Apple's 824 of 1024 pixel icon grid, so it sits as large as
+# other apps' icons in the Dock and Finder.
+MAC_PAD = 100 / 1024
+MAC_SIZES = [16, 32, 64, 128, 256, 512, 1024]
+
+
+def iconset(out_dir):
+    """Writes an `.iconset` folder for `iconutil -c icns` (scripts/build-macos.sh)."""
+    import os
+
+    os.makedirs(out_dir, exist_ok=True)
+    rows = master(MAC_PAD)
+    images = {size: png(downsample(rows, size)) for size in MAC_SIZES}
+    for size in MAC_SIZES[:-1]:
+        with open(os.path.join(out_dir, f"icon_{size}x{size}.png"), "wb") as f:
+            f.write(images[size])
+        with open(os.path.join(out_dir, f"icon_{size}x{size}@2x.png"), "wb") as f:
+            f.write(images[size * 2])
+
+
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == "--iconset":
+        iconset(sys.argv[2])
+        return
     out = sys.argv[1] if len(sys.argv) > 1 else "crates/tenon/assets/tenon.ico"
     rows = master()
     images = [(size, png(downsample(rows, size))) for size in SIZES]

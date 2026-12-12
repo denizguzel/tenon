@@ -206,7 +206,11 @@ pub(super) fn path_items(
     };
     let explorer = {
         let (view, path) = (view.clone(), path.to_owned());
-        PopupMenuItem::new(fl!("changes-menu-show-in-explorer")).on_click(move |_, window, cx| {
+        PopupMenuItem::new(crate::i18n::fl_os!(
+            "changes-menu-show-in-explorer",
+            "changes-menu-show-in-explorer-macos"
+        ))
+        .on_click(move |_, window, cx| {
             view.update(cx, |view, cx| view.show_in_explorer(&path, window, cx));
         })
     };
@@ -252,7 +256,11 @@ pub(super) fn folder_menu(
     };
     let explorer = {
         let (view, folder) = (view.clone(), folder.to_owned());
-        PopupMenuItem::new(fl!("changes-menu-show-in-explorer")).on_click(move |_, window, cx| {
+        PopupMenuItem::new(crate::i18n::fl_os!(
+            "changes-menu-show-in-explorer",
+            "changes-menu-show-in-explorer-macos"
+        ))
+        .on_click(move |_, window, cx| {
             view.update(cx, |view, cx| view.show_in_explorer(&folder, window, cx));
         })
     };

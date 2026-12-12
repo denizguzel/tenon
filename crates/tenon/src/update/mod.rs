@@ -2,6 +2,8 @@
 //! exists, download its executable, check it against the release's `SHA256SUMS`, swap it
 //! in and restart. Windows lets a running executable be renamed, so the running one
 //! becomes `tenon.exe.old`, which the new process removes once the old one has exited.
+//! On macOS the same happens to the whole app bundle: the release's zip is unpacked next
+//! to `Tenon.app`, which becomes `Tenon.app.old`.
 //!
 //! Releases are made by pushing a version tag; see `RELEASING.md`.
 
@@ -59,20 +61,78 @@ pub(crate) fn check() -> Result<Option<Available>, String> {
     release::decide(&current_version(), &json)
 }
 
+/// The `.app` bundle `exe` runs from (`Tenon.app/Contents/MacOS/tenon`), if any.
+pub(crate) fn app_bundle(exe: &Path) -> Option<PathBuf> {
+    let macos = exe.parent()?;
+    let contents = macos.parent()?;
+    let app = contents.parent()?;
+    (macos.file_name()? == "MacOS"
+        && contents.file_name()? == "Contents"
+        && app.extension()? == "app")
+        .then(|| app.to_owned())
+}
+
+/// What an update replaces: the app bundle on macOS, the executable elsewhere.
+fn installed(exe: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        app_bundle(exe).unwrap_or_else(|| exe.to_owned())
+    } else {
+        exe.to_owned()
+    }
+}
+
 /// Downloads the update next to `exe` (normally the running executable), checks it and
 /// swaps it in. Blocks. Afterwards `restart` starts the new version.
 pub(crate) fn apply(download: &Download, exe: &Path) -> Result<(), String> {
-    let staged = sibling(exe, "new");
+    let target = installed(exe);
+    let staged = sibling(&target, "new");
     let result = fetch_verified(download, &staged)
-        .and_then(|()| swap(exe, &staged).map_err(|err| format!("replacing Tenon: {err}")));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&staged);
-    }
+        .and_then(|()| unpack(&staged, &target))
+        .and_then(|new| swap(&target, &new).map_err(|err| format!("replacing Tenon: {err}")));
+    clean_up_new(&target);
     result
 }
 
-/// Starts `exe` (the new version) as the process that follows this one.
+/// The downloaded file as what goes in place of `target`: the executable itself, or on
+/// macOS the app bundle inside the zip, unpacked with `ditto` next to `target` (renaming
+/// only works within one volume).
+fn unpack(staged: &Path, target: &Path) -> Result<PathBuf, String> {
+    if !cfg!(target_os = "macos") {
+        return Ok(staged.to_owned());
+    }
+    let dir = sibling(target, "unpacked");
+    let _ = std::fs::remove_dir_all(&dir);
+    let status = Command::new("/usr/bin/ditto")
+        .args(["-x", "-k"])
+        .arg(staged)
+        .arg(&dir)
+        .stdin(Stdio::null())
+        .status()
+        .map_err(|err| format!("ditto: {err}"))?;
+    if !status.success() {
+        return Err(format!("ditto could not unpack the update ({status})"));
+    }
+    let app = dir.join("Tenon.app");
+    if !app.join("Contents").join("MacOS").join("tenon").is_file() {
+        return Err("the update has no Tenon.app".into());
+    }
+    Ok(app)
+}
+
+/// Starts `exe` (the new version) as the process that follows this one; on macOS the app
+/// bundle through `open`, so it is a proper app (Dock icon, menu bar) again.
 pub(crate) fn restart(exe: &Path) -> io::Result<()> {
+    if cfg!(target_os = "macos")
+        && let Some(app) = app_bundle(exe)
+    {
+        return Command::new("/usr/bin/open")
+            .arg("-n")
+            .arg(app)
+            .args(["--args", UPDATED_ARG])
+            .stdin(Stdio::null())
+            .spawn()
+            .map(drop);
+    }
     let mut command = Command::new(exe);
     command.arg(UPDATED_ARG).stdin(Stdio::null());
     #[cfg(windows)]
@@ -87,9 +147,9 @@ pub(crate) fn restart(exe: &Path) -> io::Result<()> {
 /// the old version to exit, which is when its renamed file can be deleted, so the old
 /// process has saved its settings before these are read.
 pub(crate) fn finish(exe: &Path) {
-    let old = sibling(exe, "old");
+    let old = sibling(&installed(exe), "old");
     let deadline = Instant::now() + Duration::from_secs(10);
-    while old.exists() && std::fs::remove_file(&old).is_err() && Instant::now() < deadline {
+    while old.exists() && remove(&old).is_err() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(100));
     }
     #[cfg(windows)]
@@ -98,8 +158,24 @@ pub(crate) fn finish(exe: &Path) {
 
 /// Removes what an earlier update left behind; harmless when there is nothing.
 pub(crate) fn clean_up(exe: &Path) {
-    let _ = std::fs::remove_file(sibling(exe, "old"));
-    let _ = std::fs::remove_file(sibling(exe, "new"));
+    let target = installed(exe);
+    let _ = remove(&sibling(&target, "old"));
+    clean_up_new(&target);
+}
+
+/// Removes the download and what was unpacked from it.
+fn clean_up_new(target: &Path) {
+    let _ = remove(&sibling(target, "new"));
+    let _ = remove(&sibling(target, "unpacked"));
+}
+
+/// Removes a file, or a folder (an old app bundle) with everything in it.
+fn remove(path: &Path) -> io::Result<()> {
+    if path.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    }
 }
 
 /// Downloads the file to `dest` and checks it against the release's `SHA256SUMS`.
@@ -120,7 +196,7 @@ fn fetch_verified(download: &Download, dest: &Path) -> Result<(), String> {
 /// the first is undone, so there is always an executable.
 fn swap(exe: &Path, new: &Path) -> io::Result<()> {
     let old = sibling(exe, "old");
-    let _ = std::fs::remove_file(&old);
+    let _ = remove(&old);
     std::fs::rename(exe, &old)?;
     if let Err(err) = std::fs::rename(new, exe) {
         let _ = std::fs::rename(&old, exe);
@@ -183,6 +259,39 @@ mod tests {
         std::fs::write(&exe, "old").unwrap();
         assert!(swap(&exe, &dir.path().join("missing")).is_err());
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "old");
+    }
+
+    #[test]
+    fn finds_the_app_bundle() {
+        assert_eq!(
+            app_bundle(Path::new("/Applications/Tenon.app/Contents/MacOS/tenon")),
+            Some(PathBuf::from("/Applications/Tenon.app"))
+        );
+        assert_eq!(app_bundle(Path::new("/repo/target/debug/tenon")), None);
+        assert_eq!(app_bundle(Path::new("/x/Contents/MacOS/tenon")), None);
+    }
+
+    #[test]
+    fn swapping_replaces_a_bundle_and_clean_up_removes_the_old_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("Tenon.app");
+        let new = dir.path().join("Tenon.app.unpacked").join("Tenon.app");
+        std::fs::create_dir_all(app.join("Contents")).unwrap();
+        std::fs::write(app.join("Contents").join("v"), "old").unwrap();
+        std::fs::create_dir_all(new.join("Contents")).unwrap();
+        std::fs::write(new.join("Contents").join("v"), "new").unwrap();
+
+        swap(&app, &new).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(app.join("Contents").join("v")).unwrap(),
+            "new"
+        );
+        let old = dir.path().join("Tenon.app.old");
+        assert!(old.is_dir());
+        remove(&old).unwrap();
+        clean_up_new(&app);
+        assert!(!old.exists());
+        assert!(!dir.path().join("Tenon.app.unpacked").exists());
     }
 
     #[test]

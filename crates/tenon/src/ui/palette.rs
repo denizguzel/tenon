@@ -115,7 +115,7 @@ fn repo_place(path: &str) -> (Ph, SharedString) {
     // A WSL repository shows its Linux path, the way the shell there writes it.
     let (icon, path) = match tenon_backend::locate(path) {
         tenon_backend::Location::Wsl { path, .. } => (Ph::LinuxLogo, path),
-        tenon_backend::Location::Local(path) => (Ph::WindowsLogo, path),
+        tenon_backend::Location::Local(path) => (super::icons::LOCAL_LOGO, path),
     };
     let trimmed = path.trim_end_matches(['/', '\\']);
     let parent = trimmed

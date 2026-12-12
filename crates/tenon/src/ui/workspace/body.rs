@@ -109,7 +109,10 @@ impl Workspace {
                 div()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child(fl!("welcome-description")),
+                    .child(crate::i18n::fl_os!(
+                        "welcome-description",
+                        "welcome-description-macos"
+                    )),
             )
             .child(
                 h_flex()

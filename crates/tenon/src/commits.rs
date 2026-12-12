@@ -1,4 +1,4 @@
-#![cfg_attr(not(windows), allow(dead_code))]
+#![cfg_attr(not(gui), allow(dead_code))]
 
 //! What the commit list shows next to every commit: ref labels and dates. GPUI-free.
 
@@ -146,7 +146,7 @@ pub(crate) fn double_click(labels: &[RefLabel], local: impl Fn(&str) -> bool) ->
 /// `text` as Markdown that renders as the text itself, line by line, so a commit message
 /// can go into a (selectable) Markdown view: every ASCII punctuation character is escaped,
 /// leading whitespace kept, and every line break is a hard one.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 pub(crate) fn literal_markdown(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + text.len() / 8);
     for (ix, line) in text.lines().enumerate() {

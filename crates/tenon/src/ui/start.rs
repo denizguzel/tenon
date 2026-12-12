@@ -409,8 +409,14 @@ impl StartView {
                             .ghost()
                             .xsmall()
                             .icon(Ph::FolderOpen)
-                            .accessibility_label(fl!("start-open-folder"))
-                            .tooltip(fl!("start-open-folder"))
+                            .accessibility_label(crate::i18n::fl_os!(
+                                "start-open-folder",
+                                "start-open-folder-macos"
+                            ))
+                            .tooltip(crate::i18n::fl_os!(
+                                "start-open-folder",
+                                "start-open-folder-macos"
+                            ))
                             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
                                 cx.emit(StartEvent::PickFolder)
                             })),
@@ -677,12 +683,17 @@ impl StartView {
                                     .ghost()
                                     .small()
                                     .icon(Ph::FolderOpen)
-                                    .accessibility_label(fl!("menu-open-explorer"))
-                                    .tooltip(fl!("menu-open-explorer"))
+                                    .accessibility_label(crate::i18n::fl_os!(
+                                        "menu-open-explorer",
+                                        "menu-open-explorer-macos"
+                                    ))
+                                    .tooltip(crate::i18n::fl_os!(
+                                        "menu-open-explorer",
+                                        "menu-open-explorer-macos"
+                                    ))
                                     .on_click(move |_, window, cx| {
                                         super::launch(
-                                            std::process::Command::new("explorer.exe")
-                                                .arg(&explorer_path),
+                                            &mut crate::os::open_path(&explorer_path),
                                             window,
                                             cx,
                                         );
@@ -838,12 +849,12 @@ fn repo_menu(
     let mut menu = menu
         .item(item(fl!("start-open"), StartEvent::Open).action(Box::new(OpenSelected)))
         .item(
-            PopupMenuItem::new(fl!("menu-open-explorer")).on_click(move |_, window, cx| {
-                super::launch(
-                    std::process::Command::new("explorer.exe").arg(&explorer_path),
-                    window,
-                    cx,
-                );
+            PopupMenuItem::new(crate::i18n::fl_os!(
+                "menu-open-explorer",
+                "menu-open-explorer-macos"
+            ))
+            .on_click(move |_, window, cx| {
+                super::launch(&mut crate::os::open_path(&explorer_path), window, cx);
             }),
         )
         .separator()
@@ -1064,7 +1075,7 @@ fn failure(error: &Error, cx: &App) -> AnyElement {
 fn place_icon(path: &str) -> Ph {
     match tenon_backend::locate(path) {
         tenon_backend::Location::Wsl { .. } => Ph::LinuxLogo,
-        tenon_backend::Location::Local(_) => Ph::WindowsLogo,
+        tenon_backend::Location::Local(_) => super::icons::LOCAL_LOGO,
     }
 }
 

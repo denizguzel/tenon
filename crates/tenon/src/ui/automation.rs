@@ -18,7 +18,7 @@
 //! - `key KEYSTROKE`: a keystroke in GPUI's syntax, e.g. `ctrl-shift-p`, `enter`
 //! - `text TEXT`: types the rest of the line
 //! - `wait MS`: waits, e.g. for an animation or a git command
-//! - `screenshot PATH`: draws a fresh frame and saves it as a PNG (a Windows path); works
+//! - `screenshot PATH`: draws a fresh frame and saves it as a PNG (a Windows path on Windows); works
 //!   while the window is covered or minimized
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
@@ -290,6 +290,10 @@ fn modifiers(names: &str) -> Result<Modifiers, String> {
             "ctrl" => modifiers.control = true,
             "alt" => modifiers.alt = true,
             "shift" => modifiers.shift = true,
+            "cmd" => modifiers.platform = true,
+            // The platform's main modifier, as in `primary!`: Cmd on macOS, Ctrl elsewhere.
+            "primary" if cfg!(target_os = "macos") => modifiers.platform = true,
+            "primary" => modifiers.control = true,
             _ => return Err(format!("unknown modifier {name:?}")),
         }
     }

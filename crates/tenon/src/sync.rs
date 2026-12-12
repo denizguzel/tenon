@@ -1,4 +1,4 @@
-#![cfg_attr(not(windows), allow(dead_code))]
+#![cfg_attr(not(gui), allow(dead_code))]
 
 //! What the Pull and Push dialogs start with: which remote branch to pull from and where
 //! to push the current branch. GPUI-free.

@@ -39,6 +39,20 @@ macro_rules! fl {
 }
 pub(crate) use fl;
 
+/// [`fl!`] with a second message for macOS, for text that names the platform (Windows,
+/// File Explorer, ...): `fl_os!("message-id", "message-id-macos")`, arguments as in `fl!`.
+macro_rules! fl_os {
+    ($id:literal, $mac:literal $(, $($args:tt)*)?) => {
+        if cfg!(target_os = "macos") {
+            $crate::i18n::fl!($mac $(, $($args)*)?)
+        } else {
+            $crate::i18n::fl!($id $(, $($args)*)?)
+        }
+    };
+}
+#[cfg_attr(not(gui), allow(unused_imports))]
+pub(crate) use fl_os;
+
 /// Picks the best available languages for the user: the `TENON_LANG` environment variable
 /// (e.g. `TENON_LANG=tr-TR`) if set, else `preferred` (the language chosen in the
 /// preferences), else the operating system's preference.
@@ -49,7 +63,7 @@ pub(crate) fn init(preferred: Option<&str>) -> Vec<LanguageIdentifier> {
 }
 
 /// The languages Tenon ships, as locale ids.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 pub(crate) fn available() -> Vec<String> {
     let mut locales: Vec<String> = Localizations::iter()
         .filter_map(|file| file.split_once('/').map(|(locale, _)| locale.to_owned()))

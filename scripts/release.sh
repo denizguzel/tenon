@@ -27,8 +27,8 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
-# The checks above run on Linux, where the window (GPUI) is not built; CI also checks it on
-# Windows. HEAD must be on GitHub and covered by a green CI run: the last one on master,
+# The checks above run where this script runs (the window is not built on Linux); CI
+# also checks Windows and macOS. HEAD must be on GitHub and covered by a green CI run: the last one on master,
 # with only documentation changed since (CI skips such commits).
 echo "== CI"
 head=$(git rev-parse HEAD)
@@ -54,7 +54,8 @@ echo "CI passed for ${green%"${green#???????}"}"
 echo "== version $v"
 current=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 if [ "$current" != "$v" ]; then
-  sed -i "0,/^version = \".*\"/s//version = \"$v\"/" Cargo.toml
+  # The first `version = "…"` line, the workspace's; perl -pi works on Linux and macOS.
+  V="$v" perl -pi -e 's/^version = ".*"/version = "$ENV{V}"/ if !$done && /^version = / && ($done = 1)' Cargo.toml
   cargo update --workspace --offline >/dev/null 2>&1 || cargo update --workspace >/dev/null
   git commit -m "Release v$v" -- Cargo.toml Cargo.lock
 fi

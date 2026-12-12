@@ -58,13 +58,13 @@ pub(crate) struct ChangeRow {
     /// The one-letter code `git status --short` uses.
     pub(crate) code: &'static str,
     /// Only the window colors rows, and it is Windows-only for now.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(gui), allow(dead_code))]
     pub(crate) tone: Tone,
     /// Localized description, e.g. "Renamed (was old.rs)".
     pub(crate) label: String,
     /// A conflict both sides changed the content of, which git writes conflict markers
     /// into (as opposed to one side deleting the file).
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(gui), allow(dead_code))]
     pub(crate) text_conflict: bool,
 }
 
@@ -100,7 +100,7 @@ pub(crate) fn rows(status: &RepoStatus) -> Vec<Row> {
 }
 
 /// The rows of one section, in path order, without a header.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 pub(crate) fn section_rows(status: &RepoStatus, section: Section) -> Vec<ChangeRow> {
     status
         .entries
@@ -138,7 +138,7 @@ fn change_row(section: Section, entry: &StatusEntry, change: &FileChange) -> Cha
 }
 
 /// What an "Ignore" menu entry adds to `.gitignore`.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum IgnoreRule {
     /// Just this file: `/src/app.log`.
@@ -149,7 +149,7 @@ pub(crate) enum IgnoreRule {
     Folder(String),
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 impl IgnoreRule {
     pub(crate) fn pattern(&self) -> &str {
         match self {
@@ -160,7 +160,7 @@ impl IgnoreRule {
 
 /// The ways to ignore `path` (relative, `/`-separated), most specific first. Characters
 /// that mean something in `.gitignore` are escaped.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 pub(crate) fn ignore_rules(path: &str) -> Vec<IgnoreRule> {
     let path = path.trim_matches('/');
     if path.is_empty() {
@@ -186,7 +186,7 @@ pub(crate) fn ignore_rules(path: &str) -> Vec<IgnoreRule> {
     rules
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 fn escape_glob(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for c in text.chars() {
@@ -207,7 +207,7 @@ fn escape_glob(text: &str) -> String {
 
 /// A line of a file tree: a folder, or a file by its index in the list's rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 pub(crate) enum TreeLine {
     Folder {
         /// What the line shows: one folder, or a chain of them joined ("crates/tenon").
@@ -222,7 +222,7 @@ pub(crate) enum TreeLine {
     },
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 impl TreeLine {
     pub(crate) fn depth(&self) -> usize {
         match self {
@@ -233,7 +233,7 @@ impl TreeLine {
 
 /// Joins every folder whose only child is a folder into one line, as editors do: `crates`
 /// holding just `tenon` becomes `crates/tenon`, and what was inside moves up a level.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 pub(crate) fn compact_folders(mut lines: Vec<TreeLine>) -> Vec<TreeLine> {
     let mut i = 0;
     while i < lines.len() {
@@ -275,7 +275,7 @@ pub(crate) fn compact_folders(mut lines: Vec<TreeLine>) -> Vec<TreeLine> {
 }
 
 /// Leaves out what is inside the folders in `collapsed` (by path).
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 pub(crate) fn hide_collapsed(
     lines: Vec<TreeLine>,
     collapsed: &std::collections::BTreeSet<String>,

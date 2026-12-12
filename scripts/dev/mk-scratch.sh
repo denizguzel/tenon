@@ -16,8 +16,9 @@ echo doc > docs/guide.md
 printf 'a\nb\n' > old.txt
 git add .
 git commit -qm "First commit" -m "Body of the first commit"
-sed -i '3s/.*/changed line 3/;20s/.*/changed 20\nextra 20/;50d' src/main.rs
-sed -i '10s/.*/fn changed() {}/' src/ui/view.rs
+# perl -pi rather than sed -i, whose syntax differs between GNU (Linux) and BSD (macOS).
+perl -pi -e 's/.*/changed line 3/ if $. == 3; s/.*/changed 20\nextra 20/ if $. == 20; $_ = "" if $. == 50' src/main.rs
+perl -pi -e 's/.*/fn changed() {}/ if $. == 10' src/ui/view.rs
 echo more >> README.md
 git rm -q old.txt
 echo new > untracked.txt

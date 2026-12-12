@@ -231,7 +231,10 @@ impl RepoView {
                     .child(Icon::new(Ph::CaretDown).size_3()),
             )
             .accessibility_label(fl!("header-open-in"))
-            .tooltip(fl!("header-open-in-tooltip"))
+            .tooltip(crate::i18n::fl_os!(
+                "header-open-in-tooltip",
+                "header-open-in-tooltip-macos"
+            ))
             .dropdown_menu(move |menu, _, _| open_in_menu(menu, &open_view, &editors))
             .into_any_element()
     }
@@ -461,11 +464,14 @@ fn open_in_menu(
     let mut menu = menu
         .min_w(gpui_kit::px(220.))
         .item(
-            icon_menu_item(Ph::FolderOpen, fl!("menu-open-explorer"))
-                .action(Box::new(crate::ui::app_menu::OpenInExplorer))
-                .on_click(move |_, window, cx| {
-                    explorer.update(cx, |this, cx| this.open_in_explorer(window, cx))
-                }),
+            icon_menu_item(
+                Ph::FolderOpen,
+                crate::i18n::fl_os!("menu-open-explorer", "menu-open-explorer-macos"),
+            )
+            .action(Box::new(crate::ui::app_menu::OpenInExplorer))
+            .on_click(move |_, window, cx| {
+                explorer.update(cx, |this, cx| this.open_in_explorer(window, cx))
+            }),
         )
         .item(
             icon_menu_item(Ph::TerminalWindow, fl!("header-open-terminal"))

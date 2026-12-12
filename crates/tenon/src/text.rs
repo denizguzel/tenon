@@ -96,7 +96,9 @@ pub(crate) fn error(error: &Error) -> String {
                     message = clean_git_output(command, message)
                 )
             }),
-        ErrorKind::GitNotFound => fl!("error-git-not-found"),
+        ErrorKind::GitNotFound => {
+            crate::i18n::fl_os!("error-git-not-found", "error-git-not-found-macos")
+        }
         ErrorKind::Cancelled => fl!("error-cancelled"),
         ErrorKind::NotFound { what } => fl!("error-not-found", what = what.as_str()),
         ErrorKind::Internal => fl!("error-internal"),
@@ -105,7 +107,7 @@ pub(crate) fn error(error: &Error) -> String {
 
 /// A failed operation as a notification's title and text: what went wrong in a few
 /// words, then why and what to do.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 pub(crate) fn error_parts(error: &Error) -> (String, String) {
     match &error.kind {
         ErrorKind::GitFailed {
@@ -249,7 +251,7 @@ pub(crate) fn error_details(error: &Error) -> String {
 /// anywhere else (a fetch with nothing new, a push of a tag, an LFS download). `None` for
 /// those that change what the window shows.
 /// A file size for people: bytes, KB or MB with one decimal.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 pub(crate) fn file_size(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     #[allow(clippy::cast_precision_loss)] // Sizes shown to one decimal.
@@ -265,7 +267,7 @@ pub(crate) fn file_size(bytes: u64) -> String {
 
 /// `text` cut to at most `max` characters by dropping its middle, so both ends of a
 /// path (the drive or server, and the folder name) stay readable.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 pub(crate) fn shorten_middle(text: &str, max: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     if chars.len() <= max || max < 3 {
@@ -279,7 +281,7 @@ pub(crate) fn shorten_middle(text: &str, max: usize) -> String {
     shortened
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(gui), allow(dead_code))]
 pub(crate) fn operation_done(operation: &Operation) -> Option<String> {
     Some(match operation {
         Operation::Fetch { .. } => fl!("op-done-fetch"),

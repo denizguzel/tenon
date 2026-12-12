@@ -184,13 +184,14 @@ impl LocalChangesView {
                 })
                 .child(subject_length.to_string())
         });
-        let content =
-            v_flex()
-                .w_full()
-                .max_w(rems(48.))
-                .gap_2()
-                .child(Input::new(&self.subject).small().suffix(
-                    h_flex().gap_1().children(length).when(
+        let content = v_flex()
+            .w_full()
+            .max_w(rems(48.))
+            .gap_2()
+            .child(
+                Input::new(&self.subject)
+                    .small()
+                    .suffix(h_flex().gap_1().children(length).when(
                         !self.recent_messages.is_empty(),
                         |input| {
                             let view = cx.entity();
@@ -223,46 +224,48 @@ impl LocalChangesView {
                                     }),
                             )
                         },
+                    )),
+            )
+            .child(Textarea::new(&self.description).small())
+            .child(
+                h_flex()
+                    .gap_3()
+                    .child(
+                        Checkbox::new("amend")
+                            .label(fl!("commit-amend"))
+                            .checked(self.amend)
+                            .on_click(cx.listener(|this, checked: &bool, window, cx| {
+                                this.set_amend(*checked, window, cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .children(hint),
+                    )
+                    .child(
+                        // Always the primary action; faded while it cannot commit, and
+                        // `commit` refuses then. Not `disabled`, which would also drop the
+                        // tooltip that says why.
+                        Button::new("commit")
+                            .primary()
+                            .small()
+                            .label(fl!("commit-button"))
+                            .loading(self.committing)
+                            .when(verdict.is_err(), |button| button.opacity(0.4))
+                            .tooltip(match &verdict {
+                                Ok(()) => {
+                                    crate::i18n::fl_os!("commit-tooltip", "commit-tooltip-macos")
+                                }
+                                Err(reason) => reason.clone(),
+                            })
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.commit(window, cx);
+                            })),
                     ),
-                ))
-                .child(Textarea::new(&self.description).small())
-                .child(
-                    h_flex()
-                        .gap_3()
-                        .child(
-                            Checkbox::new("amend")
-                                .label(fl!("commit-amend"))
-                                .checked(self.amend)
-                                .on_click(cx.listener(|this, checked: &bool, window, cx| {
-                                    this.set_amend(*checked, window, cx);
-                                })),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .children(hint),
-                        )
-                        .child(
-                            // Always the primary action; faded while it cannot commit, and
-                            // `commit` refuses then. Not `disabled`, which would also drop the
-                            // tooltip that says why.
-                            Button::new("commit")
-                                .primary()
-                                .small()
-                                .label(fl!("commit-button"))
-                                .loading(self.committing)
-                                .when(verdict.is_err(), |button| button.opacity(0.4))
-                                .tooltip(match &verdict {
-                                    Ok(()) => fl!("commit-tooltip"),
-                                    Err(reason) => reason.clone(),
-                                })
-                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                    this.commit(window, cx);
-                                })),
-                        ),
-                );
+            );
         div()
             .flex_none()
             .p_2()

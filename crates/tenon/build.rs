@@ -5,7 +5,13 @@
 use std::path::PathBuf;
 
 fn main() {
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+    // `cfg(gui)`: the platforms that build the window (gpui-kit is a dependency there).
+    println!("cargo:rustc-check-cfg=cfg(gui)");
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if matches!(target_os.as_str(), "windows" | "macos") {
+        println!("cargo:rustc-cfg=gui");
+    }
+    if target_os == "windows" {
         println!("cargo:rerun-if-changed=assets/tenon.rc");
         println!("cargo:rerun-if-changed=assets/tenon.ico");
         embed_resource::compile("assets/tenon.rc", embed_resource::NONE)
