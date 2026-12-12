@@ -8366,7 +8366,7 @@ dependencies = [
 
 [[package]]
 name = "tenon"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "embed-resource",
  "flate2",
@@ -8396,7 +8396,7 @@ dependencies = [
 
 [[package]]
 name = "tenon-agent"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "flume",
  "mimalloc",
@@ -8411,7 +8411,7 @@ dependencies = [
 
 [[package]]
 name = "tenon-backend"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "flume",
  "tempfile",
@@ -8425,7 +8425,7 @@ dependencies = [
 
 [[package]]
 name = "tenon-git"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "gix",
  "tempfile",
@@ -8436,7 +8436,7 @@ dependencies = [
 
 [[package]]
 name = "tenon-model"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -8444,7 +8444,7 @@ dependencies = [
 
 [[package]]
 name = "tenon-probe"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "flume",
@@ -8454,7 +8454,7 @@ dependencies = [
 
 [[package]]
 name = "tenon-proto"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "postcard",
  "serde",
@@ -8463,14 +8463,14 @@ dependencies = [
 
 [[package]]
 name = "tenon-test-support"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "tenon-watch"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "flume",
  "notify",
