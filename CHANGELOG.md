@@ -4,6 +4,28 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.6.0 — 2026-12-12
+
+### New
+
+- **Tenon runs on macOS.** Download `tenon-0.6.0-macos-universal.dmg` (Apple Silicon and
+  Intel) and drag **Tenon** to Applications. It opens repositories on the Mac with the
+  same live updates as on Windows, and updates itself like the Windows version.
+- On macOS the menus are in the menu bar at the top of the screen, under an
+  application menu with **About Tenon**, **Preferences** (⌘,), **Hide** and **Quit**
+  (⌘Q). Shortcuts use ⌘ where Windows uses Ctrl: ⌘K for the command palette, ⌘T for
+  a new tab, ⌘O to open a repository and so on.
+- **Open in** shows the repository in Finder, Terminal or an installed editor (Visual
+  Studio Code, Cursor, Windsurf); **Show in Finder** reveals a changed file.
+- Tenon reads your shell's environment at start, so git finds Homebrew tools, git-lfs
+  and your ssh-agent even when Tenon is started from the Dock.
+
+### Notes
+
+- The macOS app is not signed with an Apple Developer ID yet. The first time, open it
+  with right click > **Open** (or allow it in System Settings > Privacy & Security);
+  later updates start without asking.
+
 ## 0.5.0 — 2026-12-12
 
 ### Changes
