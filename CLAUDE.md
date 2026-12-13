@@ -134,3 +134,5 @@ Run from WSL inside the checkout (a git worktree works too: it gets its own Wind
 - `set-theme.ps1 -Light 0|1`: switches Windows between dark and light apps and notifies running apps, to check that the System theme follows. Put it back afterwards.
 - `mk-scratch.sh [DIR]`, `mk-conflict.sh [DIR]`: throwaway repositories with mixed changes, or in the middle of a conflicted merge.
 - `shot.ps1`: waits for a window, moves it to the secondary monitor and maximizes it (what `run-tenon.sh` uses PowerShell for; without `powershell.exe`, or with `TENON_DEV_NO_POWERSHELL=1`, `run-tenon.sh` starts the window through `cmd.exe` where it was last). With `-Out` it also saves a screenshot of any window (`PrintWindow`).
+
+`scripts/video/` records the website's demo videos from the dev window (`make.sh hero|tour`; see its `README.md`). For it `run-tenon.sh` takes `TENON_DEV_CONFIG` (another settings folder under `%USERPROFILE%\.cache\tenon`) and `TENON_DEV_RELEASE_LOOK=1` (a build without the dev line and badge).

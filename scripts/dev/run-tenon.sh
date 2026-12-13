@@ -25,6 +25,10 @@
 #   SETTLE_MS: how long to wait after the window appears before the screenshot (1500).
 #   TENON_PRETEND_VERSION, when set here, reaches the window: it then offers the releases
 #   newer than that version, to look at the update dialog.
+#   TENON_DEV_CONFIG names another settings folder under %USERPROFILE%\.cache\tenon
+#   (default dev-config); the automation port file stays in dev-config for input.sh.
+#   TENON_DEV_RELEASE_LOOK=1 builds it like a release (TENON_RELEASE): no amber line, no
+#   dev badge, the title "Tenon", automatic update checks. scripts/video uses both.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=$1
@@ -55,8 +59,11 @@ taskkill.exe /IM tenon-dev.exe /F >/dev/null 2>&1 || true
 branch=$(git -C "$root" rev-parse --abbrev-ref HEAD)
 commit=$(git -C "$root" rev-parse --short HEAD)
 [ -z "$(git -C "$root" status --porcelain)" ] || commit="$commit*"
-if ! (cd "$mirror" && env -u TENON_AGENT_LINUX TENON_DEV_BRANCH="$branch" TENON_DEV_COMMIT="$commit" \
-    WSLENV="${WSLENV:+$WSLENV:}TENON_DEV_BRANCH:TENON_DEV_COMMIT" \
+release_env=""
+[ -z "${TENON_DEV_RELEASE_LOOK:-}" ] || release_env="TENON_RELEASE=1"
+if ! (cd "$mirror" && env -u TENON_AGENT_LINUX -u TENON_RELEASE $release_env \
+    TENON_DEV_BRANCH="$branch" TENON_DEV_COMMIT="$commit" \
+    WSLENV="${WSLENV:+$WSLENV:}TENON_DEV_BRANCH:TENON_DEV_COMMIT${release_env:+:TENON_RELEASE}" \
     "$cargo_exe" build -p tenon --profile windev --features automation \
     --target-dir "$target_dir" --message-format short >"$log" 2>&1); then
     grep -E "^(error|warning)|error(\[|:)" "$log" || cat "$log"
@@ -65,7 +72,8 @@ fi
 wait "$agent_build"
 
 exe="$target_dir\\windev\\tenon-dev.exe"
-config="$profile\\.cache\\tenon\\dev-config"
+config="$profile\\.cache\\tenon\\${TENON_DEV_CONFIG:-dev-config}"
+port="$profile\\.cache\\tenon\\dev-config\\automation-port"
 agent="$root/target/x86_64-unknown-linux-musl/release/tenon-agent"
 port_file="$(wslpath "$profile")/.cache/tenon/dev-config/automation-port"
 rm -f "$port_file"
@@ -79,7 +87,7 @@ if [ -z "${TENON_DEV_NO_POWERSHELL:-}" ] && command -v powershell.exe >/dev/null
     }
     \$env:TENON_CONFIG_DIR = '$config'
     \$env:TENON_WSL_AGENT = '$agent'
-    \$env:TENON_AUTOMATION = '$config\\automation-port'
+    \$env:TENON_AUTOMATION = '$port'
     \$env:TENON_PRETEND_VERSION = '${TENON_PRETEND_VERSION:-}'
     if ('$repo') { Start-Process -FilePath '$exe' -ArgumentList '$repo' }
     else { Start-Process -FilePath '$exe' }
@@ -104,7 +112,7 @@ else
         '@echo off' \
         "set \"TENON_CONFIG_DIR=$config\"" \
         "set \"TENON_WSL_AGENT=$agent\"" \
-        "set \"TENON_AUTOMATION=$config\\automation-port\"" \
+        "set \"TENON_AUTOMATION=$port\"" \
         "set \"TENON_PRETEND_VERSION=${TENON_PRETEND_VERSION:-}\"" \
         "$run" >"$start"
     (cd /mnt/c && cmd.exe /d /c "$(wslpath -w "$prepare")")
