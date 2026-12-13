@@ -344,7 +344,8 @@ impl RepoView {
             local_changes,
             history,
             filter,
-            collapsed: Vec::new(),
+            // Tags pile up with every release; they start closed.
+            collapsed: vec![Section::Tags],
             expanded_folders: HashSet::new(),
             collapsed_remotes: HashSet::new(),
             running: None,

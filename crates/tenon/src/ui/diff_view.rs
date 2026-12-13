@@ -150,9 +150,9 @@ pub(super) fn header<V: 'static>(
     let border = theme.border;
     h_flex()
         .flex_none()
-        .h_7()
+        .h_9()
         .px_2()
-        .gap_1p5()
+        .gap_2()
         .border_b_1()
         .border_color(border)
         .bg(theme.background)
@@ -165,7 +165,7 @@ pub(super) fn header<V: 'static>(
 
 /// The thin line between groups of toolbar buttons.
 fn divider(color: Hsla) -> impl IntoElement {
-    div().flex_none().w_px().h_4().mx_0p5().bg(color)
+    div().flex_none().w_px().h_4().mx_1().bg(color)
 }
 
 /// The diff options in three groups: moving between changes, a View menu with what the
@@ -175,13 +175,13 @@ pub(super) fn toolbar<V: 'static>(state: &Entity<DiffState>, cx: &mut Context<V>
     let theme = cx.theme().clone();
     let preferences = diff_settings::get(cx);
     let button = |id: &'static str, icon: Ph, tooltip: String| {
-        Button::new(id).ghost().xsmall().icon(icon).tooltip(tooltip)
+        Button::new(id).ghost().small().icon(icon).tooltip(tooltip)
     };
     let previous = state.clone();
     let next = state.clone();
     let view = Button::new("diff-view")
         .ghost()
-        .xsmall()
+        .small()
         .icon(Ph::Eye)
         .label(fl!("diff-view"))
         .dropdown_menu(move |menu, _, cx| {
@@ -250,7 +250,7 @@ pub(super) fn toolbar<V: 'static>(state: &Entity<DiffState>, cx: &mut Context<V>
             .when(!selected, |this| {
                 this.hover(|this| this.text_color(theme.foreground))
             })
-            .child(Icon::new(icon).size_3p5())
+            .child(Icon::new(icon).size_4())
             .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
             .on_click(move |_, _, cx| {
                 diff_settings::update(cx, |diff| diff.side_by_side = split);
@@ -258,7 +258,7 @@ pub(super) fn toolbar<V: 'static>(state: &Entity<DiffState>, cx: &mut Context<V>
     };
     let layout = h_flex()
         .flex_none()
-        .h_6()
+        .h_7()
         .p_0p5()
         .gap_0p5()
         .rounded(theme.radius)
@@ -277,7 +277,7 @@ pub(super) fn toolbar<V: 'static>(state: &Entity<DiffState>, cx: &mut Context<V>
         ));
     h_flex()
         .flex_none()
-        .gap_0p5()
+        .gap_1()
         .child(
             button("previous-change", Ph::ArrowUp, fl!("diff-previous-change")).on_click(
                 move |_, _, cx| previous.update(cx, |state, cx| state.previous_change(cx)),

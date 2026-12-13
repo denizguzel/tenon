@@ -541,7 +541,7 @@ impl HistoryView {
             .with_state(&self.detail_columns)
             .child(
                 resizable_panel()
-                    .size(crate::ui::theme::zoomed(384., cx))
+                    .size(crate::ui::theme::zoomed(440., cx))
                     .size_range(
                         crate::ui::theme::zoomed(240., cx)..crate::ui::theme::zoomed(900., cx),
                     )

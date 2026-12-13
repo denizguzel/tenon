@@ -12,7 +12,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, IntoElement, ParentElement as _, Styled as _, Window,
-    div, prelude::FluentBuilder as _, rems,
+    div, prelude::FluentBuilder as _,
 };
 use tenon_model::Operation;
 
@@ -186,7 +186,6 @@ impl LocalChangesView {
         });
         let content = v_flex()
             .w_full()
-            .max_w(rems(48.))
             .gap_2()
             .child(
                 Input::new(&self.subject)
@@ -254,7 +253,7 @@ impl LocalChangesView {
                             .small()
                             .label(fl!("commit-button"))
                             .loading(self.committing)
-                            .when(verdict.is_err(), |button| button.opacity(0.4))
+                            .when(verdict.is_err(), |button| button.opacity(0.6))
                             .tooltip(match &verdict {
                                 Ok(()) => {
                                     crate::i18n::fl_os!("commit-tooltip", "commit-tooltip-macos")

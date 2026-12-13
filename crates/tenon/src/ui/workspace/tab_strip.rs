@@ -181,6 +181,8 @@ impl Workspace {
             _ => false,
         };
         let loading = matches!(tab.state, TabState::Opening | TabState::Cloning(_));
+        // A tab whose folder could not be opened says so before it is clicked.
+        let failed = matches!(tab.state, TabState::Failed(_));
         // The full path as opened; the title is only the folder name.
         let full_path = (!tab.path.is_empty()).then(|| SharedString::from(tab.path.clone()));
         // Where the repository lives: a WSL distribution or Windows.
@@ -260,7 +262,10 @@ impl Workspace {
                 cx.listener(move |this, _, _, cx| this.close(ix, cx)),
             )
             .when(loading, |this| this.child(Spinner::new().xsmall()))
-            .when_some(place.filter(|_| !loading), |this, icon| {
+            .when(failed, |this| {
+                this.child(Icon::new(Ph::Warning).size_4().text_color(theme.warning))
+            })
+            .when_some(place.filter(|_| !loading && !failed), |this, icon| {
                 this.child(Icon::new(icon).size_4().text_color(match tab_color {
                     Some(color) => color,
                     None if active => theme.primary,
@@ -270,7 +275,14 @@ impl Workspace {
             .when_some(full_path, |this, path| {
                 this.tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
             })
-            .child(div().flex_1().min_w_0().truncate().child(tab.title.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .when(failed, |title| title.opacity(0.6))
+                    .child(tab.title.clone()),
+            )
             .child(tab_trailing_slot(tab.key, ix, active, dirty, cx))
     }
 

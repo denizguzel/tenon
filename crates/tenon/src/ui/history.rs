@@ -1146,7 +1146,7 @@ impl Render for HistoryView {
             v_resizable("history-split")
                 .child(
                     resizable_panel()
-                        .size(super::theme::zoomed(380., cx))
+                        .size(super::theme::zoomed(290., cx))
                         .size_range(super::theme::zoomed(120., cx)..gpui_kit::Pixels::MAX)
                         .child(top),
                 )

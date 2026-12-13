@@ -307,6 +307,10 @@ impl RepoView {
         out: &mut Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) {
+        // A repository without tags has no use for the section.
+        if refs.tags.is_empty() {
+            return;
+        }
         let tags: Vec<_> = refs
             .tags
             .iter()
@@ -316,7 +320,8 @@ impl RepoView {
             self.section_header(Section::Tags, fl!("sidebar-tags"), tags.len(), cx)
                 .into_any_element(),
         );
-        if self.collapsed.contains(&Section::Tags) {
+        // A filter shows its matches even while the section is closed.
+        if self.collapsed.contains(&Section::Tags) && filter.is_empty() {
             return;
         }
         let remotes: Vec<String> = refs.remotes.iter().map(|r| r.name.clone()).collect();
@@ -353,6 +358,9 @@ impl RepoView {
         out: &mut Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) {
+        if refs.stashes.is_empty() {
+            return;
+        }
         out.push(
             self.section_header(
                 Section::Stashes,
@@ -580,8 +588,9 @@ impl RepoView {
                 )
             }))
             .child(div().flex_1().child(title))
+            // A closed section always says how much it holds.
             .when(
-                count > 0 && crate::ui::diff_settings::get(cx).sidebar_counts,
+                count > 0 && (collapsed || crate::ui::diff_settings::get(cx).sidebar_counts),
                 |this| this.child(count.to_string()),
             )
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {

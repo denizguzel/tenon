@@ -171,6 +171,8 @@ pub(super) struct StartView {
     /// Source folders and the repositories found directly in them.
     folders: Vec<(String, Vec<String>)>,
     selected: Option<String>,
+    /// The recent repositories whose folder is gone, found in the background.
+    missing: std::collections::HashSet<String>,
     overview: Option<Load<RepoOverview>>,
     /// The statistics shown, with the path and range they are for.
     statistics: Option<(String, Range, Load<RepoStatistics>)>,
@@ -181,6 +183,7 @@ pub(super) struct StartView {
     focus: FocusHandle,
     _overview_task: Task<()>,
     _statistics_task: Task<()>,
+    _missing_task: Task<()>,
     _labels: gpui_kit::Subscription,
 }
 
@@ -198,6 +201,7 @@ impl StartView {
             recent: Vec::new(),
             folders: Vec::new(),
             selected: None,
+            missing: Default::default(),
             overview: None,
             statistics: None,
             tab: 0,
@@ -206,6 +210,7 @@ impl StartView {
             focus: cx.focus_handle(),
             _overview_task: Task::ready(()),
             _statistics_task: Task::ready(()),
+            _missing_task: Task::ready(()),
             _labels: cx.observe_global::<super::RepoLabels>(|_, cx| cx.notify()),
         };
         this.set_lists(recent, folders, cx);
@@ -221,6 +226,25 @@ impl StartView {
     ) {
         self.recent = recent;
         self.folders = folders;
+        // The recent list remembers folders that were since moved or deleted; they are
+        // shown as such. Looked up off the UI thread: a WSL path can be slow to answer.
+        let paths = self.recent.clone();
+        self._missing_task = cx.spawn(async move |this, cx| {
+            let missing = cx
+                .background_spawn(async move {
+                    paths
+                        .into_iter()
+                        .filter(|path| std::fs::metadata(path).is_err())
+                        .collect::<std::collections::HashSet<_>>()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.missing != missing {
+                    this.missing = missing;
+                    cx.notify();
+                }
+            });
+        });
         let first = self
             .recent
             .first()
@@ -574,6 +598,7 @@ impl StartView {
         };
         let theme = cx.theme().clone();
         let selected = self.selected.as_deref() == Some(path);
+        let missing = self.missing.contains(path);
         let entity = cx.entity();
         let (select_path, open_path) = (path.to_owned(), path.to_owned());
         let menu_path = path.to_owned();
@@ -591,13 +616,24 @@ impl StartView {
             .when(!selected, |this| {
                 this.hover(|this| this.bg(theme.list_hover))
             })
-            .child(
+            .child(if missing {
+                Icon::new(Ph::Warning)
+                    .size_4()
+                    .flex_none()
+                    .text_color(theme.warning)
+            } else {
                 Icon::new(place_icon(path))
                     .size_4()
                     .flex_none()
-                    .text_color(theme.muted_foreground),
+                    .text_color(theme.muted_foreground)
+            })
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .when(missing, |name| name.text_color(theme.muted_foreground))
+                    .child(shown_name(path, cx)),
             )
-            .child(div().min_w_0().truncate().child(shown_name(path, cx)))
             .children(super::repo_label(path, cx).color.map(|color| {
                 div()
                     .flex_none()
@@ -1261,14 +1297,17 @@ fn summary(overview: &RepoOverview, cx: &App) -> AnyElement {
             refs(&overview.branches),
             cx,
         ))
-        .child(card(
-            "start-tags",
-            fl!("start-tags"),
-            overview.tags.len(),
-            Ph::Tag,
-            refs(&overview.tags),
-            cx,
-        ))
+        // No card for what the repository does not have; the others take its room.
+        .when(!overview.tags.is_empty(), |cards| {
+            cards.child(card(
+                "start-tags",
+                fl!("start-tags"),
+                overview.tags.len(),
+                Ph::Tag,
+                refs(&overview.tags),
+                cx,
+            ))
+        })
         .child(card(
             "start-recent-commits",
             fl!("start-recent-commits"),

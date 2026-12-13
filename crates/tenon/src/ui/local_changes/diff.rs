@@ -563,7 +563,7 @@ impl LocalChangesView {
         let DiffPane::Text(loaded) = &self.diff else {
             return h_flex()
                 .flex_none()
-                .h_7()
+                .h_9()
                 .border_b_1()
                 .border_color(theme.border)
                 .into_any_element();
@@ -578,7 +578,7 @@ impl LocalChangesView {
                            cx: &mut Context<Self>| {
             Button::new(id)
                 .ghost()
-                .xsmall()
+                .small()
                 .icon(icon)
                 .disabled(!(can_patch && has_selection))
                 .accessibility_label(label.clone())
