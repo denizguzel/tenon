@@ -4,14 +4,14 @@ import Section from "../components/Section.astro";
 import { asset } from "../lib/site";
 
 const features = [
-  { icon: "tree-structure", title: "A history you can read", text: "A commit graph that stays fast on large repositories. Search, follow a file through renames, blame any line." },
-  { icon: "git-diff", title: "Stage lines, not just files", text: "Highlighted diffs, unified or side by side. Stage or discard whole files, hunks or single lines." },
-  { icon: "git-merge", title: "Merge and rebase", text: "Merge, rebase, cherry-pick, revert, reset. Drag a branch onto another to merge it; interactive rebase included." },
-  { icon: "arrows-down-up", title: "Fetch, pull and push", text: "Progress you can watch and cancel, credential prompts handled, your own SSH keys and helpers." },
-  { icon: "folders", title: "Worktrees", text: "Check out a branch in a folder of its own and open it in a tab, as live as any repository. Create, move, lock and remove them from the sidebar." },
-  { icon: "cube", title: "Stashes, submodules, LFS", text: "Stash a few files and apply them with a click. Submodules, Git LFS with locks, git-flow, patches, tags and your own commands." },
-  { icon: "command", title: "Fast to drive", text: "Tabs and tab groups, a command palette and keyboard shortcuts for everything you do often." },
-  { icon: "translate", title: "Yours to set up", text: "Light and dark themes, English and Turkish, and updates that install themselves." },
+  { icon: "tree-structure", title: "History", text: "A fast commit graph with search, file history and blame." },
+  { icon: "git-diff", title: "Staging", text: "Stage or discard files, hunks or single lines." },
+  { icon: "git-merge", title: "Merge and rebase", text: "Merge, rebase, cherry-pick, revert, reset. Interactive rebase included." },
+  { icon: "arrows-down-up", title: "Fetch, pull, push", text: "With progress, cancel, and your own SSH keys and helpers." },
+  { icon: "folders", title: "Worktrees", text: "Create, switch, move, lock and remove them from the sidebar." },
+  { icon: "flag", title: "Coding agents", text: "A live overview of every worktree, checkpoints, and tenon --diff to hand work over." },
+  { icon: "cube", title: "The rest of git", text: "Stashes, submodules, LFS, git-flow, patches, tags, custom commands." },
+  { icon: "command", title: "The window", text: "Tabs, a command palette, shortcuts, light and dark themes." },
 ];
 ---
 
@@ -45,8 +45,7 @@ const features = [
       <span class="label text-link">Local changes</span>
       <h3 class="mt-4 text-3xl font-semibold tracking-tight">Stage exactly what you mean</h3>
       <p class="mt-4 leading-relaxed text-muted-foreground">
-        Review each change in a highlighted diff and stage whole files, hunks or single lines.
-        Amend, reuse a recent message, or stash just a few files.
+        Whole files, hunks or single lines.
       </p>
     </div>
     <div class="shot mr-3">
@@ -71,8 +70,7 @@ const features = [
       <span class="label text-link">Conflicts</span>
       <h3 class="mt-4 text-3xl font-semibold tracking-tight">Resolve conflicts in three columns</h3>
       <p class="mt-4 leading-relaxed text-muted-foreground">
-        Yours, the result and theirs, lined up. Pick a side, keep both or edit by hand, then
-        stage every resolved file in one click.
+        Yours, the result and theirs, lined up. Pick a side, keep both or edit by hand.
       </p>
     </div>
   </div>

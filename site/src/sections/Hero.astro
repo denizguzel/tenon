@@ -3,19 +3,18 @@ import Download from "../components/Download.astro";
 import Icon from "../components/Icon.astro";
 import { asset, repo, secondary } from "../lib/site";
 
-// From the comparison in Speed.astro: 264 / 6 ms, 469 / 133 MB, 691 / 115 MB.
+// From Speed.astro: live updates and a page of history; 469 / 173 MB against GitHub Desktop.
 const stats = [
-  { value: "17", unit: "ms", label: "from a change in WSL to your screen" },
-  { value: "44", unit: "×", label: "faster status of a WSL repository" },
-  { value: "3.5", unit: "×", label: "less memory with a repository open" },
-  { value: "0", unit: "F5", label: "presses of the refresh key, ever" },
+  { value: "17", unit: "ms", label: "from a change to your screen" },
+  { value: "4", unit: "ms", label: "to load a page of history" },
+  { value: "2.7", unit: "×", label: "less memory than GitHub Desktop" },
+  { value: "0", unit: "F5", label: "presses of the refresh key" },
 ];
 ---
 
 <section class="ruled relative overflow-hidden">
-  <canvas data-dither="hero"></canvas>
-  <div class="relative px-6 pt-20 lg:px-10 lg:pt-28">
-    <div class="mx-auto flex max-w-4xl flex-col items-center text-center">
+  <div class="grid border-b border-border lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
+    <div class="flex flex-col items-start px-6 py-16 lg:px-10 lg:py-24">
       <a
         href={`${repo}/releases/latest`}
         id="release-pill"
@@ -25,27 +24,33 @@ const stats = [
         <span id="release-text">Free and open source</span>
         <Icon name="arrow-right" />
       </a>
-      <h1 class="mt-8 text-6xl font-semibold leading-[0.98] tracking-[-0.035em] text-balance sm:text-7xl xl:text-[5.5rem]">
+      <h1 class="mt-8 text-6xl font-semibold leading-[0.98] tracking-[-0.035em] sm:text-7xl xl:text-[5.5rem]">
         The git client<br />that keeps up.
       </h1>
-      <p class="mt-7 max-w-2xl text-lg leading-relaxed text-muted-foreground sm:text-xl">
-        Every change shows up the moment it's made, whether it came from your terminal, your
-        editor or Tenon itself. <span class="text-foreground">Repositories in WSL included</span>, at
-        native speed.
+      <p class="mt-7 max-w-xl text-lg leading-relaxed text-muted-foreground sm:text-xl">
+        Every change shows up the moment it's made.
+        <span class="text-foreground">On Windows, macOS and Linux</span>, and inside WSL.
       </p>
-      <div class="mt-10 flex flex-wrap justify-center gap-3">
+      <div class="mt-10 flex flex-wrap gap-3">
         <Download id="download" />
         <a href={repo} class={secondary}><Icon name="github-logo" class="text-lg" /> View source</a>
       </div>
-      <ul class="label mt-9 flex flex-wrap justify-center gap-x-7 gap-y-2 text-muted-foreground">
-        <li class="flex items-center gap-2"><Icon name="windows-logo" class="text-sm" /> Windows 10+ with WSL</li>
+      <ul class="label mt-9 flex flex-wrap gap-x-7 gap-y-2 text-muted-foreground">
+        <li class="flex items-center gap-2"><Icon name="windows-logo" class="text-sm" /> Windows 10+</li>
         <li class="flex items-center gap-2"><Icon name="apple-logo" class="text-sm" /> macOS 11+</li>
         <li class="flex items-center gap-2"><Icon name="linux" class="text-sm" /> Linux</li>
+        <li class="flex items-center gap-2"><Icon name="terminal-window" class="text-sm" /> WSL 2</li>
         <li class="flex items-center gap-2"><Icon name="scales" class="text-sm" /> Apache-2.0</li>
         <li class="flex items-center gap-2"><Icon name="lightning" class="text-sm" /> Written in Rust</li>
       </ul>
     </div>
-    <div class="shot mx-auto mt-16 mb-20 max-w-6xl lg:mb-24">
+    <!-- The mark, drawn in dither: the two pieces of the joint, lit from where the pointer is. -->
+    <div class="relative hidden border-l border-border lg:block" aria-hidden="true">
+      <canvas data-dither="mark"></canvas>
+    </div>
+  </div>
+  <div class="px-6 lg:px-10">
+    <div class="shot mx-auto my-16 max-w-6xl lg:my-20">
       <video
         class="aspect-video"
         autoplay

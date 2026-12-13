@@ -81,8 +81,9 @@ opens the dialog again. Quick Launch (Ctrl+P) has **Check for updates** in every
 ## macOS signing
 
 Without a certificate the app is signed ad hoc. macOS then blocks the downloaded disk
-image's app the first time ("Apple could not verify…"): open it once with right click >
-Open, or allow it in System Settings > Privacy & Security. Updates made by the app itself
+image's app the first time ("Apple could not verify…"): after that warning, System
+Settings > Privacy & Security offers **Open Anyway** for it. Since macOS 15 this is the only
+way; right click > Open no longer skips the check. Updates made by the app itself
 are not quarantined and start without asking.
 
 With an Apple Developer ID, set `TENON_SIGN_IDENTITY` ("Developer ID Application: …")

@@ -39,9 +39,9 @@ def prepare(d):
 
 
 def live_refresh_and_lines(d):
-    """A change made in WSL shows up live; then two of its lines are staged."""
+    """A change made in the terminal shows up live; then two of its lines are staged."""
     d.snap(wait=300, fade=0)
-    d.caption("A repository inside WSL, open in Tenon on Windows", seconds=2.4, delay=0.3)
+    d.caption("Change a file outside Tenon, in your terminal", seconds=2.4, delay=0.3)
     d.wait(1.0)
     d.cam((1300, 430, 1.7), seconds=1.1)
     d.terminal("bat", PAGER_EDIT)
@@ -63,7 +63,7 @@ def commit(d, caption=True):
     d.cam((1650, 1230, 1.45), seconds=0.7)
     d.click(*SUBJECT, move=0.6, hold=0.2)
     if caption:
-        d.caption("Commits run your git in WSL: ", "config, hooks, keys", seconds=3.0)
+        d.caption("Commits run your own git: ", "config, hooks, keys", seconds=3.0)
     d.type(SUBJECT_TEXT)
     d.click(*COMMIT, move=0.4, hold=0.35, wait=1500)
 
@@ -121,7 +121,7 @@ def tour(d):
     prepare(d)
     live_refresh_and_lines(d)
     commit(d, caption=False)
-    d.caption("Commit and push with the git, keys and hooks in WSL", seconds=3.6, delay=-1.2)
+    d.caption("Commit and push with your own git, keys and hooks", seconds=3.6, delay=-1.2)
     d.cam(FULL, seconds=0.6)
     d.click(*PUSH, move=0.6, hold=0.5, wait=700, fade=0.15)
     d.click(*PUSH_OK, move=0.5, hold=1.3, wait=1200, fade=0.15)
@@ -170,7 +170,7 @@ def tour(d):
     d.click(*TAB["bat"], move=0.7, hold=0.2, wait=1500, fade=0.2)
     d.cursor_off()
     d.wait(2.2)
-    d.end(4.0, "Tenon", "A git client for Windows, WSL and macOS")
+    d.end(4.0, "Tenon", "A git client for Windows, macOS and Linux")
 
 
 if __name__ == "__main__":

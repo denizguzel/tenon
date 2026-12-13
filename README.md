@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="#download"><b>Download</b></a> ·
+  <a href="#install"><b>Install</b></a> ·
   <a href="#no-refresh-button-needed">Live refresh</a> ·
   <a href="#everything-you-do-in-git-every-day">Features</a> ·
   <a href="#previews-that-read-the-file-for-you">Previews</a> ·
@@ -28,6 +28,36 @@
     <img src="docs/images/history-dark.png" alt="Tenon showing a repository's history: the commit graph, the selected commit and its diff" width="900">
   </picture>
 </p>
+
+## Install
+
+**macOS and Linux:** run this in a terminal.
+
+```sh
+curl -fsSL https://denizguzel.github.io/tenon/install.sh | sh
+```
+
+**Windows:** download `tenon-<version>-windows-x64-setup.exe` from the
+[latest release](https://github.com/denizguzel/tenon/releases/latest) and run it. If
+SmartScreen warns, choose **More info**, then **Run anyway**.
+
+You need Git 2.35 or newer. Nothing needs administrator rights, and Tenon updates itself.
+
+<details>
+<summary>Other downloads and details</summary>
+
+- **Windows:** `tenon-<version>-windows-x64.exe` runs without installing. Repositories in
+  WSL use the git installed in the distribution.
+- **macOS:** the `.dmg` works too: drag Tenon to Applications. The app is not notarized
+  yet, so the first start asks once: close the warning with **Done**, then choose
+  **Open Anyway** in System Settings > Privacy & Security.
+- **Linux (x86_64):** unpack the `.tar.gz` and run `./tenon --install`, which adds Tenon
+  to `~/.local/bin` and your application menu; `tenon --uninstall` removes it. It needs
+  Wayland or X11 and a Vulkan driver.
+- The script ([`site/public/install.sh`](site/public/install.sh)) downloads the latest
+  release and checks it against `SHA256SUMS` before installing.
+
+</details>
 
 ## No refresh button needed
 
@@ -115,9 +145,16 @@ be cancelled.
 <td width="50%" valign="top">
 
 **Worktrees**<br>
-Check out a branch in a folder of its own and open it in a tab, live like any other
-repository. The sidebar lists every worktree: create, move, lock, remove, and forget the
+Check out a branch in a folder of its own and switch to it in the same tab or open it
+in another, live like any other repository. The sidebar lists every worktree: create, move, lock, remove, and forget the
 ones whose folder is gone.
+
+**Made for working with coding agents**<br>
+The Worktrees overview shows every worktree at a glance and live: branch, changed files,
+distance to the upstream, last commit. Set a checkpoint and later see exactly what
+changed since, new files included. And an agent can hand its work over for review:
+`tenon REPO --diff main..feature` or `tenon REPO --commit HEAD` shows it in the window
+that is already open.
 
 **Advanced git**<br>
 Interactive rebase, stashes, submodules, tags, patches, git-flow, Git LFS and your own
@@ -130,30 +167,6 @@ automatic updates.
 </td>
 </tr>
 </table>
-
-## Download
-
-Get the latest version from the [releases page](https://github.com/denizguzel/tenon/releases/latest).
-
-| File | For |
-| --- | --- |
-| `tenon-<version>-windows-x64-setup.exe` | **Windows**, the installer. Per user, no administrator rights. |
-| `tenon-<version>-windows-x64.exe` | Windows, a single file you can run as is. |
-| `tenon-<version>-macos-universal.dmg` | **macOS** (Apple Silicon and Intel). Drag Tenon to Applications. |
-| `tenon-<version>-linux-x64.tar.gz` | **Linux** (x86_64). Unpack it and run `./tenon`, or `./tenon --install`. |
-
-Tenon keeps itself up to date: when a new version is out it shows what changed and
-updates with one click.
-
-- **Windows:** SmartScreen may warn the first time you run the download. Repositories
-  on the Windows disk use Git for Windows; repositories in WSL use the git installed in
-  the distribution.
-- **macOS:** the app is not notarized yet. The first time, right-click Tenon and choose
-  **Open**; later updates start without asking.
-- **Linux:** `./tenon --install` copies Tenon to `~/.local/bin` and adds it to your
-  application menu, without root; `tenon --uninstall` removes it. It needs a desktop
-  with Wayland or X11 and a Vulkan driver.
-- **Git** 2.35 or newer. Tenon finds it on its own, or you can pick one in Preferences.
 
 ## How it works
 
@@ -178,7 +191,7 @@ to the window knowing about it, median):
 | Repository | Change to update |
 | --- | --- |
 | In WSL, through Tenon's companion | 17 ms |
-| On the Windows disk | 29 ms |
+| On the Windows disk | 31 ms |
 | In WSL, read from Windows directly | not noticed until a manual refresh |
 
 ## Building from source

@@ -185,7 +185,6 @@ class Director:
             "captions": self.captions,
             "terminals": self.terminals,
             "end_card": self.end_card,
-            "distro": os.environ.get("WSL_DISTRO_NAME", "Linux"),
         }
         with open(os.path.join(self.out, "timeline.json"), "w") as f:
             json.dump(timeline, f, indent=1)

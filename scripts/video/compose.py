@@ -223,7 +223,7 @@ def draw_terminal(layer, t, term):
     cd.rounded_rectangle((tx, ty, tx + tw, ty + 40), 14, fill=(24, 26, 32, int(255 * a)))
     cd.rectangle((tx, ty + 26, tx + tw, ty + 40), fill=(24, 26, 32, int(255 * a)))
     ui = font("segoeui.ttf", 18)
-    cd.text((tx + 20, ty + 20), f"{TL['distro']}  ·  WSL", font=ui, fill=(150, 156, 170, int(255 * a)), anchor="lm")
+    cd.text((tx + 20, ty + 20), "Terminal", font=ui, fill=(150, 156, 170, int(255 * a)), anchor="lm")
     cd.text((tx + tw - 20, ty + 20), "outside Tenon", font=ui, fill=(150, 156, 170, int(200 * a)), anchor="rm")
     mono = font("consola.ttf", 22)
     cwd = "~/" + term["repo"]

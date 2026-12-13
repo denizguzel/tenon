@@ -1,5 +1,5 @@
 ---
-import { asset, repo } from "../lib/site";
+import { asset, page, repo } from "../lib/site";
 ---
 
 <footer class="flex flex-col items-center justify-between gap-4 px-6 py-7 text-muted-foreground md:flex-row lg:px-10">
@@ -9,7 +9,7 @@ import { asset, repo } from "../lib/site";
   </div>
   <nav class="label flex flex-wrap justify-center gap-x-6 gap-y-2">
     <a class="transition-colors hover:text-foreground" href={repo}>GitHub</a>
-    <a class="transition-colors hover:text-foreground" href={`${repo}/blob/master/CHANGELOG.md`}>Changelog</a>
+    <a class="transition-colors hover:text-foreground" href={page("changelog")}>Changelog</a>
     <a class="transition-colors hover:text-foreground" href={`${repo}/issues`}>Feedback</a>
     <a class="transition-colors hover:text-foreground" href={`${repo}/blob/master/LICENSE`}>Apache-2.0</a>
   </nav>

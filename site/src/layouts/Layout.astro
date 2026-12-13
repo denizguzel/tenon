@@ -5,9 +5,14 @@ import Footer from "../components/Footer.astro";
 import Header from "../components/Header.astro";
 import { asset } from "../lib/site";
 
-const title = "Tenon: the git client that keeps up";
-const description =
-  "A free, open-source git client for Windows, macOS and Linux that updates the moment anything changes, including repositories inside WSL.";
+interface Props {
+  title?: string;
+  description?: string;
+}
+const {
+  title = "Tenon: the git client that keeps up",
+  description = "A free, open-source git client for Windows, macOS and Linux that updates the moment anything changes, including repositories inside WSL.",
+} = Astro.props;
 ---
 
 <!doctype html>

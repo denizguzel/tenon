@@ -5,6 +5,9 @@ const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
 /** The address of a file in public/, under the site's base path. */
 export const asset = (path: string) => `${base}${path}`;
 
+/** The address of a page ("changelog") or of a section of the home page ("#speed"). */
+export const page = (path: string) => `${base}${path}`;
+
 export const repo = "https://github.com/denizguzel/tenon";
 
 /** Classes of a secondary (outlined) button. */

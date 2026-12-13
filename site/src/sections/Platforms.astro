@@ -2,45 +2,62 @@
 import Icon from "../components/Icon.astro";
 import Section from "../components/Section.astro";
 
-const steps = [
+const platforms = [
   {
-    icon: "folder-open",
-    title: "Open a folder in WSL",
-    text: "Pick any repository under \\\\wsl.localhost\\. There is nothing to install or configure.",
+    icon: "windows-logo",
+    name: "Windows",
+    needs: "Windows 10 or later",
+    text: "A per-user installer. No administrator rights.",
   },
   {
-    icon: "plugs-connected",
-    title: "Tenon starts its companion",
-    text: "A small Linux program, started through wsl.exe and talking over a pipe. No ports, no firewall rules, no sign-in.",
+    icon: "apple-logo",
+    name: "macOS",
+    needs: "macOS 11 or later",
+    text: "One app for Apple Silicon and Intel.",
   },
   {
-    icon: "lightning",
-    title: "Changes arrive as they happen",
-    text: "The companion watches the files with inotify and reads git data on ext4, then sends the window only what changed.",
+    icon: "linux",
+    name: "Linux",
+    needs: "x86_64, Wayland or X11",
+    text: "A single file that installs itself. No root.",
+  },
+  {
+    icon: "terminal-window",
+    name: "WSL",
+    needs: "WSL 2, from Windows",
+    text: "Open a folder under \\\\wsl.localhost\\. Nothing to set up.",
   },
 ];
 ---
 
 <Section
-  id="wsl"
+  id="platforms"
   index="02"
-  kicker="Built for WSL"
-  title="The work happens next to the files"
-  lead="The same approach editors use for remote development: the window stays on Windows, a small companion runs inside Linux."
+  kicker="Platforms"
+  title="The same window, wherever the repository lives"
+  lead="One program, the same features everywhere. It uses the git, keys and hooks you already have."
 >
-  <div class="grid border-l border-t border-border md:grid-cols-3">
+  <div class="grid border-l border-t border-border sm:grid-cols-2 lg:grid-cols-4">
     {
-      steps.map((step, index) => (
+      platforms.map((platform) => (
         <div class="border-b border-r border-border p-6 lg:p-8">
-          <div class="flex items-center justify-between">
-            <Icon name={step.icon} class="text-2xl text-link" />
-            <span class="label text-muted-foreground">Step 0{index + 1}</span>
-          </div>
-          <h3 class="mt-8 text-lg font-medium">{step.title}</h3>
-          <p class="mt-2 text-sm leading-relaxed text-muted-foreground">{step.text}</p>
+          <Icon name={platform.icon} class="text-3xl text-link" />
+          <h3 class="mt-8 text-lg font-medium">{platform.name}</h3>
+          <p class="label mt-1.5 text-muted-foreground">{platform.needs}</p>
+          <p class="mt-4 text-sm leading-relaxed text-muted-foreground">{platform.text}</p>
         </div>
       ))
     }
+  </div>
+  <div class="mt-20 grid items-end gap-6 lg:grid-cols-[1.15fr_1fr] lg:gap-16">
+    <div>
+      <span class="label text-link">Inside WSL</span>
+      <h3 class="mt-4 text-3xl font-semibold tracking-tight">The work happens next to the files</h3>
+    </div>
+    <p class="max-w-xl leading-relaxed text-muted-foreground">
+      The window stays on Windows. A small companion inside WSL watches and reads the files
+      there.
+    </p>
   </div>
   <div class="mt-10 grid items-stretch border border-border md:grid-cols-[1fr_auto_1fr]">
     <div class="p-6 lg:p-8">
@@ -66,7 +83,4 @@ const steps = [
       </ul>
     </div>
   </div>
-  <p class="mt-6 text-sm text-muted-foreground">
-    Repositories on the Windows disk, on macOS and on Linux get the same live window, without the companion.
-  </p>
 </Section>

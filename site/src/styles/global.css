@@ -144,10 +144,3 @@ canvas[data-dither] {
   background: conic-gradient(currentColor 25%, transparent 0) 0 0 / 4px 4px;
   opacity: 0.55;
 }
-
-/* On narrow screens the text spans the whole hero, so the pattern steps back. */
-@media (max-width: 48rem) {
-  canvas[data-dither="hero"] {
-    opacity: 0.3;
-  }
-}

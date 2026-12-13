@@ -1,25 +1,26 @@
 ---
 import Icon from "./Icon.astro";
-import { asset, repo } from "../lib/site";
+import { asset, page, repo } from "../lib/site";
 
 const links = [
   ["Speed", "#speed"],
-  ["WSL", "#wsl"],
+  ["Platforms", "#platforms"],
   ["Features", "#features"],
   ["Previews", "#previews"],
   ["Tour", "#tour"],
   ["FAQ", "#faq"],
+  ["Changelog", "changelog"],
 ];
 ---
 
 <header class="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur">
   <div class="flex h-14 items-stretch justify-between">
     <div class="flex items-stretch">
-      <a href="#top" class="flex items-center gap-2.5 border-r border-border px-6 text-[17px] font-semibold lg:px-10">
+      <a href={page("")} class="flex items-center gap-2.5 border-r border-border px-6 text-[17px] font-semibold lg:px-10">
         <img src={asset("tenon.png")} alt="" width="24" height="24" /> Tenon
       </a>
       <nav class="label hidden items-center gap-7 px-8 text-muted-foreground md:flex">
-        {links.map(([name, href]) => <a class="transition-colors hover:text-foreground" href={href}>{name}</a>)}
+        {links.map(([name, href]) => <a class="transition-colors hover:text-foreground" href={page(href)}>{name}</a>)}
       </nav>
     </div>
     <div class="flex items-stretch">

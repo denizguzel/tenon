@@ -5,31 +5,31 @@ import Section from "../components/Section.astro";
 const faq = [
   {
     q: "Is Tenon free?",
-    a: "Yes. Tenon is open source under the Apache-2.0 license, with no account, no subscription and no telemetry.",
+    a: "Yes. Open source under Apache-2.0. No account, no subscription, no telemetry.",
   },
   {
-    q: "Windows warns me when I run the download. Is that expected?",
-    a: "Yes, for now. Tenon is not code-signed yet, so SmartScreen may show “Windows protected your PC” the first time. Choose More info, then Run anyway. The installer works per user and needs no administrator rights.",
+    q: "Windows warns me when I run the download.",
+    a: "Tenon is not code-signed yet. On “Windows protected your PC”, choose More info, then Run anyway.",
   },
   {
     q: "macOS says it can't check Tenon for malware.",
-    a: "The app is not notarized yet. The first time, right-click Tenon in Applications and choose Open, then Open again. Later starts and updates don't ask.",
+    a: "Tenon is not notarized yet. Close the warning with Done, then choose Open Anyway in System Settings > Privacy & Security. It asks only once.",
+  },
+  {
+    q: "How do I install it on Linux?",
+    a: "Unpack the download and run ./tenon --install. It needs x86_64, Wayland or X11, and a Vulkan driver.",
   },
   {
     q: "What do I need for repositories in WSL?",
-    a: "Git 2.35 or newer inside your distribution. Open a folder under \\\\wsl.localhost\\ and Tenon installs its companion on first use. Commits and pushes run the git in WSL, with your config, SSH keys, hooks and credential helpers.",
+    a: "Git 2.35 or newer inside the distribution. Tenon sets up the rest on first use.",
   },
   {
     q: "Does Tenon send my code anywhere?",
-    a: "No. Everything runs on your machine. Tenon goes online only for what you ask it to do (fetch, pull, push), to check GitHub for updates, and for author avatars.",
+    a: "No. It goes online only to fetch, pull and push, to check for updates, and for author avatars.",
   },
   {
     q: "How were the numbers measured?",
-    a: "With tenon-probe, a tool in the repository that changes a file and times how long the event takes to arrive, on release builds, Windows 11 and WSL 2 with Ubuntu. Live updates are the median of 40 changes in the ripgrep repository; the other timings come from the same machine. For the comparison, Tenon 0.7.0 and GitHub Desktop 4.0.0 opened the same repository through \\\\wsl.localhost; GitHub Desktop's status time is the git status command it runs, with its own git, and memory is the working set of every process after a minute idle.",
-  },
-  {
-    q: "Is there a Linux version?",
-    a: "Yes, for x86_64: unpack the download and run ./tenon --install, which puts Tenon in ~/.local/bin and in your application menu, without root. It needs Wayland or X11 and a Vulkan driver, and keeps itself up to date like the other versions.",
+    a: "With tenon-probe, a tool in the repository: it changes a file and times the update, median of 40 runs on ripgrep. Memory is every process after a minute idle. GitHub Desktop 4.0.0 opened the same repository through \\\\wsl.localhost. macOS is not measured yet. GitHub Desktop is a trademark of GitHub, Inc.",
   },
 ];
 ---

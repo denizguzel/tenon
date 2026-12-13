@@ -1,0 +1,137 @@
+---
+// What changed in each release, from the repository's CHANGELOG.md.
+import Icon from "../components/Icon.astro";
+import Layout from "../layouts/Layout.astro";
+import { releases } from "../lib/changelog";
+import { repo } from "../lib/site";
+import cargo from "../../../Cargo.toml?raw";
+
+const all = releases();
+// The version in Cargo.toml is the newest one released; a section above it is still to come.
+const released = /^version = "(.+)"/m.exec(cargo)?.[1];
+const latest = Math.max(0, all.findIndex((release) => release.version === released));
+const date = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+---
+
+<Layout
+  title="Changelog: Tenon"
+  description="What changed in each release of Tenon, the git client that keeps up."
+>
+  <section class="ruled">
+    <div class="flex items-center justify-between border-b border-border px-6 py-3 text-muted-foreground lg:px-10">
+      <span class="label"><span class="text-link">{String(all.length).padStart(2, "0")}</span> / Releases</span>
+      <span
+        class="dither-fade hidden h-2 w-40 text-muted-foreground/60 sm:block"
+        style="mask-image: linear-gradient(to left, black, transparent)"></span>
+    </div>
+    <div class="px-6 py-16 sm:py-20 lg:px-10">
+      <div class="grid items-end gap-6 lg:grid-cols-[1.15fr_1fr] lg:gap-16">
+        <h1 class="max-w-2xl text-5xl font-semibold leading-[1.05] tracking-tight sm:text-6xl">Changelog</h1>
+        <p class="max-w-xl text-lg leading-relaxed text-muted-foreground">
+          What changed in each release, newest first. Tenon updates itself, and every release is also on{" "}
+          <a class="text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground" href={`${repo}/releases`}>GitHub</a>.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  {
+    all.map((release, index) => (
+      <section id={`v${release.version}`} class="ruled scroll-mt-14">
+        <div class="grid lg:grid-cols-[16rem_1fr]">
+          <div class="border-b border-border px-6 py-8 lg:border-b-0 lg:border-r lg:px-10 lg:py-12">
+            <div class="lg:sticky lg:top-24">
+              <a href={`#v${release.version}`} class="text-3xl font-semibold tracking-tight">
+                {release.version}
+              </a>
+              <p class="label mt-2 text-muted-foreground">{date(release.date)}</p>
+              {index === latest && <p class="label mt-4 inline-block border border-border px-2 py-1 text-link">Latest</p>}
+              {index < latest && <p class="label mt-4 inline-block border border-border px-2 py-1 text-muted-foreground">Coming next</p>}
+              {index >= latest && (
+                <a
+                  href={`${repo}/releases/tag/v${release.version}`}
+                  class="label mt-4 flex items-center gap-1.5 text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <Icon name="download-simple" class="text-base" /> Downloads
+                </a>
+              )}
+            </div>
+          </div>
+          <div class="changelog max-w-3xl px-6 py-8 lg:px-10 lg:py-12">
+            {release.groups.map((group) => (
+              <>
+                {group.title && <h3 class="label text-link">{group.title}</h3>}
+                {group.blocks.map((block) =>
+                  block.kind === "list" ? (
+                    <ul>
+                      {block.items.map((item) => (
+                        <li set:html={item} />
+                      ))}
+                    </ul>
+                  ) : (
+                    <p set:html={block.items[0]} />
+                  ),
+                )}
+              </>
+            ))}
+          </div>
+        </div>
+      </section>
+    ))
+  }
+</Layout>
+
+<style is:global>
+  /* The release notes' text: a mono heading per kind of change, then its list. */
+  .changelog h3 {
+    margin-top: 2rem;
+  }
+  .changelog h3:first-child {
+    margin-top: 0;
+  }
+  .changelog p,
+  .changelog ul {
+    margin-top: 0.875rem;
+    line-height: 1.7;
+    color: var(--color-muted-foreground);
+  }
+  .changelog ul {
+    display: grid;
+    gap: 0.625rem;
+  }
+  .changelog li {
+    position: relative;
+    padding-left: 1.25rem;
+  }
+  .changelog li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.7em;
+    width: 5px;
+    height: 5px;
+    background: var(--color-link);
+  }
+  .changelog strong {
+    font-weight: 600;
+    color: var(--color-foreground);
+  }
+  .changelog code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    padding: 0.1em 0.35em;
+    border: 1px solid var(--color-border);
+    color: var(--color-foreground);
+  }
+  .changelog a {
+    color: var(--color-foreground);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+</style>
