@@ -1,9 +1,11 @@
 #!/bin/sh
 # Builds Tenon.app for macOS, signs it and packs it as a zip (what the updater downloads)
 # and a disk image (what people install from).
-# Usage: scripts/build-macos.sh [--universal] [--dev] [--out DIR]
+# Usage: scripts/build-macos.sh [--universal [--prebuilt]] [--dev] [--out DIR]
 #   --universal  one app for Apple Silicon and Intel (needs the x86_64-apple-darwin and
 #                aarch64-apple-darwin targets); otherwise this Mac's architecture only.
+#   --prebuilt   with --universal: do not compile, join the two executables that are
+#                already in target/<target>/release (the release builds them in two jobs).
 #   --dev        a debug build without the zip and disk image, for trying the bundle.
 #   --out DIR    where the files go (default target/macos).
 # Signing: with TENON_SIGN_IDENTITY ("Developer ID Application: …") the app is signed
@@ -15,10 +17,11 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
-universal=0 dev=0 out="$root/target/macos"
+universal=0 prebuilt=0 dev=0 out="$root/target/macos"
 while [ $# -gt 0 ]; do
     case "$1" in
         --universal) universal=1; shift ;;
+        --prebuilt) prebuilt=1; shift ;;
         --dev) dev=1; shift ;;
         --out) out=$2; shift 2 ;;
         *) echo "build-macos.sh: unknown argument $1" >&2; exit 2 ;;
@@ -35,9 +38,11 @@ if [ "$dev" = 1 ]; then
     binary="target/debug/tenon"
 elif [ "$universal" = 1 ]; then
     profile=release
-    for target in aarch64-apple-darwin x86_64-apple-darwin; do
-        cargo build --locked --release -p tenon --target "$target"
-    done
+    if [ "$prebuilt" = 0 ]; then
+        for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --locked --release -p tenon --target "$target"
+        done
+    fi
     mkdir -p target/universal-apple-darwin/release
     binary=target/universal-apple-darwin/release/tenon
     lipo -create -output "$binary" \
@@ -52,6 +57,7 @@ app="$out/Tenon.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/tenon"
+chmod 755 "$app/Contents/MacOS/tenon"
 cp crates/tenon/assets/tenon.icns "$app/Contents/Resources/tenon.icns"
 # The plist's version must be numbers and dots; a pre-release (0.6.0-rc.1) keeps its
 # full name in the short version string only.

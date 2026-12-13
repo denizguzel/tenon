@@ -4,9 +4,10 @@ name: Release
 #   v0.3.0       a release
 #   v0.3.0-rc.1  a pre-release (never offered by the in-app updater)
 # Only tags run it; pushes to master are checked by ci.yml alone. Running the workflow by
-# hand builds without publishing; the files are attached to the run. There is no build
-# cache: a tag's run can only restore caches saved on master or on that same tag, so
-# every release compiles from scratch.
+# hand builds without publishing; the files are attached to the run. A tag's run can only
+# restore caches saved on master, so release-cache.yml compiles the dependencies there
+# and the jobs here restore them (never save): what is left is the workspace and linking.
+# Each job's shared-key and cargo command must stay the same as in release-cache.yml.
 on:
   push:
     tags: ["v*"]
@@ -59,6 +60,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-agent
+          save-if: false
       - name: musl C compiler (mimalloc is C)
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: cargo build --locked --release -p tenon-agent --target x86_64-unknown-linux-musl
@@ -69,43 +74,21 @@ jobs:
 
   windows:
     name: Windows build
-    needs: check
+    # The agent is embedded, so it comes first; it takes about a minute.
+    needs: [check, agent]
     runs-on: windows-latest
-    permissions:
-      contents: read
-      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      # Everything but the agent compiles while the agent job runs; the agent is embedded
-      # afterwards, which rebuilds only the tenon crate. TENON_RELEASE makes the build
-      # check for updates by itself.
-      - name: Build without the agent
-        shell: pwsh
-        run: |
-          $env:TENON_RELEASE = "1"
-          cargo build --locked --release -p tenon
-          if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
-      - name: Wait for the agent
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for _ in $(seq 120); do
-            state=$(gh run view "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json jobs \
-              --jq '.jobs[] | select(.name | startswith("Linux agent")) | "\(.status) \(.conclusion)"')
-            case "$state" in
-              "completed success") exit 0 ;;
-              completed*) echo "::error::the agent job ended: $state"; exit 1 ;;
-            esac
-            sleep 10
-          done
-          echo "::error::the agent job did not finish in 20 minutes"
-          exit 1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-windows
+          save-if: false
       - uses: actions/download-artifact@v4
         with:
           name: agent
           path: agent
+      # TENON_RELEASE makes the build check for updates by itself.
       - name: Build with the agent embedded
         shell: pwsh
         run: |
@@ -159,21 +142,50 @@ jobs:
             target/release/tenon.exe
             dist/*-setup.exe
 
-  macos:
-    name: macOS build
+  # One job per architecture, side by side; both compile on Apple Silicon.
+  macos-build:
+    name: macOS build (${{ matrix.target }})
     needs: check
     runs-on: macos-latest
+    strategy:
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      # One app for Apple Silicon and Intel; the pinned toolchain gets both targets.
-      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      # No WSL on macOS, so no agent is embedded. Signed ad hoc unless a Developer ID
-      # is set up (see RELEASING.md).
-      - name: Build Tenon.app, the zip and the disk image
-        env:
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-macos-${{ matrix.target }}
+          save-if: false
+      # No WSL on macOS, so no agent is embedded.
+      - env:
           TENON_RELEASE: "1"
-        run: scripts/build-macos.sh --universal --out dist
+        run: cargo build --locked --release -p tenon --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/tenon
+
+  macos:
+    name: macOS bundle
+    needs: [check, macos-build]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-aarch64-apple-darwin
+          path: target/aarch64-apple-darwin/release
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-x86_64-apple-darwin
+          path: target/x86_64-apple-darwin/release
+      # One app for Apple Silicon and Intel. Signed ad hoc unless a Developer ID is set
+      # up (see RELEASING.md).
+      - name: Build Tenon.app, the zip and the disk image
+        run: scripts/build-macos.sh --universal --prebuilt --out dist
       - name: Check the bundle
         run: |
           version=${{ needs.check.outputs.version }}
@@ -200,6 +212,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-linux
+          save-if: false
       - name: Libraries the window builds against
         run: scripts/linux-deps.sh
       # No WSL on Linux, so no agent is embedded.

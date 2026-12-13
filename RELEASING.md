@@ -33,6 +33,12 @@ executable and its archive with `scripts/build-linux.sh` on the oldest Ubuntu ru
 (and tests `--install` and `--uninstall` in a scratch home), and publishes the release. To rehearse without publishing, run the workflow by hand from the Actions
 tab: the files are attached to the run.
 
+The builds start from a cache of the compiled dependencies. A tag's run can only read
+caches saved on master, so `.github/workflows/release-cache.yml` builds them there: when
+`Cargo.lock` changes (a release's own version bump does not count), every five days, or
+by hand from the Actions tab. Without the cache a release still works, only slower
+(about 15 minutes instead of 8).
+
 ## What a release contains
 
 | File | For |
