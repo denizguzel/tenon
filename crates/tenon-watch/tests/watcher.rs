@@ -61,6 +61,14 @@ impl Fixture {
         {}
     }
 
+    /// Waits until the watcher has been quiet for a moment. A watcher may still report
+    /// what happened right before it started (FSEvents on macOS replays the fixture's own
+    /// commit now and then), which is harmless in the app but not what the scenario tests.
+    fn settle(&self) {
+        let deadline = std::time::Instant::now() + SIGNAL_TIMEOUT;
+        while std::time::Instant::now() < deadline && self.signals.recv_timeout(SILENCE).is_ok() {}
+    }
+
     #[track_caller]
     fn expect_silence(&self, what: &str) {
         if let Ok(signal) = self.signals.recv_timeout(SILENCE) {
@@ -71,6 +79,7 @@ impl Fixture {
 
 fn scenario(strategy: Strategy) {
     let f = Fixture::new(strategy);
+    f.settle();
     f.expect_silence("start");
 
     write(f.path(), "src/main.rs", "fn main() { println!(); }\n");
