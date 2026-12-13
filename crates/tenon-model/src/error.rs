@@ -64,6 +64,22 @@ pub enum ErrorKind {
     NotFound { what: String },
     /// Anything without a more specific kind. See `Error::detail`.
     Internal,
+    /// `git bisect run` stopped without naming the first bad commit. The bisect stays on.
+    BisectRunStopped { reason: BisectRunStop },
+}
+
+/// Why `git bisect run` stopped before it found the first bad commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BisectRunStop {
+    /// No bisect is in progress, or it lacks a good or a bad commit to start from.
+    NotReady,
+    /// Only skipped commits are left to test; the first bad commit is one of `candidates`
+    /// (full commit ids).
+    OnlySkipped { candidates: Vec<String> },
+    /// The command exited with `code`, which git does not read as good, bad or skip (128
+    /// or more, or 127 on a commit already known to be good: usually a command that
+    /// cannot be found).
+    CommandFailed { code: i32 },
 }
 
 /// Why a git command failed, as far as its output tells. The UI explains each and says

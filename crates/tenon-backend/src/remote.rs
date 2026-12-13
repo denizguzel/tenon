@@ -428,6 +428,13 @@ impl Backend for RemoteBackend {
         }
     }
 
+    fn checkpoint_changes(&self, repo: RepoId) -> Result<Option<u32>> {
+        match self.call(Call::CheckpointChanges { repo })? {
+            Reply::CheckpointChanges(count) => Ok(count),
+            other => Err(unexpected(&other)),
+        }
+    }
+
     fn worktrees(&self, repo: RepoId) -> Result<Vec<WorktreeStatus>> {
         match self.call(Call::Worktrees { repo })? {
             Reply::Worktrees(worktrees) => Ok(worktrees),

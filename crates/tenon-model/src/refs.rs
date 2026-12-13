@@ -122,10 +122,20 @@ pub struct WorktreeStatus {
     /// Files with changes in the worktree or its index; `None` if it cannot be read
     /// (its folder is missing).
     pub uncommitted: Option<u32>,
+    /// Lines added and removed by the uncommitted changes to tracked files (untracked
+    /// files are not counted); `None` if they cannot be read.
+    pub lines: Option<LineCounts>,
     /// The checked-out branch's upstream and how far apart they are.
     pub upstream: Option<Upstream>,
     /// The commit checked out there.
     pub last_commit: Option<CommitSummary>,
+}
+
+/// Lines added and removed by some changes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineCounts {
+    pub added: u32,
+    pub removed: u32,
 }
 
 /// An operation in progress that needs the user to continue or abort it.

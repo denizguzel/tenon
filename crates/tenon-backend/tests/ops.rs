@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use tenon_backend::{Backend, LocalBackend};
 use tenon_model::{
-    CheckpointAction, DiffContent, DiffOptions, DiffTarget, ErrorKind, OpId, Operation,
+    CheckpointAction, DiffContent, DiffOptions, DiffTarget, ErrorKind, LineCounts, OpId, Operation,
     PatchTarget, RepoEvent,
 };
 use tenon_test_support::git;
@@ -252,15 +252,26 @@ fn worktrees(backend: &dyn Backend) {
     backend.close_repo(other).unwrap();
 
     // The overview: both worktrees, with what changed in each.
+    // Lines are counted in tracked files only.
     std::fs::write(linked.join("agent.txt"), "work in progress\n").unwrap();
+    std::fs::write(linked.join("a.txt"), "changed\nmore\n").unwrap();
     let statuses = backend.worktrees(repo).unwrap();
     assert_eq!(statuses.len(), 2, "{statuses:?}");
     assert_eq!(statuses[0].uncommitted, Some(0));
-    assert_eq!(statuses[1].uncommitted, Some(1));
+    assert_eq!(statuses[0].lines, Some(LineCounts::default()));
+    assert_eq!(statuses[1].uncommitted, Some(2));
+    assert_eq!(
+        statuses[1].lines,
+        Some(LineCounts {
+            added: 2,
+            removed: 1
+        })
+    );
     assert_eq!(statuses[1].info.branch.as_deref(), Some("feature"));
     let last = statuses[1].last_commit.as_ref().expect("a commit");
     assert_eq!(last.summary, "init");
     std::fs::remove_file(linked.join("agent.txt")).unwrap();
+    std::fs::write(linked.join("a.txt"), "hello\n").unwrap();
 
     // A locked worktree stays where it is until it is unlocked.
     let lock = Operation::LockWorktree {
@@ -465,6 +476,8 @@ fn checkpoints(backend: &dyn Backend) {
     let repo = backend.open_repo(dir.to_str().unwrap()).unwrap().id;
     let get = || backend.checkpoint(repo, CheckpointAction::Get).unwrap();
     assert_eq!(get(), None);
+    let count = || backend.checkpoint_changes(repo).unwrap();
+    assert_eq!(count(), None);
 
     std::fs::write(dir.join("a.txt"), "edited\n").unwrap();
     std::fs::write(dir.join("new.txt"), "new\n").unwrap();
@@ -489,6 +502,10 @@ fn checkpoints(backend: &dyn Backend) {
     let same = backend.snapshot(repo).unwrap();
     let changed = |to: &str| git_stdout(dir, &["diff", "--name-only", &saved.commit.0, to]);
     assert_eq!(changed(&same.0), "");
+    let objects = || git_stdout(dir, &["count-objects"]);
+    let objects_before = objects();
+    assert_eq!(count(), Some(0));
+    assert_eq!(objects(), objects_before);
 
     std::fs::write(dir.join("new.txt"), "new\nmore\n").unwrap();
     std::fs::write(dir.join("later.txt"), "later\n").unwrap();
@@ -497,6 +514,18 @@ fn checkpoints(backend: &dyn Backend) {
         changed(&now.0).lines().collect::<Vec<_>>(),
         ["later.txt", "new.txt"]
     );
+    // Counting writes its snapshot elsewhere: no new loose objects, no files left.
+    let objects_before = objects();
+    std::fs::write(dir.join("a.txt"), "edited again\n").unwrap();
+    std::fs::remove_file(dir.join("later.txt")).unwrap();
+    assert_eq!(count(), Some(2), "a.txt and new.txt");
+    assert_eq!(objects(), objects_before);
+    let left: Vec<_> = std::fs::read_dir(dir.join(".git"))
+        .unwrap()
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.starts_with("tenon-snapshot"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
 
     assert_eq!(
         backend.checkpoint(repo, CheckpointAction::Clear).unwrap(),

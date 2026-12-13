@@ -19,6 +19,7 @@ mod commits;
 mod console;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod custom;
+mod diff_cursor;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod editors;
 // Only the window draws the graph.

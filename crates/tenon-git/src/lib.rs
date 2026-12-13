@@ -4,6 +4,7 @@
 //! rebase, push, ...) go through the git CLI in [`GitRepo::run`], so that the user's git
 //! config, hooks, SSH keys and credential helpers apply unchanged.
 
+mod bisect;
 mod blame;
 mod checkpoint;
 mod config;

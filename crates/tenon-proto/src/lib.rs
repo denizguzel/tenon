@@ -164,6 +164,10 @@ pub enum Call {
         answer: Option<String>,
     },
     Debug(DebugCall),
+    /// How many files differ between the checkpoint and the worktree now.
+    CheckpointChanges {
+        repo: RepoId,
+    },
 }
 
 /// Calls that exist for tooling such as `tenon-probe`, not for the UI.
@@ -203,4 +207,5 @@ pub enum Reply {
     Snapshot(CommitId),
     Worktrees(Vec<WorktreeStatus>),
     Done,
+    CheckpointChanges(Option<u32>),
 }

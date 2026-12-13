@@ -102,6 +102,66 @@ fn build<'a, T>(
     }
 }
 
+/// A visible sidebar row as the keyboard sees it: how deep it is (section headers at 0)
+/// and, for one that opens and closes, whether it is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct NavRow {
+    pub(crate) depth: usize,
+    pub(crate) expanded: Option<bool>,
+}
+
+/// What Left or Right does on a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NavMove {
+    /// Close the row (Left on an open one).
+    Collapse,
+    /// Open the row (Right on a closed one).
+    Expand,
+    /// Move the cursor to this row: Left to the parent, Right to the first child.
+    Select(usize),
+    Stay,
+}
+
+/// The row `delta` rows from `current`, stopping at the first and the last; the first row
+/// when there is no cursor yet.
+pub(crate) fn nav_step(len: usize, current: Option<usize>, delta: isize) -> Option<usize> {
+    let last = len.checked_sub(1)?;
+    Some(current.map_or(0, |ix| ix.min(last).saturating_add_signed(delta).min(last)))
+}
+
+/// The row `ix` is inside: the nearest row above it that is less deep.
+pub(crate) fn nav_parent(rows: &[NavRow], ix: usize) -> Option<usize> {
+    let depth = rows.get(ix)?.depth;
+    rows[..ix].iter().rposition(|row| row.depth < depth)
+}
+
+/// Left: an open row closes, anything else moves to its parent.
+pub(crate) fn nav_left(rows: &[NavRow], ix: usize) -> NavMove {
+    match rows.get(ix) {
+        Some(NavRow {
+            expanded: Some(true),
+            ..
+        }) => NavMove::Collapse,
+        Some(_) => nav_parent(rows, ix).map_or(NavMove::Stay, NavMove::Select),
+        None => NavMove::Stay,
+    }
+}
+
+/// Right: a closed row opens, an open one moves to its first child.
+pub(crate) fn nav_right(rows: &[NavRow], ix: usize) -> NavMove {
+    match rows.get(ix) {
+        Some(NavRow {
+            expanded: Some(false),
+            ..
+        }) => NavMove::Expand,
+        Some(NavRow {
+            expanded: Some(true),
+            depth,
+        }) if rows.get(ix + 1).is_some_and(|next| next.depth > *depth) => NavMove::Select(ix + 1),
+        _ => NavMove::Stay,
+    }
+}
+
 /// Whether git accepts `name` as a branch or tag name (the rules of
 /// `git check-ref-format --branch`), so a dialog can refuse it before running git.
 pub(crate) fn valid_ref_name(name: &str) -> bool {
@@ -159,6 +219,52 @@ mod tests {
                 TreeRow::Item { label, depth, .. } => format!("{depth} {label}"),
             })
             .collect()
+    }
+
+    fn nav(rows: &[(usize, Option<bool>)]) -> Vec<NavRow> {
+        rows.iter()
+            .map(|&(depth, expanded)| NavRow { depth, expanded })
+            .collect()
+    }
+
+    #[test]
+    fn keyboard_steps() {
+        assert_eq!(nav_step(0, None, 1), None);
+        assert_eq!(nav_step(3, None, 1), Some(0));
+        assert_eq!(nav_step(3, Some(0), 1), Some(1));
+        assert_eq!(nav_step(3, Some(2), 1), Some(2));
+        assert_eq!(nav_step(3, Some(1), -5), Some(0));
+        // A cursor left behind by rows that went away comes back to the last one.
+        assert_eq!(nav_step(3, Some(9), 0), Some(2));
+    }
+
+    #[test]
+    fn keyboard_left_and_right() {
+        // Branches (open), main, feature/ (open), login, Remotes (closed), Tags (empty).
+        let rows = nav(&[
+            (0, Some(true)),
+            (1, None),
+            (1, Some(true)),
+            (2, None),
+            (0, Some(false)),
+            (0, None),
+        ]);
+        assert_eq!(nav_parent(&rows, 3), Some(2));
+        assert_eq!(nav_parent(&rows, 1), Some(0));
+        assert_eq!(nav_parent(&rows, 4), None);
+        assert_eq!(nav_left(&rows, 3), NavMove::Select(2));
+        assert_eq!(nav_left(&rows, 2), NavMove::Collapse);
+        assert_eq!(nav_left(&rows, 1), NavMove::Select(0));
+        assert_eq!(nav_left(&rows, 0), NavMove::Collapse);
+        assert_eq!(nav_left(&rows, 4), NavMove::Stay);
+        assert_eq!(nav_right(&rows, 0), NavMove::Select(1));
+        assert_eq!(nav_right(&rows, 2), NavMove::Select(3));
+        assert_eq!(nav_right(&rows, 4), NavMove::Expand);
+        assert_eq!(nav_right(&rows, 3), NavMove::Stay);
+        assert_eq!(nav_right(&rows, 5), NavMove::Stay);
+        // An open folder whose children are filtered away has nothing to move to.
+        let rows = nav(&[(1, Some(true)), (1, None)]);
+        assert_eq!(nav_right(&rows, 0), NavMove::Stay);
     }
 
     #[test]

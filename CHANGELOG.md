@@ -12,15 +12,32 @@ Three things for working alongside coding agents:
 
 - **Worktrees overview** (View menu, the Worktrees header in the sidebar, or
   Ctrl+Shift+W): every worktree of the repository at a glance, with its branch, how many
-  files changed, how far it is from its upstream and its last commit. It stays up to
-  date while it is open, and a click switches the tab to a worktree.
+  files and lines changed (untracked files count as files, not lines), how far it is
+  from its upstream and its last commit. It stays up to date while it is open, and a
+  click switches the tab to a worktree.
 - **Checkpoints**: the new Checkpoint button in the toolbar saves the files as they are
-  now, without touching what you staged. **Changes since the checkpoint** (Ctrl+Shift+K)
-  then shows in one diff everything that changed since, new files included. Each
-  worktree has its own checkpoint.
+  now, without touching what you staged, and then shows how many files changed since.
+  **Changes since the checkpoint** (Ctrl+Shift+K) shows in one diff everything that
+  changed since, new files included. Each worktree has its own checkpoint.
 - **Show a commit or a diff from the command line**: `tenon REPO --commit REV` selects a
   commit in History, `tenon REPO --diff FROM..TO` (or `--diff FROM`, against the working
-  tree) opens the comparison.
+  tree) opens the comparison. From a WSL shell, `tenon.exe` also takes Linux paths
+  (`tenon.exe ~/work/repo`) when `WSL_DISTRO_NAME` is listed in `WSLENV`.
+
+And one for hunting down a bug:
+
+- **Let a command find the bad commit**: while bisecting, **Run a command…** in the
+  bisect band runs a command line of yours on each step (exit code 0 good, 125 skip, 1 to
+  127 bad) until git names the first bad commit, which History then selects. It can be
+  cancelled, and the last command is offered again while the tab stays open.
+
+And for the very first start:
+
+- **A welcome screen**, shown once when Tenon has nothing to restore: open a repository,
+  clone one or open one in WSL, then check the name and email git writes into your
+  commits, with a preview of how a commit will look. The Start page, while it has no
+  repository to list, offers Clone, Create and Add an existing one as three cards, and a
+  folder dropped onto the window opens as a repository.
 
 ### Changes
 
@@ -33,6 +50,15 @@ Three things for working alongside coding agents:
 - A website page lists every release: the Changelog.
 - `tenon REPO` now opens the repository in the window that is already open instead of
   starting a second one.
+- **The sidebar and the diff work from the keyboard.** In the sidebar, Down from the
+  filter enters the rows; Up/Down, Home/End move, Left/Right fold and unfold (Left on a row
+  goes to its folder), Enter does what a double click does, Space selects, Shift+F10 or
+  the Menu key opens the row's menu and Escape goes back to the filter. F6 now also stops
+  at the diff, where Up/Down move a line cursor, Shift+Up/Down extend it, Page Up/Down and
+  Home/End jump, and F7/Shift+F7 go to the next or previous change. In Local Changes,
+  Space or Enter stages (or unstages) the selected lines, Shift+Space or Shift+Enter the
+  whole hunk, Delete discards the lines and Shift+Delete the hunk, after asking. The
+  buttons' tooltips show these keys.
 
 ## 0.9.1 — 2026-12-13
 

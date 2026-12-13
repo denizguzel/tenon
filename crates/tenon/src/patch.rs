@@ -32,6 +32,17 @@ pub(crate) struct LineId {
     pub(crate) line: usize,
 }
 
+/// Where a line of the patch is: its hunk and its numbers in the old and new file (a
+/// context line has both).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PatchLine {
+    pub(crate) hunk: usize,
+    pub(crate) old: Option<usize>,
+    pub(crate) new: Option<usize>,
+    /// Added or removed, not context.
+    pub(crate) changed: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Context,
@@ -173,6 +184,22 @@ impl Patch {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// Every line of the patch in the order a unified diff shows it.
+    pub(crate) fn lines(&self) -> Vec<PatchLine> {
+        self.hunks
+            .iter()
+            .enumerate()
+            .flat_map(|(hunk, data)| {
+                data.lines.iter().map(move |line| PatchLine {
+                    hunk,
+                    old: line.old_no,
+                    new: line.new_no,
+                    changed: line.kind != Kind::Context,
+                })
+            })
+            .collect()
     }
 
     /// The line at number `number` on `side`.

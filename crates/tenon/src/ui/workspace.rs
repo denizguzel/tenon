@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use gpui_kit::component::{ActiveTheme as _, h_flex, menu::AppMenuBar, v_flex};
 use gpui_kit::{
-    Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    ScrollHandle, SharedString, Styled as _, Subscription, Task, Window, WindowBounds, actions,
-    div, prelude::FluentBuilder as _, px, rems,
+    AppContext as _, Context, Entity, ExternalPaths, FocusHandle, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, ScrollHandle, SharedString, Styled as _, Subscription,
+    Task, Window, WindowBounds, actions, div, prelude::FluentBuilder as _, px, rems,
 };
 use tenon_backend::{Backend, Router};
 use tenon_model::{Error, OpId, OpProgress};
@@ -20,6 +20,7 @@ use super::repo_view::RepoView;
 use super::start::StartView;
 use super::theme;
 use super::updates::Updates;
+use super::welcome::{Choice, WelcomeEvent, WelcomeView};
 use crate::i18n::fl;
 use crate::settings::{Settings, ThemePreference, WindowGeometry};
 
@@ -103,6 +104,8 @@ pub(super) struct Workspace {
     settings: Settings,
     pub(super) settings_path: Option<PathBuf>,
     tabs: Vec<Tab>,
+    /// The first start's welcome, shown in place of the tabs until it is answered.
+    welcome: Option<Entity<WelcomeView>>,
     /// Each tab's group when the strip was last arranged, by tab key; a tab whose group
     /// changed since joined it and goes to the group's end (see `arrange_groups`).
     known_groups: std::collections::HashMap<u64, Option<String>>,
@@ -227,6 +230,7 @@ impl Workspace {
             router,
             settings_path,
             tabs: Vec::new(),
+            welcome: None,
             known_groups: Default::default(),
             active: 0,
             pending_show: None,
@@ -293,6 +297,14 @@ impl Workspace {
         };
         // Before any tab opens, so Windows repositories run the git from the settings.
         this.detect_git(false, window, cx);
+        // Only someone who has never opened a repository here is welcomed.
+        if !this.settings.welcomed {
+            if this.settings.recent.is_empty() && this.settings.open_tabs.is_empty() {
+                this.show_welcome(window, cx);
+            } else {
+                this.settings.welcomed = true;
+            }
+        }
         let restored = std::mem::take(&mut this.settings.open_tabs);
         let active = this.settings.active_tab;
         for path in restored {
@@ -303,6 +315,44 @@ impl Workspace {
         this.save(cx);
         this._update_checks = this.start_update_checks(window, cx);
         this
+    }
+
+    fn show_welcome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let router = Arc::clone(&self.router);
+        let welcome = cx.new(|cx| WelcomeView::new(router, window, cx));
+        cx.subscribe_in(
+            &welcome,
+            window,
+            |this, _, event: &WelcomeEvent, window, cx| match event {
+                WelcomeEvent::Done(choice) => {
+                    this.end_welcome(cx);
+                    // The page behind whatever the choice opens: the Start page, which
+                    // offers the same three ways in while it has nothing to list.
+                    if this.tabs.is_empty() {
+                        this.open_start_page(window, cx);
+                    }
+                    match choice {
+                        Choice::Open => this.pick_repository(window, cx),
+                        Choice::Clone => this.ask_to_clone(window, cx),
+                        Choice::Wsl => {
+                            this.ask_for_repository(r"\\wsl.localhost\".to_owned(), window, cx);
+                        }
+                        Choice::Skip => {}
+                    }
+                }
+            },
+        )
+        .detach();
+        self.welcome = Some(welcome);
+    }
+
+    /// Takes the welcome away for good.
+    fn end_welcome(&mut self, cx: &mut Context<Self>) {
+        if self.welcome.take().is_some() || !self.settings.welcomed {
+            self.settings.welcomed = true;
+            self.save(cx);
+            cx.notify();
+        }
     }
 
     /// Saves the window's place and size for the next start.
@@ -416,6 +466,18 @@ impl Render for Workspace {
                         .bg(theme.warning),
                 ))
             });
+        // Folders dropped onto the window open as repositories.
+        let root = root.on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| {
+            for path in dropped.paths().iter().filter(|path| path.is_dir()) {
+                this.open(path.display().to_string(), true, cx);
+            }
+        }));
+        if let Some(welcome) = self.welcome.clone() {
+            return actions::bind(root, cx)
+                .child(self.render_title_bar(cx))
+                .child(div().flex_1().min_h_0().child(welcome))
+                .child(self.render_status_bar(cx));
+        }
         actions::bind(root, cx)
             .child(self.render_title_bar(cx))
             .child(self.render_tabs(cx))

@@ -83,6 +83,14 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
 
   Media larger than 10 MB get no card yet: that needs a backend call that reads only the
   head and tail of a file.
+- **First start (2026-12-13):** with nothing to restore (no recent repositories, no tabs)
+  the window opens on a welcome screen, shown once (`ui/welcome.rs`, `Settings::welcomed`):
+  a greeting with the choices (open, clone, open one in WSL on Windows, skip) next to a
+  commit graph drawn in the theme's colors, then git's `user.name` and `user.email`,
+  filled from the global config and saved there only when changed, with a preview of a
+  commit row. While it has no repository to list, the Start page shows three cards (clone,
+  create, add an existing one); a folder dropped onto the window opens as a repository.
+  Dropping a folder was not tried (the dev tools cannot drag from outside the window).
 - **Design review round (2026-12-11):** a UI review of every panel was carried out: Sync names
   its action, relative commit dates, a compact commit header, a folding Staged pane, the
   palette with commands first and shortcuts, the Start page's stat strip, sentence-case menus,
@@ -96,19 +104,27 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
   and hide branches; drag a branch onto another to merge or rebase, onto a remote to push;
   pull request and web links, also for hosting services on custom servers.
 - **Working with coding agents:** the Worktrees overview (View menu, the sidebar's
-  Worktrees header, Ctrl+Shift+W: every worktree with its branch, changed files, ahead and
-  behind, last commit, read again every 1.5 s while it is open; `Backend::worktrees`),
-  checkpoints (the toolbar's Checkpoint button: the worktree's files, untracked ones
-  included, saved as a commit under `refs/worktree/tenon/checkpoint` through a private
-  index, and "Changes since the checkpoint" diffs it against a fresh snapshot;
-  `Backend::checkpoint` and `Backend::snapshot`), and requests from the command line
-  (`tenon [REPO] --commit REV` or `--diff FROM[..TO]`: a window that is already open
-  shows it, `src/handoff.rs`). Missing: the checkpoint has no count of changed files on
-  its button, the overview shows no line counts, and a Linux path given to the Windows
-  executable from WSL is not translated (use `wslpath -w`).
+  Worktrees header, Ctrl+Shift+W: every worktree with its branch, changed files, lines
+  added and removed in tracked files (`git diff HEAD --numstat` with
+  `GIT_OPTIONAL_LOCKS=0`, one process per worktree with changes, ~5 ms each on ext4),
+  ahead and behind, last commit, read again every 1.5 s while it is open;
+  `Backend::worktrees`), checkpoints (the toolbar's Checkpoint button: the worktree's
+  files, untracked ones included, saved as a commit under
+  `refs/worktree/tenon/checkpoint` through a private index, and "Changes since the
+  checkpoint" diffs it against a fresh snapshot; `Backend::checkpoint` and
+  `Backend::snapshot`; the button counts the files changed since after every status or
+  file change, one count at a time, through `Backend::checkpoint_changes`, which writes
+  its snapshot tree into a scratch object directory it deletes), and requests from the
+  command line (`tenon [REPO] --commit REV` or `--diff FROM[..TO]`: a window that is
+  already open shows it, `src/handoff.rs`; on Windows an absolute Linux path becomes
+  `\\wsl.localhost\<distro>\...`, or `C:\...` for `/mnt/c/...`, when `WSL_DISTRO_NAME`
+  reaches the process through `WSLENV`). Missing: the overview's line counts leave out
+  untracked files; without `WSL_DISTRO_NAME` in `WSLENV` a Linux path given to the Windows
+  executable from a folder outside WSL is not translated (use `wslpath -w`).
 - **More git:** stashes, worktrees (add, switch to in the same tab or open in another (a linked worktree's tab has a band naming its main repository), move, lock and unlock, remove,
   prune the ones whose folder is gone, which are listed as missing), submodules (add, update, sync, remove, open), patches,
-  git-flow, Git LFS, custom commands, the repository's own git config (identity and every
+  git-flow, Git LFS, bisect (mark commits by hand from the band or a commit's menu, or let a
+  command decide each step with `git bisect run`), custom commands, the repository's own git config (identity and every
   other entry of `.git/config`: edit, add, remove) and the global identity per place
   (Windows and each WSL distribution).
 - **Feedback:** failed git commands are read into a reason (`GitFailure`) and shown as "what
@@ -131,22 +147,14 @@ automatic fetch, the Start page's names, colors, groups and folder tree, GitHub 
 submodule removal, SVG previews, screen reader names and F6 between panes). What is left:
 
 - **Accessibility:** F6 / Shift+F6 move between the sidebar filter and the active view's
-  panes, the commit list and the Start page take arrow keys, and controls have screen reader
-  names; the sidebar's rows and the diff are not reachable by keyboard yet, and nothing was
-  tried with a real screen reader.
+  panes, the commit list, the Start page, the sidebar's rows (a tree with a cursor) and the
+  diff (a line cursor, hunk jumps, staging in Local Changes) take the keyboard, and controls
+  have screen reader names. Still missing: nothing was tried with a real screen reader; the
+  diff's line cursor is not announced (the kit's diff body owns the focused node); a hunk's
+  Stage/Discard buttons show only under the pointer (the keys cover them); scrolling the
+  cursor into view estimates row heights, so wrapped lines can leave it at the edge.
 - **Accounts:** File > Accounts opens Preferences > Integrations; signing in to hosting
   services (tokens for pull requests) is not there, as git's credential helpers cover pushes.
-- **Bisect:** the band's buttons act on the checked-out commit only; "bisect run" with a
-  script is not offered.
-- **First-run welcome:** the first start opens straight to the Start page. Wanted: a
-  welcome screen on first run, split in two: a short greeting with the main choices (open
-  a repository, clone, open one in WSL, skip) on the left and an illustration in the
-  theme's colors on the right, shown once. A second step sets git's `user.name` and
-  `user.email` (filled from the global config when present) with a live preview of how a
-  commit will look in the list.
-  When no repository has been opened yet, the Start page shows a large heading, three
-  big action cards (clone, create, add an existing one) and the same illustrations at the
-  edges, plus a hint that a folder can be dropped onto the window.
 
 - **macOS (started 2026-12-12):** the window runs natively with local repositories
   (native menu bar, Cmd shortcuts, Finder/Terminal.app, editors found as app bundles,
@@ -163,6 +171,21 @@ submodule removal, SVG previews, screen reader names and F6 between panes). What
   in WSL). Missing: a look at it on a real desktop (GNOME, KDE) rather than WSLg, where
   the file dialogs, the window's shadow and resizing, the system theme and the file
   manager could not be tried; an aarch64 build; distribution packages (deb, Flatpak).
+
+- **Trying the platforms (parked 2026-12-13):** how the missing looks above could be done
+  from the Windows machine, none of it set up yet.
+  - Linux desktop, light: a nested GNOME session inside WSL (`gnome-shell --nested`
+    through WSLg; systemd is already on), for GNOME's file dialogs, the system theme and
+    Nautilus. A few hundred MB of packages; a nested shell may not show shadows and
+    resizing the way a real desktop does.
+  - Linux desktop, real: Ubuntu Desktop (and Kubuntu for KDE) in a Hyper-V virtual
+    machine. Needs the Hyper-V feature turned on (administrator, a restart) and an image
+    of about 6 GB. It draws with a software Vulkan driver, so it says nothing about speed.
+  - macOS: no virtual machine on Windows; the review of every screen needs a Mac, and
+    signing and notarization need a paid Apple Developer account.
+  - aarch64 Linux: buildable on GitHub's ARM runners; trying it needs ARM hardware or a
+    slow QEMU.
+  - deb and Flatpak: can be built in WSL, no virtual machine needed.
 
 ## Notes for UI work
 

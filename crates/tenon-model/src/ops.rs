@@ -241,6 +241,12 @@ pub enum Operation {
     Ignore {
         pattern: String,
     },
+    /// `git bisect run`: lets `command`, a shell command line as the user typed it, decide
+    /// each step of the bisect in progress (exit code 0 good, 125 skip, 1 to 127 bad).
+    /// Ends when git names the first bad commit; the bisect stays on to be read or reset.
+    BisectRun {
+        command: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

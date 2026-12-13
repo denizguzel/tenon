@@ -24,22 +24,9 @@ impl GitRepo {
     /// The worktree's files as they are now (tracked, modified and untracked ones, not
     /// ignored ones) as a commit that no ref points to.
     pub fn snapshot(&self) -> Result<CommitId> {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        // A private index: the real one keeps what the user staged. Its name must not
-        // look like git state to the watcher.
-        let index = self.git_dir().join(format!(
-            "tenon-snapshot-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        // Starting from the real index, `git add` only hashes what changed.
-        let real = self.git_dir().join("index");
-        if real.exists() {
-            std::fs::copy(&real, &index).map_err(Error::internal)?;
-        }
-        let result = self.snapshot_with(&index.to_string_lossy());
-        let _ = std::fs::remove_file(&index);
-        result
+        let scratch = Scratch::new(self)?;
+        scratch.copy_index(self)?;
+        self.snapshot_with(&scratch.index)
     }
 
     fn snapshot_with(&self, index: &str) -> Result<CommitId> {
@@ -53,6 +40,44 @@ impl GitRepo {
             args.extend(["-p", head.as_str()]);
         }
         self.git_with(&args, &IDENTITY).map(CommitId)
+    }
+
+    /// How many files differ between the checkpoint and the worktree as it is now
+    /// (untracked files included), or `None` without a checkpoint. Meant to be asked
+    /// often: the snapshot it takes is a tree written to a scratch object directory that
+    /// is deleted afterwards, so it leaves nothing behind in the repository.
+    pub fn checkpoint_changes(&self) -> Result<Option<u32>> {
+        let Some(checkpoint) = self.checkpoint()? else {
+            return Ok(None);
+        };
+        let scratch = Scratch::new(self)?;
+        scratch.copy_index(self)?;
+        let objects = scratch.objects()?;
+        let env = [
+            ("GIT_INDEX_FILE", scratch.index.as_str()),
+            ("GIT_OBJECT_DIRECTORY", objects.as_str()),
+            (
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                scratch.alternates.as_str(),
+            ),
+        ];
+        self.git_with(&["add", "--all"], &env)?;
+        let tree = self.git_with(&["write-tree"], &env)?;
+        let names = self.git_with(
+            &[
+                "diff-tree",
+                "-r",
+                "-z",
+                "--name-only",
+                "--no-renames",
+                &checkpoint.commit.0,
+                &tree,
+            ],
+            &env,
+        )?;
+        Ok(Some(
+            names.split('\0').filter(|name| !name.is_empty()).count() as u32,
+        ))
     }
 
     /// The saved checkpoint, if there is one.
@@ -83,7 +108,7 @@ impl GitRepo {
     }
 
     /// The trimmed output of a git command run with `env`, or its failure.
-    fn git_with(&self, args: &[&str], env: &[(&str, &str)]) -> Result<String> {
+    pub(crate) fn git_with(&self, args: &[&str], env: &[(&str, &str)]) -> Result<String> {
         let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
         let env: Vec<(String, String)> = env
             .iter()
@@ -102,4 +127,69 @@ impl GitRepo {
         }
         Ok(String::from_utf8_lossy(&finished.stdout).trim().to_owned())
     }
+}
+
+/// Files for one snapshot next to the repository's own: a private index (the real one
+/// keeps what the user staged) and, when asked for, an object directory of its own.
+/// Their names must not look like git state to the watcher. Removed on drop.
+struct Scratch {
+    index: String,
+    objects: std::path::PathBuf,
+    /// The repository's object directory, quoted for `GIT_ALTERNATE_OBJECT_DIRECTORIES`.
+    alternates: String,
+}
+
+impl Scratch {
+    fn new(repo: &GitRepo) -> Result<Self> {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let name = format!(
+            "tenon-snapshot-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let objects =
+            std::path::absolute(repo.common_dir().join("objects")).map_err(Error::internal)?;
+        Ok(Self {
+            index: repo.git_dir().join(&name).to_string_lossy().into_owned(),
+            objects: repo.git_dir().join(format!("{name}-objects")),
+            alternates: quoted(&objects.to_string_lossy()),
+        })
+    }
+
+    /// Starting from the real index, `git add` only hashes what changed.
+    fn copy_index(&self, repo: &GitRepo) -> Result<()> {
+        let real = repo.git_dir().join("index");
+        if real.exists() {
+            std::fs::copy(&real, &self.index).map_err(Error::internal)?;
+        }
+        Ok(())
+    }
+
+    /// Creates the scratch object directory and returns its path.
+    fn objects(&self) -> Result<String> {
+        std::fs::create_dir_all(&self.objects).map_err(Error::internal)?;
+        Ok(self.objects.to_string_lossy().into_owned())
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.index);
+        let _ = std::fs::remove_dir_all(&self.objects);
+    }
+}
+
+/// A path as a C-style quoted entry of `GIT_ALTERNATE_OBJECT_DIRECTORIES`, so that the
+/// list separator (`:`, or `;` on Windows) and backslashes in it are taken literally.
+fn quoted(path: &str) -> String {
+    let mut quoted = String::with_capacity(path.len() + 2);
+    quoted.push('"');
+    for c in path.chars() {
+        if matches!(c, '"' | '\\') {
+            quoted.push('\\');
+        }
+        quoted.push(c);
+    }
+    quoted.push('"');
+    quoted
 }

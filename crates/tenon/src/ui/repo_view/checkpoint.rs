@@ -7,7 +7,7 @@ use gpui_kit::component::{
     h_flex,
     menu::{DropdownMenu as _, PopupMenuItem},
 };
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, Window};
+use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, Window, div};
 use tenon_model::{Checkpoint, CheckpointAction};
 
 use super::RepoView;
@@ -16,7 +16,52 @@ use crate::ui::compare::{self, CompareWith};
 use crate::ui::icons::Ph;
 use crate::ui::toast;
 
+/// The number of files changed since the checkpoint, counted again after every change
+/// the watcher reports. One count runs at a time; changes reported meanwhile ask for one
+/// more count once it is done, however many they are.
+#[derive(Default)]
+pub(super) struct ChangeCount {
+    /// `None` without a checkpoint or before the first count.
+    files: Option<u32>,
+    running: bool,
+    again: bool,
+}
+
 impl RepoView {
+    /// Counts the files changed since the checkpoint, in the background.
+    pub(super) fn count_checkpoint_changes(&mut self, cx: &mut Context<Self>) {
+        let count = &mut self.checkpoint_changes;
+        if self.checkpoint.is_none() {
+            // A count still running finds no checkpoint either.
+            count.files = None;
+            return;
+        }
+        if count.running {
+            count.again = true;
+            return;
+        }
+        count.running = true;
+        let task = self
+            .handle
+            .call(cx, |backend, repo| backend.checkpoint_changes(repo));
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let count = &mut this.checkpoint_changes;
+                count.running = false;
+                match result {
+                    Ok(files) => count.files = files,
+                    Err(error) => tracing::debug!("cannot count checkpoint changes: {error}"),
+                }
+                if std::mem::take(&mut count.again) || this.checkpoint.is_none() {
+                    this.count_checkpoint_changes(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Reads the saved checkpoint when the repository opens.
     pub(super) fn with_checkpoint_loaded(self, cx: &mut Context<Self>) -> Self {
         let task = self.handle.call(cx, |backend, repo| {
@@ -26,6 +71,7 @@ impl RepoView {
             if let Ok(checkpoint) = task.await {
                 let _ = this.update(cx, |this, cx| {
                     this.checkpoint = checkpoint;
+                    this.count_checkpoint_changes(cx);
                     cx.notify();
                 });
             }
@@ -54,6 +100,7 @@ impl RepoView {
                             (None, _) => fl!("checkpoint-cleared"),
                         };
                         this.checkpoint = checkpoint;
+                        this.count_checkpoint_changes(cx);
                         window.push_notification(toast::success(message).autohide(true), cx);
                     }
                     Err(error) => window.push_notification(toast::failure(&error), cx),
@@ -90,12 +137,18 @@ impl RepoView {
     pub(super) fn render_checkpoint(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let saved = self.checkpoint.as_ref().map(|checkpoint| checkpoint.time);
-        let tooltip = match saved {
-            Some(time) => fl!(
+        let changed = saved.and(self.checkpoint_changes.files);
+        let tooltip = match (saved, changed) {
+            (Some(time), Some(count)) => fl!(
+                "checkpoint-tooltip-changed",
+                age = crate::ui::start::age_text(time),
+                count = count
+            ),
+            (Some(time), None) => fl!(
                 "checkpoint-tooltip-saved",
                 age = crate::ui::start::age_text(time)
             ),
-            None => fl!("checkpoint-tooltip"),
+            (None, _) => fl!("checkpoint-tooltip"),
         };
         let icon = Icon::new(Ph::Flag).small();
         let (show, set, clear) = (cx.entity(), cx.entity(), cx.entity());
@@ -110,6 +163,16 @@ impl RepoView {
                         None => icon,
                     })
                     .child(fl!("checkpoint"))
+                    .children(changed.filter(|count| *count > 0).map(|count| {
+                        // Like the Local Changes switch's count.
+                        div()
+                            .px_1p5()
+                            .rounded_full()
+                            .text_xs()
+                            .bg(theme.muted)
+                            .text_color(theme.muted_foreground)
+                            .child(count.to_string())
+                    }))
                     .child(Icon::new(Ph::CaretDown).size_3()),
             )
             .accessibility_label(fl!("checkpoint"))

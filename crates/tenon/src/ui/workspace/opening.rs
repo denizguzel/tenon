@@ -26,6 +26,9 @@ impl Workspace {
         if path.is_empty() {
             return;
         }
+        // Whoever opens a repository needs no welcome.
+        self.welcome = None;
+        self.settings.welcomed = true;
         if let Some(ix) = self.tabs.iter().position(|tab| tab.path == path) {
             if activate {
                 self.active = ix;
@@ -203,6 +206,8 @@ impl Workspace {
             move |this, _, event: &StartEvent, window, cx| match event {
                 StartEvent::Open(path) => this.open_from_start_page(key, path.clone(), cx),
                 StartEvent::PickFolder => this.pick_repository(window, cx),
+                StartEvent::Clone => this.ask_to_clone(window, cx),
+                StartEvent::Init => this.ask_to_init(window, cx),
                 StartEvent::Forget(path) => {
                     this.settings.recent.retain(|recent| recent != path);
                     this.save(cx);
@@ -572,7 +577,7 @@ impl Workspace {
                 // No system dialog: ask for the path as text.
                 _ => {
                     let _ = this.update_in(cx, |this, window, cx| {
-                        this.ask_for_repository(window, cx);
+                        this.ask_for_repository(String::new(), window, cx);
                     });
                 }
             }
@@ -582,7 +587,12 @@ impl Workspace {
 
     /// Asks for a repository path as text (any path, including `\\wsl.localhost\...`), when
     /// there is no system folder dialog.
-    pub(super) fn ask_for_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn ask_for_repository(
+        &mut self,
+        initial: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let this = cx.entity();
         dialogs::prompt(
             window,
@@ -593,7 +603,7 @@ impl Workspace {
                 "open-dialog-description-macos",
                 "open-dialog-description-linux"
             )),
-            String::new(),
+            initial,
             fl!("open-button"),
             move |path, _, cx| {
                 this.update(cx, |this, cx| this.open(path, true, cx));

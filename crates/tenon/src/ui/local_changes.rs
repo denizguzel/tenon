@@ -40,6 +40,36 @@ use crate::i18n::fl;
 use crate::patch::Patch;
 use crate::ref_tree::TreeRow;
 
+gpui_kit::actions!(
+    local_changes,
+    [
+        /// Stage the lines selected in the diff (unstage them in a staged file's diff).
+        StageLines,
+        /// Stage the hunk under the diff's line cursor (unstage it in a staged file's diff).
+        StageHunk,
+        /// Discard the lines selected in the diff.
+        DiscardLines,
+        /// Discard the hunk under the diff's line cursor.
+        DiscardHunk,
+    ]
+);
+
+/// The diff's staging keys, the file lists' Space and Enter for lines; with Shift for the
+/// whole hunk. They are heard while the diff has the focus.
+pub(super) fn key_bindings() -> Vec<gpui_kit::KeyBinding> {
+    use gpui_kit::KeyBinding;
+    let context = Some(diff_view::KEY_CONTEXT);
+    // The last binding of an action is the one tooltips show.
+    vec![
+        KeyBinding::new("enter", StageLines, context),
+        KeyBinding::new("space", StageLines, context),
+        KeyBinding::new("shift-enter", StageHunk, context),
+        KeyBinding::new("shift-space", StageHunk, context),
+        KeyBinding::new("delete", DiscardLines, context),
+        KeyBinding::new("shift-delete", DiscardHunk, context),
+    ]
+}
+
 /// What a partial patch does to the repository.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PatchAction {
@@ -279,6 +309,8 @@ pub(super) struct LocalChangesView {
 
     diff: DiffPane,
     diff_state: Entity<DiffState>,
+    /// The keyboard's line cursor in the diff.
+    diff_keys: diff_view::DiffKeys,
     /// Bumped for every diff request; older answers are dropped.
     diff_revision: u64,
     selected_lines: Option<DiffLineRange>,
@@ -311,13 +343,18 @@ pub(super) struct LocalChangesView {
 }
 
 impl LocalChangesView {
-    /// The panes F6 moves between, in order: Unstaged, Staged, the commit subject.
+    /// The panes F6 moves between, in order: Unstaged, Staged, the diff (when a text diff
+    /// shows), the commit subject.
     pub(super) fn pane_focuses(&self, cx: &App) -> Vec<FocusHandle> {
-        vec![
-            self.unstaged.focus.clone(),
-            self.staged.focus.clone(),
-            self.subject.focus_handle(cx),
-        ]
+        let diff = matches!(self.diff, DiffPane::Text(_)).then(|| self.diff_state.focus_handle(cx));
+        // An empty Staged pane folds to its header, with nothing there to focus.
+        let staged = (!self.staged.rows.is_empty()).then(|| self.staged.focus.clone());
+        [self.unstaged.focus.clone()]
+            .into_iter()
+            .chain(staged)
+            .chain(diff)
+            .chain([self.subject.focus_handle(cx)])
+            .collect()
     }
 }
 
@@ -340,6 +377,10 @@ impl LocalChangesView {
             cx.subscribe(&diff_state, |this, _, event: &DiffEvent, cx| match event {
                 DiffEvent::SelectionChanged(range) => {
                     this.selected_lines = range.clone();
+                    // The keyboard's cursor shows its hunk's buttons, as the pointer does.
+                    if let Some(hunk) = this.diff_keys.key_hunk(range) {
+                        this.hovered_hunk = Some(hunk);
+                    }
                     cx.notify();
                 }
                 DiffEvent::ConflictResolved(..) => cx.notify(),
@@ -382,6 +423,7 @@ impl LocalChangesView {
             recent_messages: Vec::new(),
             diff: DiffPane::None,
             diff_state,
+            diff_keys: diff_view::DiffKeys::default(),
             diff_revision: 0,
             selected_lines: None,
             subject,
@@ -523,7 +565,7 @@ impl Render for LocalChangesView {
         let theme = cx.theme().clone();
         let files = self.render_file_column(window, cx);
         let header = self.render_diff_header(cx);
-        let body = self.render_diff_body(cx);
+        let body = self.render_diff_body(window, cx);
         let commit = self.render_commit_box(cx);
         let right = v_flex()
             .size_full()

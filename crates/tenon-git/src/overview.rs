@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use tenon_model::{
-    AuthorCommits, CommitId, CommitSummary, Head, MonthlyCommits, RefSummary, RepoOverview,
-    RepoStatistics, Result, Upstream, WorktreeStatus,
+    AuthorCommits, CommitId, CommitSummary, Head, LineCounts, MonthlyCommits, RefSummary,
+    RepoOverview, RepoStatistics, Result, Upstream, WorktreeStatus,
 };
 
 use crate::{CancelToken, GitRepo};
@@ -96,15 +96,19 @@ impl GitRepo {
                     .then(|| GitRepo::discover(std::path::Path::new(&info.path)))
                     .and_then(Result::ok)
                     .and_then(|repo| repo.worktree_facts().ok());
-                let (uncommitted, upstream, last_commit) = match facts {
-                    Some((uncommitted, upstream, last_commit)) => {
-                        (Some(uncommitted), upstream, last_commit)
-                    }
-                    None => (None, None, None),
+                let (uncommitted, lines, upstream, last_commit) = match facts {
+                    Some(facts) => (
+                        Some(facts.uncommitted),
+                        facts.lines,
+                        facts.upstream,
+                        facts.last_commit,
+                    ),
+                    None => (None, None, None, None),
                 };
                 WorktreeStatus {
                     info,
                     uncommitted,
+                    lines,
                     upstream,
                     last_commit,
                 }
@@ -112,10 +116,20 @@ impl GitRepo {
             .collect())
     }
 
-    /// This worktree's changed files, the upstream of its branch and its `HEAD` commit.
-    fn worktree_facts(&self) -> Result<(u32, Option<Upstream>, Option<CommitSummary>)> {
+    /// This worktree's changed files and lines, the upstream of its branch and its
+    /// `HEAD` commit.
+    fn worktree_facts(&self) -> Result<WorktreeFacts> {
         let uncommitted = self.status()?.entries.len() as u32;
         let refs = self.refs()?;
+        // A git process per worktree with changes (a clean one has no lines to count).
+        let lines = match uncommitted {
+            0 => Some(LineCounts::default()),
+            _ if refs.head_commit.is_some() => self
+                .uncommitted_lines()
+                .inspect_err(|error| tracing::debug!("cannot count changed lines: {error}"))
+                .ok(),
+            _ => None,
+        };
         let upstream = refs
             .branches
             .iter()
@@ -126,7 +140,30 @@ impl GitRepo {
             .as_ref()
             .and_then(|id| self.find_commit(id).ok())
             .and_then(|commit| crate::log::summary(&commit).ok());
-        Ok((uncommitted, upstream, last_commit))
+        Ok(WorktreeFacts {
+            uncommitted,
+            lines,
+            upstream,
+            last_commit,
+        })
+    }
+
+    /// Lines added and removed from `HEAD` to the worktree, staged or not, in tracked
+    /// files. Binary files count no lines.
+    fn uncommitted_lines(&self) -> Result<LineCounts> {
+        let args = [
+            "diff",
+            "HEAD",
+            "--numstat",
+            "-z",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+        ];
+        // Reading must not refresh (and so lock) the index of a worktree in which
+        // somebody else, such as a coding agent, may be running git just now.
+        let out = self.git_with(&args, &[("GIT_OPTIONAL_LOCKS", "0")])?;
+        Ok(numstat_lines(&out))
     }
 
     /// Commits of `HEAD`'s history by author, and per author and month, for commits
@@ -192,6 +229,31 @@ impl GitRepo {
     }
 }
 
+/// What [`GitRepo::worktree_facts`] reads about one worktree.
+struct WorktreeFacts {
+    uncommitted: u32,
+    lines: Option<LineCounts>,
+    upstream: Option<Upstream>,
+    last_commit: Option<CommitSummary>,
+}
+
+/// The sum of `git diff --numstat -z` output: `ADDED\tREMOVED\tPATH\0` per file, with
+/// `-` for both counts of a binary file.
+fn numstat_lines(out: &str) -> LineCounts {
+    let mut counts = LineCounts::default();
+    for record in out.split('\0') {
+        let mut fields = record.split('\t');
+        let (Some(added), Some(removed)) = (fields.next(), fields.next()) else {
+            continue;
+        };
+        if let (Ok(added), Ok(removed)) = (added.trim().parse::<u32>(), removed.parse::<u32>()) {
+            counts.added = counts.added.saturating_add(added);
+            counts.removed = counts.removed.saturating_add(removed);
+        }
+    }
+    counts
+}
+
 /// Months since January 1970 of a Unix time, in UTC.
 pub fn month_index(seconds: i64) -> i32 {
     // Howard Hinnant's days-to-civil algorithm.
@@ -209,7 +271,24 @@ pub fn month_index(seconds: i64) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::month_index;
+    use super::{month_index, numstat_lines};
+    use tenon_model::LineCounts;
+
+    #[test]
+    fn sums_numstat_records() {
+        assert_eq!(numstat_lines(""), LineCounts::default());
+        assert_eq!(
+            numstat_lines(concat!(
+                "3\t1\ta.txt\0",
+                "-\t-\timage.png\0",
+                "10\t0\tdir/b c.rs\0"
+            )),
+            LineCounts {
+                added: 13,
+                removed: 1
+            }
+        );
+    }
 
     #[test]
     fn months_since_1970() {

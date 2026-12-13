@@ -19,7 +19,10 @@ use gpui_kit::{
 use tenon_model::{DiffContent, DiffTarget, Operation, PatchTarget};
 
 use super::menus::hunk_menu;
-use super::{DiffPane, LoadedDiff, LocalChangesView, OpaqueReason, PatchAction};
+use super::{
+    DiffPane, DiscardHunk, DiscardLines, LoadedDiff, LocalChangesView, OpaqueReason, PatchAction,
+    StageHunk, StageLines,
+};
 use crate::changes::Section;
 use crate::i18n::fl;
 use crate::patch::{LineId, Patch, Side};
@@ -130,6 +133,8 @@ impl LocalChangesView {
         let same_file = matches!(&self.diff, DiffPane::Text(current)
             if current.section == section && current.path == path);
         let preview = preview.map(|preview| self.preview_view(preview, cx));
+        self.diff_keys.set_patch(&patch_text, same_file);
+        let keys = self.diff_keys.clone();
         let loaded = LoadedDiff {
             section,
             path,
@@ -158,6 +163,9 @@ impl LocalChangesView {
             if let Some(top) = top.filter(|top| state.has_line(top)) {
                 state.scroll_to_line(top, cx);
             }
+            if same_file {
+                keys.restore(state, cx);
+            }
         });
         if !same_file {
             self.selected_lines = None;
@@ -182,6 +190,7 @@ impl LocalChangesView {
         if !matches!(pane, DiffPane::Text(_)) {
             self.diff_state
                 .update(cx, |state, cx| state.set_files(Vec::<DiffFile>::new(), cx));
+            self.diff_keys.clear();
             self.selected_lines = None;
         }
         self.diff = pane;
@@ -222,7 +231,7 @@ impl LocalChangesView {
         };
         let (target, reverse) = action.apply();
         if let Some(text) = patch.select_hunk(hunk, reverse) {
-            self.run_patch(action, text, target, reverse, window, cx);
+            self.run_patch(action, text, target, reverse, true, window, cx);
         }
     }
 
@@ -242,16 +251,51 @@ impl LocalChangesView {
         };
         let (target, reverse) = action.apply();
         if let Some(text) = patch.select(&ids, reverse) {
-            self.run_patch(action, text, target, reverse, window, cx);
+            self.run_patch(action, text, target, reverse, false, window, cx);
         }
     }
 
+    /// The staging keys of the diff: `action` on the selected lines, or with `hunk` on the
+    /// hunk under the line cursor. Discarding is for unstaged changes only; a staged file's
+    /// diff unstages where an unstaged one stages.
+    fn patch_by_key(
+        &mut self,
+        action: PatchAction,
+        hunk: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let DiffPane::Text(loaded) = &self.diff else {
+            return;
+        };
+        if loaded.conflicted || loaded.patch.is_none() {
+            return;
+        }
+        let action = match (action, loaded.section) {
+            (PatchAction::Discard, Section::Staged) => return,
+            (PatchAction::Discard, Section::Unstaged) => PatchAction::Discard,
+            (_, Section::Unstaged) => PatchAction::Stage,
+            (_, Section::Staged) => PatchAction::Unstage,
+        };
+        if hunk {
+            if let Some(hunk) = self.diff_keys.hunk(self.diff_state.read(cx)) {
+                self.patch_hunk(action, hunk, window, cx);
+            }
+        } else if !self.selected_line_ids().is_empty() {
+            self.patch_selected_lines(action, window, cx);
+        }
+    }
+
+    /// Applies `patch`, of a whole hunk with `hunk` (a discard asks first, naming what
+    /// goes).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn run_patch(
         &mut self,
         action: PatchAction,
         patch: String,
         target: PatchTarget,
         reverse: bool,
+        hunk: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -262,7 +306,7 @@ impl LocalChangesView {
         };
         let repo = self.repo.clone();
         if action == PatchAction::Discard {
-            let (title, description) = if self.selected_line_ids().is_empty() {
+            let (title, description) = if hunk {
                 (
                     fl!("diff-discard-hunk-title"),
                     fl!("diff-discard-hunk-description"),
@@ -287,7 +331,11 @@ impl LocalChangesView {
         }
     }
 
-    pub(super) fn render_diff_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_diff_body(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         match &self.diff {
             DiffPane::None => {
                 if self.unstaged.rows.is_empty() && self.staged.rows.is_empty() {
@@ -370,6 +418,7 @@ impl LocalChangesView {
                     diff = self.hunk_actions(diff, patch, &loaded.file_path, section, hovered, cx);
                 }
                 let overlay = Rc::clone(&self.hunk_overlay);
+                let diff = diff_view::keyboard(diff, &self.diff_keys, &self.diff_state, window, cx);
                 let diff = div()
                     .id("local-changes-diff")
                     .relative()
@@ -377,6 +426,18 @@ impl LocalChangesView {
                     .min_h_0()
                     .bg(cx.theme().background)
                     .child(diff)
+                    .on_action(cx.listener(|this, _: &StageLines, window, cx| {
+                        this.patch_by_key(PatchAction::Stage, false, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &StageHunk, window, cx| {
+                        this.patch_by_key(PatchAction::Stage, true, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &DiscardLines, window, cx| {
+                        this.patch_by_key(PatchAction::Discard, false, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &DiscardHunk, window, cx| {
+                        this.patch_by_key(PatchAction::Discard, true, window, cx);
+                    }))
                     // Where the hunk buttons line up: the diff's right edge.
                     .child(
                         canvas(
@@ -512,9 +573,15 @@ impl LocalChangesView {
                 let x = overlay.right.get() - rem * 1.25 - left;
                 let button = |id: &'static str, label: String, action: PatchAction| {
                     let view = view.clone();
+                    let (tooltip, key): (String, &dyn gpui_kit::Action) = match action {
+                        PatchAction::Stage => (fl!("diff-stage-hunk"), &StageHunk),
+                        PatchAction::Unstage => (fl!("diff-unstage-hunk"), &StageHunk),
+                        PatchAction::Discard => (fl!("diff-discard-hunk"), &DiscardHunk),
+                    };
                     Button::new(ElementId::named_usize(id, hunk))
                         .small()
                         .label(label)
+                        .tooltip_with_action(tooltip, key, Some(diff_view::KEY_CONTEXT))
                         .on_click(move |_, window, cx| {
                             view.update(cx, |this, cx| this.patch_hunk(action, hunk, window, cx));
                         })
@@ -576,20 +643,24 @@ impl LocalChangesView {
                            label: String,
                            action: PatchAction,
                            cx: &mut Context<Self>| {
-            Button::new(id)
+            let key: &dyn gpui_kit::Action = match action {
+                PatchAction::Discard => &DiscardLines,
+                _ => &StageLines,
+            };
+            let button = Button::new(id)
                 .ghost()
                 .small()
                 .icon(icon)
                 .disabled(!(can_patch && has_selection))
-                .accessibility_label(label.clone())
-                .tooltip(if has_selection {
-                    label
-                } else {
-                    fl!("diff-select-lines-first")
-                })
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.patch_selected_lines(action, window, cx);
-                }))
+                .accessibility_label(label.clone());
+            if has_selection {
+                button.tooltip_with_action(label, key, Some(diff_view::KEY_CONTEXT))
+            } else {
+                button.tooltip(fl!("diff-select-lines-first"))
+            }
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.patch_selected_lines(action, window, cx);
+            }))
         };
         let title = h_flex()
             .min_w_0()

@@ -34,6 +34,7 @@ use crate::i18n::fl;
 use crate::settings::BranchView;
 use crate::text;
 
+mod bisect;
 mod checkpoint;
 mod menus;
 mod requested;
@@ -42,6 +43,7 @@ mod toolbar;
 mod worktrees;
 
 pub(super) use menus::{branch_menu, head_name, remote_branch_menu, tag_menu};
+pub(super) use sidebar::key_bindings;
 
 /// A repository that has just been opened, before it gets a view.
 pub(super) struct OpenedRepo {
@@ -243,6 +245,8 @@ pub(super) struct RepoView {
     expanded_folders: HashSet<String>,
     /// Remotes whose branches are folded away in the sidebar.
     collapsed_remotes: HashSet<String>,
+    /// The sidebar's keyboard cursor.
+    sidebar_keys: sidebar::SidebarKeys,
     /// The long-running operation shown in the toolbar and status bar, if any.
     running: Option<Running>,
     /// The latest problem reported while the repository was open.
@@ -258,6 +262,12 @@ pub(super) struct RepoView {
     flow: Option<tenon_model::FlowConfig>,
     /// The worktree's saved checkpoint, if any; see `checkpoint.rs`.
     checkpoint: Option<tenon_model::Checkpoint>,
+    /// How many files changed since the checkpoint, for its button.
+    checkpoint_changes: checkpoint::ChangeCount,
+    /// The `git bisect run` in progress, if any; see `bisect.rs`.
+    bisect_run: Option<OpId>,
+    /// The command last given to `git bisect run`, offered again next time.
+    bisect_command: String,
     _events: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -355,6 +365,7 @@ impl RepoView {
             collapsed: vec![Section::Tags],
             expanded_folders: HashSet::new(),
             collapsed_remotes: HashSet::new(),
+            sidebar_keys: sidebar::SidebarKeys::new(cx),
             running: None,
             problem: None,
             changes_seen: 0,
@@ -362,6 +373,9 @@ impl RepoView {
             fetched: None,
             flow: None,
             checkpoint: None,
+            checkpoint_changes: Default::default(),
+            bisect_run: None,
+            bisect_command: String::new(),
             _events: events_task,
             _subscriptions: vec![filter_changed, show_local],
         }
@@ -510,12 +524,14 @@ impl RepoView {
                 self.history
                     .update(cx, |view, cx| view.set_status(&status, cx));
                 self.status = status;
+                self.count_checkpoint_changes(cx);
                 cx.notify();
             }
             RepoEvent::FilesChanged { repo } if repo == self.info.id => {
                 self.local_changes
                     .update(cx, |view, cx| view.files_changed(cx));
                 self.changes_seen += 1;
+                self.count_checkpoint_changes(cx);
                 cx.notify();
             }
             RepoEvent::RefsChanged { repo, refs } if repo == self.info.id => {
@@ -1096,7 +1112,8 @@ impl RepoView {
     }
 
     /// Moves the keyboard focus to the next pane (F6) or the previous one (Shift+F6): the
-    /// sidebar's filter, then the active view's panes.
+    /// sidebar (its filter, or its rows when they have the focus), then the active view's
+    /// panes.
     pub(super) fn focus_pane(
         &mut self,
         forward: bool,
@@ -1104,7 +1121,8 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) {
         let mut panes = Vec::new();
-        if !super::view_options(cx).sidebar_hidden {
+        let sidebar = !super::view_options(cx).sidebar_hidden;
+        if sidebar {
             panes.push(gpui_kit::Focusable::focus_handle(&self.filter, cx));
         }
         panes.extend(match self.mode {
@@ -1114,9 +1132,17 @@ impl RepoView {
         if panes.is_empty() {
             return;
         }
+        // A pane may lie inside another (History's diff inside its commit list's focus):
+        // the focused pane itself counts first, then the innermost that holds the focus.
         let current = panes
             .iter()
-            .position(|pane| pane.contains_focused(window, cx));
+            .position(|pane| pane.is_focused(window))
+            .or_else(|| (sidebar && self.sidebar_keys.focus().is_focused(window)).then_some(0))
+            .or_else(|| {
+                panes
+                    .iter()
+                    .rposition(|pane| pane.contains_focused(window, cx))
+            });
         let next = match (current, forward) {
             (Some(ix), true) => (ix + 1) % panes.len(),
             (Some(ix), false) => (ix + panes.len() - 1) % panes.len(),
@@ -1158,9 +1184,13 @@ impl RepoView {
     }
 
     /// The band over the active view while a bisect runs: mark the checked-out commit
-    /// good, bad or skip it, or stop.
-    fn render_bisect_band(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// good, bad or skip it, let a command decide, or stop. While a command decides, only
+    /// cancelling it is offered.
+    fn render_bisect_band(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         use crate::bisect::Step;
+        if self.bisect_run.is_some() {
+            return self.render_bisect_run_band(cx).into_any_element();
+        }
         let theme = cx.theme().clone();
         let step_button = |id: &'static str, label: String, step: Step| {
             Button::new(id)
@@ -1192,6 +1222,15 @@ impl RepoView {
             .child(step_button("bisect-bad", fl!("bisect-bad"), Step::Bad))
             .child(step_button("bisect-skip", fl!("bisect-skip"), Step::Skip))
             .child(
+                Button::new("bisect-run")
+                    .small()
+                    .outline()
+                    .label(fl!("bisect-run"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.ask_bisect_run(window, cx)
+                    })),
+            )
+            .child(
                 Button::new("bisect-reset")
                     .small()
                     .ghost()
@@ -1200,6 +1239,7 @@ impl RepoView {
                         this.bisect(crate::bisect::Step::Reset, None, window, cx)
                     })),
             )
+            .into_any_element()
     }
 
     /// The current branch's upstream and how far it is ahead and behind, for the header
@@ -1254,7 +1294,7 @@ fn close_in_background(backend: Arc<dyn Backend>, info: &RepoInfo) {
 }
 
 impl Render for RepoView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match self.mode {
             Mode::LocalChanges => self.local_changes.clone().into_any_element(),
             Mode::History => self.history.clone().into_any_element(),
@@ -1278,7 +1318,7 @@ impl Render for RepoView {
                 })
                 .child(div().flex_1().min_h_0().child(content))
                 .into_any_element();
-            let sidebar = self.render_sidebar(cx).into_any_element();
+            let sidebar = self.render_sidebar(window, cx).into_any_element();
             super::split::horizontal(
                 super::split::Horizontal {
                     id: "repo-sidebar",
@@ -1356,22 +1396,28 @@ pub(super) fn run_bisect(
                         steps = steps
                     )),
                     (_, Outcome::Found { commit, subject }) => {
-                        let short = commit.get(..7).unwrap_or(&commit).to_owned();
-                        let _ = history.update(cx, |history, cx| {
-                            history.reveal(CommitId(commit.clone()), cx);
-                        });
-                        super::toast::success(fl!(
-                            "bisect-found",
-                            commit = short,
-                            subject = subject
-                        ))
-                        .title(fl!("bisect-found-title"))
+                        bisect_found(&history, commit, subject, cx)
                     }
                 };
                 window.push_notification(toast, cx);
             });
         })
         .detach();
+}
+
+/// Selects the first bad commit in History and says which it is.
+fn bisect_found(
+    history: &gpui_kit::WeakEntity<HistoryView>,
+    commit: String,
+    subject: String,
+    cx: &mut gpui_kit::App,
+) -> super::toast::Toast {
+    let short = commit.get(..7).unwrap_or(&commit).to_owned();
+    let _ = history.update(cx, |history, cx| {
+        history.reveal(CommitId(commit.clone()), cx);
+    });
+    super::toast::success(fl!("bisect-found", commit = short, subject = subject))
+        .title(fl!("bisect-found-title"))
 }
 
 /// The last component of a path, for tab titles.

@@ -95,6 +95,8 @@ pub(super) struct FileView {
     diff_shown: DiffShown,
     /// The options the shown diff was made with.
     diff_options: DiffOptions,
+    /// The keyboard's line cursor in the diff.
+    diff_keys: diff_view::DiffKeys,
     _settings: Subscription,
 
     blamed: Load<Blamed>,
@@ -154,6 +156,7 @@ impl FileView {
             diff,
             diff_shown: DiffShown::Idle,
             diff_options: diff_settings::options(cx),
+            diff_keys: diff_view::DiffKeys::default(),
             _settings: settings,
             blamed: Load::Idle,
             blame_scroll: UniformListScrollHandle::new(),
@@ -306,6 +309,7 @@ impl FileView {
                     Ok((diff, image)) => match diff.content {
                         DiffContent::Text { patch } => match DiffFile::parse(&patch) {
                             Ok(files) => {
+                                this.diff_keys.set_patch(&patch, false);
                                 this.diff.update(cx, |state, cx| state.set_files(files, cx));
                                 DiffShown::Text(image.map(|image| image.into_view(&root, None, cx)))
                             }
@@ -429,7 +433,7 @@ impl Render for FileView {
             .child(Tab::new().label(fl!("file-tab-history")))
             .child(Tab::new().label(fl!("file-tab-blame")));
         let body = match self.tab {
-            FileTab::History => self.render_history(&theme, cx),
+            FileTab::History => self.render_history(&theme, window, cx),
             FileTab::Blame => self.render_blame(&theme, window, cx),
         };
         v_flex()
@@ -450,7 +454,12 @@ impl Render for FileView {
 }
 
 impl FileView {
-    fn render_history(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn render_history(
+        &mut self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let list: AnyElement = match &self.history {
             Load::Idle | Load::Loading => div().into_any_element(),
             Load::Failed(error) => crate::ui::style::centered_text(text::error(error), theme),
@@ -492,7 +501,9 @@ impl FileView {
             DiffShown::Idle => crate::ui::style::centered_text(fl!("file-history-select"), theme),
             DiffShown::Loading => div().into_any_element(),
             DiffShown::Text(image) => {
-                super::preview::with_diff(image.as_ref(), diff_view::diff(&self.diff, cx), cx)
+                let diff = diff_view::diff(&self.diff, cx);
+                let diff = diff_view::keyboard(diff, &self.diff_keys, &self.diff, window, cx);
+                super::preview::with_diff(image.as_ref(), diff, cx)
             }
             DiffShown::Binary => {
                 crate::ui::style::centered_text(fl!("commit-detail-binary"), theme)

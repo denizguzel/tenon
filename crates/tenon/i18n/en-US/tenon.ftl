@@ -149,6 +149,15 @@ git-failure-merge-commit-title = Merge commit
 git-failure-merge-commit = This is a merge commit, which needs a parent to compare with. Tenon cannot revert or cherry-pick merge commits yet.
 git-failure-locked-title = Repository is busy
 git-failure-locked = Another git process is working in this repository. Wait for it to finish; if none is running, delete .git/index.lock.
+bisect-run-not-ready-title = Bisect cannot run yet
+bisect-run-not-ready = Mark a good and a bad commit first; the command takes over from there.
+bisect-run-skipped-title = Bisect could not decide
+bisect-run-skipped = { $count ->
+    [one] Only skipped commits are left. The first bad commit is the one left.
+   *[other] Only skipped commits are left. The first bad commit is one of { $count } commits.
+}
+bisect-run-failed-title = The command stopped the bisect
+bisect-run-failed = The command exited with code { $code }, which is neither good, bad nor skip, so the run stopped. Check that the command works in the repository; the bisect is still on.
 dialog-cancel = Cancel
 open-dialog-title = Open repository
 open-dialog-description = A folder on Windows (C:\src\project) or in WSL (\\wsl.localhost\Ubuntu\home\me\project).
@@ -284,6 +293,7 @@ sidebar-branches = Branches
 sidebar-remotes = Remotes
 sidebar-tags = Tags
 sidebar-stashes = Stashes
+sidebar-tree-label = Branches, remotes and tags
 state-merging = A merge is in progress.
 state-rebasing = A rebase is in progress.
 state-cherry-picking = A cherry-pick is in progress.
@@ -1238,6 +1248,13 @@ bisect-skip = Skip
 bisect-reset = Stop
 bisect-mark-good = Bisect: mark as good
 bisect-mark-bad = Bisect: mark as bad
+bisect-run = Run a command…
+bisect-run-title = Run a command for each step
+bisect-run-hint = Its exit code marks the checked-out commit: 0 good, 125 skip, 1 to 127 bad.
+bisect-run-ok = Run
+bisect-running = Bisecting: running the command on each step…
+bisect-run-cancel = Cancel
+bisect-run-cancelled = The command was stopped; the bisect is still on.
 ssh-title = SSH keys
 ssh-hint = Git signs in with the keys of the place a repository is in: Windows or a WSL distribution.
 ssh-hint-macos = Git signs in with the keys in ~/.ssh.
@@ -1352,6 +1369,10 @@ perf-tip-watch-limit-body = { $watched } of the { $limit } folders the system le
 checkpoint = Checkpoint
 checkpoint-tooltip = Save the files as they are now, to see later what changed since
 checkpoint-tooltip-saved = Checkpoint saved { $age }
+checkpoint-tooltip-changed = { $count ->
+    [one] Checkpoint saved { $age }. 1 file changed since.
+   *[other] Checkpoint saved { $age }. { $count } files changed since.
+}
 checkpoint-show = Changes since the checkpoint
 checkpoint-set = Set a checkpoint here
 checkpoint-move = Move the checkpoint here
@@ -1379,3 +1400,37 @@ requested-unknown-revision = There is no commit named “{ $revision }” in thi
 worktree-band = Linked worktree · main repository: { $repo }
 worktree-band-open-main = Switch to the main repository
 worktree-band-all = All worktrees
+
+## First start
+
+welcome-first-title = Welcome to Tenon
+welcome-first-lead = A git client that keeps up: every change shows up the moment it is made.
+welcome-first-open = Open a repository
+welcome-first-open-hint = A folder on this computer that already is one.
+welcome-first-clone = Clone a repository
+welcome-first-clone-hint = Download one from GitHub, GitLab or any git server.
+welcome-first-wsl = Open a repository in WSL
+welcome-first-wsl-hint = Tenon reads it from inside Linux, as fast as one on Windows.
+welcome-first-skip = Skip for now
+welcome-step = Step { $step } of { $count }
+welcome-identity-title = Who makes the commits?
+welcome-identity-lead = Git writes a name and an email into every commit. Tenon saves them in your global git config.
+welcome-identity-name = Name
+welcome-identity-name-placeholder = Your name
+welcome-identity-email = Email
+welcome-identity-email-placeholder = you@example.com
+welcome-identity-later = You can change them in Preferences at any time.
+welcome-identity-preview = How your commits will look
+welcome-identity-subject = Your first commit
+welcome-identity-now = just now
+welcome-continue = Continue
+welcome-back = Back
+start-empty-title = Open your first repository
+start-empty-lead = Tenon keeps it up to date while you work. No refresh needed.
+start-empty-clone = Clone
+start-empty-clone-hint = Download a repository from a git server.
+start-empty-create = Create
+start-empty-create-hint = Start a new repository in a folder.
+start-empty-add = Add an existing one
+start-empty-add-hint = Open a folder that already is a repository.
+start-empty-drop = Or drop a folder onto the window.

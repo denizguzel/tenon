@@ -219,6 +219,28 @@ impl Overview {
                 .child(fl!("worktree-missing"))
                 .into_any_element(),
         };
+        // Lines of tracked files only: untracked ones are not counted.
+        let lines = worktree
+            .lines
+            .filter(|lines| lines.added > 0 || lines.removed > 0)
+            .map(|lines| {
+                let colors = crate::ui::theme::TenonColors::get(cx);
+                h_flex()
+                    .flex_none()
+                    .gap_1()
+                    .text_xs()
+                    .font_medium()
+                    .child(
+                        div()
+                            .text_color(colors.added)
+                            .child(format!("+{}", lines.added)),
+                    )
+                    .child(
+                        div()
+                            .text_color(colors.deleted)
+                            .child(format!("\u{2212}{}", lines.removed)),
+                    )
+            });
         let (ahead, behind) = worktree
             .upstream
             .as_ref()
@@ -273,6 +295,7 @@ impl Overview {
                     .when(behind > 0, |this| {
                         this.child(sync_chip(Ph::ArrowDown, behind, theme.warning, &theme))
                     })
+                    .children(lines)
                     .child(changes)
                     .child(
                         Button::new(("worktree-open", ix))

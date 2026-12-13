@@ -439,6 +439,9 @@ impl GitRepo {
                 progress,
             )?;
             if !finished.success() {
+                if matches!(operation, Operation::BisectRun { .. }) {
+                    return Err(crate::bisect::run_failure(finished));
+                }
                 return Err(finished.into_error(invocation.subcommand()));
             }
         }
@@ -940,6 +943,17 @@ impl GitRepo {
             } else {
                 inv(["worktree", "add", "--"]).arg(path).arg(branch)
             }],
+            Op::BisectRun { command } => {
+                if command.trim().is_empty() {
+                    return Err(Error::internal("bisect run needs a command"));
+                }
+                self.check_bisect_ready(cancel)?;
+                // git quotes each argument of `bisect run` and hands the result to its
+                // shell (`sh`, Git for Windows' own on Windows), so `eval` makes that
+                // shell read the command line as typed: quotes, pipes, `&&`, `exit 125`.
+                // `eval` is built into the shell, so no other program has to be found.
+                vec![inv(["bisect", "run", "eval"]).arg(command.as_str())]
+            }
             Op::Ignore { pattern } => {
                 self.add_ignore_rule(pattern)?;
                 vec![]

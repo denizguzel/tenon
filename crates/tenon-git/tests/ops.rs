@@ -4,7 +4,9 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use tenon_git::{CancelToken, GitRepo};
-use tenon_model::{CommitId, ErrorKind, GitFailure, Operation as Op, ResetMode, Result};
+use tenon_model::{
+    BisectRunStop, CommitId, ErrorKind, GitFailure, Operation as Op, ResetMode, Result,
+};
 use tenon_test_support::*;
 
 fn run(dir: &Path, op: Op) -> Result<()> {
@@ -1621,4 +1623,126 @@ fn local_config_lists_and_edits_the_repository_config() {
         .local_config()
         .unwrap();
     assert!(list.iter().all(|(k, _)| k != "x.multi"));
+}
+
+/// Twelve commits; the seventh adds the line `MARKER here` to `f.txt`. Returns the repo
+/// and the seventh commit's id.
+fn repo_with_marker() -> (tempfile::TempDir, String) {
+    let repo = init();
+    let dir = repo.path();
+    let mut text = String::new();
+    let mut marked = String::new();
+    for i in 1..=12 {
+        text.push_str(&format!("line {i}\n"));
+        if i == 7 {
+            text.push_str("MARKER here\n");
+        }
+        write(dir, "f.txt", &text);
+        commit_all(dir, &format!("c{i}"));
+        if i == 7 {
+            marked = git_trimmed(dir, &["rev-parse", "HEAD"]);
+        }
+    }
+    (repo, marked)
+}
+
+fn start_bisect(dir: &Path) {
+    git(dir, &["bisect", "start"]);
+    git(dir, &["bisect", "bad", "HEAD"]);
+    git(dir, &["bisect", "good", "HEAD~11"]);
+}
+
+fn bisect_run(dir: &Path, command: &str) -> Result<()> {
+    run(
+        dir,
+        Op::BisectRun {
+            command: command.into(),
+        },
+    )
+}
+
+#[test]
+fn bisect_run_finds_the_commit_that_added_a_marker() {
+    let (repo, marked) = repo_with_marker();
+    let dir = repo.path();
+
+    // Not before a good and a bad commit are known.
+    git(dir, &["bisect", "start"]);
+    let err = bisect_run(dir, "exit 0").unwrap_err();
+    assert_eq!(
+        err.kind,
+        ErrorKind::BisectRunStopped {
+            reason: BisectRunStop::NotReady
+        }
+    );
+    git(dir, &["bisect", "reset"]);
+
+    // The command line runs as typed: quotes with a space inside, `!`, `&&`, `;`.
+    start_bisect(dir);
+    bisect_run(
+        dir,
+        r#"test -f f.txt && ! git grep -q "MARKER here" -- f.txt; exit $?"#,
+    )
+    .unwrap();
+    assert_eq!(git_trimmed(dir, &["rev-parse", "refs/bisect/bad"]), marked);
+    let log = git_out(dir, &["bisect", "log"]);
+    // `# first bad commit: [id] c7`; newer git quotes the term: `first 'bad' commit`.
+    assert!(log.contains(&format!(" commit: [{marked}] c7")), "{log}");
+    git(dir, &["bisect", "reset"]);
+
+    // Only skipped commits left.
+    start_bisect(dir);
+    let err = bisect_run(dir, "exit 125").unwrap_err();
+    match err.kind {
+        ErrorKind::BisectRunStopped {
+            reason: BisectRunStop::OnlySkipped { candidates },
+        } => assert!(candidates.contains(&marked), "{candidates:?}"),
+        other => panic!("{other:?}"),
+    }
+    git(dir, &["bisect", "reset"]);
+
+    // An exit code git cannot read as good, bad or skip stops the run.
+    start_bisect(dir);
+    let err = bisect_run(dir, "exit 200").unwrap_err();
+    assert_eq!(
+        err.kind,
+        ErrorKind::BisectRunStopped {
+            reason: BisectRunStop::CommandFailed { code: 200 }
+        }
+    );
+    // The bisect is still on.
+    assert!(dir.join(".git/BISECT_LOG").exists());
+    git(dir, &["bisect", "reset"]);
+}
+
+#[test]
+fn cancelling_stops_a_slow_bisect_run() {
+    let (repo, _) = repo_with_marker();
+    let dir = repo.path();
+    start_bisect(dir);
+    let cancel = CancelToken::default();
+    let canceller = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        canceller.cancel();
+    });
+    let start = Instant::now();
+    let err = GitRepo::discover(dir)
+        .unwrap()
+        .run(
+            &Op::BisectRun {
+                command: "sleep 30".into(),
+            },
+            &cancel,
+            &mut |_, _| {},
+        )
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Cancelled);
+    assert!(
+        start.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        start.elapsed()
+    );
+    // The bisect is still on and can be stopped as usual.
+    git(dir, &["bisect", "reset"]);
 }

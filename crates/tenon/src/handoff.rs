@@ -85,9 +85,47 @@ fn revision(arg: Option<&String>) -> Result<String, UsageError> {
 
 /// The running window may have another working directory, so paths travel absolute.
 fn absolute(path: &str) -> String {
+    #[cfg(windows)]
+    let translated = from_wsl_shell(path);
+    #[cfg(windows)]
+    let path = translated.as_deref().unwrap_or(path);
     std::path::absolute(path)
         .map(|absolute| absolute.to_string_lossy().into_owned())
         .unwrap_or_else(|_| path.to_owned())
+}
+
+/// `tenon.exe /home/user/repo` typed in a WSL shell: a Linux path, which Windows would
+/// take as one on the current drive. WSL tells a Windows process its distribution only
+/// when `WSL_DISTRO_NAME` is listed in `WSLENV`; without it the path is left alone (from
+/// a folder inside WSL it still works, since Windows then resolves it on that share).
+#[cfg(windows)]
+fn from_wsl_shell(path: &str) -> Option<String> {
+    if !path.starts_with('/') || Path::new(path).exists() {
+        return None;
+    }
+    let distro = std::env::var("WSL_DISTRO_NAME").ok()?;
+    windows_path_of_wsl(&distro, path)
+}
+
+/// The Windows path of the absolute Linux path `path` in WSL distribution `distro`:
+/// `/mnt/c/...` is the Windows drive `C:`, everything else is under
+/// `\\wsl.localhost\<distro>`. `None` for what is not an absolute Linux path.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_path_of_wsl(distro: &str, path: &str) -> Option<String> {
+    let distro = distro.trim();
+    let valid_distro = !distro.is_empty() && !distro.contains(['\\', '/']);
+    if !valid_distro || !path.starts_with('/') || path.starts_with("//") {
+        return None;
+    }
+    let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+    if let ["mnt", drive, rest @ ..] = parts.as_slice()
+        && let [letter] = drive.as_bytes()
+        && letter.is_ascii_alphabetic()
+    {
+        let letter = char::from(letter.to_ascii_uppercase());
+        return Some(format!("{letter}:\\{}", rest.join("\\")));
+    }
+    Some(format!(r"\\wsl.localhost\{distro}\{}", parts.join("\\")))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -251,6 +289,43 @@ mod tests {
                 to: None,
             })
         );
+    }
+
+    #[test]
+    fn linux_paths_become_windows_paths() {
+        let path = |distro: &str, path: &str| windows_path_of_wsl(distro, path);
+        assert_eq!(
+            path("Ubuntu", "/home/user/repo").as_deref(),
+            Some(r"\\wsl.localhost\Ubuntu\home\user\repo")
+        );
+        assert_eq!(
+            path("Ubuntu-24.04", "/srv//work/repo/").as_deref(),
+            Some(r"\\wsl.localhost\Ubuntu-24.04\srv\work\repo")
+        );
+        assert_eq!(
+            path("Ubuntu", "/").as_deref(),
+            Some(r"\\wsl.localhost\Ubuntu\")
+        );
+        // The Windows disk as WSL mounts it.
+        assert_eq!(
+            path("Ubuntu", "/mnt/c/work/repo").as_deref(),
+            Some(r"C:\work\repo")
+        );
+        assert_eq!(path("Ubuntu", "/mnt/d").as_deref(), Some(r"D:\"));
+        assert_eq!(
+            path("Ubuntu", "/mnt/wsl/shared").as_deref(),
+            Some(r"\\wsl.localhost\Ubuntu\mnt\wsl\shared")
+        );
+        // Not a Linux path, or no usable distribution.
+        for (distro, linux) in [
+            ("Ubuntu", "relative/repo"),
+            ("Ubuntu", r"C:\work\repo"),
+            ("Ubuntu", "//server/share"),
+            ("", "/home/user/repo"),
+            ("bad\\name", "/home/user/repo"),
+        ] {
+            assert_eq!(path(distro, linux), None, "{distro} {linux}");
+        }
     }
 
     #[test]

@@ -446,6 +446,10 @@ impl Backend for LocalBackend {
         self.git(repo)?.snapshot()
     }
 
+    fn checkpoint_changes(&self, repo: RepoId) -> Result<Option<u32>> {
+        self.git(repo)?.checkpoint_changes()
+    }
+
     fn worktrees(&self, repo: RepoId) -> Result<Vec<WorktreeStatus>> {
         self.git(repo)?.worktree_statuses()
     }

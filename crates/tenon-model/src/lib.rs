@@ -18,7 +18,7 @@ mod status;
 
 pub use checkpoint::{Checkpoint, CheckpointAction};
 pub use diff::{DiffContent, DiffOptions, DiffSides, DiffTarget, FileDiff};
-pub use error::{Error, ErrorKind, GitFailure};
+pub use error::{BisectRunStop, Error, ErrorKind, GitFailure};
 pub use event::{RefreshTiming, RepoEvent};
 pub use flow::{FlowConfig, FlowKind};
 pub use history::{
@@ -32,8 +32,8 @@ pub use ops::{
 };
 pub use overview::{AuthorCommits, MonthlyCommits, RefSummary, RepoOverview, RepoStatistics};
 pub use refs::{
-    BranchInfo, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState, StashInfo, SubmoduleInfo,
-    TagInfo, Upstream, WorktreeInfo, WorktreeStatus,
+    BranchInfo, LineCounts, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState, StashInfo,
+    SubmoduleInfo, TagInfo, Upstream, WorktreeInfo, WorktreeStatus,
 };
 pub use repo::{ConfigValue, Head, RepoId, RepoInfo};
 pub use status::{ConflictKind, FileChange, RepoStatus, StatusEntry};

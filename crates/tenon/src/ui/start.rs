@@ -95,6 +95,10 @@ pub(super) enum StartEvent {
     Open(String),
     /// Show the system folder dialog ("Open…").
     PickFolder,
+    /// Ask what to clone.
+    Clone,
+    /// Ask where to create a repository.
+    Init,
     /// Drop the path from the recent list.
     Forget(String),
     /// Look through the source folders again.
@@ -850,12 +854,130 @@ impl StartView {
     }
 }
 
+impl StartView {
+    /// What the page shows while there is no repository to list: three ways to get one,
+    /// with drawings at the lower corners.
+    fn render_empty(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let cards = [
+            (
+                "start-empty-clone",
+                StartEvent::Clone,
+                Ph::DownloadSimple,
+                fl!("start-empty-clone"),
+                fl!("start-empty-clone-hint"),
+            ),
+            (
+                "start-empty-create",
+                StartEvent::Init,
+                Ph::Plus,
+                fl!("start-empty-create"),
+                fl!("start-empty-create-hint"),
+            ),
+            (
+                "start-empty-add",
+                StartEvent::PickFolder,
+                Ph::FolderOpen,
+                fl!("start-empty-add"),
+                fl!("start-empty-add-hint"),
+            ),
+        ]
+        .map(|(id, event, icon, title, hint)| {
+            let event = Rc::new(event);
+            v_flex()
+                .id(id)
+                .role(Role::Button)
+                .aria_label(title.clone())
+                .cursor_pointer()
+                .w(gpui_kit::rems(15.))
+                .gap_4()
+                .p_5()
+                .rounded(theme.radius_lg)
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.background)
+                .hover(|this| this.border_color(theme.primary))
+                .child(super::welcome::tile(icon, &theme))
+                .child(
+                    v_flex()
+                        .gap_1()
+                        .child(div().text_lg().font_semibold().child(title))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(hint),
+                        ),
+                )
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    cx.emit(match *event {
+                        StartEvent::Clone => StartEvent::Clone,
+                        StartEvent::Init => StartEvent::Init,
+                        _ => StartEvent::PickFolder,
+                    });
+                }))
+        });
+        let art = |cx: &App| {
+            div()
+                .absolute()
+                .bottom(px(-90.))
+                .opacity(0.45)
+                .child(super::welcome::graph_art(px(400.), cx))
+        };
+        div()
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .child(art(cx).left(px(-70.)))
+            .child(art(cx).right(px(-70.)))
+            .child(
+                v_flex()
+                    .relative()
+                    .size_full()
+                    .items_center()
+                    .justify_center()
+                    .gap_10()
+                    .pb_20()
+                    .child(
+                        v_flex()
+                            .items_center()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .text_3xl()
+                                    .font_semibold()
+                                    .child(fl!("start-empty-title")),
+                            )
+                            .child(
+                                div()
+                                    .text_color(theme.muted_foreground)
+                                    .child(fl!("start-empty-lead")),
+                            ),
+                    )
+                    .child(h_flex().gap_4().items_stretch().children(cards))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(Icon::new(Ph::FolderDashed).small())
+                            .child(fl!("start-empty-drop")),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
 impl Render for StartView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.scanning && self.listed(cx).is_empty() {
+            return self.render_empty(cx);
+        }
         h_flex()
             .size_full()
             .child(self.render_list(cx))
             .child(self.render_details(cx))
+            .into_any_element()
     }
 }
 

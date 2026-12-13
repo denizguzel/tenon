@@ -53,6 +53,11 @@ pub(super) struct Details {
 use crate::changes::TreeLine as FileLine;
 
 impl Details {
+    /// Whether the Changes tab shows a text diff.
+    pub(super) fn shows_text_diff(&self) -> bool {
+        matches!(self.diff, DiffShown::Text(_))
+    }
+
     /// Lays out the Changes tab's rows as a list or a folder tree.
     pub(super) fn arrange_files(&mut self, tree: bool) {
         self.lines_tree = tree;
@@ -287,6 +292,7 @@ impl HistoryView {
                     Ok((diff, image)) => match diff.content {
                         DiffContent::Text { patch } => match DiffFile::parse(&patch) {
                             Ok(files) => {
+                                this.diff_keys.set_patch(&patch, false);
                                 this.diff.update(cx, |state, cx| state.set_files(files, cx));
                                 DiffShown::Text(image.map(|image| image.into_view(&root, None, cx)))
                             }
@@ -456,7 +462,7 @@ impl HistoryView {
         let (list, body) = match self.tab {
             DetailTab::Changes => (
                 self.render_changes_list(data, details, cx),
-                self.render_changes_body(details, cx),
+                self.render_changes_body(details, window, cx),
             ),
             DetailTab::Tree => (
                 self.render_tree_list(cx),
@@ -794,7 +800,12 @@ impl HistoryView {
     }
 
     /// The selected changed file's diff.
-    fn render_changes_body(&self, details: &Details, cx: &mut Context<Self>) -> AnyElement {
+    fn render_changes_body(
+        &self,
+        details: &Details,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = cx.theme().clone();
         let body = match &details.diff {
             DiffShown::Idle => {
@@ -802,7 +813,9 @@ impl HistoryView {
             }
             DiffShown::Loading => div().into_any_element(),
             DiffShown::Text(image) => {
-                crate::ui::preview::with_diff(image.as_ref(), diff_view::diff(&self.diff, cx), cx)
+                let diff = diff_view::diff(&self.diff, cx);
+                let diff = diff_view::keyboard(diff, &self.diff_keys, &self.diff, window, cx);
+                crate::ui::preview::with_diff(image.as_ref(), diff, cx)
             }
             DiffShown::Binary => {
                 crate::ui::style::centered_text(fl!("commit-detail-binary"), &theme)

@@ -39,10 +39,27 @@ pub(crate) enum Outcome {
     Waiting,
 }
 
+/// Where a bisect stands, from what a step printed or from `git bisect log` (which ends
+/// in `# first bad commit: [<id>] <subject>` once the commit is found, e.g. by
+/// `git bisect run`).
 pub(crate) fn outcome(output: &str) -> Outcome {
     let mut lines = output.lines();
     while let Some(line) = lines.next() {
-        if let Some(commit) = line.strip_suffix(" is the first bad commit") {
+        // Some git versions quote the term: `# first 'bad' commit: [...]`.
+        if let Some(rest) = line.strip_prefix("# first ")
+            && let Some((_, rest)) = rest.split_once(" commit: [")
+            && let Some((commit, subject)) = rest.split_once(']')
+        {
+            return Outcome::Found {
+                commit: commit.trim().to_owned(),
+                subject: subject.trim().to_owned(),
+            };
+        }
+        // Newer git quotes the term: "<id> is the first 'bad' commit".
+        if let Some(commit) = line
+            .strip_suffix(" is the first bad commit")
+            .or_else(|| line.strip_suffix(" is the first 'bad' commit"))
+        {
             // The commit follows as `git show` prints it; its subject is the first
             // indented line.
             let subject = lines
@@ -106,6 +123,30 @@ mod tests {
             ),
             Outcome::Found {
                 commit: "9bee3c6b".into(),
+                subject: "c7".into()
+            }
+        );
+        assert_eq!(
+            outcome(
+                "git bisect start\n# bad: [9bee3c6b] c12\ngit bisect bad 9bee3c6b\n\
+                 # first bad commit: [4379588b] c7 [with brackets]\n"
+            ),
+            Outcome::Found {
+                commit: "4379588b".into(),
+                subject: "c7 [with brackets]".into()
+            }
+        );
+        assert_eq!(
+            outcome("4379588b is the first 'bad' commit\ncommit 4379588b\n\n    c7\n"),
+            Outcome::Found {
+                commit: "4379588b".into(),
+                subject: "c7".into()
+            }
+        );
+        assert_eq!(
+            outcome("# first 'bad' commit: [4379588b] c7\n"),
+            Outcome::Found {
+                commit: "4379588b".into(),
                 subject: "c7".into()
             }
         );

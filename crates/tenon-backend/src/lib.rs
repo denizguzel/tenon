@@ -135,6 +135,11 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
     /// branch, to diff a checkpoint against.
     fn snapshot(&self, repo: RepoId) -> Result<CommitId>;
 
+    /// How many files differ between the checkpoint and the worktree as it is now
+    /// (untracked ones included), or `None` without a checkpoint. Leaves nothing behind,
+    /// so it can be asked after every change.
+    fn checkpoint_changes(&self, repo: RepoId) -> Result<Option<u32>>;
+
     /// Every worktree of the repository with its changes, upstream and checked-out
     /// commit, read fresh on each call.
     fn worktrees(&self, repo: RepoId) -> Result<Vec<WorktreeStatus>>;

@@ -1,5 +1,6 @@
 //! The sidebar: the current-branch card is in `toolbar`; here the sections for branches,
-//! remotes, tags, stashes, submodules and worktrees and the rows they share.
+//! remotes, tags, stashes, submodules and worktrees, the rows they share, and the keyboard
+//! cursor that moves through them (Down from the filter goes into the rows).
 
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
@@ -7,17 +8,18 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     h_flex,
     input::Input,
-    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
-    scroll::ScrollableElement as _,
+    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem, ShowContextMenu},
+    scroll::Scrollbar,
     tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, AppContext as _, ClickEvent, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, div, prelude::FluentBuilder as _,
+    AnyElement, AppContext as _, ClickEvent, Context, ElementId, Entity, FocusHandle,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _,
 };
-use tenon_model::{FileChange, Operation, RefsSnapshot, RepoState};
+use tenon_model::{CommitId, FileChange, Operation, RefsSnapshot, RepoState};
 
 use super::menus::{
     branches_header_menu, remote_menu, stash_menu, submodule_menu, submodules_menu, worktree_menu,
@@ -28,26 +30,190 @@ use super::{
     branch_view, local_ref, remote_branch_menu, sidebar_width, sync_chip, tag_menu,
 };
 use crate::i18n::fl;
-use crate::ref_tree::TreeRow;
+use crate::ref_tree::{NavMove, NavRow, TreeRow};
 use crate::settings::{BranchMark, BranchView};
 
-impl RepoView {
-    pub(super) fn render_sidebar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
-        let filter = self.filter.read(cx).value().to_lowercase();
+gpui_kit::actions!(
+    sidebar,
+    [
+        /// From the filter into the rows.
+        FocusRows,
+        /// The cursor one row up.
+        CursorUp,
+        /// The cursor one row down.
+        CursorDown,
+        /// The cursor on the first row.
+        CursorFirst,
+        /// The cursor on the last row.
+        CursorLast,
+        /// Close the cursor's section or folder, or go to the row it is in.
+        CursorLeft,
+        /// Open the cursor's section or folder, or go to its first row.
+        CursorRight,
+        /// What a double click on the cursor's row does.
+        Activate,
+        /// What a click on the cursor's row does.
+        Select,
+        /// Back to the filter.
+        FocusFilter,
+    ]
+);
 
-        let mut rows: Vec<AnyElement> = Vec::new();
-        if let Some(refs) = self.refs.clone() {
-            if refs.state != RepoState::Clean {
-                rows.push(self.render_state_banner(refs.state, cx));
-            }
-            self.branches_section(&refs, &filter, &mut rows, cx);
-            self.remotes_section(&refs, &filter, &mut rows, cx);
-            self.tags_section(&refs, &filter, &mut rows, cx);
-            self.stashes_section(&refs, &mut rows, cx);
-            self.submodules_section(&refs, &filter, &mut rows, cx);
-            self.worktrees_section(&refs, &filter, &mut rows, cx);
+const ROWS_CONTEXT: &str = "SidebarRows";
+const FILTER_CONTEXT: &str = "SidebarFilter";
+
+/// The sidebar's keys, and the context menu key for every context menu.
+pub(in crate::ui) fn key_bindings() -> Vec<KeyBinding> {
+    let rows = Some(ROWS_CONTEXT);
+    vec![
+        // Bound after the kit's input keys, so it wins over the input's own Down.
+        KeyBinding::new("down", FocusRows, Some("SidebarFilter > Input")),
+        KeyBinding::new("up", CursorUp, rows),
+        KeyBinding::new("down", CursorDown, rows),
+        KeyBinding::new("home", CursorFirst, rows),
+        KeyBinding::new("end", CursorLast, rows),
+        KeyBinding::new("left", CursorLeft, rows),
+        KeyBinding::new("right", CursorRight, rows),
+        KeyBinding::new("enter", Activate, rows),
+        KeyBinding::new("space", Select, rows),
+        KeyBinding::new("escape", FocusFilter, rows),
+        // The keyboard's context menu key does what Shift+F10 (the kit's) does.
+        KeyBinding::new("menu", ShowContextMenu, None),
+    ]
+}
+
+/// The sidebar's keyboard cursor: which row it is on, the rows it can reach (as last drawn)
+/// and the focus the cursor's row holds while the rows have the keyboard.
+pub(super) struct SidebarKeys {
+    focus: FocusHandle,
+    scroll: ScrollHandle,
+    /// The cursor's row, by its element id (`branch-main`, `section-Tags`, …).
+    cursor: Option<SharedString>,
+    rows: Vec<NavEntry>,
+    /// Whether the rows had the focus when they were drawn.
+    focused: bool,
+}
+
+impl SidebarKeys {
+    pub(super) fn new(cx: &mut gpui_kit::App) -> Self {
+        Self {
+            focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            cursor: None,
+            rows: Vec::new(),
+            focused: false,
         }
+    }
+
+    /// The cursor's row among the rows last drawn.
+    fn cursor_ix(&self) -> Option<usize> {
+        let cursor = self.cursor.as_ref()?;
+        self.rows.iter().position(|row| &row.id == cursor)
+    }
+
+    /// The focus of the rows; F6 counts it as the sidebar's, with the filter.
+    pub(super) fn focus(&self) -> &FocusHandle {
+        &self.focus
+    }
+}
+
+/// A row the cursor can stand on.
+struct NavEntry {
+    id: SharedString,
+    nav: NavRow,
+    /// Its index among the scroll area's children, to scroll it into view.
+    element: usize,
+    kind: RowKind,
+}
+
+/// What the keys do on a row: Left and Right open and close, Space and Enter do what a click
+/// and a double click do.
+#[derive(Clone)]
+enum RowKind {
+    Section(Section),
+    Folder(String),
+    Remote(String),
+    Branch {
+        name: String,
+        commit: CommitId,
+        is_head: bool,
+    },
+    RemoteBranch {
+        full: String,
+        commit: CommitId,
+    },
+    /// A tag or a stash: a click shows its commit.
+    Commit(CommitId),
+    Submodule(String),
+    Worktree {
+        path: String,
+        /// The current worktree or a missing one: nothing to switch to.
+        inert: bool,
+    },
+}
+
+/// The sidebar's rows as they are built: the scroll area's children and the rows of them
+/// the cursor can reach.
+#[derive(Default)]
+struct SidebarOut {
+    elements: Vec<AnyElement>,
+    rows: Vec<NavEntry>,
+}
+
+impl SidebarOut {
+    /// A child the cursor skips (the state banner).
+    fn plain(&mut self, element: AnyElement) {
+        self.elements.push(element);
+    }
+
+    fn push(&mut self, row: BuiltRow) {
+        self.rows.push(NavEntry {
+            id: row.id,
+            nav: NavRow {
+                depth: row.depth,
+                expanded: row.expanded,
+            },
+            element: self.elements.len(),
+            kind: row.kind,
+        });
+        self.elements.push(row.element);
+    }
+}
+
+/// A drawn row the cursor can stand on: its element id, depth (section headers at 0),
+/// whether it is open (for one that opens) and what the keys do on it.
+struct BuiltRow {
+    id: SharedString,
+    depth: usize,
+    expanded: Option<bool>,
+    kind: RowKind,
+    element: AnyElement,
+}
+
+impl RepoView {
+    pub(super) fn render_sidebar(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        self.sidebar_keys.focused = self.sidebar_keys.focus.is_focused(window);
+        let mut out = self.sidebar_rows(cx);
+        // The cursor's row went away (filtered, collapsed, deleted): the row that took its
+        // place gets it, drawn again so that it holds the focus.
+        if let Some(cursor) = self.sidebar_keys.cursor.clone()
+            && !out.rows.iter().any(|row| row.id == cursor)
+        {
+            let last = self.sidebar_keys.cursor_ix().unwrap_or(0);
+            self.sidebar_keys.cursor = crate::ref_tree::nav_step(out.rows.len(), Some(last), 0)
+                .map(|ix| out.rows[ix].id.clone());
+            if self.sidebar_keys.focused {
+                out = self.sidebar_rows(cx);
+            }
+        }
+        let SidebarOut { elements, rows } = out;
+        self.sidebar_keys.rows = rows;
+        let scroll = self.sidebar_keys.scroll.clone();
 
         let card = self.render_branch_card(cx);
         // The split's divider draws the right edge.
@@ -57,22 +223,220 @@ impl RepoView {
             .text_color(theme.sidebar_foreground)
             .child(card)
             .child(
-                div().flex_none().px_2().py_1().child(
-                    Input::new(&self.filter).small().cleanable(true).prefix(
-                        Icon::new(Ph::MagnifyingGlass)
-                            .size_3p5()
-                            .text_color(theme.muted_foreground),
+                div()
+                    .flex_none()
+                    .px_2()
+                    .py_1()
+                    .key_context(FILTER_CONTEXT)
+                    .on_action(cx.listener(|this, _: &FocusRows, window, cx| {
+                        this.focus_sidebar_rows(window, cx);
+                    }))
+                    .child(
+                        Input::new(&self.filter).small().cleanable(true).prefix(
+                            Icon::new(Ph::MagnifyingGlass)
+                                .size_3p5()
+                                .text_color(theme.muted_foreground),
+                        ),
                     ),
-                ),
             )
             .child(
                 div()
-                    .id("sidebar-scroll")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scrollbar()
-                    .child(v_flex().w_full().pb_2().children(rows)),
+                    .child(
+                        v_flex()
+                            .id("sidebar-scroll")
+                            .size_full()
+                            .pb_2()
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll)
+                            .key_context(ROWS_CONTEXT)
+                            .role(Role::Tree)
+                            .aria_label(fl!("sidebar-tree-label"))
+                            .on_action(cx.listener(|this, _: &CursorUp, _, cx| {
+                                this.move_sidebar_cursor(-1, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &CursorDown, _, cx| {
+                                this.move_sidebar_cursor(1, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &CursorFirst, _, cx| {
+                                this.move_sidebar_cursor(isize::MIN, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &CursorLast, _, cx| {
+                                this.move_sidebar_cursor(isize::MAX, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &CursorLeft, _, cx| {
+                                this.sidebar_left_right(false, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &CursorRight, _, cx| {
+                                this.sidebar_left_right(true, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &Activate, window, cx| {
+                                this.activate_sidebar_row(true, window, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &Select, window, cx| {
+                                this.activate_sidebar_row(false, window, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &FocusFilter, window, cx| {
+                                this.filter.focus_handle(cx).focus(window, cx);
+                            }))
+                            .children(
+                                elements
+                                    .into_iter()
+                                    .map(|element| div().flex_none().child(element)),
+                            ),
+                    )
+                    .child(Scrollbar::vertical(&scroll)),
             )
+    }
+
+    /// Every row of the sidebar, in the order drawn.
+    fn sidebar_rows(&self, cx: &mut Context<Self>) -> SidebarOut {
+        let filter = self.filter.read(cx).value().to_lowercase();
+        let mut out = SidebarOut::default();
+        if let Some(refs) = self.refs.clone() {
+            if refs.state != RepoState::Clean {
+                out.plain(self.render_state_banner(refs.state, cx));
+            }
+            self.branches_section(&refs, &filter, &mut out, cx);
+            self.remotes_section(&refs, &filter, &mut out, cx);
+            self.tags_section(&refs, &filter, &mut out, cx);
+            self.stashes_section(&refs, &mut out, cx);
+            self.submodules_section(&refs, &filter, &mut out, cx);
+            self.worktrees_section(&refs, &filter, &mut out, cx);
+        }
+        out
+    }
+
+    /// Down from the filter: the cursor (on the first row the first time) takes the focus.
+    fn focus_sidebar_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = &mut self.sidebar_keys;
+        if keys.rows.is_empty() {
+            return;
+        }
+        if keys.cursor_ix().is_none() {
+            keys.cursor = Some(keys.rows[0].id.clone());
+        }
+        keys.focus.focus(window, cx);
+        self.scroll_to_sidebar_cursor();
+        cx.notify();
+    }
+
+    /// Moves the cursor `delta` rows; `isize::MIN` and `isize::MAX` go to the ends.
+    fn move_sidebar_cursor(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let keys = &mut self.sidebar_keys;
+        let len = keys.rows.len();
+        let target = match delta {
+            isize::MIN => (len > 0).then_some(0),
+            isize::MAX => len.checked_sub(1),
+            _ => crate::ref_tree::nav_step(len, keys.cursor_ix(), delta),
+        };
+        if let Some(ix) = target.filter(|ix| *ix < len) {
+            keys.cursor = Some(keys.rows[ix].id.clone());
+            self.scroll_to_sidebar_cursor();
+            cx.notify();
+        }
+    }
+
+    /// Left closes the cursor's section, remote or folder, or moves to the row it is in;
+    /// Right opens it, or moves to its first row.
+    fn sidebar_left_right(&mut self, right: bool, cx: &mut Context<Self>) {
+        let keys = &self.sidebar_keys;
+        let Some(ix) = keys.cursor_ix() else {
+            return;
+        };
+        let nav: Vec<NavRow> = keys.rows.iter().map(|row| row.nav).collect();
+        let step = if right {
+            crate::ref_tree::nav_right(&nav, ix)
+        } else {
+            crate::ref_tree::nav_left(&nav, ix)
+        };
+        match step {
+            NavMove::Collapse | NavMove::Expand => {
+                let kind = keys.rows[ix].kind.clone();
+                self.toggle_sidebar_row(&kind);
+            }
+            NavMove::Select(target) => {
+                self.sidebar_keys.cursor = Some(keys.rows[target].id.clone());
+                self.scroll_to_sidebar_cursor();
+            }
+            NavMove::Stay => return,
+        }
+        cx.notify();
+    }
+
+    /// Opens or closes a section, remote or folder.
+    fn toggle_sidebar_row(&mut self, kind: &RowKind) {
+        match kind {
+            RowKind::Section(section) => {
+                if let Some(ix) = self.collapsed.iter().position(|s| s == section) {
+                    self.collapsed.remove(ix);
+                } else {
+                    self.collapsed.push(*section);
+                }
+            }
+            RowKind::Folder(key) => toggle(&mut self.expanded_folders, key),
+            RowKind::Remote(name) => toggle(&mut self.collapsed_remotes, name),
+            _ => {}
+        }
+    }
+
+    /// Enter (`double`) does what a double click on the cursor's row does, Space what a
+    /// click does.
+    fn activate_sidebar_row(&mut self, double: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.sidebar_keys.cursor_ix() else {
+            return;
+        };
+        let kind = self.sidebar_keys.rows[ix].kind.clone();
+        match kind {
+            RowKind::Section(_) | RowKind::Folder(_) | RowKind::Remote(_) => {
+                self.toggle_sidebar_row(&kind);
+                cx.notify();
+            }
+            RowKind::Branch {
+                name,
+                commit,
+                is_head,
+            } => {
+                if !double {
+                    self.reveal(commit, cx);
+                } else if !is_head {
+                    self.run(Operation::Checkout { target: name }, window, cx);
+                }
+            }
+            RowKind::RemoteBranch { full, commit } => {
+                if double {
+                    self.run(Operation::Checkout { target: full }, window, cx);
+                } else {
+                    self.reveal(commit, cx);
+                }
+            }
+            RowKind::Commit(commit) => self.reveal(commit, cx),
+            RowKind::Submodule(path) => {
+                if double {
+                    cx.emit(RepoViewEvent::Open(path));
+                }
+            }
+            RowKind::Worktree { path, inert } => {
+                if double && !inert {
+                    cx.emit(RepoViewEvent::Switch(path));
+                }
+            }
+        }
+    }
+
+    fn scroll_to_sidebar_cursor(&self) {
+        let keys = &self.sidebar_keys;
+        if let Some(ix) = keys.cursor_ix() {
+            keys.scroll.scroll_to_item(keys.rows[ix].element);
+        }
+    }
+
+    /// Whether the cursor is on the row `id` while the rows have the focus, and so draws
+    /// as the cursor and holds the focus.
+    fn sidebar_cursor_on(&self, id: &SharedString) -> bool {
+        self.sidebar_keys.focused && self.sidebar_keys.cursor.as_ref() == Some(id)
     }
 
     /// A section header with its context menu.
@@ -83,21 +447,23 @@ impl RepoView {
         count: usize,
         menu: impl Fn(PopupMenu, &Entity<RepoView>) -> PopupMenu + 'static,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> BuiltRow {
         let view = cx.entity();
-        div()
-            .child(self.section_header(section, title, count, cx))
+        let mut row = self.section_header(section, title, count, cx);
+        row.element = div()
+            .child(row.element)
             .context_menu(move |popup, _, _| menu(popup, &view))
-            .into_any_element()
+            .into_any_element();
+        row
     }
 
     /// Pushes the rows of a folder tree: folders as folder rows, items through `item`.
     fn push_tree<'a, T>(
         &self,
-        out: &mut Vec<AnyElement>,
+        out: &mut SidebarOut,
         tree: Vec<TreeRow<'a, T>>,
         cx: &mut Context<Self>,
-        mut item: impl FnMut(&Self, &'a T, &'a str, usize, &mut Context<Self>) -> AnyElement,
+        mut item: impl FnMut(&Self, &'a T, &'a str, usize, &mut Context<Self>) -> BuiltRow,
     ) {
         for tree_row in tree {
             out.push(match tree_row {
@@ -107,9 +473,7 @@ impl RepoView {
                     depth,
                     expanded,
                     count,
-                } => self
-                    .folder_row(key, name, depth, expanded, count, cx)
-                    .into_any_element(),
+                } => self.folder_row(key, name, depth, expanded, count, cx),
                 TreeRow::Item {
                     item: it,
                     label,
@@ -124,7 +488,7 @@ impl RepoView {
         &self,
         refs: &RefsSnapshot,
         filter: &str,
-        out: &mut Vec<AnyElement>,
+        out: &mut SidebarOut,
         cx: &mut Context<Self>,
     ) {
         let branches: Vec<_> = refs
@@ -169,7 +533,7 @@ impl RepoView {
         &self,
         refs: &RefsSnapshot,
         filter: &str,
-        out: &mut Vec<AnyElement>,
+        out: &mut SidebarOut,
         cx: &mut Context<Self>,
     ) {
         out.push(self.section_header_with_menu(
@@ -223,12 +587,13 @@ impl RepoView {
         branch_count: usize,
         expanded: bool,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> BuiltRow {
         let target = remote.name.clone();
         let toggle = remote.name.clone();
+        let id: SharedString = format!("remote-{}", remote.name).into();
         let row = self
             .ref_row(
-                ElementId::Name(format!("remote-{}", remote.name).into()),
+                id.clone(),
                 Ph::Cloud,
                 remote.name.clone(),
                 branch_count.to_string(),
@@ -250,10 +615,16 @@ impl RepoView {
             }));
         let view = cx.entity();
         let menu_remote = remote.clone();
-        div()
-            .child(row)
-            .context_menu(move |menu, _, cx| remote_menu(menu, &view, &menu_remote, cx))
-            .into_any_element()
+        BuiltRow {
+            id,
+            depth: 1,
+            expanded: Some(expanded),
+            kind: RowKind::Remote(remote.name.clone()),
+            element: div()
+                .child(row)
+                .context_menu(move |menu, _, cx| remote_menu(menu, &view, &menu_remote, cx))
+                .into_any_element(),
+        }
     }
 
     /// A remote branch: a click shows its commit, a double click checks it out.
@@ -263,15 +634,20 @@ impl RepoView {
         label: &str,
         depth: usize,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> BuiltRow {
         let full = format!("{}/{}", branch.remote, branch.name);
         let target = full.clone();
         let commit = branch.target.clone();
         let menu_remote = branch.remote.clone();
         let menu_branch = branch.name.clone();
+        let id: SharedString = format!("remote-branch-{full}").into();
+        let kind = RowKind::RemoteBranch {
+            full: full.clone(),
+            commit: commit.clone(),
+        };
         let row = self
             .ref_row(
-                ElementId::Name(format!("remote-branch-{full}").into()),
+                id.clone(),
                 Ph::GitBranch,
                 label.to_owned(),
                 String::new(),
@@ -293,19 +669,25 @@ impl RepoView {
                 }
             }));
         let view = cx.entity();
-        div()
-            .child(row)
-            .context_menu(move |menu, _, cx| {
-                remote_branch_menu(menu, &view, &menu_remote, &menu_branch, cx)
-            })
-            .into_any_element()
+        BuiltRow {
+            id,
+            depth,
+            expanded: None,
+            kind,
+            element: div()
+                .child(row)
+                .context_menu(move |menu, _, cx| {
+                    remote_branch_menu(menu, &view, &menu_remote, &menu_branch, cx)
+                })
+                .into_any_element(),
+        }
     }
 
     fn tags_section(
         &self,
         refs: &RefsSnapshot,
         filter: &str,
-        out: &mut Vec<AnyElement>,
+        out: &mut SidebarOut,
         cx: &mut Context<Self>,
     ) {
         // A repository without tags has no use for the section.
@@ -317,10 +699,7 @@ impl RepoView {
             .iter()
             .filter(|t| matches_filter(filter, &t.name))
             .collect();
-        out.push(
-            self.section_header(Section::Tags, fl!("sidebar-tags"), tags.len(), cx)
-                .into_any_element(),
-        );
+        out.push(self.section_header(Section::Tags, fl!("sidebar-tags"), tags.len(), cx));
         // A filter shows its matches even while the section is closed.
         if self.collapsed.contains(&Section::Tags) && filter.is_empty() {
             return;
@@ -329,9 +708,11 @@ impl RepoView {
         for tag in tags {
             let menu_name = tag.name.clone();
             let commit = tag.target.clone();
+            let id: SharedString = format!("tag-{}", tag.name).into();
+            let kind = RowKind::Commit(commit.clone());
             let row = self
                 .ref_row(
-                    ElementId::Name(format!("tag-{}", tag.name).into()),
+                    id.clone(),
                     Ph::Tag,
                     tag.name.clone(),
                     String::new(),
@@ -344,42 +725,40 @@ impl RepoView {
                 }));
             let view = cx.entity();
             let remotes = remotes.clone();
-            out.push(
-                div()
+            out.push(BuiltRow {
+                id,
+                depth: 1,
+                expanded: None,
+                kind,
+                element: div()
                     .child(row)
                     .context_menu(move |menu, _, _| tag_menu(menu, &view, &menu_name, &remotes))
                     .into_any_element(),
-            );
+            });
         }
     }
 
-    fn stashes_section(
-        &self,
-        refs: &RefsSnapshot,
-        out: &mut Vec<AnyElement>,
-        cx: &mut Context<Self>,
-    ) {
+    fn stashes_section(&self, refs: &RefsSnapshot, out: &mut SidebarOut, cx: &mut Context<Self>) {
         if refs.stashes.is_empty() {
             return;
         }
-        out.push(
-            self.section_header(
-                Section::Stashes,
-                fl!("sidebar-stashes"),
-                refs.stashes.len(),
-                cx,
-            )
-            .into_any_element(),
-        );
+        out.push(self.section_header(
+            Section::Stashes,
+            fl!("sidebar-stashes"),
+            refs.stashes.len(),
+            cx,
+        ));
         if self.collapsed.contains(&Section::Stashes) {
             return;
         }
         for stash in &refs.stashes {
             let index = stash.index;
             let commit = stash.id.clone();
+            let id: SharedString = format!("stash-{}", stash.id).into();
+            let kind = RowKind::Commit(commit.clone());
             let row = self
                 .ref_row(
-                    ElementId::Name(format!("stash-{}", stash.id).into()),
+                    id.clone(),
                     Ph::Archive,
                     stash.message.clone(),
                     String::new(),
@@ -391,12 +770,16 @@ impl RepoView {
                     this.reveal(commit.clone(), cx);
                 }));
             let view = cx.entity();
-            out.push(
-                div()
+            out.push(BuiltRow {
+                id,
+                depth: 1,
+                expanded: None,
+                kind,
+                element: div()
                     .child(row)
                     .context_menu(move |menu, _, _| stash_menu(menu, &view, index))
                     .into_any_element(),
-            );
+            });
         }
     }
 
@@ -405,7 +788,7 @@ impl RepoView {
         &self,
         refs: &RefsSnapshot,
         filter: &str,
-        out: &mut Vec<AnyElement>,
+        out: &mut SidebarOut,
         cx: &mut Context<Self>,
     ) {
         if refs.submodules.is_empty() {
@@ -436,7 +819,7 @@ impl RepoView {
         &self,
         submodule: &tenon_model::SubmoduleInfo,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> BuiltRow {
         let suffix = if submodule.checked_out.is_none() {
             fl!("submodule-not-initialized")
         } else if submodule.is_modified() {
@@ -446,9 +829,11 @@ impl RepoView {
         };
         let path = submodule_path(&self.handle.path, &submodule.path);
         let open_path = path.clone();
+        let id: SharedString = format!("submodule-{}", submodule.path).into();
+        let kind = RowKind::Submodule(path.clone());
         let row = self
             .ref_row(
-                ElementId::Name(format!("submodule-{}", submodule.path).into()),
+                id.clone(),
                 Ph::Package,
                 submodule.path.clone(),
                 suffix,
@@ -463,10 +848,16 @@ impl RepoView {
             }));
         let view = cx.entity();
         let relative = submodule.path.clone();
-        div()
-            .child(row)
-            .context_menu(move |menu, _, _| submodule_menu(menu, &view, &path, &relative))
-            .into_any_element()
+        BuiltRow {
+            id,
+            depth: 1,
+            expanded: None,
+            kind,
+            element: div()
+                .child(row)
+                .context_menu(move |menu, _, _| submodule_menu(menu, &view, &path, &relative))
+                .into_any_element(),
+        }
     }
 
     /// Only once there is more than the main worktree, so most repositories never see
@@ -475,7 +866,7 @@ impl RepoView {
         &self,
         refs: &RefsSnapshot,
         filter: &str,
-        out: &mut Vec<AnyElement>,
+        out: &mut SidebarOut,
         cx: &mut Context<Self>,
     ) {
         if refs.worktrees.len() <= 1 {
@@ -511,7 +902,7 @@ impl RepoView {
         &self,
         worktree: &tenon_model::WorktreeInfo,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> BuiltRow {
         let name = worktree
             .path
             .rsplit(['/', '\\'])
@@ -528,9 +919,14 @@ impl RepoView {
         let open_path = ui_path.clone();
         let is_current = worktree.is_current;
         let missing = worktree.missing;
+        let id: SharedString = format!("worktree-{}", worktree.path).into();
+        let kind = RowKind::Worktree {
+            path: ui_path.clone(),
+            inert: is_current || missing,
+        };
         let row = self
             .ref_row(
-                ElementId::Name(format!("worktree-{}", worktree.path).into()),
+                id.clone(),
                 if is_current {
                     Ph::Check
                 } else if missing {
@@ -553,10 +949,18 @@ impl RepoView {
             }));
         let view = cx.entity();
         let menu_worktree = worktree.clone();
-        div()
-            .child(row)
-            .context_menu(move |menu, _, _| worktree_menu(menu, &view, &menu_worktree, &ui_path))
-            .into_any_element()
+        BuiltRow {
+            id,
+            depth: 1,
+            expanded: None,
+            kind,
+            element: div()
+                .child(row)
+                .context_menu(move |menu, _, _| {
+                    worktree_menu(menu, &view, &menu_worktree, &ui_path)
+                })
+                .into_any_element(),
+        }
     }
 
     fn section_header(
@@ -565,12 +969,23 @@ impl RepoView {
         title: String,
         count: usize,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> BuiltRow {
         let theme = cx.theme().clone();
         let collapsed = self.collapsed.contains(&section);
         let empty = count == 0;
-        h_flex()
-            .id(ElementId::Name(format!("section-{section:?}").into()))
+        let id: SharedString = format!("section-{section:?}").into();
+        let cursor = self.sidebar_cursor_on(&id);
+        let element = h_flex()
+            .id(ElementId::Name(id.clone()))
+            .role(Role::TreeItem)
+            .aria_label(title.clone())
+            .when(!empty, |this| this.aria_expanded(!collapsed))
+            .when(cursor, |this| {
+                this.track_focus(&self.sidebar_keys.focus)
+                    .aria_selected(true)
+                    .rounded(theme.radius)
+                    .bg(theme.list_active)
+            })
             .mt_2()
             .mx_1()
             .h_6()
@@ -606,6 +1021,14 @@ impl RepoView {
                 }
                 cx.notify();
             }))
+            .into_any_element();
+        BuiltRow {
+            id,
+            depth: 0,
+            expanded: (!empty).then_some(!collapsed),
+            kind: RowKind::Section(section),
+            element,
+        }
     }
 
     /// A branch folder; a click opens or closes it.
@@ -617,24 +1040,35 @@ impl RepoView {
         expanded: bool,
         count: usize,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        self.ref_row(
-            ElementId::Name(format!("folder-{key}").into()),
-            if expanded { Ph::FolderOpen } else { Ph::Folder },
-            name.to_owned(),
-            count.to_string(),
-            false,
+    ) -> BuiltRow {
+        let id: SharedString = format!("folder-{key}").into();
+        let kind = RowKind::Folder(key.clone());
+        let element = self
+            .ref_row(
+                id.clone(),
+                if expanded { Ph::FolderOpen } else { Ph::Folder },
+                name.to_owned(),
+                count.to_string(),
+                false,
+                depth,
+                cx,
+            )
+            .role(Role::TreeItem)
+            .aria_expanded(expanded)
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                if !this.expanded_folders.remove(&key) {
+                    this.expanded_folders.insert(key.clone());
+                }
+                cx.notify();
+            }))
+            .into_any_element();
+        BuiltRow {
+            id,
             depth,
-            cx,
-        )
-        .role(Role::TreeItem)
-        .aria_expanded(expanded)
-        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            if !this.expanded_folders.remove(&key) {
-                this.expanded_folders.insert(key.clone());
-            }
-            cx.notify();
-        }))
+            expanded: Some(expanded),
+            kind,
+            element,
+        }
     }
 
     /// A local branch in the sidebar, with its marks (pinned, filtered, hidden) and menu.
@@ -645,7 +1079,7 @@ impl RepoView {
         depth: usize,
         marks: &BranchView,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> BuiltRow {
         let theme = cx.theme().clone();
         let name = branch.name.clone();
         // How far the branch is from its upstream, as the branch card's chips; the current
@@ -682,16 +1116,14 @@ impl RepoView {
         let is_head = branch.is_head;
         let commit = branch.target.clone();
         let menu_name = name.clone();
+        let id: SharedString = format!("branch-{name}").into();
+        let kind = RowKind::Branch {
+            name: name.clone(),
+            commit: commit.clone(),
+            is_head,
+        };
         let row = self
-            .ref_row(
-                ElementId::Name(format!("branch-{name}").into()),
-                icon,
-                label,
-                String::new(),
-                is_head,
-                depth,
-                cx,
-            )
+            .ref_row(id.clone(), icon, label, String::new(), is_head, depth, cx)
             .children(counts)
             .children(shown.into_iter().map(|icon| {
                 Icon::new(icon)
@@ -730,18 +1162,24 @@ impl RepoView {
                 }
             }));
         let view = cx.entity();
-        div()
-            .child(row)
-            .context_menu(move |menu, window, cx| {
-                branch_menu(menu, &view, &menu_name, is_head, window, cx)
-            })
-            .into_any_element()
+        BuiltRow {
+            id,
+            depth,
+            expanded: None,
+            kind,
+            element: div()
+                .child(row)
+                .context_menu(move |menu, window, cx| {
+                    branch_menu(menu, &view, &menu_name, is_head, window, cx)
+                })
+                .into_any_element(),
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
     fn ref_row(
         &self,
-        id: ElementId,
+        id: SharedString,
         icon: Ph,
         label: String,
         suffix: String,
@@ -754,10 +1192,18 @@ impl RepoView {
         // the rows below.
         let tooltip: Option<SharedString> =
             (label.chars().count() + 2 * depth > 30).then(|| label.clone().into());
+        let cursor = self.sidebar_cursor_on(&id);
         h_flex()
-            .id(id)
+            .id(ElementId::Name(id))
             .role(Role::ListItem)
             .aria_label(label.clone())
+            // The keyboard's cursor holds the focus while the rows have it, so a screen
+            // reader names the row and Shift+F10 opens its menu.
+            .when(cursor, |this| {
+                this.track_focus(&self.sidebar_keys.focus)
+                    .aria_selected(true)
+                    .bg(theme.list_active)
+            })
             .mx_1()
             .h_6()
             .pr_2()
@@ -765,7 +1211,7 @@ impl RepoView {
             .gap_1p5()
             .rounded(theme.radius)
             .text_sm()
-            .hover(|this| this.bg(theme.list_hover))
+            .when(!cursor, |this| this.hover(|this| this.bg(theme.list_hover)))
             .when(emphasized, |this| this.font_medium())
             // One `w_4` column per level below the first, with a guide line, as in the file
             // trees.
@@ -881,6 +1327,13 @@ pub(super) fn submodule_path(repo: &str, relative: &str) -> String {
         crate::paths::join(repo, &relative.replace('/', "\\"))
     } else {
         crate::paths::join(repo, relative)
+    }
+}
+
+/// Takes `item` out of `set`, or puts it in.
+fn toggle(set: &mut std::collections::HashSet<String>, item: &str) {
+    if !set.remove(item) {
+        set.insert(item.to_owned());
     }
 }
 

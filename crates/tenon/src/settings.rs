@@ -61,6 +61,8 @@ pub(crate) struct Settings {
     /// The color and collapsed state of each repository group's chip in the tab strip, by
     /// group name (the groups themselves are in `repo_labels`).
     pub(crate) tab_groups: std::collections::BTreeMap<String, TabGroup>,
+    /// The first start's welcome was shown (or there was no need for it).
+    pub(crate) welcomed: bool,
 }
 
 impl Default for Settings {
@@ -87,6 +89,7 @@ impl Default for Settings {
             view: ViewOptions::default(),
             repo_labels: std::collections::BTreeMap::new(),
             tab_groups: std::collections::BTreeMap::new(),
+            welcomed: false,
         }
     }
 }

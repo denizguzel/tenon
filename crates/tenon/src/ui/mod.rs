@@ -45,6 +45,7 @@ mod tag_dialog;
 mod theme;
 mod toast;
 mod updates;
+mod welcome;
 mod workspace;
 
 use std::path::PathBuf;
@@ -226,6 +227,10 @@ pub(crate) fn run(
             cx.bind_keys(app_menu::key_bindings());
             cx.bind_keys(history::key_bindings());
             cx.bind_keys(start::key_bindings());
+            // After `gpui_kit::init`: these win over the kit's keys in the diff.
+            cx.bind_keys(diff_view::key_bindings());
+            cx.bind_keys(local_changes::key_bindings());
+            cx.bind_keys(repo_view::key_bindings());
 
             let bounds = match settings.window {
                 Some(geometry) if geometry.width >= 400. && geometry.height >= 300. => {

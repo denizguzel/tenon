@@ -76,6 +76,8 @@ struct CompareView {
     id: CommitId,
     with: CompareWith,
     diff: Entity<DiffState>,
+    /// The keyboard's line cursor in the diff.
+    diff_keys: diff_view::DiffKeys,
     shown: Shown,
     /// The options the shown diff was made with.
     options: DiffOptions,
@@ -95,6 +97,7 @@ impl CompareView {
             id,
             with,
             diff: diff_view::new_state(cx),
+            diff_keys: diff_view::DiffKeys::default(),
             shown: Shown::Loading,
             options: diff_settings::options(cx),
             _settings: settings,
@@ -133,6 +136,7 @@ impl CompareView {
                     Ok(patch) if patch.len() > MAX_PATCH_BYTES => Shown::TooLarge,
                     Ok(patch) => match DiffFile::parse(&patch) {
                         Ok(files) => {
+                            this.diff_keys.set_patch(&patch, false);
                             this.diff.update(cx, |state, cx| state.set_files(files, cx));
                             Shown::Text
                         }
@@ -148,7 +152,7 @@ impl CompareView {
 }
 
 impl Render for CompareView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let centered = |message: String| -> AnyElement {
             div()
@@ -165,9 +169,11 @@ impl Render for CompareView {
         let body = match &self.shown {
             Shown::Loading => div().into_any_element(),
             // Several files: their headers stay.
-            Shown::Text => diff_view::diff(&self.diff, cx)
-                .header_visible(true)
-                .into_any_element(),
+            Shown::Text => {
+                let diff = diff_view::diff(&self.diff, cx).header_visible(true);
+                diff_view::keyboard(diff, &self.diff_keys, &self.diff, window, cx)
+                    .into_any_element()
+            }
             Shown::Same if matches!(self.with, CompareWith::Checkpoint(_)) => {
                 centered(fl!("checkpoint-same"))
             }

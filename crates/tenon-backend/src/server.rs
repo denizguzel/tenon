@@ -117,6 +117,9 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
         }
         Call::Worktrees { repo } => backend.worktrees(repo).map(Reply::Worktrees),
         Call::Snapshot { repo } => backend.snapshot(repo).map(Reply::Snapshot),
+        Call::CheckpointChanges { repo } => backend
+            .checkpoint_changes(repo)
+            .map(Reply::CheckpointChanges),
         Call::Statistics { path, since, until } => backend
             .statistics(path, since, until)
             .map(Reply::Statistics),

@@ -4,7 +4,8 @@
 //! until it gets a message here (and in every locale).
 
 use tenon_model::{
-    ConflictKind, Error, ErrorKind, FileChange, GitFailure, Head, LfsCommand, Operation,
+    BisectRunStop, ConflictKind, Error, ErrorKind, FileChange, GitFailure, Head, LfsCommand,
+    Operation,
 };
 
 use crate::i18n::fl;
@@ -106,6 +107,25 @@ pub(crate) fn error(error: &Error) -> String {
         ErrorKind::Cancelled => fl!("error-cancelled"),
         ErrorKind::NotFound { what } => fl!("error-not-found", what = what.as_str()),
         ErrorKind::Internal => fl!("error-internal"),
+        ErrorKind::BisectRunStopped { reason } => bisect_run_stop(reason).1,
+    }
+}
+
+/// The title and text for a `git bisect run` that stopped without a result.
+fn bisect_run_stop(reason: &BisectRunStop) -> (String, String) {
+    match reason {
+        BisectRunStop::NotReady => (
+            fl!("bisect-run-not-ready-title"),
+            fl!("bisect-run-not-ready"),
+        ),
+        BisectRunStop::OnlySkipped { candidates } => (
+            fl!("bisect-run-skipped-title"),
+            fl!("bisect-run-skipped", count = candidates.len()),
+        ),
+        &BisectRunStop::CommandFailed { code } => (
+            fl!("bisect-run-failed-title"),
+            fl!("bisect-run-failed", code = code),
+        ),
     }
 }
 
@@ -124,6 +144,7 @@ pub(crate) fn error_parts(error: &Error) -> (String, String) {
                 clean_git_output(command, message),
             )
         }),
+        ErrorKind::BisectRunStopped { reason } => bisect_run_stop(reason),
         _ => (fl!("operation-failed"), self::error(error)),
     }
 }

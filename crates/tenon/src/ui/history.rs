@@ -165,6 +165,8 @@ pub(super) struct HistoryView {
     tab: DetailTab,
     details: Option<details::Details>,
     diff: Entity<gpui_kit::component::diff::DiffState>,
+    /// The keyboard's line cursor in the diff.
+    diff_keys: super::diff_view::DiffKeys,
     /// The width of the commit details column beside the diff; kept across commits.
     detail_columns: Entity<gpui_kit::component::resizable::ResizableState>,
     /// The commit message's share of the details column once its divider was dragged.
@@ -189,9 +191,19 @@ impl Focusable for HistoryView {
 }
 
 impl HistoryView {
-    /// The panes F6 moves between, in order: the commit list, the search.
+    /// The panes F6 moves between, in order: the commit list, the search, the selected
+    /// file's diff (when one shows).
     pub(super) fn pane_focuses(&self, cx: &App) -> Vec<FocusHandle> {
-        vec![self.focus.clone(), self.search.focus_handle(cx)]
+        let diff = (self.tab == DetailTab::Changes
+            && self
+                .details
+                .as_ref()
+                .is_some_and(|details| details.shows_text_diff()))
+        .then(|| gpui_kit::Focusable::focus_handle(self.diff.read(cx), cx));
+        [self.focus.clone(), self.search.focus_handle(cx)]
+            .into_iter()
+            .chain(diff)
+            .collect()
     }
 }
 
@@ -247,6 +259,7 @@ impl HistoryView {
             tab: DetailTab::Changes,
             details: None,
             diff,
+            diff_keys: super::diff_view::DiffKeys::default(),
             diff_options: super::diff_settings::options(cx),
             _subscriptions: vec![
                 search_events,

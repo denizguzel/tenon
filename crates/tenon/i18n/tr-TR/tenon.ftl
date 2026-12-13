@@ -141,6 +141,15 @@ git-failure-merge-commit-title = Merge commit
 git-failure-merge-commit = Bu bir merge commit; karşılaştırılacak parent'ın seçilmesi gerekiyor. Tenon merge commitleri henüz revert ya da cherry-pick edemiyor.
 git-failure-locked-title = Repo meşgul
 git-failure-locked = Bu repoda başka bir git işlemi çalışıyor. Bitmesini bekleyin; çalışan yoksa .git/index.lock dosyasını silin.
+bisect-run-not-ready-title = Bisect henüz çalıştırılamıyor
+bisect-run-not-ready = Önce iyi ve kötü birer commit işaretleyin; komut oradan devam eder.
+bisect-run-skipped-title = Bisect karar veremedi
+bisect-run-skipped = { $count ->
+    [one] Yalnızca atlanan commit'ler kaldı. İlk kötü commit kalan commit.
+   *[other] Yalnızca atlanan commit'ler kaldı. İlk kötü commit, { $count } commit'ten biri.
+}
+bisect-run-failed-title = Komut bisect'i durdurdu
+bisect-run-failed = Komut { $code } koduyla çıktı; bu kod iyi, kötü ya da atla anlamına gelmediği için çalıştırma durdu. Komutun repoda çalıştığını denetleyin; bisect sürüyor.
 dialog-cancel = Vazgeç
 open-dialog-title = Repo aç
 open-dialog-description = Windows'ta (C:\src\proje) ya da WSL'de (\\wsl.localhost\Ubuntu\home\ben\proje) bir klasör.
@@ -276,6 +285,7 @@ sidebar-branches = Branch'ler
 sidebar-remotes = Remote'lar
 sidebar-tags = Tag'ler
 sidebar-stashes = Stash'ler
+sidebar-tree-label = Branch'ler, remote'lar ve tag'ler
 state-merging = Bir merge sürüyor.
 state-rebasing = Bir rebase sürüyor.
 state-cherry-picking = Bir cherry-pick sürüyor.
@@ -1214,6 +1224,13 @@ bisect-skip = Atla
 bisect-reset = Durdur
 bisect-mark-good = Bisect: iyi olarak işaretle
 bisect-mark-bad = Bisect: kötü olarak işaretle
+bisect-run = Komut çalıştır…
+bisect-run-title = Her adımda bir komut çalıştır
+bisect-run-hint = Çıkış kodu çıkarılmış commit'i işaretler: 0 iyi, 125 atla, 1-127 arası kötü.
+bisect-run-ok = Çalıştır
+bisect-running = Bisect sürüyor: komut her adımda çalıştırılıyor…
+bisect-run-cancel = İptal
+bisect-run-cancelled = Komut durduruldu; bisect sürüyor.
 ssh-title = SSH anahtarları
 ssh-hint = Git, deponun bulunduğu yerin anahtarlarıyla oturum açar: Windows ya da bir WSL dağıtımı.
 ssh-hint-macos = Git, ~/.ssh içindeki anahtarlarla oturum açar.
@@ -1328,6 +1345,10 @@ perf-tip-watch-limit-body = Sistemin Tenon'a izin verdiği { $limit } klasörden
 checkpoint = Kontrol noktası
 checkpoint-tooltip = Dosyaların şimdiki halini kaydet; sonra o andan beri neyin değiştiğini gör
 checkpoint-tooltip-saved = Kontrol noktası { $age } kaydedildi
+checkpoint-tooltip-changed = { $count ->
+    [one] Kontrol noktası { $age } kaydedildi. O zamandan beri 1 dosya değişti.
+   *[other] Kontrol noktası { $age } kaydedildi. O zamandan beri { $count } dosya değişti.
+}
 checkpoint-show = Kontrol noktasından beri değişenler
 checkpoint-set = Buraya kontrol noktası koy
 checkpoint-move = Kontrol noktasını buraya taşı
@@ -1355,3 +1376,37 @@ requested-unknown-revision = Bu repoda “{ $revision }” adında bir commit yo
 worktree-band = Bağlı worktree · ana repo: { $repo }
 worktree-band-open-main = Ana repoya geç
 worktree-band-all = Tüm worktree'ler
+
+## First start
+
+welcome-first-title = Tenon'a hoş geldiniz
+welcome-first-lead = Ayak uyduran git istemcisi: her değişiklik yapıldığı anda görünür.
+welcome-first-open = Repo aç
+welcome-first-open-hint = Bu bilgisayarda zaten repo olan bir klasör.
+welcome-first-clone = Repo clone'la
+welcome-first-clone-hint = GitHub, GitLab ya da herhangi bir git sunucusundan indirin.
+welcome-first-wsl = WSL'de repo aç
+welcome-first-wsl-hint = Tenon onu Linux'un içinden okur; Windows'taki kadar hızlıdır.
+welcome-first-skip = Şimdilik geç
+welcome-step = Adım { $step } / { $count }
+welcome-identity-title = Commit'leri kim atıyor?
+welcome-identity-lead = Git her commit'e bir ad ve bir e-posta yazar. Tenon bunları genel git ayarlarınıza kaydeder.
+welcome-identity-name = Ad
+welcome-identity-name-placeholder = Adınız
+welcome-identity-email = E-posta
+welcome-identity-email-placeholder = siz@example.com
+welcome-identity-later = Bunları istediğiniz zaman Tercihler'den değiştirebilirsiniz.
+welcome-identity-preview = Commit'leriniz böyle görünecek
+welcome-identity-subject = İlk commit'iniz
+welcome-identity-now = az önce
+welcome-continue = Devam
+welcome-back = Geri
+start-empty-title = İlk reponuzu açın
+start-empty-lead = Siz çalışırken Tenon onu güncel tutar. Yenilemeye gerek yok.
+start-empty-clone = Clone
+start-empty-clone-hint = Bir git sunucusundan repo indirin.
+start-empty-create = Oluştur
+start-empty-create-hint = Bir klasörde yeni bir repo başlatın.
+start-empty-add = Var olanı ekle
+start-empty-add-hint = Zaten repo olan bir klasörü açın.
+start-empty-drop = Ya da pencereye bir klasör bırakın.
