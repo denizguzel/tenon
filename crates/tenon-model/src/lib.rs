@@ -3,6 +3,7 @@
 //! These types carry data, never user-facing text. Turning them into localized strings is
 //! the UI's job, so nothing here should contain prose meant for the user.
 
+mod checkpoint;
 mod diff;
 mod error;
 mod event;
@@ -15,6 +16,7 @@ mod refs;
 mod repo;
 mod status;
 
+pub use checkpoint::{Checkpoint, CheckpointAction};
 pub use diff::{DiffContent, DiffOptions, DiffSides, DiffTarget, FileDiff};
 pub use error::{Error, ErrorKind, GitFailure};
 pub use event::{RefreshTiming, RepoEvent};
@@ -31,7 +33,7 @@ pub use ops::{
 pub use overview::{AuthorCommits, MonthlyCommits, RefSummary, RepoOverview, RepoStatistics};
 pub use refs::{
     BranchInfo, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState, StashInfo, SubmoduleInfo,
-    TagInfo, Upstream, WorktreeInfo,
+    TagInfo, Upstream, WorktreeInfo, WorktreeStatus,
 };
 pub use repo::{ConfigValue, Head, RepoId, RepoInfo};
 pub use status::{ConflictKind, FileChange, RepoStatus, StatusEntry};

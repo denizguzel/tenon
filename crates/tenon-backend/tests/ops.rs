@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use tenon_backend::{Backend, LocalBackend};
 use tenon_model::{
-    DiffContent, DiffOptions, DiffTarget, ErrorKind, OpId, Operation, PatchTarget, RepoEvent,
+    CheckpointAction, DiffContent, DiffOptions, DiffTarget, ErrorKind, OpId, Operation,
+    PatchTarget, RepoEvent,
 };
 use tenon_test_support::git;
 use tenon_watch::WatchConfig;
@@ -250,6 +251,17 @@ fn worktrees(backend: &dyn Backend) {
     assert!(seen[1].is_current && !seen[0].is_current, "{seen:?}");
     backend.close_repo(other).unwrap();
 
+    // The overview: both worktrees, with what changed in each.
+    std::fs::write(linked.join("agent.txt"), "work in progress\n").unwrap();
+    let statuses = backend.worktrees(repo).unwrap();
+    assert_eq!(statuses.len(), 2, "{statuses:?}");
+    assert_eq!(statuses[0].uncommitted, Some(0));
+    assert_eq!(statuses[1].uncommitted, Some(1));
+    assert_eq!(statuses[1].info.branch.as_deref(), Some("feature"));
+    let last = statuses[1].last_commit.as_ref().expect("a commit");
+    assert_eq!(last.summary, "init");
+    std::fs::remove_file(linked.join("agent.txt")).unwrap();
+
     // A locked worktree stays where it is until it is unlocked.
     let lock = Operation::LockWorktree {
         path: linked_path.clone(),
@@ -443,4 +455,63 @@ fn ops_through_remote_backend() {
     fast_forward(&remote);
     drop(remote);
     server.join().unwrap().unwrap();
+}
+
+/// A checkpoint keeps the worktree's files, untracked ones included, without touching
+/// the index, and a later snapshot differs from it by what changed since.
+fn checkpoints(backend: &dyn Backend) {
+    let dir = repo_with_one_commit();
+    let dir = dir.path();
+    let repo = backend.open_repo(dir.to_str().unwrap()).unwrap().id;
+    let get = || backend.checkpoint(repo, CheckpointAction::Get).unwrap();
+    assert_eq!(get(), None);
+
+    std::fs::write(dir.join("a.txt"), "edited\n").unwrap();
+    std::fs::write(dir.join("new.txt"), "new\n").unwrap();
+    let saved = backend
+        .checkpoint(repo, CheckpointAction::Set)
+        .unwrap()
+        .expect("a checkpoint");
+    assert_eq!(get(), Some(saved.clone()));
+    // Nothing was staged, the new file is still untracked and no index file is left.
+    assert_eq!(git_stdout(dir, &["diff", "--cached", "--name-only"]), "");
+    assert!(git_stdout(dir, &["status", "--porcelain"]).contains("?? new.txt"));
+    let files = git_stdout(dir, &["ls-tree", "-r", "--name-only", &saved.commit.0]);
+    assert!(files.contains("new.txt"), "{files}");
+    let left: Vec<_> = std::fs::read_dir(dir.join(".git"))
+        .unwrap()
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.starts_with("tenon-snapshot"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+
+    // Nothing changed since: the same files.
+    let same = backend.snapshot(repo).unwrap();
+    let changed = |to: &str| git_stdout(dir, &["diff", "--name-only", &saved.commit.0, to]);
+    assert_eq!(changed(&same.0), "");
+
+    std::fs::write(dir.join("new.txt"), "new\nmore\n").unwrap();
+    std::fs::write(dir.join("later.txt"), "later\n").unwrap();
+    let now = backend.snapshot(repo).unwrap();
+    assert_eq!(
+        changed(&now.0).lines().collect::<Vec<_>>(),
+        ["later.txt", "new.txt"]
+    );
+
+    assert_eq!(
+        backend.checkpoint(repo, CheckpointAction::Clear).unwrap(),
+        None
+    );
+    assert_eq!(get(), None);
+}
+
+#[test]
+fn local_checkpoints() {
+    checkpoints(&LocalBackend::new(WatchConfig::default()));
+}
+
+#[test]
+fn remote_checkpoints() {
+    let (remote, _server) = common::remote_over_pipes();
+    checkpoints(&remote);
 }

@@ -784,7 +784,15 @@ pub(super) fn branches_header_menu(menu: PopupMenu, view: &Entity<RepoView>) -> 
 pub(super) fn worktrees_header_menu(menu: PopupMenu, view: &Entity<RepoView>) -> PopupMenu {
     let new_worktree = view.clone();
     let prune = view.clone();
+    let overview = view.clone();
     menu.item(
+        PopupMenuItem::new(fl!("menu-worktrees-overview"))
+            .action(Box::new(crate::ui::app_menu::ShowWorktrees))
+            .on_click(move |_, window, cx| {
+                overview.update(cx, |this, cx| this.show_worktrees(window, cx));
+            }),
+    )
+    .item(
         PopupMenuItem::new(fl!("menu-new-worktree")).on_click(move |_, window, cx| {
             new_worktree.update(cx, |this, cx| this.add_worktree(None, window, cx));
         }),
@@ -806,6 +814,8 @@ pub(super) fn worktree_menu(
 ) -> PopupMenu {
     let open_view = view.clone();
     let open_path = ui_path.to_owned();
+    let switch_view = view.clone();
+    let switch_path = ui_path.to_owned();
     let remove_view = view.clone();
     let remove_path = worktree.path.clone();
     // git keeps the main worktree where it is, and a locked one as it is.
@@ -875,6 +885,15 @@ pub(super) fn worktree_menu(
         return menu.item(lock_item).separator().item(prune_item);
     }
     menu.item(
+        PopupMenuItem::new(fl!("menu-worktree-switch"))
+            .disabled(worktree.is_current)
+            .on_click(move |_, _, cx| {
+                switch_view.update(cx, |_, cx| {
+                    cx.emit(RepoViewEvent::Switch(switch_path.clone()));
+                });
+            }),
+    )
+    .item(
         PopupMenuItem::new(fl!("menu-worktree-open"))
             .disabled(worktree.is_current)
             .on_click(move |_, _, cx| {

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{CommitId, Head};
+use crate::{CommitId, CommitSummary, Head};
 
 /// Branches, remotes, tags and stashes of a repository, and what it is in the middle of.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +112,20 @@ pub struct WorktreeInfo {
     /// Its folder is gone (deleted by hand, or on a drive that is not there);
     /// `git worktree prune` forgets such worktrees unless they are locked.
     pub missing: bool,
+}
+
+/// A worktree and how it stands, for the Worktrees overview: several worktrees at a
+/// glance while work goes on in them (coding agents, each in its own worktree).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeStatus {
+    pub info: WorktreeInfo,
+    /// Files with changes in the worktree or its index; `None` if it cannot be read
+    /// (its folder is missing).
+    pub uncommitted: Option<u32>,
+    /// The checked-out branch's upstream and how far apart they are.
+    pub upstream: Option<Upstream>,
+    /// The commit checked out there.
+    pub last_commit: Option<CommitSummary>,
 }
 
 /// An operation in progress that needs the user to continue or abort it.

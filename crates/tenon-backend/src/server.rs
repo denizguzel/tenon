@@ -112,6 +112,11 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
         Call::InitRepo { path } => backend.init_repo(path).map(|()| Reply::Done),
         Call::Overview { path } => backend.overview(path).map(Reply::Overview),
         Call::Metrics { repo } => backend.metrics(repo).map(Reply::Metrics),
+        Call::Checkpoint { repo, action } => {
+            backend.checkpoint(repo, action).map(Reply::Checkpoint)
+        }
+        Call::Worktrees { repo } => backend.worktrees(repo).map(Reply::Worktrees),
+        Call::Snapshot { repo } => backend.snapshot(repo).map(Reply::Snapshot),
         Call::Statistics { path, since, until } => backend
             .statistics(path, since, until)
             .map(Reply::Statistics),

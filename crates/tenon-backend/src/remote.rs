@@ -7,10 +7,10 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use tenon_model::{
-    Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget,
-    Error, ErrorKind, FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot,
-    RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result,
-    TreeEntry,
+    Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary, ConfigValue,
+    DiffOptions, DiffSides, DiffTarget, Error, ErrorKind, FileContent, FileDiff, LogPage, LogQuery,
+    OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview,
+    RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 use tenon_proto::{
     Call, CallId, ClientMessage, DebugCall, FrameReader, FrameWriter, PROTOCOL_VERSION, Reply,
@@ -412,6 +412,27 @@ impl Backend for RemoteBackend {
         contents: Option<Vec<u8>>,
     ) -> Result<()> {
         self.debug_write_file(repo, &rel_path, contents)
+    }
+
+    fn checkpoint(&self, repo: RepoId, action: CheckpointAction) -> Result<Option<Checkpoint>> {
+        match self.call(Call::Checkpoint { repo, action })? {
+            Reply::Checkpoint(checkpoint) => Ok(checkpoint),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn snapshot(&self, repo: RepoId) -> Result<CommitId> {
+        match self.call(Call::Snapshot { repo })? {
+            Reply::Snapshot(commit) => Ok(commit),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn worktrees(&self, repo: RepoId) -> Result<Vec<WorktreeStatus>> {
+        match self.call(Call::Worktrees { repo })? {
+            Reply::Worktrees(worktrees) => Ok(worktrees),
+            other => Err(unexpected(&other)),
+        }
     }
 
     fn overview(&self, path: String) -> Result<RepoOverview> {

@@ -4,6 +4,36 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.10.0 — 2026-12-13
+
+### New
+
+Three things for working alongside coding agents:
+
+- **Worktrees overview** (View menu, the Worktrees header in the sidebar, or
+  Ctrl+Shift+W): every worktree of the repository at a glance, with its branch, how many
+  files changed, how far it is from its upstream and its last commit. It stays up to
+  date while it is open, and a click switches the tab to a worktree.
+- **Checkpoints**: the new Checkpoint button in the toolbar saves the files as they are
+  now, without touching what you staged. **Changes since the checkpoint** (Ctrl+Shift+K)
+  then shows in one diff everything that changed since, new files included. Each
+  worktree has its own checkpoint.
+- **Show a commit or a diff from the command line**: `tenon REPO --commit REV` selects a
+  commit in History, `tenon REPO --diff FROM..TO` (or `--diff FROM`, against the working
+  tree) opens the comparison.
+
+### Changes
+
+- **Worktrees open in the tab you are in.** A double click on a worktree in the sidebar
+  switches the tab to it, like switching branches, instead of opening another tab; **Open
+  in new tab** is still in its menu.
+- **A linked worktree says so.** Its tab is named after the main repository and itself,
+  and a band along the top names the main repository, with a button to switch back.
+- "Forget missing worktrees" is now called **Clean up deleted worktrees**.
+- A website page lists every release: the Changelog.
+- `tenon REPO` now opens the repository in the window that is already open instead of
+  starting a second one.
+
 ## 0.9.1 — 2026-12-13
 
 ### Changes
@@ -23,7 +53,7 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
   and terminal, and updates itself like the other versions. It needs a Vulkan driver.
 - **Worktrees can be moved and locked** from their menu in the sidebar. A locked
   worktree cannot be moved or removed until it is unlocked.
-- A worktree whose folder is gone is listed as **folder missing**; **Forget missing
+- A worktree whose folder is gone is listed as **folder missing**; **Clean up deleted
   worktrees** (its menu, or the Worktrees header's) clears them away.
 
 ### Fixes

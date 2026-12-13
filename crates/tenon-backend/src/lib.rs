@@ -35,9 +35,10 @@ pub mod git_program {
 }
 
 use tenon_model::{
-    Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget,
-    FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent, RepoId,
-    RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry,
+    Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary, ConfigValue,
+    DiffOptions, DiffSides, DiffTarget, FileContent, FileDiff, LogPage, LogQuery, OpId, Operation,
+    RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics,
+    RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 
 /// Access to git repositories, wherever they live.
@@ -125,6 +126,18 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
         rel_path: String,
         contents: Option<Vec<u8>>,
     ) -> Result<()>;
+
+    /// Reads, saves or clears the worktree's checkpoint and returns the one saved
+    /// afterwards: its files at some moment, to see later what changed since.
+    fn checkpoint(&self, repo: RepoId, action: CheckpointAction) -> Result<Option<Checkpoint>>;
+
+    /// The worktree's files as they are now (untracked ones included) as a commit on no
+    /// branch, to diff a checkpoint against.
+    fn snapshot(&self, repo: RepoId) -> Result<CommitId>;
+
+    /// Every worktree of the repository with its changes, upstream and checked-out
+    /// commit, read fresh on each call.
+    fn worktrees(&self, repo: RepoId) -> Result<Vec<WorktreeStatus>>;
 
     /// A summary of the repository at `path` for the Start page, read without
     /// opening (and watching) it.

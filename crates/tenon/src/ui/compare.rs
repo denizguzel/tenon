@@ -27,6 +27,8 @@ pub(super) enum CompareWith {
     WorkingTree,
     /// Another commit; the diff goes from the first commit to this one.
     Commit(CommitId),
+    /// The first commit is a checkpoint, this one the worktree as it is now.
+    Checkpoint(CommitId),
 }
 
 pub(super) fn open(
@@ -48,6 +50,7 @@ pub(super) fn open(
             commit = short.as_str(),
             other = other.short(7)
         ),
+        CompareWith::Checkpoint(_) => fl!("checkpoint-changes-title"),
     });
     let view = cx.new(|cx| CompareView::new(repo, id, with, cx));
     window.open_dialog(cx, move |dialog, _, _| {
@@ -113,7 +116,9 @@ impl CompareView {
         match &self.with {
             CompareWith::Head => args.push("HEAD".to_owned()),
             CompareWith::WorkingTree => {}
-            CompareWith::Commit(other) => args.push(other.0.clone()),
+            CompareWith::Commit(other) | CompareWith::Checkpoint(other) => {
+                args.push(other.0.clone());
+            }
         }
         args.push("--".to_owned());
         let op = next_op_id();
@@ -163,6 +168,9 @@ impl Render for CompareView {
             Shown::Text => diff_view::diff(&self.diff, cx)
                 .header_visible(true)
                 .into_any_element(),
+            Shown::Same if matches!(self.with, CompareWith::Checkpoint(_)) => {
+                centered(fl!("checkpoint-same"))
+            }
             Shown::Same => centered(fl!("compare-same")),
             Shown::TooLarge => centered(fl!("diff-too-large-title")),
             Shown::Failed(message) => centered(message.clone()),

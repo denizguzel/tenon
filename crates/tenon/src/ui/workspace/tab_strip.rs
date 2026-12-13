@@ -186,6 +186,13 @@ impl Workspace {
             TabState::Open(view) => view.read(cx).has_changes(),
             _ => false,
         };
+        // A linked worktree's tab names the repository it belongs to first.
+        let title: SharedString = match &tab.state {
+            TabState::Open(view) => view.read(cx).main_repo_name(),
+            _ => None,
+        }
+        .map(|main| format!("{main} › {}", tab.title).into())
+        .unwrap_or_else(|| tab.title.clone());
         let loading = matches!(tab.state, TabState::Opening | TabState::Cloning(_));
         // A tab whose folder could not be opened says so before it is clicked.
         let failed = matches!(tab.state, TabState::Failed(_));
@@ -298,7 +305,7 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .when(failed, |title| title.opacity(0.6))
-                    .child(tab.title.clone()),
+                    .child(title),
             )
             .child(tab_trailing_slot(tab.key, ix, active, dirty, cx))
     }

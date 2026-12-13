@@ -548,7 +548,7 @@ impl RepoView {
             )
             .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
                 if event.click_count() == 2 && !is_current && !missing {
-                    cx.emit(RepoViewEvent::Open(open_path.clone()));
+                    cx.emit(RepoViewEvent::Switch(open_path.clone()));
                 }
             }));
         let view = cx.entity();

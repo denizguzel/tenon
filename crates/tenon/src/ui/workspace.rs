@@ -107,6 +107,8 @@ pub(super) struct Workspace {
     /// changed since joined it and goes to the group's end (see `arrange_groups`).
     known_groups: std::collections::HashMap<u64, Option<String>>,
     active: usize,
+    /// What to show in a tab (by key) that is still opening; see `handoff`.
+    pending_show: Option<(u64, crate::handoff::Show)>,
     closed: Vec<String>,
     /// The tab (by key) whose failure shows its technical details.
     failure_details: Option<u64>,
@@ -185,7 +187,6 @@ impl Workspace {
         router: Arc<Router>,
         settings: Settings,
         settings_path: Option<PathBuf>,
-        initial_path: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -228,6 +229,7 @@ impl Workspace {
             tabs: Vec::new(),
             known_groups: Default::default(),
             active: 0,
+            pending_show: None,
             closed: Vec::new(),
             failure_details: None,
             next_key: 0,
@@ -297,9 +299,6 @@ impl Workspace {
             this.open(path, false, cx);
         }
         this.active = active.min(this.tabs.len().saturating_sub(1));
-        if let Some(path) = initial_path {
-            this.open(path, true, cx);
-        }
         this.arrange_groups(cx);
         this.save(cx);
         this._update_checks = this.start_update_checks(window, cx);

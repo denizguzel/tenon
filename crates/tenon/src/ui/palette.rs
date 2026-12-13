@@ -45,6 +45,9 @@ pub(super) enum PaletteCommand {
     LfsInstall,
     LocalChanges,
     History,
+    Worktrees,
+    CheckpointChanges,
+    SetCheckpoint,
     Preferences,
     CheckForUpdates,
 }
@@ -66,6 +69,9 @@ fn command_action(command: PaletteCommand) -> Option<Box<dyn Action>> {
         PaletteCommand::Push => Box::new(menu::Push),
         PaletteCommand::LocalChanges => Box::new(ws::ShowLocalChanges),
         PaletteCommand::History => Box::new(ws::ShowHistory),
+        PaletteCommand::Worktrees => Box::new(menu::ShowWorktrees),
+        PaletteCommand::CheckpointChanges => Box::new(menu::ShowCheckpointChanges),
+        PaletteCommand::SetCheckpoint => Box::new(menu::SetCheckpoint),
         PaletteCommand::Preferences => Box::new(ws::OpenPreferences),
         _ => return None,
     })
@@ -192,6 +198,21 @@ pub(super) fn open(
             PaletteCommand::History,
             fl!("sidebar-all-commits"),
             Ph::GitCommit,
+        ),
+        (
+            PaletteCommand::Worktrees,
+            fl!("worktrees-title"),
+            Ph::SquaresFour,
+        ),
+        (
+            PaletteCommand::CheckpointChanges,
+            fl!("checkpoint-show"),
+            Ph::Flag,
+        ),
+        (
+            PaletteCommand::SetCheckpoint,
+            fl!("menu-checkpoint-set"),
+            Ph::Flag,
         ),
         (
             PaletteCommand::Preferences,

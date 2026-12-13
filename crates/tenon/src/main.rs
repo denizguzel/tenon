@@ -1,7 +1,8 @@
 //! Tenon, the desktop git client.
 //!
-//! `tenon [REPO_PATH]` opens the window; `tenon --console REPO_PATH`
-//! prints the live status in the terminal instead.
+//! `tenon [REPO_PATH] [--commit REV | --diff FROM[..TO]]` opens the window, or shows the
+//! repository (and the commit or the changes) in the window that is already open;
+//! `tenon --console REPO_PATH` prints the live status in the terminal instead.
 
 // Release builds of the window have no console; logs go to a file (see `logging`).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -23,6 +24,8 @@ mod editors;
 // Only the window draws the graph.
 #[cfg_attr(not(gui), allow(dead_code))]
 mod graph;
+#[cfg(gui)]
+mod handoff;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod hosting;
 mod i18n;
@@ -109,7 +112,24 @@ fn main() -> ExitCode {
 
     #[cfg(gui)]
     if !console {
-        ui::run(router, settings, settings_path, args.into_iter().next());
+        let request = match handoff::parse(&args) {
+            Ok(request) => request,
+            Err(handoff::UsageError) => {
+                eprintln!("{}", i18n::fl!("cli-usage"));
+                return ExitCode::from(2);
+            }
+        };
+        let config_dir = settings_path.as_deref().and_then(std::path::Path::parent);
+        // A window that is already open shows it; a restart after an update must not
+        // talk to the version it replaces.
+        if !request.is_empty()
+            && !updated
+            && config_dir.is_some_and(|dir| handoff::send(dir, &request))
+        {
+            return ExitCode::SUCCESS;
+        }
+        let requests = config_dir.and_then(handoff::listen);
+        ui::run(router, settings, settings_path, request, requests);
         return ExitCode::SUCCESS;
     }
     console::run(&router, &args)

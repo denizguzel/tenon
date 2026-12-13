@@ -48,6 +48,9 @@ actions!(
         ToggleActiveBranch,
         NewTag,
         NewWorktree,
+        ShowWorktrees,
+        SetCheckpoint,
+        ShowCheckpointChanges,
         FlowSetup,
         FlowStartFeature,
         FlowStartRelease,
@@ -85,6 +88,13 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(crate::ui::primary!("shift-d"), ToggleCommitDetails, context),
         KeyBinding::new(crate::ui::primary!("shift-a"), ToggleActiveBranch, context),
         KeyBinding::new(crate::ui::primary!("alt-h"), ShowHead, context),
+        KeyBinding::new(crate::ui::primary!("shift-w"), ShowWorktrees, context),
+        KeyBinding::new(
+            crate::ui::primary!("shift-k"),
+            ShowCheckpointChanges,
+            context,
+        ),
+        KeyBinding::new(crate::ui::primary!("alt-k"), SetCheckpoint, context),
         KeyBinding::new("f6", FocusNextPane, context),
         KeyBinding::new("shift-f6", FocusPreviousPane, context),
         KeyBinding::new(crate::ui::primary!("alt-o"), OpenInExplorer, context),
@@ -208,6 +218,9 @@ fn menus(view: crate::settings::ViewOptions) -> Vec<Menu> {
         Menu::new(fl!("menu-view")).items([
             MenuItem::action(fl!("menu-local-changes"), ShowLocalChanges),
             MenuItem::action(fl!("menu-all-commits"), ShowHistory),
+            MenuItem::action(fl!("menu-worktrees-overview"), ShowWorktrees),
+            MenuItem::action(fl!("checkpoint-show"), ShowCheckpointChanges),
+            MenuItem::action(fl!("menu-checkpoint-set"), SetCheckpoint),
             MenuItem::separator(),
             check(fl!("menu-hide-sidebar"), ToggleSidebar, view.sidebar_hidden),
             check(

@@ -931,12 +931,13 @@ sidebar-worktrees = Worktrees
 menu-new-branch = New branch…
 menu-new-worktree = New worktree…
 menu-branch-worktree = Check out in new worktree…
+menu-worktree-switch = Switch to this worktree
 menu-worktree-open = Open in new tab
 menu-worktree-remove = Remove worktree…
 menu-worktree-move = Move…
 menu-worktree-lock = Lock
 menu-worktree-unlock = Unlock
-menu-worktrees-prune = Forget missing worktrees
+menu-worktrees-prune = Clean up deleted worktrees
 worktree-missing = folder missing
 worktree-move-title = Move worktree
 worktree-move-description = Move the worktree at { $path } to:
@@ -1345,3 +1346,36 @@ perf-tip-untracked-title = Many untracked files
 perf-tip-untracked-body = { $count } files are untracked, and every status lists them. Add build output and dependencies to .gitignore.
 perf-tip-watch-limit-title = Close to the file watch limit
 perf-tip-watch-limit-body = { $watched } of the { $limit } folders the system lets Tenon watch are in use. Past the limit, changes in some folders are missed. Raising it needs administrator rights.
+
+## Checkpoints and the Worktrees overview
+
+checkpoint = Checkpoint
+checkpoint-tooltip = Save the files as they are now, to see later what changed since
+checkpoint-tooltip-saved = Checkpoint saved { $age }
+checkpoint-show = Changes since the checkpoint
+checkpoint-set = Set a checkpoint here
+checkpoint-move = Move the checkpoint here
+checkpoint-clear = Clear the checkpoint
+menu-checkpoint-set = Set a checkpoint here
+checkpoint-saved = Checkpoint saved. Changes from now on show under “Changes since the checkpoint”.
+checkpoint-cleared = Checkpoint cleared.
+checkpoint-changes-title = Changes since the checkpoint
+checkpoint-same = Nothing changed since the checkpoint.
+menu-worktrees-overview = Worktrees overview
+worktrees-title = Worktrees
+worktrees-hint = Every worktree of this repository, kept up to date while work goes on in them.
+worktrees-current = this tab
+worktrees-clean = no changes
+worktrees-changes = { $count ->
+    [one] 1 changed file
+   *[other] { $count } changed files
+}
+worktrees-open = Switch
+
+## Requests from the command line
+
+cli-usage = Usage: tenon [REPO_PATH] [--commit REVISION | --diff FROM[..TO]]
+requested-unknown-revision = There is no commit named “{ $revision }” in this repository.
+worktree-band = Linked worktree · main repository: { $repo }
+worktree-band-open-main = Switch to the main repository
+worktree-band-all = All worktrees

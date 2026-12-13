@@ -95,7 +95,18 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
   credential prompts; automatic fetch; upstreams, fast-forward without checkout; pin, filter
   and hide branches; drag a branch onto another to merge or rebase, onto a remote to push;
   pull request and web links, also for hosting services on custom servers.
-- **More git:** stashes, worktrees (add, open in a tab, move, lock and unlock, remove,
+- **Working with coding agents:** the Worktrees overview (View menu, the sidebar's
+  Worktrees header, Ctrl+Shift+W: every worktree with its branch, changed files, ahead and
+  behind, last commit, read again every 1.5 s while it is open; `Backend::worktrees`),
+  checkpoints (the toolbar's Checkpoint button: the worktree's files, untracked ones
+  included, saved as a commit under `refs/worktree/tenon/checkpoint` through a private
+  index, and "Changes since the checkpoint" diffs it against a fresh snapshot;
+  `Backend::checkpoint` and `Backend::snapshot`), and requests from the command line
+  (`tenon [REPO] --commit REV` or `--diff FROM[..TO]`: a window that is already open
+  shows it, `src/handoff.rs`). Missing: the checkpoint has no count of changed files on
+  its button, the overview shows no line counts, and a Linux path given to the Windows
+  executable from WSL is not translated (use `wslpath -w`).
+- **More git:** stashes, worktrees (add, switch to in the same tab or open in another (a linked worktree's tab has a band naming its main repository), move, lock and unlock, remove,
   prune the ones whose folder is gone, which are listed as missing), submodules (add, update, sync, remove, open), patches,
   git-flow, Git LFS, custom commands, the repository's own git config (identity and every
   other entry of `.git/config`: edit, add, remove) and the global identity per place

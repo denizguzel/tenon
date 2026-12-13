@@ -7,10 +7,10 @@ use std::time::Instant;
 
 use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
-    Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget,
-    Error, ErrorKind, FileContent, FileDiff, LogPage, LogQuery, OpId, OpProgress, Operation,
-    RefreshTiming, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview,
-    RepoStatistics, RepoStatus, Result, TreeEntry,
+    Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary, ConfigValue,
+    DiffOptions, DiffSides, DiffTarget, Error, ErrorKind, FileContent, FileDiff, LogPage, LogQuery,
+    OpId, OpProgress, Operation, RefreshTiming, RefsSnapshot, RepoEvent, RepoId, RepoInfo,
+    RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 use tenon_watch::{RepoWatcher, WatchConfig, WatchSignal};
 
@@ -431,6 +431,23 @@ impl Backend for LocalBackend {
         contents: Option<Vec<u8>>,
     ) -> Result<()> {
         self.debug_write_file(repo, &rel_path, contents.as_deref())
+    }
+
+    fn checkpoint(&self, repo: RepoId, action: CheckpointAction) -> Result<Option<Checkpoint>> {
+        let git = self.git(repo)?;
+        match action {
+            CheckpointAction::Get => git.checkpoint(),
+            CheckpointAction::Set => git.set_checkpoint().map(Some),
+            CheckpointAction::Clear => git.clear_checkpoint().map(|()| None),
+        }
+    }
+
+    fn snapshot(&self, repo: RepoId) -> Result<CommitId> {
+        self.git(repo)?.snapshot()
+    }
+
+    fn worktrees(&self, repo: RepoId) -> Result<Vec<WorktreeStatus>> {
+        self.git(repo)?.worktree_statuses()
     }
 
     fn overview(&self, path: String) -> Result<RepoOverview> {

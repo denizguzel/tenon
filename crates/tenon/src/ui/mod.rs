@@ -199,12 +199,14 @@ pub(crate) use primary;
 use crate::settings::Settings;
 use workspace::Workspace;
 
-/// Runs the application until its window closes. Opens `initial_path` right away if given.
+/// Runs the application until its window closes. Shows what `initial` asks for right
+/// away, and then whatever other Tenon processes hand over through `requests`.
 pub(crate) fn run(
     router: Arc<Router>,
     settings: Settings,
     settings_path: Option<PathBuf>,
-    initial_path: Option<String>,
+    initial: crate::handoff::Request,
+    requests: Option<flume::Receiver<crate::handoff::Request>>,
 ) {
     gpui_kit::application()
         .with_assets(icons::TenonAssets)
@@ -248,9 +250,29 @@ pub(crate) fn run(
             gpui_kit::open_window(options, cx, move |window, cx| {
                 #[cfg(feature = "automation")]
                 automation::start(window.window_handle(), cx);
-                cx.new(|cx| {
-                    Workspace::new(router, settings, settings_path, initial_path, window, cx)
-                })
+                let workspace =
+                    cx.new(|cx| Workspace::new(router, settings, settings_path, window, cx));
+                workspace.update(cx, |workspace, cx| workspace.handoff(initial, window, cx));
+                if let Some(requests) = requests {
+                    let (handle, workspace) = (window.window_handle(), workspace.downgrade());
+                    cx.spawn(async move |cx| {
+                        while let Ok(request) = requests.recv_async().await {
+                            let shown = cx.update_window(handle, |_, window, cx| {
+                                window.activate_window();
+                                workspace
+                                    .update(cx, |workspace, cx| {
+                                        workspace.handoff(request, window, cx);
+                                    })
+                                    .is_ok()
+                            });
+                            if !matches!(shown, Ok(true)) {
+                                break;
+                            }
+                        }
+                    })
+                    .detach();
+                }
+                workspace
             })
             .detach_and_log_err(cx);
             // macOS apps stay running without windows; Tenon has one, so closing it quits.

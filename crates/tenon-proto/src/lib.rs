@@ -10,9 +10,10 @@ pub use frame::{FrameReader, FrameWriter, MAX_FRAME_LEN};
 
 use serde::{Deserialize, Serialize};
 use tenon_model::{
-    Blame, CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget,
-    Error, FileContent, FileDiff, LogPage, LogQuery, OpId, Operation, RefsSnapshot, RepoEvent,
-    RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, TreeEntry,
+    Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary, ConfigValue,
+    DiffOptions, DiffSides, DiffTarget, Error, FileContent, FileDiff, LogPage, LogQuery, OpId,
+    Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview,
+    RepoStatistics, RepoStatus, TreeEntry, WorktreeStatus,
 };
 
 /// Stays at 1 until the first release; from then on, bump it on every incompatible change
@@ -128,6 +129,19 @@ pub enum Call {
     Metrics {
         repo: RepoId,
     },
+    /// Reads, saves or clears the worktree's checkpoint.
+    Checkpoint {
+        repo: RepoId,
+        action: CheckpointAction,
+    },
+    /// Every worktree of the repository and how it stands.
+    Worktrees {
+        repo: RepoId,
+    },
+    /// The worktree as it is now, as a commit on no branch.
+    Snapshot {
+        repo: RepoId,
+    },
     /// [`Backend::overview`] of the repository at `path`, without opening it.
     Overview {
         path: String,
@@ -185,5 +199,8 @@ pub enum Reply {
     Overview(RepoOverview),
     Statistics(RepoStatistics),
     Metrics(RepoMetrics),
+    Checkpoint(Option<Checkpoint>),
+    Snapshot(CommitId),
+    Worktrees(Vec<WorktreeStatus>),
     Done,
 }

@@ -28,6 +28,7 @@ impl RepoView {
         let sidebar_toggle = self.render_sidebar_toggle(cx);
         let sync_group = self.render_sync_group(cx);
         let switcher = self.render_view_switcher(cx);
+        let checkpoint = self.render_checkpoint(cx);
         let open_in = self.render_open_in(cx);
         let settings = Button::new("repo-settings")
             .ghost()
@@ -54,17 +55,22 @@ impl RepoView {
             )
             .child(switcher)
             .child(
-                h_flex().flex_1().justify_end().child(
-                    h_flex()
-                        .h_6()
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(theme.border)
-                        .overflow_hidden()
-                        .child(open_in)
-                        .child(div().w_px().h_full().bg(theme.border))
-                        .child(settings),
-                ),
+                h_flex()
+                    .flex_1()
+                    .justify_end()
+                    .gap_1()
+                    .child(checkpoint)
+                    .child(
+                        h_flex()
+                            .h_6()
+                            .rounded(theme.radius)
+                            .border_1()
+                            .border_color(theme.border)
+                            .overflow_hidden()
+                            .child(open_in)
+                            .child(div().w_px().h_full().bg(theme.border))
+                            .child(settings),
+                    ),
             )
     }
 

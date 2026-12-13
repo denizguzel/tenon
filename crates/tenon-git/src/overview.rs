@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 
 use tenon_model::{
-    AuthorCommits, CommitId, Head, MonthlyCommits, RefSummary, RepoOverview, RepoStatistics, Result,
+    AuthorCommits, CommitId, CommitSummary, Head, MonthlyCommits, RefSummary, RepoOverview,
+    RepoStatistics, Result, Upstream, WorktreeStatus,
 };
 
 use crate::{CancelToken, GitRepo};
@@ -82,6 +83,50 @@ impl GitRepo {
             .collect::<Result<_>>()?;
         overview.last_commit = overview.recent.first().map(|c| c.author.clone());
         Ok(overview)
+    }
+
+    /// Every worktree of the repository with its changes, upstream and checked-out
+    /// commit. A worktree that cannot be read is listed without them.
+    pub fn worktree_statuses(&self) -> Result<Vec<WorktreeStatus>> {
+        let worktrees = self.refs()?.worktrees;
+        Ok(worktrees
+            .into_iter()
+            .map(|info| {
+                let facts = (!info.missing)
+                    .then(|| GitRepo::discover(std::path::Path::new(&info.path)))
+                    .and_then(Result::ok)
+                    .and_then(|repo| repo.worktree_facts().ok());
+                let (uncommitted, upstream, last_commit) = match facts {
+                    Some((uncommitted, upstream, last_commit)) => {
+                        (Some(uncommitted), upstream, last_commit)
+                    }
+                    None => (None, None, None),
+                };
+                WorktreeStatus {
+                    info,
+                    uncommitted,
+                    upstream,
+                    last_commit,
+                }
+            })
+            .collect())
+    }
+
+    /// This worktree's changed files, the upstream of its branch and its `HEAD` commit.
+    fn worktree_facts(&self) -> Result<(u32, Option<Upstream>, Option<CommitSummary>)> {
+        let uncommitted = self.status()?.entries.len() as u32;
+        let refs = self.refs()?;
+        let upstream = refs
+            .branches
+            .iter()
+            .find(|branch| branch.is_head)
+            .and_then(|branch| branch.upstream.clone());
+        let last_commit = refs
+            .head_commit
+            .as_ref()
+            .and_then(|id| self.find_commit(id).ok())
+            .and_then(|commit| crate::log::summary(&commit).ok());
+        Ok((uncommitted, upstream, last_commit))
     }
 
     /// Commits of `HEAD`'s history by author, and per author and month, for commits

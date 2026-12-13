@@ -53,6 +53,34 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Does what a command line asked for (`tenon REPO --commit REV`, `--diff A..B`),
+    /// whether it started this window or was handed over by another process.
+    pub(in crate::ui) fn handoff(
+        &mut self,
+        request: crate::handoff::Request,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = request.path else {
+            return;
+        };
+        self.open(path, true, cx);
+        let Some(show) = request.show else {
+            return;
+        };
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        match &tab.state {
+            TabState::Open(view) => {
+                view.update(cx, |repo, cx| repo.show_requested(show, window, cx));
+            }
+            // Shown once the repository is open; see `opened`.
+            TabState::Opening => self.pending_show = Some((tab.key, show)),
+            _ => {}
+        }
+    }
+
     /// Opens `path` in the background for the tab `key`.
     pub(super) fn start_opening(
         &mut self,
@@ -75,6 +103,31 @@ impl Workspace {
     pub(super) fn tab_path(&self, key: u64) -> Option<String> {
         let tab = self.tabs.iter().find(|tab| tab.key == key)?;
         Some(tab.path.clone())
+    }
+
+    /// Shows `path` (another worktree of the tab's repository) in the tab `key` instead
+    /// of what it shows now, like switching branches: one tab per repository. If another
+    /// tab already shows `path`, that one comes forward instead.
+    pub(super) fn switch_tab(&mut self, key: u64, path: String, cx: &mut Context<Self>) {
+        if let Some(ix) = self.tabs.iter().position(|tab| tab.path == path) {
+            self.active = ix;
+            cx.notify();
+            return;
+        }
+        let task = self.start_opening(key, path.clone(), cx);
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.key == key) else {
+            return;
+        };
+        tab.title = repo_title(&path).into();
+        tab.path = path.clone();
+        // The view it showed closes its repository as it goes.
+        tab.state = TabState::Opening;
+        tab._task = task;
+        self.arrange_groups(cx);
+        self.settings.remember(&path);
+        self.save(cx);
+        self.refresh_start_pages(cx);
+        cx.notify();
     }
 
     /// Opens a tab's repository again after it failed to open.
@@ -275,10 +328,18 @@ impl Workspace {
             Ok(opened) => {
                 let view = cx.new(|cx| RepoView::new(opened, window, cx));
                 cx.observe(&view, |_, _, cx| cx.notify()).detach();
-                cx.subscribe(&view, |this, _, event: &RepoViewEvent, cx| match event {
-                    RepoViewEvent::Open(path) => this.open(path.clone(), true, cx),
-                })
+                cx.subscribe(
+                    &view,
+                    move |this, _, event: &RepoViewEvent, cx| match event {
+                        RepoViewEvent::Open(path) => this.open(path.clone(), true, cx),
+                        RepoViewEvent::Switch(path) => this.switch_tab(key, path.clone(), cx),
+                    },
+                )
                 .detach();
+                // What a command line asked to see in this repository once it is open.
+                if let Some((_, show)) = self.pending_show.take_if(|(tab, _)| *tab == key) {
+                    view.update(cx, |repo, cx| repo.show_requested(show, window, cx));
+                }
                 TabState::Open(view)
             }
             Err(error) => TabState::Failed(error),

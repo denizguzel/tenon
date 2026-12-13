@@ -914,12 +914,13 @@ sidebar-worktrees = Worktree'ler
 menu-new-branch = Yeni branch…
 menu-new-worktree = Yeni worktree…
 menu-branch-worktree = Yeni worktree'de checkout yap…
+menu-worktree-switch = Bu worktree'ye geç
 menu-worktree-open = Yeni sekmede aç
 menu-worktree-remove = Worktree'yi kaldır…
 menu-worktree-move = Taşı…
 menu-worktree-lock = Kilitle
 menu-worktree-unlock = Kilidi aç
-menu-worktrees-prune = Klasörü olmayan worktree'leri unut
+menu-worktrees-prune = Silinmiş worktree'leri temizle
 worktree-missing = klasör yok
 worktree-move-title = Worktree'yi taşı
 worktree-move-description = { $path } konumundaki worktree şuraya taşınacak:
@@ -1321,3 +1322,36 @@ perf-tip-untracked-title = Çok sayıda izlenmeyen dosya
 perf-tip-untracked-body = { $count } dosya izlenmiyor ve her status bunları listeliyor. Derleme çıktılarını ve bağımlılıkları .gitignore'a ekle.
 perf-tip-watch-limit-title = Dosya izleme sınırına yaklaşıldı
 perf-tip-watch-limit-body = Sistemin Tenon'a izin verdiği { $limit } klasörden { $watched } tanesi kullanılıyor. Sınır aşılınca bazı klasörlerdeki değişiklikler kaçırılır. Sınırı yükseltmek yönetici yetkisi ister.
+
+## Checkpoints and the Worktrees overview
+
+checkpoint = Kontrol noktası
+checkpoint-tooltip = Dosyaların şimdiki halini kaydet; sonra o andan beri neyin değiştiğini gör
+checkpoint-tooltip-saved = Kontrol noktası { $age } kaydedildi
+checkpoint-show = Kontrol noktasından beri değişenler
+checkpoint-set = Buraya kontrol noktası koy
+checkpoint-move = Kontrol noktasını buraya taşı
+checkpoint-clear = Kontrol noktasını kaldır
+menu-checkpoint-set = Buraya kontrol noktası koy
+checkpoint-saved = Kontrol noktası kaydedildi. Bundan sonraki değişiklikler “Kontrol noktasından beri değişenler” altında görünür.
+checkpoint-cleared = Kontrol noktası kaldırıldı.
+checkpoint-changes-title = Kontrol noktasından beri değişenler
+checkpoint-same = Kontrol noktasından beri hiçbir şey değişmedi.
+menu-worktrees-overview = Worktree'lere genel bakış
+worktrees-title = Worktree'ler
+worktrees-hint = Bu reponun bütün worktree'leri; içlerinde çalışma sürerken güncel kalır.
+worktrees-current = bu sekme
+worktrees-clean = değişiklik yok
+worktrees-changes = { $count ->
+    [one] 1 değişen dosya
+   *[other] { $count } değişen dosya
+}
+worktrees-open = Geç
+
+## Requests from the command line
+
+cli-usage = Kullanım: tenon [REPO_YOLU] [--commit REVİZYON | --diff BAŞLANGIÇ[..BİTİŞ]]
+requested-unknown-revision = Bu repoda “{ $revision }” adında bir commit yok.
+worktree-band = Bağlı worktree · ana repo: { $repo }
+worktree-band-open-main = Ana repoya geç
+worktree-band-all = Tüm worktree'ler

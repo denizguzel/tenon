@@ -80,6 +80,13 @@ impl Workspace {
                         PaletteCommand::LfsInstall => repo.run_lfs(LfsCommand::Install, window, cx),
                         PaletteCommand::LocalChanges => repo.set_mode(Mode::LocalChanges, cx),
                         PaletteCommand::History => repo.set_mode(Mode::History, cx),
+                        PaletteCommand::Worktrees => repo.show_worktrees(window, cx),
+                        PaletteCommand::CheckpointChanges => {
+                            repo.show_checkpoint_changes(window, cx);
+                        }
+                        PaletteCommand::SetCheckpoint => {
+                            repo.change_checkpoint(tenon_model::CheckpointAction::Set, window, cx)
+                        }
                         PaletteCommand::OpenRepository
                         | PaletteCommand::CloneRepository
                         | PaletteCommand::InitRepository

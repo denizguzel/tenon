@@ -34,9 +34,12 @@ use crate::i18n::fl;
 use crate::settings::BranchView;
 use crate::text;
 
+mod checkpoint;
 mod menus;
+mod requested;
 mod sidebar;
 mod toolbar;
+mod worktrees;
 
 pub(super) use menus::{branch_menu, head_name, remote_branch_menu, tag_menu};
 
@@ -109,6 +112,8 @@ enum Section {
 pub(super) enum RepoViewEvent {
     /// Open this path (a submodule or worktree) in a tab.
     Open(String),
+    /// Show this path (another worktree of the same repository) in this very tab.
+    Switch(String),
 }
 
 impl gpui_kit::EventEmitter<RepoViewEvent> for RepoView {}
@@ -251,6 +256,8 @@ pub(super) struct RepoView {
     fetched: Option<std::time::SystemTime>,
     /// The git-flow settings, read when the repository opens and after changing them.
     flow: Option<tenon_model::FlowConfig>,
+    /// The worktree's saved checkpoint, if any; see `checkpoint.rs`.
+    checkpoint: Option<tenon_model::Checkpoint>,
     _events: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -354,10 +361,12 @@ impl RepoView {
             last_fetch: Some(std::time::Instant::now()),
             fetched: None,
             flow: None,
+            checkpoint: None,
             _events: events_task,
             _subscriptions: vec![filter_changed, show_local],
         }
         .with_flow_loaded(cx)
+        .with_checkpoint_loaded(cx)
     }
 
     fn with_flow_loaded(self, cx: &mut Context<Self>) -> Self {
@@ -1284,9 +1293,11 @@ impl Render for RepoView {
             )
             .into_any_element()
         };
+        let worktree_band = self.render_worktree_band(cx);
         v_flex()
             .size_full()
             .min_h_0()
+            .children(worktree_band)
             .when(hidden && self.status.bisecting, |this| {
                 this.child(self.render_bisect_band(cx))
             })

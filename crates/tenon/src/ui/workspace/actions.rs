@@ -162,6 +162,23 @@ fn bind_repository_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
     .on_action(cx.listener(|this, _: &app_menu::NewWorktree, window, cx| {
         this.with_repo(cx, |repo, cx| repo.new_worktree(window, cx));
     }))
+    .on_action(
+        cx.listener(|this, _: &app_menu::ShowWorktrees, window, cx| {
+            this.with_repo(cx, |repo, cx| repo.show_worktrees(window, cx));
+        }),
+    )
+    .on_action(
+        cx.listener(|this, _: &app_menu::SetCheckpoint, window, cx| {
+            this.with_repo(cx, |repo, cx| {
+                repo.change_checkpoint(tenon_model::CheckpointAction::Set, window, cx);
+            });
+        }),
+    )
+    .on_action(
+        cx.listener(|this, _: &app_menu::ShowCheckpointChanges, window, cx| {
+            this.with_repo(cx, |repo, cx| repo.show_checkpoint_changes(window, cx));
+        }),
+    )
     .on_action(Workspace::flow::<app_menu::FlowSetup>(
         crate::ui::flow::Request::Setup,
         cx,
