@@ -4,6 +4,14 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.9.1 — 2026-12-13
+
+### Improved
+
+- **The active tab stands out** among tabs that carry a repository color: it is washed
+  with its accent, has a thicker line along its top and a bolder title, and the tabs
+  in the background show their color more quietly.
+
 ## 0.9.0 — 2026-12-13
 
 ### New

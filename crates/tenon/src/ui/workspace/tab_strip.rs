@@ -23,6 +23,12 @@ use crate::ui::repo_view::linux_path;
 
 use super::{DraggedGroup, DraggedTab, TabGhost, TabState, Workspace};
 
+/// How strongly the active tab is washed with its accent.
+const ACTIVE_TAB_WASH: f32 = 0.16;
+/// How strongly a tab in the background shows its repository's color; kept well under
+/// [`ACTIVE_TAB_WASH`] so the active tab stays the loudest one.
+const INACTIVE_TAB_TINT: f32 = 0.06;
+
 impl Workspace {
     /// The repository tabs on a row of their own, "+" after them. Tabs shrink down to a
     /// minimum width; past that the strip scrolls sideways (the mouse wheel scrolls it too),
@@ -203,23 +209,34 @@ impl Workspace {
             .gap_1p5()
             .text_sm()
             .when(active, |this| {
+                // The active tab has to win over tabs tinted with their repository's
+                // color: it is washed with the accent (or its own color), carries it
+                // along its top edge and has the only strong title.
+                let accent = tab_color.unwrap_or(theme.primary);
                 this.bg(theme.tab_active)
-                    .text_color(theme.tab_active_foreground)
-                    // The active tab carries the accent (or its repository's color)
-                    // along its top edge.
+                    .text_color(theme.foreground)
+                    .font_medium()
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .bg(accent.opacity(ACTIVE_TAB_WASH)),
+                    )
                     .child(
                         div()
                             .absolute()
                             .top_0()
                             .left_0()
                             .right_0()
-                            .h(gpui_kit::px(2.))
-                            .bg(tab_color.unwrap_or(theme.primary)),
+                            .h(gpui_kit::px(3.))
+                            .bg(accent),
                     )
             })
             .when(!active, |this| {
                 this.text_color(theme.tab_foreground)
-                    .when_some(tab_color, |this, color| this.bg(color.opacity(0.12)))
+                    .when_some(tab_color, |this, color| {
+                        this.bg(color.opacity(INACTIVE_TAB_TINT))
+                    })
                     .hover(|this| this.bg(theme.list_hover))
             })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
