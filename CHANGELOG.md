@@ -6,7 +6,7 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
 ## 0.9.1 — 2026-12-13
 
-### Improved
+### Changes
 
 - **The active tab stands out** among tabs that carry a repository color: it is washed
   with its accent, has a thicker line along its top and a bolder title, and the tabs
