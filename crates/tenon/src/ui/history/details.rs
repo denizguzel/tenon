@@ -960,6 +960,7 @@ impl HistoryView {
                                     div()
                                         .flex_1()
                                         .min_w_0()
+                                        .ml_1p5()
                                         .truncate()
                                         .text_xs()
                                         .text_color(theme.muted_foreground)
