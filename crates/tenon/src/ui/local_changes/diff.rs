@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _,
+    ActiveTheme as _, Disableable as _, ElementExt as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     diff::{Diff, DiffFile, DiffGutterMarker, DiffLinePosition, DiffSide},
     h_flex,
@@ -634,15 +634,19 @@ impl LocalChangesView {
                     PatchAction::Discard,
                     cx,
                 ))
+                // Pressing a button must not clear the line selection it acts on.
+                .keep_text_selection("line-actions")
                 .into_any_element(),
-            Section::Staged => line_action(
-                "unstage-lines",
-                Ph::Minus,
-                fl!("diff-unstage-lines"),
-                PatchAction::Unstage,
-                cx,
-            )
-            .into_any_element(),
+            Section::Staged => h_flex()
+                .child(line_action(
+                    "unstage-lines",
+                    Ph::Minus,
+                    fl!("diff-unstage-lines"),
+                    PatchAction::Unstage,
+                    cx,
+                ))
+                .keep_text_selection("line-actions")
+                .into_any_element(),
         };
         diff_view::header(title, Some(actions), &self.diff_state, cx).into_any_element()
     }

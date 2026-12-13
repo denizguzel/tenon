@@ -2,6 +2,7 @@
 //! user's Light/Dark/System preference, and the colors gpui-kit has no token for
 //! (file status, diff, ref badges, graph lanes). See `docs/DESIGN.md`.
 
+use gpui_kit::component::input::CursorBlink;
 use gpui_kit::component::scroll::ScrollbarMode;
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode, ThemeRegistry};
 use gpui_kit::{App, Global, Hsla, Pixels, Window, WindowAppearance, px, rgba};
@@ -67,6 +68,9 @@ pub(crate) fn set_preference(
 /// 100% zoom.
 const UI_FONT_SIZE: f32 = 15.;
 
+/// How long the caret blinks after the last keystroke, focus change or caret move.
+const CARET_BLINK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// The window's zoom, 1 = 100%.
 struct Zoom(f32);
 
@@ -91,8 +95,8 @@ pub(crate) fn zoomed(size: f32, cx: &App) -> Pixels {
 }
 
 /// Sets the UI font size (the rem) from the zoom, the monospaced font size from the
-/// preferences and the zoom, and always-visible scrollbars; switching the theme resets
-/// them.
+/// preferences and the zoom, always-visible scrollbars, the caret's blink and where
+/// notifications go; switching the theme resets them.
 pub(crate) fn apply_font_sizes(cx: &mut App) {
     let zoom = zoom(cx);
     let ui = px(UI_FONT_SIZE * zoom);
@@ -109,6 +113,14 @@ pub(crate) fn apply_font_sizes(cx: &mut App) {
     // Scrollbars stay visible; the kit fades them out after scrolling.
     if cx.theme().scrollbar_mode != ScrollbarMode::Always {
         Theme::update(cx, |theme| theme.scrollbar_mode = ScrollbarMode::Always);
+    }
+    // The caret stops blinking, and stays visible, after a few seconds without typing, as
+    // Windows does by default. Every blink redraws the window, and the kit keeps the blink
+    // timer running while the window is in the background, so a focused field redrew an
+    // idle window twice a second.
+    let blink = CursorBlink::default().with_idle_timeout(CARET_BLINK_TIMEOUT);
+    if cx.theme().cursor_blink != blink {
+        Theme::update(cx, |theme| theme.cursor_blink = blink);
     }
     // Notifications at the bottom right, just above the status bar, out of the way of
     // the toolbar and the tabs.
