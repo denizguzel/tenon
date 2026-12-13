@@ -68,7 +68,7 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
   sides come from `Backend::diff_sides`, which reads at most 10 MB per side):
   - images side by side, swiped, faded or as a difference, also from Git LFS; SVG pictures
     over their text diff;
-  - rendered Markdown, before and after scrolled together;
+  - rendered Markdown, before and after scrolled together; HTML blocks with pictures (a centered logo, a row of badges, a `<picture>` per theme) are drawn by Tenon (`preview/html.rs`), since the renderer stacks their pictures and ignores `align`; pictures on the web come through the system curl into a cache;
   - JSON, YAML and TOML as changed keys; CSV and TSV as a table of changed rows (aligned
     with patience diff, so one inserted row does not shift the rest);
   - lockfiles as package changes (Cargo, npm, Bun, pnpm, Yarn, Go, Bundler, Composer,

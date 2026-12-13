@@ -1,7 +1,8 @@
 //! Markdown files in a diff: which paths are Markdown, and where the pictures a document
 //! links to are, so its rendered preview can show them.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 /// Larger documents are not rendered.
 pub(crate) const MAX_RENDERED_BYTES: usize = 2 * 1024 * 1024;
@@ -72,6 +73,56 @@ pub(crate) fn picture_link(root: &str, file: &str, link: &str) -> Option<Picture
         path.push(percent_decoded(part));
     }
     Some(PictureLink::File(path))
+}
+
+/// How long a downloaded picture is shown before it is fetched again.
+const PICTURE_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Larger pictures are not downloaded.
+const PICTURE_MAX_BYTES: u64 = 10 * 1024 * 1024;
+
+/// Where pictures from the web are kept: `pictures` next to the avatars.
+fn pictures_dir() -> Option<PathBuf> {
+    Some(crate::avatar::cache_dir()?.parent()?.join("pictures"))
+}
+
+/// The file a picture at `url` is kept in, inside `dir`.
+pub(crate) fn picture_file(dir: &Path, url: &str) -> PathBuf {
+    // FNV-1a: stable across builds, unlike the standard hasher.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in url.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    dir.join(format!("{hash:016x}"))
+}
+
+/// Downloads the picture at `url` (HTTPS only) into the cache, or finds it there.
+/// Blocking; call it off the UI thread.
+pub(crate) fn download_picture(url: &str) -> Result<PathBuf, String> {
+    if !url.starts_with("https://") {
+        return Err(format!("not an HTTPS address: {url}"));
+    }
+    let dir = pictures_dir().ok_or("no cache folder")?;
+    let path = picture_file(&dir, url);
+    let fresh = std::fs::metadata(&path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|modified| SystemTime::now().duration_since(modified).ok())
+        .is_some_and(|age| age < PICTURE_MAX_AGE);
+    if fresh {
+        return Ok(path);
+    }
+    std::fs::create_dir_all(&dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+    let partial = path.with_extension(format!("{}.part", std::process::id()));
+    let fetched = crate::net::fetch(url, Some(&partial), 15, PICTURE_MAX_BYTES, &[])
+        .and_then(|_| std::fs::rename(&partial, &path).map_err(|err| err.to_string()));
+    if let Err(err) = fetched {
+        let _ = std::fs::remove_file(&partial);
+        // An older copy beats nothing, e.g. while offline.
+        return if path.exists() { Ok(path) } else { Err(err) };
+    }
+    Ok(path)
 }
 
 /// `text` with `%20`-style escapes decoded (links to files with spaces in their names).
@@ -150,6 +201,15 @@ mod tests {
             picture_link("/repo", "README.md", "data:image/png;base64,AAAA"),
             Some(PictureLink::Uri("data:image/png;base64,AAAA".into()))
         );
+    }
+
+    #[test]
+    fn pictures_are_kept_by_address() {
+        let dir = Path::new("/cache");
+        let a = picture_file(dir, "https://img.shields.io/a.svg");
+        assert_eq!(a, picture_file(dir, "https://img.shields.io/a.svg"));
+        assert_ne!(a, picture_file(dir, "https://img.shields.io/b.svg"));
+        assert_eq!(a.parent(), Some(dir));
     }
 
     #[test]
