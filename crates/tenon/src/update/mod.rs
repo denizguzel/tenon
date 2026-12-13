@@ -3,12 +3,16 @@
 //! in and restart. Windows lets a running executable be renamed, so the running one
 //! becomes `tenon.exe.old`, which the new process removes once the old one has exited.
 //! On macOS the same happens to the whole app bundle: the release's zip is unpacked next
-//! to `Tenon.app`, which becomes `Tenon.app.old`.
+//! to `Tenon.app`, which becomes `Tenon.app.old`. On Linux the executable is swapped as
+//! on Windows (`setup_linux.rs` installs it for the user).
 //!
 //! Releases are made by pushing a version tag; see `RELEASING.md`.
 
 mod release;
 #[cfg(windows)]
+pub(crate) mod setup;
+#[cfg(target_os = "linux")]
+#[path = "setup_linux.rs"]
 pub(crate) mod setup;
 mod version;
 
@@ -17,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-#[cfg_attr(not(windows), allow(unused_imports))]
+#[cfg_attr(not(gui), allow(unused_imports))]
 pub(crate) use release::{Available, Download, is_release_url};
 
 /// The GitHub repository that publishes the releases.
@@ -98,6 +102,13 @@ pub(crate) fn apply(download: &Download, exe: &Path) -> Result<(), String> {
 /// only works within one volume).
 fn unpack(staged: &Path, target: &Path) -> Result<PathBuf, String> {
     if !cfg!(target_os = "macos") {
+        // A download is not executable.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(staged, std::fs::Permissions::from_mode(0o755))
+                .map_err(|err| format!("making the update executable: {err}"))?;
+        }
         return Ok(staged.to_owned());
     }
     let dir = sibling(target, "unpacked");

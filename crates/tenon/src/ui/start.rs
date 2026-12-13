@@ -721,11 +721,13 @@ impl StartView {
                                     .icon(Ph::FolderOpen)
                                     .accessibility_label(crate::i18n::fl_os!(
                                         "menu-open-explorer",
-                                        "menu-open-explorer-macos"
+                                        "menu-open-explorer-macos",
+                                        "menu-open-explorer-linux"
                                     ))
                                     .tooltip(crate::i18n::fl_os!(
                                         "menu-open-explorer",
-                                        "menu-open-explorer-macos"
+                                        "menu-open-explorer-macos",
+                                        "menu-open-explorer-linux"
                                     ))
                                     .on_click(move |_, window, cx| {
                                         super::launch(
@@ -887,7 +889,8 @@ fn repo_menu(
         .item(
             PopupMenuItem::new(crate::i18n::fl_os!(
                 "menu-open-explorer",
-                "menu-open-explorer-macos"
+                "menu-open-explorer-macos",
+                "menu-open-explorer-linux"
             ))
             .on_click(move |_, window, cx| {
                 super::launch(&mut crate::os::open_path(&explorer_path), window, cx);
@@ -1110,7 +1113,7 @@ fn failure(error: &Error, cx: &App) -> AnyElement {
 /// The environment a path lives in, as its logo.
 fn place_icon(path: &str) -> Ph {
     match tenon_backend::locate(path) {
-        tenon_backend::Location::Wsl { .. } => Ph::LinuxLogo,
+        tenon_backend::Location::Wsl { .. } => Ph::FaLinux,
         tenon_backend::Location::Local(_) => super::icons::LOCAL_LOGO,
     }
 }

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Writes Phosphor icons (regular weight) to crates/tenon/assets/icons/<name>.svg from the
-# pinned @iconify-json/ph package. build.rs turns every SVG there into a `Ph` variant.
+# pinned @iconify-json/ph package. build.rs turns every SVG there into a `Ph` variant,
+# including the few that are not Phosphor's (fa-*.svg, vendored by hand).
 # Usage: scripts/fetch-icons.sh [NAME...]   (no names: refresh the existing icons)
 #   NAME is a Phosphor name such as git-branch or magnifying-glass.
 set -eu
@@ -11,7 +12,11 @@ dest="$root/crates/tenon/assets/icons"
 mkdir -p "$dest"
 
 if [ $# -eq 0 ]; then
-    set -- $(cd "$dest" && for f in *.svg; do [ -e "$f" ] && echo "${f%.svg}"; done)
+    # fa-*.svg are not Phosphor's (the Linux logo is Font Awesome's) and stay as they are.
+    set -- $(cd "$dest" && for f in *.svg; do
+        case "$f" in fa-*) continue ;; esac
+        [ -e "$f" ] && echo "${f%.svg}"
+    done)
     [ $# -gt 0 ] || { echo "no icons in $dest; pass names" >&2; exit 1; }
 fi
 

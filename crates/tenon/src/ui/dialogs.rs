@@ -386,7 +386,8 @@ pub(super) fn about(window: &mut Window, cx: &mut App) {
                     .child(div().text_sm().text_color(muted).child(version.clone()))
                     .child(div().mt_3().text_sm().child(crate::i18n::fl_os!(
                         "about-description",
-                        "about-description-macos"
+                        "about-description-macos",
+                        "about-description-linux"
                     )))
                     .child(
                         div()

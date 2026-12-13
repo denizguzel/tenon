@@ -1,8 +1,10 @@
 ---
 // A Phosphor icon (https://phosphoricons.com, the set the app uses), inlined as SVG at
 // build time from @iconify-json/ph. `name` is the icon id, e.g. "git-diff" or
-// "lightning-fill".
+// "lightning-fill"; "linux" is the one icon from elsewhere.
 import icons from "@iconify-json/ph/icons.json";
+// The Linux logo is Font Awesome's (CC BY 4.0), the same file the app draws.
+import linux from "../../../crates/tenon/assets/icons/fa-linux.svg?raw";
 
 interface Props {
   name: string;
@@ -11,9 +13,10 @@ interface Props {
 }
 const { name, class: className, label } = Astro.props;
 const set = icons as { width?: number; height?: number; icons: Record<string, { body: string }> };
-const icon = set.icons[name];
+const own = name === "linux";
+const icon = own ? { body: linux.slice(linux.indexOf("<path"), linux.lastIndexOf("</svg>")) } : set.icons[name];
 if (!icon) throw new Error(`no Phosphor icon named ${name}`);
-const size = `0 0 ${set.width ?? 256} ${set.height ?? 256}`;
+const size = own ? "0 0 640 640" : `0 0 ${set.width ?? 256} ${set.height ?? 256}`;
 ---
 
 <svg

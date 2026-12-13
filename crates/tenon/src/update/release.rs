@@ -68,7 +68,7 @@ struct Raw {
     prerelease: bool,
 }
 
-/// The file a release publishes for this platform: the executable on Windows, the zipped
+/// The file a release publishes for this platform: the executable on Windows and Linux, the zipped
 /// app bundle on macOS (one for both architectures). `None` where updating in place is
 /// not offered, such as a macOS build that is not running from an app bundle.
 pub(super) fn platform_name(version: &str) -> Option<String> {
@@ -79,6 +79,9 @@ pub(super) fn platform_name(version: &str) -> Option<String> {
         let exe = std::env::current_exe().ok()?;
         super::app_bundle(&exe)?;
         return Some(format!("tenon-{version}-macos-universal.zip"));
+    }
+    if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return Some(format!("tenon-{version}-linux-x64"));
     }
     None
 }

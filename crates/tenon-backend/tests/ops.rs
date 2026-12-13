@@ -194,8 +194,9 @@ fn config(backend: &dyn Backend) {
     backend.close_repo(repo).unwrap();
 }
 
-/// Adding and removing a linked worktree; the refs snapshot lists it and the backend
-/// reports the change even though the watcher ignores `.git/worktrees`.
+/// Adding, locking, moving, removing and pruning a linked worktree; the refs snapshot
+/// lists it and the backend reports the change even though the watcher ignores
+/// `.git/worktrees`.
 fn worktrees(backend: &dyn Backend) {
     let dir = repo_with_one_commit();
     let events = backend.subscribe();
@@ -249,17 +250,67 @@ fn worktrees(backend: &dyn Backend) {
     assert!(seen[1].is_current && !seen[0].is_current, "{seen:?}");
     backend.close_repo(other).unwrap();
 
+    // A locked worktree stays where it is until it is unlocked.
+    let lock = Operation::LockWorktree {
+        path: linked_path.clone(),
+    };
+    backend.run(repo, OpId(32), lock).unwrap();
+    assert!(backend.refs(repo).unwrap().worktrees[1].locked);
+    let moved = parent.path().join("moved tree");
+    let moved_path = moved.to_str().unwrap().to_owned();
+    let move_it = Operation::MoveWorktree {
+        path: linked_path.clone(),
+        new_path: moved_path.clone(),
+    };
+    assert!(backend.run(repo, OpId(33), move_it.clone()).is_err());
+    assert!(linked.exists());
+    let unlock = Operation::UnlockWorktree {
+        path: linked_path.clone(),
+    };
+    backend.run(repo, OpId(34), unlock).unwrap();
+    backend.run(repo, OpId(35), move_it).unwrap();
+    assert!(!linked.exists() && moved.join("a.txt").exists());
+    let refs = backend.refs(repo).unwrap();
+    let feature = &refs.worktrees[1];
+    assert!(!feature.locked && !feature.missing, "{feature:?}");
+    assert_eq!(
+        std::fs::canonicalize(&feature.path).unwrap(),
+        std::fs::canonicalize(&moved).unwrap()
+    );
+
     backend
         .run(
             repo,
             OpId(31),
             Operation::RemoveWorktree {
-                path: linked_path,
+                path: moved_path,
                 force: false,
             },
         )
         .unwrap();
-    assert!(!linked.exists());
+    assert!(!moved.exists());
+    assert_eq!(backend.refs(repo).unwrap().worktrees.len(), 1);
+
+    // A worktree whose folder was deleted by hand is listed as missing until it is pruned.
+    let gone = parent.path().join("gone");
+    backend
+        .run(
+            repo,
+            OpId(36),
+            Operation::AddWorktree {
+                path: gone.to_str().unwrap().to_owned(),
+                branch: "short-lived".into(),
+                create: true,
+            },
+        )
+        .unwrap();
+    std::fs::remove_dir_all(&gone).unwrap();
+    let refs = backend.refs(repo).unwrap();
+    assert_eq!(refs.worktrees.len(), 2, "{:?}", refs.worktrees);
+    assert!(refs.worktrees[1].missing && !refs.worktrees[0].missing);
+    backend
+        .run(repo, OpId(37), Operation::PruneWorktrees)
+        .unwrap();
     assert_eq!(backend.refs(repo).unwrap().worktrees.len(), 1);
     backend.close_repo(repo).unwrap();
 }

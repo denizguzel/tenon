@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/denizguzel/tenon/releases/latest"><img src="https://img.shields.io/github/v/release/denizguzel/tenon?label=download&color=1f9d74" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20WSL%20%C2%B7%20macOS-555" alt="Windows, WSL and macOS">
+  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20WSL%20%C2%B7%20macOS%20%C2%B7%20Linux-555" alt="Windows, WSL, macOS and Linux">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-555" alt="Apache-2.0"></a>
 </p>
 
@@ -61,8 +61,8 @@ repositories end up as quick and as current as the ones on your Windows disk.
 | Reading status | about 255 ms | about 5 ms |
 | Git that runs your commits and pushes | Git for Windows, with Windows config and keys | the git in your distribution, with its config, SSH keys, hooks and credential helpers |
 
-Repositories on the Windows disk and on macOS get the same live window, without the
-companion.
+Repositories on the Windows disk, on macOS and on Linux get the same live window,
+without the companion.
 
 ## Everything you do in git, every day
 
@@ -114,9 +114,14 @@ be cancelled.
 </td>
 <td width="50%" valign="top">
 
+**Worktrees**<br>
+Check out a branch in a folder of its own and open it in a tab, live like any other
+repository. The sidebar lists every worktree: create, move, lock, remove, and forget the
+ones whose folder is gone.
+
 **Advanced git**<br>
-Interactive rebase, stashes, worktrees, submodules, tags, patches, git-flow, Git LFS and
-your own custom commands.
+Interactive rebase, stashes, submodules, tags, patches, git-flow, Git LFS and your own
+custom commands.
 
 **Pleasant to use**<br>
 Tabs and tab groups, a command palette, light and dark themes, English and Turkish,
@@ -135,6 +140,7 @@ Get the latest version from the [releases page](https://github.com/denizguzel/te
 | `tenon-<version>-windows-x64-setup.exe` | **Windows**, the installer. Per user, no administrator rights. |
 | `tenon-<version>-windows-x64.exe` | Windows, a single file you can run as is. |
 | `tenon-<version>-macos-universal.dmg` | **macOS** (Apple Silicon and Intel). Drag Tenon to Applications. |
+| `tenon-<version>-linux-x64.tar.gz` | **Linux** (x86_64). Unpack it and run `./tenon`, or `./tenon --install`. |
 
 Tenon keeps itself up to date: when a new version is out it shows what changed and
 updates with one click.
@@ -144,6 +150,9 @@ updates with one click.
   the distribution.
 - **macOS:** the app is not notarized yet. The first time, right-click Tenon and choose
   **Open**; later updates start without asking.
+- **Linux:** `./tenon --install` copies Tenon to `~/.local/bin` and adds it to your
+  application menu, without root; `tenon --uninstall` removes it. It needs a desktop
+  with Wayland or X11 and a Vulkan driver.
 - **Git** 2.35 or newer. Tenon finds it on its own, or you can pick one in Preferences.
 
 ## How it works
@@ -178,7 +187,7 @@ Tenon is written in Rust with [gpui-kit](https://github.com/longbridge/gpui-kit)
 
 ```sh
 cargo test --workspace           # needs the git CLI
-cargo build -p tenon             # macOS and Windows
+cargo build -p tenon             # macOS, Windows and Linux (scripts/linux-deps.sh first)
 scripts/build-windows.sh         # Windows build from WSL, with the Linux companion embedded
 ```
 

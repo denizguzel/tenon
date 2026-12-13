@@ -23,6 +23,7 @@ OUT = ROOT / "THIRD_PARTY_LICENSES.md"
 # (binary package, target) pairs whose dependencies ship.
 SHIPPED = [
     ("tenon", "x86_64-pc-windows-msvc"),
+    ("tenon", "x86_64-unknown-linux-gnu"),
     ("tenon-agent", "x86_64-unknown-linux-musl"),
 ]
 
@@ -36,6 +37,13 @@ OTHERS = [
         "the icons, vendored under crates/tenon/assets/icons",
         "MIT",
         (ROOT / "crates/tenon/assets/icons/LICENSE").read_text(encoding="utf-8"),
+    ),
+    (
+        "Font Awesome Free",
+        "the Linux logo, vendored as crates/tenon/assets/icons/fa-linux.svg "
+        "(https://fontawesome.com)",
+        "CC-BY-4.0",
+        None,
     ),
     (
         "musl libc",

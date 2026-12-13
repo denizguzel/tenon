@@ -37,6 +37,8 @@ jobs:
           git config --global user.name "Tenon CI"
           git config --global user.email "ci@tenon.invalid"
           git config --global init.defaultBranch master
+      - name: Libraries the window builds against
+        run: scripts/linux-deps.sh
       - run: cargo fmt --all --check
       # THIRD_PARTY_LICENSES.md must list the crates in Cargo.lock; their license files
       # come from the sources, so fetch those of every platform first.

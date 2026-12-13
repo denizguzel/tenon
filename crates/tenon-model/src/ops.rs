@@ -199,6 +199,23 @@ pub enum Operation {
         path: String,
         force: bool,
     },
+    /// `git worktree move`: moves the linked worktree at `path` to `new_path` (both in
+    /// backend syntax). git refuses the main worktree and locked ones.
+    MoveWorktree {
+        path: String,
+        new_path: String,
+    },
+    /// `git worktree lock`: keeps the worktree at `path` from being moved, removed or
+    /// pruned, for one on a drive that is not always there.
+    LockWorktree {
+        path: String,
+    },
+    /// `git worktree unlock`.
+    UnlockWorktree {
+        path: String,
+    },
+    /// `git worktree prune`: forgets the worktrees whose folder is gone.
+    PruneWorktrees,
     /// A Git LFS command; needs `git-lfs` where git runs.
     Lfs(LfsCommand),
     /// Writes the git-flow settings and creates the develop branch from main if needed.

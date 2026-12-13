@@ -5,7 +5,7 @@ name: Website
 on:
   push:
     branches: [master]
-    paths: [site/**, docs/images/**, crates/tenon/assets/tenon.png, .github/workflows/pages.yml]
+    paths: [site/**, docs/images/**, crates/tenon/assets/tenon.png, crates/tenon/assets/icons/fa-linux.svg, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:

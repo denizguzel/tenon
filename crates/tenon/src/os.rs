@@ -36,7 +36,22 @@ pub(crate) fn reveal_path(path: &str) -> Command {
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
-        // No portable "select"; open the containing folder.
+        // The file managers that can select a file (Nautilus, Dolphin, Nemo, Thunar, ...)
+        // offer it on the session bus; without `dbus-send` the containing folder opens.
+        if let Some(dbus_send) = on_path("dbus-send") {
+            let mut command = Command::new(dbus_send);
+            command
+                .args([
+                    "--session",
+                    "--type=method_call",
+                    "--dest=org.freedesktop.FileManager1",
+                    "/org/freedesktop/FileManager1",
+                    "org.freedesktop.FileManager1.ShowItems",
+                ])
+                .arg(format!("array:string:{}", file_uri(path)))
+                .arg("string:");
+            return command;
+        }
         let parent = std::path::Path::new(path)
             .parent()
             .map(|dir| dir.to_string_lossy().into_owned())
@@ -45,16 +60,70 @@ pub(crate) fn reveal_path(path: &str) -> Command {
     }
 }
 
+/// `path` as a `file://` address, everything but letters, digits and `-._~/` escaped (so
+/// it has no comma, which separates the items of a `dbus-send` array).
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+fn file_uri(path: &str) -> String {
+    use std::fmt::Write as _;
+    let mut uri = String::from("file://");
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte) {
+            uri.push(char::from(byte));
+        } else {
+            let _ = write!(uri, "%{byte:02X}");
+        }
+    }
+    uri
+}
+
+/// The full path of the program `name` in one of the `PATH` folders.
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+fn on_path(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+/// The terminals looked for on Linux, the desktop's own choice first. Each starts in the
+/// folder it is started from.
+const LINUX_TERMINALS: [&str; 13] = [
+    "x-terminal-emulator",
+    "ptyxis",
+    "kgx",
+    "gnome-terminal",
+    "konsole",
+    "xfce4-terminal",
+    "ghostty",
+    "kitty",
+    "alacritty",
+    "wezterm",
+    "foot",
+    "tilix",
+    "xterm",
+];
+
 /// A command that opens a terminal in the local folder `path`: Windows Terminal on
-/// Windows, Terminal.app on macOS.
+/// Windows, Terminal.app on macOS, on Linux `$TERMINAL` or the first terminal found.
 pub(crate) fn terminal_at(path: &str) -> Command {
     if cfg!(target_os = "macos") {
         let mut command = Command::new("open");
         command.args(["-a", "Terminal", path]);
         command
-    } else {
+    } else if cfg!(windows) {
         let mut command = Command::new("wt.exe");
         command.args(["-d", path]);
+        command
+    } else {
+        let chosen = std::env::var_os("TERMINAL")
+            .filter(|terminal| !terminal.is_empty())
+            .map(PathBuf::from);
+        let terminal = chosen
+            .or_else(|| LINUX_TERMINALS.iter().find_map(|name| on_path(name)))
+            // Not found: starting it fails, and the failure names the usual one.
+            .unwrap_or_else(|| PathBuf::from(LINUX_TERMINALS[0]));
+        let mut command = Command::new(terminal);
+        command.current_dir(path);
         command
     }
 }
@@ -130,5 +199,20 @@ pub(crate) fn log_dir() -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| home().map(|home| home.join(".local/state")))
             .map(|base| base.join("tenon"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_addresses_escape_what_is_not_plain() {
+        assert_eq!(file_uri("/work/repo/a.rs"), "file:///work/repo/a.rs");
+        assert_eq!(
+            file_uri("/work/my repo/a,b #1.rs"),
+            "file:///work/my%20repo/a%2Cb%20%231.rs"
+        );
+        assert_eq!(file_uri("/work/çay.txt"), "file:///work/%C3%A7ay.txt");
     }
 }

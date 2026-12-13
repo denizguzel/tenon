@@ -14,6 +14,8 @@ include!(concat!(env!("OUT_DIR"), "/icons.rs"));
 /// The logo of the platform Tenon runs on, for repositories on its own disk.
 pub(crate) const LOCAL_LOGO: Ph = if cfg!(target_os = "macos") {
     Ph::AppleLogo
+} else if cfg!(target_os = "linux") {
+    Ph::FaLinux
 } else {
     Ph::WindowsLogo
 };

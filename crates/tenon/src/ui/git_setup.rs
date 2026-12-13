@@ -22,6 +22,8 @@ use crate::i18n::fl;
 
 const DOWNLOAD_URL: &str = if cfg!(target_os = "macos") {
     "https://git-scm.com/downloads/mac"
+} else if cfg!(target_os = "linux") {
+    "https://git-scm.com/downloads/linux"
 } else {
     "https://git-scm.com/downloads/win"
 };
@@ -172,12 +174,21 @@ impl Workspace {
             Detection::Found { version, .. } if version.is_supported() => return None,
             Detection::Found { version, .. } => (
                 fl!("git-old-title", version = version.text.clone()),
-                crate::i18n::fl_os!("git-old-body", "git-old-body-macos", min = min_version()),
+                crate::i18n::fl_os!(
+                    "git-old-body",
+                    "git-old-body-macos",
+                    "git-old-body-linux",
+                    min = min_version()
+                ),
                 Some(true),
             ),
             Detection::Missing => (
                 fl!("git-missing-title"),
-                crate::i18n::fl_os!("git-missing-body", "git-missing-body-macos"),
+                crate::i18n::fl_os!(
+                    "git-missing-body",
+                    "git-missing-body-macos",
+                    "git-missing-body-linux"
+                ),
                 Some(false),
             ),
             Detection::NotRunnable { program } => (

@@ -39,10 +39,10 @@ yaml-rust2 = { version = "0.10", default-features = false }
 ttf-parser = "0.25"
 flate2 = "1"
 
-# The window, on Windows and macOS (the `gui` cfg set by build.rs). Not on Linux yet:
-# building GPUI there needs system libraries (wayland, xkbcommon) that WSL does not have
-# by default.
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# The window (the `gui` cfg set by build.rs). On Linux, building GPUI needs system
+# libraries (wayland, xkbcommon, xcb, fontconfig, vulkan); scripts/setup-wsl.sh installs
+# their development packages.
+[target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies]
 gpui-kit.workspace = true
 # Only for the `automation` feature: GPUI's `Window::render_to_image` (screenshots of the
 # window without bringing it to the front) is behind their `test-support`.
@@ -54,10 +54,13 @@ gpui-pre-windows = { version = "0.3.16", optional = true, features = ["test-supp
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui-pre-macos = { version = "0.3.16", optional = true, features = ["test-support"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui-pre-linux = { version = "0.3.16", optional = true, features = ["test-support"] }
+
 [features]
 # Remote control for development builds (`src/ui/automation.rs`), turned on by
 # scripts/dev/run-tenon.sh. Never in release builds.
-automation = ["dep:gpui-pre", "dep:gpui-pre-windows", "dep:gpui-pre-macos"]
+automation = ["dep:gpui-pre", "dep:gpui-pre-windows", "dep:gpui-pre-macos", "dep:gpui-pre-linux"]
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -950,6 +950,12 @@ impl GitRepo {
                     .arg("--")
                     .arg(path),
             ],
+            Op::MoveWorktree { path, new_path } => {
+                vec![inv(["worktree", "move", "--"]).arg(path).arg(new_path)]
+            }
+            Op::LockWorktree { path } => vec![inv(["worktree", "lock", "--"]).arg(path)],
+            Op::UnlockWorktree { path } => vec![inv(["worktree", "unlock", "--"]).arg(path)],
+            Op::PruneWorktrees => vec![inv(["worktree", "prune"])],
             Op::Lfs(command) => vec![match command {
                 LfsCommand::Install => inv(["lfs", "install", "--local"]),
                 LfsCommand::Track { pattern } => inv(["lfs", "track", plain(pattern)?]),

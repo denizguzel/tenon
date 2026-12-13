@@ -5,11 +5,24 @@ const platform = (
   navigator.platform ||
   navigator.userAgent
 ).toLowerCase();
-const system = platform.includes("mac") ? "macos" : platform.includes("win") ? "windows" : null;
+// Android reports itself as Linux; there is nothing to download for it.
+const system = platform.includes("mac")
+  ? "macos"
+  : platform.includes("win")
+    ? "windows"
+    : platform.includes("linux") && !/android/i.test(navigator.userAgent)
+      ? "linux"
+      : null;
+const labels = { macos: "Download for macOS", windows: "Download for Windows", linux: "Download for Linux" };
+const files = {
+  macos: /-macos-universal\.dmg$/,
+  windows: /-windows-x64-setup\.exe$/,
+  linux: /-linux-x64\.tar\.gz$/,
+};
 const buttons = document.querySelectorAll<HTMLAnchorElement>("[data-download], [data-download-small]");
 if (system) {
   document.querySelectorAll<HTMLElement>("[data-download-label]").forEach((label) => {
-    label.textContent = system === "macos" ? "Download for macOS" : "Download for Windows";
+    label.textContent = labels[system];
   });
   document.querySelectorAll<HTMLElement>("[data-download-icon]").forEach((icon) => {
     icon.hidden = icon.dataset.downloadIcon !== system;
@@ -20,8 +33,7 @@ fetch("https://api.github.com/repos/denizguzel/tenon/releases/latest")
   .then((release) => {
     if (!release) return;
     const version = release.tag_name.replace(/^v/, "");
-    const wanted =
-      system === "macos" ? /-macos-universal\.dmg$/ : system === "windows" ? /-windows-x64-setup\.exe$/ : null;
+    const wanted = system && files[system];
     const file = wanted && release.assets.find((a: { name: string }) => wanted.test(a.name));
     if (file) buttons.forEach((button) => (button.href = file.browser_download_url));
     const pill = document.getElementById("release-pill") as HTMLAnchorElement | null;

@@ -1,6 +1,6 @@
 //! Tenon, the desktop git client.
 //!
-//! `tenon [REPO_PATH]` opens the window (Windows and macOS); `tenon --console REPO_PATH`
+//! `tenon [REPO_PATH]` opens the window; `tenon --console REPO_PATH`
 //! prints the live status in the terminal instead.
 
 // Release builds of the window have no console; logs go to a file (see `logging`).
@@ -20,7 +20,7 @@ mod console;
 mod custom;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod editors;
-// Only the window (Windows and macOS) draws the graph.
+// Only the window draws the graph.
 #[cfg_attr(not(gui), allow(dead_code))]
 mod graph;
 #[cfg_attr(not(gui), allow(dead_code))]
@@ -74,7 +74,7 @@ fn main() -> ExitCode {
         args.remove(0);
     }
     logging::init(console);
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     if let Some(code) = install_command(args.first().map(String::as_str)) {
         return code;
     }
@@ -98,7 +98,8 @@ fn main() -> ExitCode {
     i18n::init(settings.language.as_deref());
     // Started from Finder or the Dock, the app has launchd's bare environment: no PATH
     // entries from the shell profile (Homebrew, git-lfs, hooks' tools), no SSH_AUTH_SOCK.
-    #[cfg(target_os = "macos")]
+    // A Linux desktop's launcher likewise knows nothing the shell's own files set up.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     tenon_backend::resolve_login_environment();
 
     let router = Arc::new(Router::with_boxed_launcher(
@@ -115,8 +116,9 @@ fn main() -> ExitCode {
 }
 
 /// `--install` (copy this executable to the per-user folder, register it, start it) and
-/// `--uninstall` (what "Installed apps" runs).
-#[cfg(windows)]
+/// `--uninstall` (what "Installed apps" runs on Windows). On Linux the folder is
+/// `~/.local/bin` and registering adds Tenon to the application menu.
+#[cfg(any(windows, target_os = "linux"))]
 fn install_command(arg: Option<&str>) -> Option<ExitCode> {
     let result = match arg? {
         "--install" => std::env::current_exe().and_then(|exe| {

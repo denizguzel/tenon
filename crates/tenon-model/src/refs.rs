@@ -107,7 +107,11 @@ pub struct WorktreeInfo {
     pub is_main: bool,
     /// The worktree this snapshot was read from.
     pub is_current: bool,
+    /// `git worktree lock`: git will not move, remove or prune it.
     pub locked: bool,
+    /// Its folder is gone (deleted by hand, or on a drive that is not there);
+    /// `git worktree prune` forgets such worktrees unless they are locked.
+    pub missing: bool,
 }
 
 /// An operation in progress that needs the user to continue or abort it.

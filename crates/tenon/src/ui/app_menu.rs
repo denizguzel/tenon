@@ -285,7 +285,11 @@ fn menus(view: crate::settings::ViewOptions) -> Vec<Menu> {
             ])),
             MenuItem::separator(),
             MenuItem::action(
-                crate::i18n::fl_os!("menu-open-explorer", "menu-open-explorer-macos"),
+                crate::i18n::fl_os!(
+                    "menu-open-explorer",
+                    "menu-open-explorer-macos",
+                    "menu-open-explorer-linux"
+                ),
                 OpenInExplorer,
             ),
             MenuItem::action(fl!("menu-open-console"), OpenInConsole),

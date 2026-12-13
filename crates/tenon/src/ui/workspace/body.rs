@@ -111,7 +111,8 @@ impl Workspace {
                     .text_color(theme.muted_foreground)
                     .child(crate::i18n::fl_os!(
                         "welcome-description",
-                        "welcome-description-macos"
+                        "welcome-description-macos",
+                        "welcome-description-linux"
                     )),
             )
             .child(

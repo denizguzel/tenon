@@ -8,6 +8,8 @@ set -eu
 echo "== apt: build tools, git, git-lfs (LFS tests), gh, musl-tools (agent allocator)"
 sudo apt-get update -q
 sudo apt-get install -y -q build-essential pkg-config git git-lfs gh musl-tools
+echo "== apt: the libraries the Linux window builds against"
+"$(dirname "$0")/linux-deps.sh"
 
 if ! command -v rustup >/dev/null 2>&1; then
     echo "== rustup"

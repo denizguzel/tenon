@@ -319,10 +319,14 @@ fn folder_list(folders: &Entity<Folders>, cx: &App) -> AnyElement {
     }
     for (ix, path) in paths.iter().enumerate() {
         let (icon, place, shown) = match tenon_backend::locate(path) {
-            tenon_backend::Location::Wsl { distro, path } => (Ph::LinuxLogo, distro, path),
+            tenon_backend::Location::Wsl { distro, path } => (Ph::FaLinux, distro, path),
             tenon_backend::Location::Local(path) => (
                 crate::ui::icons::LOCAL_LOGO,
-                crate::i18n::fl_os!("preferences-windows", "preferences-windows-macos"),
+                crate::i18n::fl_os!(
+                    "preferences-windows",
+                    "preferences-windows-macos",
+                    "preferences-windows-linux"
+                ),
                 path,
             ),
         };
@@ -589,7 +593,8 @@ pub(super) fn git_page(
                     fl!("preferences-git-program"),
                     Some(crate::i18n::fl_os!(
                         "preferences-git-program-description",
-                        "preferences-git-program-description-macos"
+                        "preferences-git-program-description-macos",
+                        "preferences-git-program-description-linux"
                     )),
                     v_flex()
                         .gap_1p5()
@@ -640,7 +645,8 @@ pub(super) fn git_page(
             fl!("preferences-identity"),
             Some(crate::i18n::fl_os!(
                 "preferences-identity-description",
-                "preferences-identity-description-macos"
+                "preferences-identity-description-macos",
+                "preferences-identity-description-linux"
             )),
             cx,
         )
@@ -651,9 +657,13 @@ pub(super) fn git_page(
         let (icon, place) = match &environment.distro {
             None => (
                 crate::ui::icons::LOCAL_LOGO,
-                crate::i18n::fl_os!("preferences-windows", "preferences-windows-macos"),
+                crate::i18n::fl_os!(
+                    "preferences-windows",
+                    "preferences-windows-macos",
+                    "preferences-windows-linux"
+                ),
             ),
-            Some(distro) => (Ph::LinuxLogo, fl!("location-wsl", distro = distro.as_str())),
+            Some(distro) => (Ph::FaLinux, fl!("location-wsl", distro = distro.as_str())),
         };
         let input =
             |state: &Entity<InputState>| div().w(rems(18.)).child(Input::new(state).small());

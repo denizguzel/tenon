@@ -780,6 +780,24 @@ pub(super) fn branches_header_menu(menu: PopupMenu, view: &Entity<RepoView>) -> 
     )
 }
 
+/// The Worktrees header's menu.
+pub(super) fn worktrees_header_menu(menu: PopupMenu, view: &Entity<RepoView>) -> PopupMenu {
+    let new_worktree = view.clone();
+    let prune = view.clone();
+    menu.item(
+        PopupMenuItem::new(fl!("menu-new-worktree")).on_click(move |_, window, cx| {
+            new_worktree.update(cx, |this, cx| this.add_worktree(None, window, cx));
+        }),
+    )
+    .separator()
+    .item(
+        PopupMenuItem::new(fl!("menu-worktrees-prune")).on_click(move |_, window, cx| {
+            let handle = prune.read(cx).handle.clone();
+            handle.run(Operation::PruneWorktrees, window, cx).detach();
+        }),
+    )
+}
+
 pub(super) fn worktree_menu(
     menu: PopupMenu,
     view: &Entity<RepoView>,
@@ -790,6 +808,72 @@ pub(super) fn worktree_menu(
     let open_path = ui_path.to_owned();
     let remove_view = view.clone();
     let remove_path = worktree.path.clone();
+    // git keeps the main worktree where it is, and a locked one as it is.
+    let linked = !worktree.is_main;
+    let movable = linked && !worktree.is_current && !worktree.locked && !worktree.missing;
+    let move_item = {
+        let view = view.clone();
+        let path = worktree.path.clone();
+        PopupMenuItem::new(fl!("menu-worktree-move"))
+            .disabled(!movable)
+            .on_click(move |_, window, cx| {
+                let handle = view.read(cx).handle.clone();
+                let from = path.clone();
+                dialogs::prompt(
+                    window,
+                    cx,
+                    fl!("worktree-move-title"),
+                    Some(fl!("worktree-move-description", path = from.as_str())),
+                    from.clone(),
+                    fl!("worktree-move-ok"),
+                    move |new_path, window, cx| {
+                        let new_path = new_path.trim().to_owned();
+                        if new_path.is_empty() || new_path == from {
+                            return;
+                        }
+                        let operation = Operation::MoveWorktree {
+                            path: from.clone(),
+                            new_path,
+                        };
+                        handle.run(operation, window, cx).detach();
+                    },
+                );
+            })
+    };
+    let lock_item = {
+        let view = view.clone();
+        let path = worktree.path.clone();
+        let locked = worktree.locked;
+        PopupMenuItem::new(if locked {
+            fl!("menu-worktree-unlock")
+        } else {
+            fl!("menu-worktree-lock")
+        })
+        .disabled(!linked)
+        .on_click(move |_, window, cx| {
+            let handle = view.read(cx).handle.clone();
+            let path = path.clone();
+            let operation = if locked {
+                Operation::UnlockWorktree { path }
+            } else {
+                Operation::LockWorktree { path }
+            };
+            handle.run(operation, window, cx).detach();
+        })
+    };
+    let prune_item = {
+        let view = view.clone();
+        PopupMenuItem::new(fl!("menu-worktrees-prune"))
+            .disabled(worktree.locked)
+            .on_click(move |_, window, cx| {
+                let handle = view.read(cx).handle.clone();
+                handle.run(Operation::PruneWorktrees, window, cx).detach();
+            })
+    };
+    // A worktree without its folder can only be forgotten (or kept, by locking it).
+    if worktree.missing {
+        return menu.item(lock_item).separator().item(prune_item);
+    }
     menu.item(
         PopupMenuItem::new(fl!("menu-worktree-open"))
             .disabled(worktree.is_current)
@@ -798,10 +882,13 @@ pub(super) fn worktree_menu(
             }),
     )
     .separator()
+    .item(move_item)
+    .item(lock_item)
+    .separator()
     .item(
         PopupMenuItem::new(fl!("menu-worktree-remove"))
             .danger()
-            .disabled(worktree.is_main || worktree.is_current)
+            .disabled(worktree.is_main || worktree.is_current || worktree.locked)
             .on_click(move |_, window, cx| {
                 let handle = remove_view.read(cx).handle.clone();
                 let path = remove_path.clone();

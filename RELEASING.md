@@ -28,8 +28,9 @@ The workflow refuses a tag that differs from the `Cargo.toml` version or has no
 with `TENON_RELEASE=1` (only such builds check for updates by themselves), builds the
 installer with Inno Setup and tests installing and uninstalling it on the runner, builds
 `Tenon.app` for Apple Silicon and Intel with `scripts/build-macos.sh --universal`
-(checking the bundle, its signature and the zip the updater unpacks), and publishes the
-release. To rehearse without publishing, run the workflow by hand from the Actions
+(checking the bundle, its signature and the zip the updater unpacks), builds the Linux
+executable and its archive with `scripts/build-linux.sh` on the oldest Ubuntu runner
+(and tests `--install` and `--uninstall` in a scratch home), and publishes the release. To rehearse without publishing, run the workflow by hand from the Actions
 tab: the files are attached to the run.
 
 ## What a release contains
@@ -40,6 +41,8 @@ tab: the files are attached to the run.
 | `tenon-<v>-windows-x64-setup.exe` | Windows installer (Inno Setup, `packaging/windows/tenon.iss`). Per user, into the same folder as `--install`, no administrator rights; Start menu entry, optional desktop shortcut, uninstaller. It replaces the "Installed apps" entry of an earlier `--install`. The in-app updater updates both kinds of install. |
 | `tenon-<v>-macos-universal.dmg` | macOS disk image: drag `Tenon.app` to Applications. |
 | `tenon-<v>-macos-universal.zip` | The same `Tenon.app`, zipped with `ditto`; what the in-app updater downloads on macOS. |
+| `tenon-<v>-linux-x64.tar.gz` | Linux (x86_64): the program, a README and the licenses. `./tenon --install` copies it to `~/.local/bin`, adds a desktop entry and the icon under `~/.local/share`; no root. |
+| `tenon-<v>-linux-x64` | The same program alone; what the in-app updater downloads on Linux. |
 | `SHA256SUMS` | Checksums; the updater checks the download against them. |
 
 ## How installed copies update
@@ -59,6 +62,11 @@ opens the dialog again. Quick Launch (Ctrl+P) has **Check for updates** in every
   removes `Tenon.app.old`. A copy not running from an app bundle (a `cargo` build) is sent
   to the release page instead. The folder holding `Tenon.app` must be writable by the
   user (it is for `/Applications` on an administrator account).
+- On Linux the updater downloads `tenon-<v>-linux-x64`, checks it, makes it executable
+  and swaps it with the running file as on Windows. The file must be writable by the
+  user, which it is after `--install`. It is linked against the system's libxcb and
+  libxkbcommon and the C library of Ubuntu 22.04, so it runs on distributions of that
+  age or newer.
 - The updater only fetches files of this repository's releases, over HTTPS.
 - `TENON_PRETEND_VERSION=0.0.1` makes a build act as that version, to try the flow
   against a published release.

@@ -95,7 +95,8 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
   credential prompts; automatic fetch; upstreams, fast-forward without checkout; pin, filter
   and hide branches; drag a branch onto another to merge or rebase, onto a remote to push;
   pull request and web links, also for hosting services on custom servers.
-- **More git:** stashes, worktrees, submodules (add, update, sync, remove, open), patches,
+- **More git:** stashes, worktrees (add, open in a tab, move, lock and unlock, remove,
+  prune the ones whose folder is gone, which are listed as missing), submodules (add, update, sync, remove, open), patches,
   git-flow, Git LFS, custom commands, the repository's own git config (identity and every
   other entry of `.git/config`: edit, add, remove) and the global identity per place
   (Windows and each WSL distribution).
@@ -142,6 +143,15 @@ submodule removal, SVG previews, screen reader names and F6 between panes). What
   with in-app updates, CI and release jobs, and the dev loop (`run-tenon-macos.sh`).
   Missing: Developer ID signing and notarization, and a review of every screen and
   dialog on macOS.
+
+- **Linux (started 2026-12-13):** the window builds and runs natively (Wayland and X11)
+  with local repositories: its own platform texts, the file manager and a terminal
+  (`$TERMINAL` or the first one found), the login shell's environment, `--install` into
+  `~/.local/bin` with a desktop entry, in-app updates, CI and release jobs
+  (`tenon-<v>-linux-x64.tar.gz`), and the dev loop (`run-tenon-linux.sh`, through WSLg
+  in WSL). Missing: a look at it on a real desktop (GNOME, KDE) rather than WSLg, where
+  the file dialogs, the window's shadow and resizing, the system theme and the file
+  manager could not be tried; an aarch64 build; distribution packages (deb, Flatpak).
 
 ## Notes for UI work
 
@@ -298,4 +308,5 @@ submodule removal, SVG previews, screen reader names and F6 between panes). What
 
 ## Open questions
 
-- Linux and macOS windows are wanted, but later (decided 2026-12-10).
+- Linux and macOS windows are wanted, but later (decided 2026-12-10). Both exist now:
+  macOS since 2026-12-12, Linux since 2026-12-13.

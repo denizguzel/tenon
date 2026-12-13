@@ -41,7 +41,18 @@ pub(crate) use fl;
 
 /// [`fl!`] with a second message for macOS, for text that names the platform (Windows,
 /// File Explorer, ...): `fl_os!("message-id", "message-id-macos")`, arguments as in `fl!`.
+/// A third message, `fl_os!("message-id", "message-id-macos", "message-id-linux")`, is
+/// for Linux, which otherwise shares the first one (shortcuts are the same as on Windows).
 macro_rules! fl_os {
+    ($id:literal, $mac:literal, $linux:literal $(, $($args:tt)*)?) => {
+        if cfg!(target_os = "macos") {
+            $crate::i18n::fl!($mac $(, $($args)*)?)
+        } else if cfg!(target_os = "linux") {
+            $crate::i18n::fl!($linux $(, $($args)*)?)
+        } else {
+            $crate::i18n::fl!($id $(, $($args)*)?)
+        }
+    };
     ($id:literal, $mac:literal $(, $($args:tt)*)?) => {
         if cfg!(target_os = "macos") {
             $crate::i18n::fl!($mac $(, $($args)*)?)

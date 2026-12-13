@@ -187,7 +187,7 @@ impl Workspace {
         let full_path = (!tab.path.is_empty()).then(|| SharedString::from(tab.path.clone()));
         // Where the repository lives: a WSL distribution or Windows.
         let place = (!tab.path.is_empty()).then(|| match tenon_backend::locate(&tab.path) {
-            tenon_backend::Location::Wsl { .. } => Ph::LinuxLogo,
+            tenon_backend::Location::Wsl { .. } => Ph::FaLinux,
             tenon_backend::Location::Local(_) => crate::ui::icons::LOCAL_LOGO,
         });
         h_flex()
@@ -440,7 +440,8 @@ fn tab_menu(
             .item(
                 PopupMenuItem::new(crate::i18n::fl_os!(
                     "menu-open-explorer",
-                    "menu-open-explorer-macos"
+                    "menu-open-explorer-macos",
+                    "menu-open-explorer-linux"
                 ))
                 .on_click(move |_, window, cx| {
                     view.update(cx, |view, cx| view.open_in_explorer(window, cx))

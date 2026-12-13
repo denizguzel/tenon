@@ -233,7 +233,8 @@ impl RepoView {
             .accessibility_label(fl!("header-open-in"))
             .tooltip(crate::i18n::fl_os!(
                 "header-open-in-tooltip",
-                "header-open-in-tooltip-macos"
+                "header-open-in-tooltip-macos",
+                "header-open-in-tooltip-linux"
             ))
             .dropdown_menu(move |menu, _, _| open_in_menu(menu, &open_view, &editors))
             .into_any_element()
@@ -466,7 +467,11 @@ fn open_in_menu(
         .item(
             icon_menu_item(
                 Ph::FolderOpen,
-                crate::i18n::fl_os!("menu-open-explorer", "menu-open-explorer-macos"),
+                crate::i18n::fl_os!(
+                    "menu-open-explorer",
+                    "menu-open-explorer-macos",
+                    "menu-open-explorer-linux"
+                ),
             )
             .action(Box::new(crate::ui::app_menu::OpenInExplorer))
             .on_click(move |_, window, cx| {

@@ -4,6 +4,31 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.9.0 — 2026-12-13
+
+### New
+
+- **Tenon runs on Linux** (x86_64, Wayland and X11). Download
+  `tenon-0.9.0-linux-x64.tar.gz`, unpack it and run `./tenon`, or `./tenon --install`
+  to copy it to `~/.local/bin` and add it to your application menu, without root. It
+  opens repositories on the computer with the same live updates, opens your file manager
+  and terminal, and updates itself like the other versions. It needs a Vulkan driver.
+- **Worktrees can be moved and locked** from their menu in the sidebar. A locked
+  worktree cannot be moved or removed until it is unlocked.
+- A worktree whose folder is gone is listed as **folder missing**; **Forget missing
+  worktrees** (its menu, or the Worktrees header's) clears them away.
+
+### Fixes
+
+- A worktree that git recorded with a relative path shows its real path instead of one
+  running through `.git/worktrees/…/../..`.
+- In a commit's file list the folder no longer touches the file name.
+
+### Notes
+
+- The Linux version is new and was tried under WSLg only, not yet on a GNOME or KDE
+  desktop; file dialogs and the window's edges are the likeliest rough spots.
+
 ## 0.8.0 — 2026-12-13
 
 ### New

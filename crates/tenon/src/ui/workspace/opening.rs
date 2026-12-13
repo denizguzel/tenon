@@ -529,7 +529,8 @@ impl Workspace {
             fl!("open-dialog-title"),
             Some(crate::i18n::fl_os!(
                 "open-dialog-description",
-                "open-dialog-description-macos"
+                "open-dialog-description-macos",
+                "open-dialog-description-linux"
             )),
             String::new(),
             fl!("open-button"),

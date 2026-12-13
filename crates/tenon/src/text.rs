@@ -97,7 +97,11 @@ pub(crate) fn error(error: &Error) -> String {
                 )
             }),
         ErrorKind::GitNotFound => {
-            crate::i18n::fl_os!("error-git-not-found", "error-git-not-found-macos")
+            crate::i18n::fl_os!(
+                "error-git-not-found",
+                "error-git-not-found-macos",
+                "error-git-not-found-linux"
+            )
         }
         ErrorKind::Cancelled => fl!("error-cancelled"),
         ErrorKind::NotFound { what } => fl!("error-not-found", what = what.as_str()),

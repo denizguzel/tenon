@@ -139,7 +139,7 @@ impl GitRepo {
             };
             let is_main = ix == 0;
             list.push(WorktreeInfo {
-                path: path.display().to_string(),
+                path: without_dots(path).display().to_string(),
                 branch: worktree
                     .head_name()
                     .ok()
@@ -150,6 +150,7 @@ impl GitRepo {
                 is_current: current.is_some()
                     && std::fs::canonicalize(worktree.git_dir()).ok() == current,
                 locked: !is_main && worktree.git_dir().join("locked").exists(),
+                missing: !is_main && !path.exists(),
             });
         }
         list
@@ -321,5 +322,46 @@ fn split_remote(remotes: &[String], short: &str) -> Option<(String, String)> {
         None => short
             .split_once('/')
             .map(|(r, n)| (r.to_string(), n.to_string())),
+    }
+}
+
+/// `path` without its `.` and `..` parts, worked out from the text alone: git may record
+/// a linked worktree relative to its own folder inside `.git`
+/// (`.git/worktrees/x/../../../../x`), and a worktree whose folder is gone cannot be
+/// resolved on disk.
+fn without_dots(path: &std::path::Path) -> std::path::PathBuf {
+    use std::path::Component;
+    let mut clean = std::path::PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                // Above the root there is nothing to go up to.
+                if matches!(clean.components().next_back(), Some(Component::Normal(_))) {
+                    clean.pop();
+                } else if !clean.has_root() {
+                    clean.push("..");
+                }
+            }
+            part => clean.push(part),
+        }
+    }
+    clean
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dots_are_taken_out_of_paths() {
+        let clean = |path: &str| without_dots(std::path::Path::new(path));
+        assert_eq!(
+            clean("/work/repo/.git/worktrees/x/../../../../x"),
+            std::path::Path::new("/work/x")
+        );
+        assert_eq!(clean("/work/./repo"), std::path::Path::new("/work/repo"));
+        assert_eq!(clean("/../work"), std::path::Path::new("/work"));
+        assert_eq!(clean("../a/../b"), std::path::Path::new("../b"));
     }
 }

@@ -191,9 +191,54 @@ jobs:
             dist/*.zip
             dist/*.dmg
 
+  linux:
+    name: Linux build
+    needs: check
+    # The oldest Ubuntu on offer: the executable runs where the C library is this one or
+    # newer.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Libraries the window builds against
+        run: scripts/linux-deps.sh
+      # No WSL on Linux, so no agent is embedded.
+      - name: Build the executable and the archive
+        env:
+          TENON_RELEASE: "1"
+        run: scripts/build-linux.sh --out dist
+      - name: Check the files
+        run: |
+          version=${{ needs.check.outputs.version }}
+          exe="dist/tenon-$version-linux-x64"
+          if ldd "$exe" | grep "not found"; then echo "::error::a library is missing"; exit 1; fi
+          tar -xzf "$exe.tar.gz" -C "$RUNNER_TEMP"
+          unpacked="$RUNNER_TEMP/tenon-$version-linux-x64"
+          test -x "$unpacked/tenon" && test -f "$unpacked/README.txt" && test -f "$unpacked/LICENSE"
+          # The console view needs no display: the program starts and reads a repository.
+          status=$(timeout 5 "$unpacked/tenon" --console . || true)
+          echo "$status"
+          test -n "$status"
+      - name: Test installing and uninstalling (per user)
+        run: |
+          version=${{ needs.check.outputs.version }}
+          home=$(mktemp -d)
+          # --install starts the installed copy, which has no display here and exits.
+          HOME="$home" XDG_DATA_HOME= "dist/tenon-$version-linux-x64" --install
+          test -x "$home/.local/bin/tenon"
+          grep -q "^Exec=\"$home/.local/bin/tenon\"$" "$home/.local/share/applications/tenon.desktop"
+          test -f "$home/.local/share/icons/hicolor/256x256/apps/tenon.png"
+          HOME="$home" XDG_DATA_HOME= "$home/.local/bin/tenon" --uninstall
+          test ! -e "$home/.local/bin/tenon"
+          test ! -e "$home/.local/share/applications/tenon.desktop"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+
   publish:
     name: Package and publish
-    needs: [check, agent, windows, macos]
+    needs: [check, agent, windows, macos, linux]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -207,9 +252,14 @@ jobs:
         with:
           name: macos
           path: parts/macos
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: parts/linux
       - name: Package
         run: |
           mkdir -p dist
+          cp parts/linux/* dist/
           cp parts/target/release/tenon.exe "dist/tenon-${{ needs.check.outputs.version }}-windows-x64.exe"
           cp "parts/dist/tenon-${{ needs.check.outputs.version }}-windows-x64-setup.exe" dist/
           cp parts/macos/*.zip parts/macos/*.dmg dist/

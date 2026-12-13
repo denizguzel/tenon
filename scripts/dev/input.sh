@@ -21,7 +21,7 @@ win() {
     if command -v "$1" >/dev/null 2>&1; then echo "$1"; else echo "/mnt/c/Windows/System32/$1"; fi
 }
 
-click="" drag="" clicks=1 button=left mods="" keys="" text="" hover="" scroll=0 wait=300 out=""
+linux="" click="" drag="" clicks=1 button=left mods="" keys="" text="" hover="" scroll=0 wait=300 out=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --click) click=$2; shift 2 ;;
@@ -41,11 +41,14 @@ while [ $# -gt 0 ]; do
 done
 
 # On macOS the window runs here (scripts/dev/run-tenon-macos.sh); from WSL it is the
-# Windows one.
-if [ "$(uname -s)" = Darwin ]; then
+# Windows one, unless TENON_DEV_LINUX=1 asks for the Linux window that
+# scripts/dev/run-tenon-linux.sh started. Linux without Windows interop only has that one.
+if [ "$(uname -s)" = Darwin ] || [ -n "${TENON_DEV_LINUX:-}" ] || [ ! -e /proc/sys/fs/binfmt_misc/WSLInterop ]; then
     port_file="$HOME/.cache/tenon/dev-config/automation-port"
     curl_cmd=curl
     native_path() { echo "$1"; }
+    # GPUI cannot render a Linux window to an image; see the screenshot step below.
+    [ "$(uname -s)" != Linux ] || linux=1
 else
     profile=$("$(win cmd.exe)" /d /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')
     port_file="$(wslpath "$profile")/.cache/tenon/dev-config/automation-port"
@@ -53,7 +56,7 @@ else
     native_path() { wslpath -w "$1"; }
 fi
 if [ ! -s "$port_file" ]; then
-    echo "input.sh: no $port_file; start the window with scripts/dev/run-tenon.sh (run-tenon-macos.sh on macOS)" >&2
+    echo "input.sh: no $port_file; start the window with scripts/dev/run-tenon.sh (run-tenon-macos.sh on macOS, run-tenon-linux.sh on Linux)" >&2
     exit 1
 fi
 port=$(tr -dc '0-9' <"$port_file")
@@ -102,7 +105,7 @@ fi
 if [ -n "$out" ]; then
     add wait "$wait"
     case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
-    add screenshot "$(native_path "$out")"
+    [ -n "$linux" ] || add screenshot "$(native_path "$out")"
 fi
 [ -n "$commands" ] || exit 0
 
@@ -112,4 +115,19 @@ if ! reply=$(printf '%s' "$commands" |
     echo "$reply" | grep -v '^ok$' >&2
     echo "input.sh: is tenon-dev running (scripts/dev/run-tenon.sh, run-tenon-macos.sh)?" >&2
     exit 1
+fi
+# The Linux window cannot render itself, so in WSL its WSLg window is captured from
+# Windows instead (it must not be minimized). Its client-side shadow is part of the
+# picture, as it is part of the window: coordinates stay the screenshot's pixels.
+if [ -n "$linux" ] && [ -n "$out" ]; then
+    powershell=$(win powershell.exe)
+    if [ ! -e /proc/sys/fs/binfmt_misc/WSLInterop ] || ! command -v "$powershell" >/dev/null 2>&1; then
+        echo "input.sh: screenshots of the Linux window need WSL (it is captured from Windows)" >&2
+        exit 1
+    fi
+    temp=$("$(win cmd.exe)" /d /c 'echo %TEMP%' 2>/dev/null | tr -d '\r')
+    "$powershell" -NoProfile -ExecutionPolicy Bypass \
+        -File "$(wslpath -w "$(dirname "$0")/shot.ps1")" \
+        -Out "$temp\\tenon-linux-shot.png" -Name msrdc >/dev/null
+    mv "$(wslpath "$temp")/tenon-linux-shot.png" "$out"
 fi

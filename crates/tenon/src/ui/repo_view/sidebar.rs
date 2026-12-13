@@ -21,6 +21,7 @@ use tenon_model::{FileChange, Operation, RefsSnapshot, RepoState};
 
 use super::menus::{
     branches_header_menu, remote_menu, stash_menu, submodule_menu, submodules_menu, worktree_menu,
+    worktrees_header_menu,
 };
 use super::{
     DragPreview, DraggedBranch, DropTarget, RepoView, RepoViewEvent, Section, branch_menu,
@@ -494,7 +495,7 @@ impl RepoView {
             Section::Worktrees,
             fl!("sidebar-worktrees"),
             worktrees.len(),
-            branches_header_menu,
+            worktrees_header_menu,
             cx,
         ));
         if self.collapsed.contains(&Section::Worktrees) {
@@ -518,6 +519,7 @@ impl RepoView {
             .unwrap_or(&worktree.path)
             .to_owned();
         let suffix = match (&worktree.branch, &worktree.head) {
+            _ if worktree.missing => fl!("worktree-missing"),
             (Some(branch), _) => branch.clone(),
             (None, Some(head)) => head.short(7).to_owned(),
             (None, None) => String::new(),
@@ -525,11 +527,14 @@ impl RepoView {
         let ui_path = crate::paths::from_backend(self.handle.distro.as_deref(), &worktree.path);
         let open_path = ui_path.clone();
         let is_current = worktree.is_current;
+        let missing = worktree.missing;
         let row = self
             .ref_row(
                 ElementId::Name(format!("worktree-{}", worktree.path).into()),
                 if is_current {
                     Ph::Check
+                } else if missing {
+                    Ph::FolderDashed
                 } else if worktree.locked {
                     Ph::FolderLock
                 } else {
@@ -542,7 +547,7 @@ impl RepoView {
                 cx,
             )
             .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
-                if event.click_count() == 2 && !is_current {
+                if event.click_count() == 2 && !is_current && !missing {
                     cx.emit(RepoViewEvent::Open(open_path.clone()));
                 }
             }));

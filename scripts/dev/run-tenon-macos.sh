@@ -1,5 +1,6 @@
 #!/bin/sh
-# The macOS edit-and-look loop, like run-tenon.sh on Windows: builds the window for the
+# The macOS and Linux edit-and-look loop (run-tenon-linux.sh calls this), like
+# run-tenon.sh on Windows: builds the window for the
 # checkout containing the current directory (`windev` profile, `automation` feature),
 # starts it (optionally with a repository) and saves a screenshot once it is up.
 # - It runs as tenon-dev with settings and logs in ~/.cache/tenon/dev-config (seeded once
@@ -44,7 +45,11 @@ if [ -s "$pid_file" ]; then
     fi
 fi
 mkdir -p "$config"
-installed="$HOME/Library/Application Support/tenon/settings.json"
+if [ "$(uname -s)" = Darwin ]; then
+    installed="$HOME/Library/Application Support/tenon/settings.json"
+else
+    installed="${XDG_CONFIG_HOME:-$HOME/.config}/tenon/settings.json"
+fi
 [ -f "$config/settings.json" ] || [ ! -f "$installed" ] || cp "$installed" "$config/settings.json"
 exe="$config/tenon-dev"
 cp "$root/target/windev/tenon" "$exe"
@@ -60,9 +65,9 @@ tries=0
 until [ -s "$port_file" ]; do
     tries=$((tries + 1))
     if [ $tries -gt 300 ]; then
-        echo "run-tenon-macos.sh: tenon-dev did not start (no $port_file after 30 s); see $config/stderr.log" >&2
+        echo "$(basename "$0"): tenon-dev did not start (no $port_file after 30 s); see $config/stderr.log" >&2
         exit 1
     fi
     sleep 0.1
 done
-"$here/input.sh" --wait "$settle" --out "$out"
+TENON_DEV_LINUX=1 "$here/input.sh" --wait "$settle" --out "$out"

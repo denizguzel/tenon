@@ -443,7 +443,11 @@ impl RepoView {
         let location = match &self.handle.distro {
             Some(distro) => fl!("location-wsl", distro = distro.as_ref()),
             None => {
-                crate::i18n::fl_os!("location-windows", "location-windows-macos")
+                crate::i18n::fl_os!(
+                    "location-windows",
+                    "location-windows-macos",
+                    "location-windows-linux"
+                )
             }
         };
         let watch_problem = self
@@ -476,7 +480,7 @@ impl RepoView {
         });
         StatusLine {
             place: if self.handle.distro.is_some() {
-                Ph::LinuxLogo
+                Ph::FaLinux
             } else {
                 super::icons::LOCAL_LOGO
             },
