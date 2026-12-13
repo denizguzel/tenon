@@ -126,6 +126,15 @@ submodule removal, SVG previews, screen reader names and F6 between panes). What
   services (tokens for pull requests) is not there, as git's credential helpers cover pushes.
 - **Bisect:** the band's buttons act on the checked-out commit only; "bisect run" with a
   script is not offered.
+- **First-run welcome:** the first start opens straight to the Start page. Wanted: a
+  welcome screen on first run, split in two: a short greeting with the main choices (open
+  a repository, clone, open one in WSL, skip) on the left and an illustration in the
+  theme's colors on the right, shown once. A second step sets git's `user.name` and
+  `user.email` (filled from the global config when present) with a live preview of how a
+  commit will look in the list.
+  When no repository has been opened yet, the Start page shows a large heading, three
+  big action cards (clone, create, add an existing one) and the same illustrations at the
+  edges, plus a hint that a folder can be dropped onto the window.
 
 - **macOS (started 2026-12-12):** the window runs natively with local repositories
   (native menu bar, Cmd shortcuts, Finder/Terminal.app, editors found as app bundles,
