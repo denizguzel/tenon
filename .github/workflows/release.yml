@@ -153,8 +153,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
+      # rust-toolchain.toml pins the toolchain that builds, so the target goes to that
+      # one (the action's own `targets` would go to stable).
+      - run: rustup target add ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: release-macos-${{ matrix.target }}
