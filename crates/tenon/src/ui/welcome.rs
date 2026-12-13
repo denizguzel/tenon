@@ -500,7 +500,7 @@ enum Lane {
     /// Its newest commit: nothing above.
     Start,
     /// Leaves the lane to its left in this row: nothing below, an elbow down to it.
-    Fork,
+    Split,
 }
 
 /// The graph cell of a row: the lines of its lanes and the dot of the commit in lane
@@ -522,9 +522,9 @@ fn lanes(
         cell = cell.child(match kind {
             Lane::Through => line.top_0().bottom_0(),
             Lane::Start => line.top(half).bottom_0(),
-            Lane::Fork => line.top_0().h(half - px(6.)),
+            Lane::Split => line.top_0().h(half - px(6.)),
         });
-        if *kind == Lane::Fork && ix > 0 {
+        if *kind == Lane::Split && ix > 0 {
             // From the lane down and left to the commit it grew from.
             cell = cell.child(
                 div()
@@ -627,14 +627,14 @@ type ArtRow<'a> = (usize, &'a [(Lane, Hsla)], f32);
 pub(super) fn graph_art(width: gpui_kit::Pixels, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let (main, side) = (theme.primary, theme.blue);
-    use Lane::{Fork, Start, Through};
+    use Lane::{Split, Start, Through};
     // Newest first.
     let rows: [ArtRow; 7] = [
         (0, &[(Start, main)], 0.62),
         (1, &[(Through, main), (Start, side)], 0.46),
         (1, &[(Through, main), (Through, side)], 0.7),
         (0, &[(Through, main), (Through, side)], 0.54),
-        (1, &[(Through, main), (Fork, side)], 0.4),
+        (1, &[(Through, main), (Split, side)], 0.4),
         (0, &[(Through, main)], 0.66),
         (0, &[(Through, main)], 0.5),
     ];
