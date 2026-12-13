@@ -1,0 +1,77 @@
+---
+import Download from "../components/Download.astro";
+import Icon from "../components/Icon.astro";
+import { asset, repo, secondary } from "../lib/site";
+
+// From the comparison in Speed.astro: 264 / 6 ms, 469 / 133 MB, 691 / 115 MB.
+const stats = [
+  { value: "17", unit: "ms", label: "from a change in WSL to your screen" },
+  { value: "44", unit: "×", label: "faster status of a WSL repository" },
+  { value: "3.5", unit: "×", label: "less memory with a repository open" },
+  { value: "0", unit: "F5", label: "presses of the refresh key, ever" },
+];
+---
+
+<section class="ruled relative overflow-hidden">
+  <canvas data-dither="hero"></canvas>
+  <div class="relative px-6 pt-20 lg:px-10 lg:pt-28">
+    <div class="mx-auto flex max-w-4xl flex-col items-center text-center">
+      <a
+        href={`${repo}/releases/latest`}
+        id="release-pill"
+        class="label inline-flex items-center gap-2.5 border border-border bg-background px-3.5 py-2 text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <span class="size-1.5 bg-link"></span>
+        <span id="release-text">Free and open source</span>
+        <Icon name="arrow-right" />
+      </a>
+      <h1 class="mt-8 text-6xl font-semibold leading-[0.98] tracking-[-0.035em] text-balance sm:text-7xl xl:text-[5.5rem]">
+        The git client<br />that keeps up.
+      </h1>
+      <p class="mt-7 max-w-2xl text-lg leading-relaxed text-muted-foreground sm:text-xl">
+        Every change shows up the moment it's made, whether it came from your terminal, your
+        editor or Tenon itself. <span class="text-foreground">Repositories in WSL included</span>, at
+        native speed.
+      </p>
+      <div class="mt-10 flex flex-wrap justify-center gap-3">
+        <Download id="download" />
+        <a href={repo} class={secondary}><Icon name="github-logo" class="text-lg" /> View source</a>
+      </div>
+      <ul class="label mt-9 flex flex-wrap justify-center gap-x-7 gap-y-2 text-muted-foreground">
+        <li class="flex items-center gap-2"><Icon name="windows-logo" class="text-sm" /> Windows 10+ with WSL</li>
+        <li class="flex items-center gap-2"><Icon name="apple-logo" class="text-sm" /> macOS 11+</li>
+        <li class="flex items-center gap-2"><Icon name="scales" class="text-sm" /> Apache-2.0</li>
+        <li class="flex items-center gap-2"><Icon name="lightning" class="text-sm" /> Written in Rust</li>
+      </ul>
+    </div>
+    <div class="shot mx-auto mt-16 mb-20 max-w-6xl lg:mb-24">
+      <video
+        class="aspect-video"
+        autoplay
+        muted
+        loop
+        playsinline
+        preload="metadata"
+        poster={asset("media/tenon-demo-poster.jpg")}
+        width="1920"
+        height="1080"
+        aria-label="Tenon on Windows with a repository in WSL: a change made in the terminal shows up at once, two of its lines are staged and committed, then the history graph, a lockfile's packages and an image preview"
+      >
+        <source src={asset("media/tenon-demo.webm")} type="video/webm" />
+        <source src={asset("media/tenon-demo.mp4")} type="video/mp4" />
+      </video>
+    </div>
+  </div>
+  <dl class="relative grid grid-cols-2 border-t border-border bg-background lg:grid-cols-4">
+    {
+      stats.map((stat) => (
+        <div class="border-border px-6 py-7 max-lg:odd:border-r max-lg:[&:nth-child(-n+2)]:border-b lg:border-r lg:px-10 lg:last:border-r-0">
+          <dt class="font-mono text-4xl font-medium tracking-tight sm:text-5xl">
+            {stat.value}<span class="ml-1 text-xl text-link sm:text-2xl">{stat.unit}</span>
+          </dt>
+          <dd class="mt-2 text-sm text-muted-foreground">{stat.label}</dd>
+        </div>
+      ))
+    }
+  </dl>
+</section>

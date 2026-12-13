@@ -1,0 +1,153 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/* Tenon's teal on near-black (or paper white): a ruled page with dithered textures.
+   Light by default, dark when the system is dark. */
+:root {
+  --background: #fbfbfa;
+  --foreground: #17181b;
+  --border: #dfdfe3;
+  --muted: #eeeef0;
+  --muted-foreground: #63656e;
+  --surface: #f4f4f3;
+  --primary: #0f7a6f;
+  --primary-foreground: #ffffff;
+  --link: #0f7a6f;
+  --dither: #6fbdb3;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #111214;
+    --foreground: #e3e4e8;
+    --border: #25272b;
+    --muted: #1f2124;
+    --muted-foreground: #8b8d96;
+    --surface: #16171a;
+    --primary: #14877a;
+    --primary-foreground: #ffffff;
+    --link: #3cc2b0;
+    --dither: #1d7d72;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-border: var(--border);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-surface: var(--surface);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-link: var(--link);
+  --color-dither: var(--dither);
+  --font-sans: "Geist Variable", "Segoe UI Variable Text", "Segoe UI", -apple-system,
+    BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "Cascadia Code", "SF Mono", Consolas,
+    monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 4rem;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 35%, transparent);
+  }
+}
+
+/* The page's frame: one column between two rules that run the whole page. */
+.page {
+  @apply mx-auto max-w-[86rem] border-border xl:border-x;
+}
+
+/* A ruled block of the page. Where its bottom rule meets the frame, a small cross. */
+.ruled {
+  @apply relative border-b border-border;
+}
+.ruled::before,
+.ruled::after {
+  content: "";
+  position: absolute;
+  bottom: -5px;
+  width: 9px;
+  height: 9px;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--muted-foreground), var(--muted-foreground)) center / 9px 1px no-repeat,
+    linear-gradient(var(--muted-foreground), var(--muted-foreground)) center / 1px 9px no-repeat;
+  display: none;
+}
+@media (min-width: 80rem) {
+  .ruled::before,
+  .ruled::after {
+    display: block;
+  }
+}
+.ruled::before {
+  left: -5px;
+}
+.ruled::after {
+  right: -5px;
+}
+
+/* Small capitals in the monospace face: section numbers, labels, units. */
+.label {
+  @apply font-mono text-xs font-medium tracking-[0.14em] uppercase;
+}
+
+/* Dither fills, drawn in the element's text color: a 50% checkerboard, a 25% dot grid,
+   and a ramp that thins out to the right. */
+.dither-50 {
+  background: repeating-conic-gradient(currentColor 0 25%, transparent 0 50%) 0 0 / 4px 4px;
+}
+.dither-25 {
+  background: conic-gradient(currentColor 25%, transparent 0) 0 0 / 4px 4px;
+}
+.dither-fade {
+  background: repeating-conic-gradient(currentColor 0 25%, transparent 0 50%) 0 0 / 4px 4px;
+  mask-image: linear-gradient(to right, black, transparent);
+}
+
+/* The animated dither canvases (scripts/dither.ts): big square pixels, no smoothing. */
+canvas[data-dither] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  pointer-events: none;
+  color: var(--dither);
+}
+
+/* A screenshot or video in a hairline frame with a dithered shadow below and to the right. */
+.shot {
+  position: relative;
+}
+.shot > :first-child {
+  @apply relative block w-full border border-border bg-surface;
+}
+.shot::before {
+  content: "";
+  position: absolute;
+  inset: 12px -12px -12px 12px;
+  color: var(--dither);
+  background: conic-gradient(currentColor 25%, transparent 0) 0 0 / 4px 4px;
+  opacity: 0.55;
+}
+
+/* On narrow screens the text spans the whole hero, so the pattern steps back. */
+@media (max-width: 48rem) {
+  canvas[data-dither="hero"] {
+    opacity: 0.3;
+  }
+}

@@ -1,0 +1,42 @@
+// Points the Download buttons at the file for the visitor's system, from the latest
+// release on GitHub. If GitHub cannot be reached they keep leading to the release page.
+const platform = (
+  (navigator as Navigator & { userAgentData?: { platform: string } }).userAgentData?.platform ||
+  navigator.platform ||
+  navigator.userAgent
+).toLowerCase();
+const system = platform.includes("mac") ? "macos" : platform.includes("win") ? "windows" : null;
+const buttons = document.querySelectorAll<HTMLAnchorElement>("[data-download], [data-download-small]");
+if (system) {
+  document.querySelectorAll<HTMLElement>("[data-download-label]").forEach((label) => {
+    label.textContent = system === "macos" ? "Download for macOS" : "Download for Windows";
+  });
+  document.querySelectorAll<HTMLElement>("[data-download-icon]").forEach((icon) => {
+    icon.hidden = icon.dataset.downloadIcon !== system;
+  });
+}
+fetch("https://api.github.com/repos/denizguzel/tenon/releases/latest")
+  .then((response) => (response.ok ? response.json() : null))
+  .then((release) => {
+    if (!release) return;
+    const version = release.tag_name.replace(/^v/, "");
+    const wanted =
+      system === "macos" ? /-macos-universal\.dmg$/ : system === "windows" ? /-windows-x64-setup\.exe$/ : null;
+    const file = wanted && release.assets.find((a: { name: string }) => wanted.test(a.name));
+    if (file) buttons.forEach((button) => (button.href = file.browser_download_url));
+    const pill = document.getElementById("release-pill") as HTMLAnchorElement | null;
+    const pillText = document.getElementById("release-text");
+    if (pill && pillText) {
+      pill.href = release.html_url;
+      pillText.textContent = `Version ${version} is out`;
+    }
+    const note = document.getElementById("version-note");
+    if (!note) return;
+    note.textContent = `Version ${version} · `;
+    const link = document.createElement("a");
+    link.href = release.html_url;
+    link.className = "text-link hover:underline";
+    link.textContent = "What's new";
+    note.append(link);
+  })
+  .catch(() => {});

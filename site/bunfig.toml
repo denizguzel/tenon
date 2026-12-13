@@ -1,0 +1,3 @@
+# `bun add` writes exact versions, so package.json says what bun.lock installs.
+[install]
+exact = true

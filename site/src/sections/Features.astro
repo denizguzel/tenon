@@ -1,0 +1,79 @@
+---
+import Icon from "../components/Icon.astro";
+import Section from "../components/Section.astro";
+import { asset } from "../lib/site";
+
+const features = [
+  { icon: "tree-structure", title: "A history you can read", text: "A commit graph that stays fast on large repositories. Search, follow a file through renames, blame any line." },
+  { icon: "git-diff", title: "Stage lines, not just files", text: "Highlighted diffs, unified or side by side. Stage or discard whole files, hunks or single lines." },
+  { icon: "git-merge", title: "Merge and rebase", text: "Merge, rebase, cherry-pick, revert, reset. Drag a branch onto another to merge it; interactive rebase included." },
+  { icon: "arrows-down-up", title: "Fetch, pull and push", text: "Progress you can watch and cancel, credential prompts handled, your own SSH keys and helpers." },
+  { icon: "stack", title: "Stashes and worktrees", text: "Stash a few files, apply or drop with a click, and keep several worktrees side by side." },
+  { icon: "cube", title: "Submodules and LFS", text: "Submodules, Git LFS with locks, git-flow, patches, tags and your own custom commands." },
+  { icon: "command", title: "Fast to drive", text: "Tabs and tab groups, a command palette and keyboard shortcuts for everything you do often." },
+  { icon: "translate", title: "Yours to set up", text: "Light and dark themes, English and Turkish, and updates that install themselves." },
+];
+---
+
+<Section id="features" index="03" kicker="Everyday git" title="Everything you do in git, every day">
+  <div class="shot mr-3">
+    <picture>
+      <source media="(prefers-color-scheme: light)" srcset={asset("images/history-light.png")} />
+      <img
+        class="w-full"
+        src={asset("images/history-dark.png")}
+        alt="Tenon showing a repository's history: the commit graph, the selected commit and its diff"
+        width="1600"
+        height="862"
+        loading="lazy"
+      />
+    </picture>
+  </div>
+  <div class="mt-16 grid border-l border-t border-border sm:grid-cols-2 lg:grid-cols-4">
+    {
+      features.map((feature) => (
+        <div class="border-b border-r border-border p-6 lg:p-8">
+          <Icon name={feature.icon} class="text-2xl text-link" />
+          <h3 class="mt-6 font-medium">{feature.title}</h3>
+          <p class="mt-2 text-sm leading-relaxed text-muted-foreground">{feature.text}</p>
+        </div>
+      ))
+    }
+  </div>
+  <div class="mt-20 grid items-center gap-10 lg:grid-cols-[1fr_2fr] lg:gap-14">
+    <div>
+      <span class="label text-link">Local changes</span>
+      <h3 class="mt-4 text-3xl font-semibold tracking-tight">Stage exactly what you mean</h3>
+      <p class="mt-4 leading-relaxed text-muted-foreground">
+        Review each change in a highlighted diff and stage whole files, hunks or single lines.
+        Amend, reuse a recent message, or stash just a few files.
+      </p>
+    </div>
+    <div class="shot mr-3">
+      <img
+        src={asset("images/local-changes.png")}
+        alt="Local Changes: unstaged and staged files, the highlighted diff and the commit box"
+        width="1600"
+        height="862"
+        loading="lazy"
+      />
+    </div>
+  </div>
+  <div class="mt-20 grid items-center gap-10 lg:grid-cols-[2fr_1fr] lg:gap-14">
+    <div class="shot order-2 mr-3 lg:order-1">
+      <img
+        src={asset("images/conflict-editor.png")}
+        alt="The conflict editor: yours, the result and theirs in three aligned columns"
+        loading="lazy"
+      />
+    </div>
+    <div class="order-1 lg:order-2">
+      <span class="label text-link">Conflicts</span>
+      <h3 class="mt-4 text-3xl font-semibold tracking-tight">Resolve conflicts in three columns</h3>
+      <p class="mt-4 leading-relaxed text-muted-foreground">
+        Yours, the result and theirs, lined up. Pick a side, keep both or edit by hand, then
+        stage every resolved file in one click.
+      </p>
+    </div>
+  </div>
+</Section>

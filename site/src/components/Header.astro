@@ -1,0 +1,41 @@
+---
+import Icon from "./Icon.astro";
+import { asset, repo } from "../lib/site";
+
+const links = [
+  ["Speed", "#speed"],
+  ["WSL", "#wsl"],
+  ["Features", "#features"],
+  ["Previews", "#previews"],
+  ["Tour", "#tour"],
+  ["FAQ", "#faq"],
+];
+---
+
+<header class="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur">
+  <div class="flex h-14 items-stretch justify-between">
+    <div class="flex items-stretch">
+      <a href="#top" class="flex items-center gap-2.5 border-r border-border px-6 text-[17px] font-semibold lg:px-10">
+        <img src={asset("tenon.png")} alt="" width="24" height="24" /> Tenon
+      </a>
+      <nav class="label hidden items-center gap-7 px-8 text-muted-foreground md:flex">
+        {links.map(([name, href]) => <a class="transition-colors hover:text-foreground" href={href}>{name}</a>)}
+      </nav>
+    </div>
+    <div class="flex items-stretch">
+      <a
+        href={repo}
+        class="label flex items-center gap-2 border-l border-border px-5 text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <Icon name="github-logo" class="text-lg" /> <span class="max-sm:hidden">GitHub</span>
+      </a>
+      <a
+        href={`${repo}/releases/latest`}
+        data-download-small
+        class="label flex items-center gap-2 bg-foreground px-5 text-background transition-opacity hover:opacity-90"
+      >
+        <Icon name="download-simple" class="text-base" /> Download
+      </a>
+    </div>
+  </div>
+</header>

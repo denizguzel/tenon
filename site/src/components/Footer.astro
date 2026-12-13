@@ -1,0 +1,16 @@
+---
+import { asset, repo } from "../lib/site";
+---
+
+<footer class="flex flex-col items-center justify-between gap-4 px-6 py-7 text-muted-foreground md:flex-row lg:px-10">
+  <div class="label flex items-center gap-2.5">
+    <img src={asset("tenon.png")} alt="" width="18" height="18" />
+    <span>Tenon / free and open source</span>
+  </div>
+  <nav class="label flex flex-wrap justify-center gap-x-6 gap-y-2">
+    <a class="transition-colors hover:text-foreground" href={repo}>GitHub</a>
+    <a class="transition-colors hover:text-foreground" href={`${repo}/blob/master/CHANGELOG.md`}>Changelog</a>
+    <a class="transition-colors hover:text-foreground" href={`${repo}/issues`}>Feedback</a>
+    <a class="transition-colors hover:text-foreground" href={`${repo}/blob/master/LICENSE`}>Apache-2.0</a>
+  </nav>
+</footer>

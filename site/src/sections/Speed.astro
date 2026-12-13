@@ -1,0 +1,141 @@
+---
+import Icon from "../components/Icon.astro";
+import Section from "../components/Section.astro";
+
+// Measured on 2026-12-13 on Windows 11 with WSL 2 (Ubuntu): Tenon 0.7.0 and GitHub Desktop
+// 4.0.0 with the same repository (ripgrep, 2,381 commits) opened through \\wsl.localhost.
+// Status: Tenon's tenon-probe p50 vs. the git status command GitHub Desktop runs, with its
+// own git, median of 15. Memory: working set of every process after a minute idle (Tenon's
+// window plus its WSL companion). Disk: the installed program.
+const races = [
+  {
+    icon: "lightning",
+    title: "A change made in WSL shows up",
+    us: { value: 17, text: "17 ms, on its own" },
+    them: { value: null, text: "when you switch back to its window" },
+  },
+  {
+    icon: "list-checks",
+    title: "Reading the status of a WSL repository",
+    us: { value: 6, text: "6 ms" },
+    them: { value: 264, text: "264 ms" },
+  },
+  {
+    icon: "memory",
+    title: "Memory with the repository open",
+    us: { value: 133, text: "133 MB" },
+    them: { value: 469, text: "469 MB" },
+  },
+  {
+    icon: "hard-drives",
+    title: "Space on disk",
+    us: { value: 115, text: "115 MB" },
+    them: { value: 691, text: "691 MB" },
+  },
+];
+
+const checks = [
+  {
+    title: "Opens a WSL repository as it is",
+    us: "Yes",
+    them: "Asks to add a safe.directory exception to your git config first",
+  },
+  {
+    title: "Shows a clean repository as clean",
+    us: "Yes",
+    them: "Lists 6 unchanged files as changed (file modes and symlinks over the share)",
+  },
+  {
+    title: "Notices changes while you work elsewhere",
+    us: "Yes",
+    them: "No, it looks again when its window gets the focus",
+  },
+];
+
+const timings = [
+  { icon: "git-commit", value: "4 ms", label: "a page of history", note: "ripgrep, 2,400 commits" },
+  { icon: "magnifying-glass", value: "6 ms", label: "searching all commits", note: "ripgrep, 2,400 commits" },
+  { icon: "git-diff", value: "2.5 ms", label: "a commit's diff", note: "through the WSL companion" },
+  { icon: "hard-drives", value: "29 ms", label: "live update on the Windows disk", note: "ripgrep, median of 40" },
+];
+---
+
+<Section
+  id="speed"
+  index="01"
+  kicker="Measured, not claimed"
+  title="No refresh button, no waiting"
+  lead={String.raw`Windows git clients open WSL repositories through the \\wsl.localhost network share. Windows gets no change notifications from it, and every file read crosses the share. Tenon reads them from inside Linux instead.`}
+>
+  <div class="grid border-l border-t border-border md:grid-cols-2">
+    {
+      races.map((race) => (
+        <div class="border-b border-r border-border p-6 lg:p-8">
+          <div class="flex items-center gap-2.5 font-medium">
+            <Icon name={race.icon} class="text-xl text-link" />
+            {race.title}
+          </div>
+          <div class="mt-7 grid gap-5">
+            <div>
+              <div class="flex items-baseline justify-between gap-4">
+                <span class="label">Tenon</span>
+                <span class="font-mono text-2xl font-medium tracking-tight whitespace-nowrap">{race.us.text}</span>
+              </div>
+              <div
+                class="mt-2 h-3 bg-link"
+                style={`width: max(0.75rem, ${race.them.value ? (race.us.value / race.them.value) * 100 : 3}%)`}
+              />
+            </div>
+            <div class="text-muted-foreground">
+              <div class="flex items-baseline justify-between gap-4">
+                <span class="label">GitHub Desktop</span>
+                <span class="font-mono text-sm whitespace-nowrap max-sm:text-xs">{race.them.text}</span>
+              </div>
+              <div class:list={["mt-2 h-3", race.them.value === null ? "dither-fade" : "dither-50"]} />
+            </div>
+          </div>
+        </div>
+      ))
+    }
+  </div>
+  <div class="mt-10 border border-border">
+    <div class="label grid grid-cols-[1.2fr_0.6fr_1.4fr] gap-4 bg-surface px-6 py-3 text-muted-foreground max-md:hidden lg:px-8">
+      <span />
+      <span class="text-foreground">Tenon</span>
+      <span>GitHub Desktop</span>
+    </div>
+    {
+      checks.map((check) => (
+        <div class="grid gap-x-4 gap-y-1 border-t border-border px-6 py-4 text-sm max-md:first:border-t-0 md:grid-cols-[1.2fr_0.6fr_1.4fr] lg:px-8">
+          <span class="font-medium">{check.title}</span>
+          <span class="flex items-center gap-1.5 text-link">
+            <Icon name="check" class="text-base" />
+            {check.us}
+          </span>
+          <span class="flex items-start gap-1.5 text-muted-foreground">
+            <Icon name="x" class="mt-0.5 shrink-0 text-base" />
+            {check.them}
+          </span>
+        </div>
+      ))
+    }
+  </div>
+  <dl class="mt-10 grid border-l border-t border-border sm:grid-cols-2 lg:grid-cols-4">
+    {
+      timings.map((timing) => (
+        <div class="border-b border-r border-border p-6 lg:p-8">
+          <dd class="label flex items-center gap-2 text-muted-foreground"><Icon name={timing.icon} class="text-base" /> {timing.label}</dd>
+          <dt class="mt-4 font-mono text-4xl font-medium tracking-tight">{timing.value}</dt>
+          <dd class="mt-1 text-sm text-muted-foreground">{timing.note}</dd>
+        </div>
+      ))
+    }
+  </dl>
+  <p class="mt-6 max-w-4xl text-sm leading-relaxed text-muted-foreground">
+    Tenon 0.7.0 and GitHub Desktop 4.0.0 on Windows 11 with WSL 2 (Ubuntu), the same repository
+    (ripgrep, 2,381 commits) opened through <code class="font-mono">\\wsl.localhost</code>, on
+    13 December 2026. Tenon's times come from <code class="font-mono">tenon-probe</code>; GitHub
+    Desktop's status is the git command it runs, with its own git. Memory is every process after a
+    minute idle, including Tenon's companion in WSL. GitHub Desktop is a trademark of GitHub, Inc.
+  </p>
+</Section>

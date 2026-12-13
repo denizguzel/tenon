@@ -1,0 +1,72 @@
+---
+import Icon from "../components/Icon.astro";
+import Section from "../components/Section.astro";
+
+const steps = [
+  {
+    icon: "folder-open",
+    title: "Open a folder in WSL",
+    text: "Pick any repository under \\\\wsl.localhost\\. There is nothing to install or configure.",
+  },
+  {
+    icon: "plugs-connected",
+    title: "Tenon starts its companion",
+    text: "A small Linux program, started through wsl.exe and talking over a pipe. No ports, no firewall rules, no sign-in.",
+  },
+  {
+    icon: "lightning",
+    title: "Changes arrive as they happen",
+    text: "The companion watches the files with inotify and reads git data on ext4, then sends the window only what changed.",
+  },
+];
+---
+
+<Section
+  id="wsl"
+  index="02"
+  kicker="Built for WSL"
+  title="The work happens next to the files"
+  lead="The same approach editors use for remote development: the window stays on Windows, a small companion runs inside Linux."
+>
+  <div class="grid border-l border-t border-border md:grid-cols-3">
+    {
+      steps.map((step, index) => (
+        <div class="border-b border-r border-border p-6 lg:p-8">
+          <div class="flex items-center justify-between">
+            <Icon name={step.icon} class="text-2xl text-link" />
+            <span class="label text-muted-foreground">Step 0{index + 1}</span>
+          </div>
+          <h3 class="mt-8 text-lg font-medium">{step.title}</h3>
+          <p class="mt-2 text-sm leading-relaxed text-muted-foreground">{step.text}</p>
+        </div>
+      ))
+    }
+  </div>
+  <div class="mt-10 grid items-stretch border border-border md:grid-cols-[1fr_auto_1fr]">
+    <div class="p-6 lg:p-8">
+      <div class="label flex items-center gap-2 text-muted-foreground"><Icon name="windows-logo" class="text-base text-link" /> Windows</div>
+      <p class="mt-3 font-mono text-xl font-medium">tenon.exe</p>
+      <ul class="mt-5 space-y-2 text-sm">
+        <li class="flex gap-2"><Icon name="check" class="mt-1 text-link" /> Draws the interface</li>
+        <li class="flex gap-2"><Icon name="check" class="mt-1 text-link" /> Reads and watches repositories on the Windows disk itself</li>
+      </ul>
+    </div>
+    <div class="relative flex flex-row items-center justify-center gap-3 border-border px-8 py-5 text-muted-foreground max-md:border-y md:flex-col md:border-x">
+      <span class="dither-25 absolute inset-0 opacity-40"></span>
+      <Icon name="arrows-left-right" class="relative text-2xl text-link" />
+      <span class="label relative bg-background px-2 py-1">stdin / stdout</span>
+    </div>
+    <div class="p-6 lg:p-8">
+      <div class="label flex items-center gap-2 text-muted-foreground"><Icon name="linux-logo" class="text-base text-link" /> WSL</div>
+      <p class="mt-3 font-mono text-xl font-medium">tenon-agent</p>
+      <ul class="mt-5 space-y-2 text-sm">
+        <li class="flex gap-2"><Icon name="check" class="mt-1 text-link" /> Instant change notifications with inotify</li>
+        <li class="flex gap-2"><Icon name="check" class="mt-1 text-link" /> Reads git data on ext4</li>
+        <li class="flex gap-2"><Icon name="check" class="mt-1 text-link" /> Runs your git, keys and hooks for writes</li>
+      </ul>
+    </div>
+  </div>
+  <p class="mt-6 text-sm text-muted-foreground">
+    Repositories on the Windows disk and on macOS get the same live window, without the companion.
+  </p>
+</Section>

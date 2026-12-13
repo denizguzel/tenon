@@ -1,0 +1,40 @@
+---
+// The page frame: head, header and footer around the sections.
+import "../styles/global.css";
+import Footer from "../components/Footer.astro";
+import Header from "../components/Header.astro";
+import { asset } from "../lib/site";
+
+const title = "Tenon: the git client that keeps up";
+const description =
+  "A free, open-source git client for Windows and macOS that updates the moment anything changes, including repositories inside WSL.";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content={new URL(asset("images/social-preview.png"), Astro.site)} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/png" href={asset("tenon.png")} />
+  </head>
+  <body>
+    <div class="page">
+      <Header />
+      <main id="top">
+        <slot />
+      </main>
+      <Footer />
+    </div>
+    <script>
+      import "../scripts/download";
+      import "../scripts/dither";
+    </script>
+  </body>
+</html>

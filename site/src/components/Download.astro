@@ -1,0 +1,21 @@
+---
+// The Download button. A script on the page names the visitor's system on it and points it
+// at the right file; without the script, it leads to the release page.
+import Icon from "./Icon.astro";
+
+interface Props {
+  id: string;
+}
+const { id } = Astro.props;
+---
+
+<a
+  id={id}
+  data-download
+  href="https://github.com/denizguzel/tenon/releases/latest"
+  class="inline-flex h-12 items-center gap-2.5 bg-primary px-6 font-semibold text-primary-foreground transition hover:brightness-110"
+>
+  <span data-download-icon="windows" hidden><Icon name="windows-logo" class="text-lg" /></span>
+  <span data-download-icon="macos" hidden><Icon name="apple-logo" class="text-lg" /></span>
+  <span data-download-label>Download</span>
+</a>

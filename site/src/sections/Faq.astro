@@ -1,0 +1,51 @@
+---
+import Icon from "../components/Icon.astro";
+import Section from "../components/Section.astro";
+
+const faq = [
+  {
+    q: "Is Tenon free?",
+    a: "Yes. Tenon is open source under the Apache-2.0 license, with no account, no subscription and no telemetry.",
+  },
+  {
+    q: "Windows warns me when I run the download. Is that expected?",
+    a: "Yes, for now. Tenon is not code-signed yet, so SmartScreen may show “Windows protected your PC” the first time. Choose More info, then Run anyway. The installer works per user and needs no administrator rights.",
+  },
+  {
+    q: "macOS says it can't check Tenon for malware.",
+    a: "The app is not notarized yet. The first time, right-click Tenon in Applications and choose Open, then Open again. Later starts and updates don't ask.",
+  },
+  {
+    q: "What do I need for repositories in WSL?",
+    a: "Git 2.35 or newer inside your distribution. Open a folder under \\\\wsl.localhost\\ and Tenon installs its companion on first use. Commits and pushes run the git in WSL, with your config, SSH keys, hooks and credential helpers.",
+  },
+  {
+    q: "Does Tenon send my code anywhere?",
+    a: "No. Everything runs on your machine. Tenon goes online only for what you ask it to do (fetch, pull, push), to check GitHub for updates, and for author avatars.",
+  },
+  {
+    q: "How were the numbers measured?",
+    a: "With tenon-probe, a tool in the repository that changes a file and times how long the event takes to arrive, on release builds, Windows 11 and WSL 2 with Ubuntu. Live updates are the median of 40 changes in the ripgrep repository; the other timings come from the same machine. For the comparison, Tenon 0.7.0 and GitHub Desktop 4.0.0 opened the same repository through \\\\wsl.localhost; GitHub Desktop's status time is the git status command it runs, with its own git, and memory is the working set of every process after a minute idle.",
+  },
+  {
+    q: "Is there a Linux version?",
+    a: "Not yet. Today Tenon runs on Windows (with WSL) and on macOS.",
+  },
+];
+---
+
+<Section id="faq" index="06" kicker="FAQ" title="Questions">
+  <div class="border-t border-border lg:ml-auto lg:max-w-4xl">
+    {
+      faq.map((item, index) => (
+        <details class="group border-b border-border py-5" open={index === 0}>
+          <summary class="flex cursor-pointer list-none items-center justify-between gap-4 text-lg font-medium [&::-webkit-details-marker]:hidden">
+            <span class="flex gap-4"><span class="label mt-1.5 text-muted-foreground">0{index + 1}</span>{item.q}</span>
+            <Icon name="plus" class="text-link transition group-open:rotate-45" />
+          </summary>
+          <p class="mt-3 pl-10 leading-relaxed text-muted-foreground">{item.a}</p>
+        </details>
+      ))
+    }
+  </div>
+</Section>

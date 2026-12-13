@@ -1,0 +1,56 @@
+---
+import Section from "../components/Section.astro";
+import { asset } from "../lib/site";
+---
+
+<Section
+  id="tour"
+  index="05"
+  kicker="A minute with Tenon"
+  title="See it at work"
+  lead="Live refresh, line staging, commit and push, a merge conflict, an interactive rebase, file previews and both themes, all in one window."
+>
+  <div class="shot mx-auto mr-3 max-w-6xl xl:mx-auto">
+    <video
+      id="tour-video"
+      class="aspect-video"
+      controls
+      muted
+      loop
+      playsinline
+      preload="none"
+      poster={asset("media/tenon-tour-poster.jpg")}
+      width="1920"
+      height="1080"
+      aria-label="A tour of Tenon: a change made in WSL shows up live, two lines are staged, committed and pushed, a merge conflict is resolved, a branch is tidied with interactive rebase, a lockfile, a notebook and an image are previewed, and the theme switches to light"
+    >
+      <source src={asset("media/tenon-tour.webm")} type="video/webm" />
+      <source src={asset("media/tenon-tour.mp4")} type="video/mp4" />
+    </video>
+  </div>
+</Section>
+
+<script>
+  // Plays the tour, muted, while it is on screen, unless the visitor paused it.
+  const video = document.getElementById("tour-video") as HTMLVideoElement | null;
+  if (video && "IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    let pausedByVisitor = false;
+    let pausing = false;
+    video.addEventListener("pause", () => {
+      if (!pausing) pausedByVisitor = true;
+      pausing = false;
+    });
+    video.addEventListener("play", () => (pausedByVisitor = false));
+    new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && !pausedByVisitor) {
+          video.play().catch(() => {});
+        } else if (!entry.isIntersecting && !video.paused) {
+          pausing = true;
+          video.pause();
+        }
+      },
+      { threshold: 0.5 },
+    ).observe(video);
+  }
+</script>

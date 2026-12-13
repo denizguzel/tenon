@@ -1,0 +1,28 @@
+---
+// A Phosphor icon (https://phosphoricons.com, the set the app uses), inlined as SVG at
+// build time from @iconify-json/ph. `name` is the icon id, e.g. "git-diff" or
+// "lightning-fill".
+import icons from "@iconify-json/ph/icons.json";
+
+interface Props {
+  name: string;
+  class?: string;
+  label?: string;
+}
+const { name, class: className, label } = Astro.props;
+const set = icons as { width?: number; height?: number; icons: Record<string, { body: string }> };
+const icon = set.icons[name];
+if (!icon) throw new Error(`no Phosphor icon named ${name}`);
+const size = `0 0 ${set.width ?? 256} ${set.height ?? 256}`;
+---
+
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox={size}
+  class:list={["size-[1em] shrink-0", className]}
+  fill="currentColor"
+  role={label ? "img" : undefined}
+  aria-label={label}
+  aria-hidden={label ? undefined : "true"}
+  set:html={icon.body}
+/>

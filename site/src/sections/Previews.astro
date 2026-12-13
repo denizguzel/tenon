@@ -1,0 +1,46 @@
+---
+import Icon from "../components/Icon.astro";
+import Section from "../components/Section.astro";
+import { asset } from "../lib/site";
+
+const previews = [
+  { icon: "image", name: "Images", how: "side by side, swipe, onion skin or difference" },
+  { icon: "package", name: "Lockfiles", how: "packages added, updated and removed" },
+  { icon: "markdown-logo", name: "Markdown", how: "rendered, before and after" },
+  { icon: "brackets-curly", name: "JSON, YAML, TOML", how: "the keys that changed" },
+  { icon: "table", name: "CSV and TSV", how: "as tables" },
+  { icon: "notebook", name: "Jupyter notebooks", how: "cell by cell" },
+  { icon: "film-strip", name: "Audio and video", how: "duration, resolution, codecs" },
+  { icon: "link-simple", name: "LFS, submodules, symlinks", how: "in plain words" },
+];
+---
+
+<Section
+  id="previews"
+  index="04"
+  kicker="File previews"
+  title="Previews that read the file for you"
+  lead="A diff of a lockfile or a PNG tells you little. Tenon shows what actually changed."
+>
+  <img
+    class="w-full"
+    src={asset("images/previews.png")}
+    alt="A Cargo.lock change listed as added, updated and removed packages, and two versions of an image side by side"
+    width="1600"
+    height="497"
+    loading="lazy"
+  />
+  <ul class="mt-12 grid border-l border-t border-border sm:grid-cols-2 lg:grid-cols-4">
+    {
+      previews.map((preview) => (
+        <li class="flex gap-3.5 border-b border-r border-border p-5 lg:p-6">
+          <Icon name={preview.icon} class="mt-0.5 text-xl text-link" />
+          <div>
+            <div class="font-medium">{preview.name}</div>
+            <div class="mt-0.5 text-sm text-muted-foreground">{preview.how}</div>
+          </div>
+        </li>
+      ))
+    }
+  </ul>
+</Section>
