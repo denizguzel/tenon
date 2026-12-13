@@ -4,6 +4,26 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.8.0 — 2026-12-13
+
+### New
+
+- **Markdown previews draw a README's header like a browser does:** a centered logo, a
+  row of badges, a screenshot that follows the light or dark theme. Pictures that live
+  on the web are loaded and shown.
+- The commit box spans the full width of Local Changes and the diff's toolbar is larger.
+- The sidebar is quieter: **Tags** start closed and show how many there are, and a
+  repository without tags has no such section.
+- The Start page marks recent repositories whose folder was moved or deleted, and a tab
+  whose folder could not be opened says so before you click it.
+
+### Fixes
+
+- **Stage lines**, **Discard lines** and **Unstage lines** in the diff's toolbar act on
+  the selected lines; pressing them used to clear the selection first, so nothing happened.
+- A window left idle with the caret in a text field no longer redraws twice a second: the
+  caret stops blinking, and stays visible, five seconds after the last input.
+
 ## 0.7.0 — 2026-12-12
 
 ### New
