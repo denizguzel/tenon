@@ -15,11 +15,34 @@
 </p>
 
 <p align="center">
+  <a href="#download"><b>Download</b></a> ·
+  <a href="#no-refresh-button-needed">Live refresh</a> ·
+  <a href="#everything-you-do-in-git-every-day">Features</a> ·
+  <a href="#previews-that-read-the-file-for-you">Previews</a> ·
+  <a href="#how-it-works">How it works</a>
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/images/history-light.png">
     <img src="docs/images/history-dark.png" alt="Tenon showing a repository's history: the commit graph, the selected commit and its diff" width="900">
   </picture>
 </p>
+
+## No refresh button needed
+
+Type a command in a terminal and watch the window. This is a repository inside WSL, and
+nobody touches Tenon while it runs:
+
+<p align="center"><img src="docs/images/live-refresh.gif" alt="Five commands typed in a WSL terminal: each edit, stage, commit and delete appears in Tenon as soon as the command runs" width="880"></p>
+
+<table>
+<tr>
+<td width="33%" align="center"><h3>17 ms</h3>from a file change in WSL<br>to the window showing it</td>
+<td width="33%" align="center"><h3>50× faster</h3>status in WSL: about 5 ms,<br>not 255 ms over the network share</td>
+<td width="33%" align="center"><h3>0 setup</h3>no ports, no firewall rules,<br>no sign-in, no F5</td>
+</tr>
+</table>
 
 ## Why Tenon
 
@@ -32,26 +55,52 @@ companion process inside Linux, right next to your files. The companion watches 
 repository, reads git data at native speed and sends the window only what changed. WSL
 repositories end up as quick and as current as the ones on your Windows disk.
 
-<p align="center"><img src="docs/images/live-refresh.gif" alt="Files edited and staged in a WSL terminal appear in Tenon as soon as each command runs" width="780"></p>
+| | A Windows client reading `\\wsl.localhost\` | Tenon |
+| --- | --- | --- |
+| Changes made in WSL | show up after F5 or refocusing the window | show up in about 17 ms |
+| Reading status | about 255 ms | about 5 ms |
+| Git that runs your commits and pushes | Git for Windows, with Windows config and keys | the git in your distribution, with its config, SSH keys, hooks and credential helpers |
 
-- **Always current.** Save a file, stage from a terminal, switch branches in your
-  editor: Tenon shows it within milliseconds. There is nothing to refresh.
-- **Native speed in WSL.** Reading a repository's status takes about 5 ms through Tenon,
-  compared with about 255 ms over the network share Windows programs normally use.
-- **Opens like any folder.** Pick a folder under `\\wsl.localhost\`. Tenon sets up its
-  companion on first use, with no ports, firewall rules or sign-in.
-- **Uses your git.** Commits, pulls and pushes run the git already installed in WSL,
-  with your config, SSH keys, hooks and credential helpers.
+Repositories on the Windows disk and on macOS get the same live window, without the
+companion.
 
-## Built for everyday work
+## Everything you do in git, every day
+
+### Stage exactly what you mean
+
+Review each change in a highlighted diff, unified or side by side, and stage whole
+files, hunks or single lines. Amend, reuse a recent message, or stash just a few files.
+
+<p align="center"><img src="docs/images/local-changes.png" alt="Local Changes: unstaged and staged files, the highlighted diff of the selected file and the commit box" width="900"></p>
+
+### Resolve conflicts in three columns
+
+Yours, the result and theirs, lined up. Pick a side, keep both or edit by hand, then
+stage every resolved file in one click.
+
+<p align="center"><img src="docs/images/conflict-editor.png" alt="The conflict editor: yours, the result and theirs in three aligned columns" width="900"></p>
+
+### Previews that read the file for you
+
+A diff of a lockfile or a PNG tells you little. Tenon shows what actually changed:
+
+<p align="center"><img src="docs/images/previews.png" alt="A Cargo.lock change listed as added, updated and removed packages, and two versions of an image side by side" width="900"></p>
+
+- **Images** side by side, with a swipe, as an onion skin or as a difference map.
+- **Lockfiles** (Cargo, npm, pnpm, Yarn, Bun and more) as packages added, updated and
+  removed, with major version jumps marked.
+- **Markdown** rendered, **JSON, YAML and TOML** as changed keys, **CSV and TSV** as
+  tables.
+- **Jupyter notebooks** cell by cell, with or without outputs.
+- **Audio, video, fonts, archives and other binary files** as the facts that changed:
+  duration, resolution, codec, size.
+- **Git LFS pointers, submodules, symlinks and file modes** in plain words.
+
+### And the rest
 
 <table>
 <tr>
 <td width="50%" valign="top">
-
-**Local Changes**<br>
-Review each change in a highlighted diff and stage exactly what you mean to: whole
-files, hunks or single lines. Amend, reuse recent messages, or stash just a few files.
 
 **History**<br>
 A clear commit graph that stays fast on large repositories. Search by message, author or
@@ -65,25 +114,17 @@ be cancelled.
 </td>
 <td width="50%" valign="top">
 
-**Conflicts**<br>
-Yours, the result and theirs, lined up in three columns. Pick a side, keep both or edit
-by hand, then stage every resolved file in one click.
-
 **Advanced git**<br>
 Interactive rebase, stashes, worktrees, submodules, tags, patches, git-flow, Git LFS and
 your own custom commands.
 
 **Pleasant to use**<br>
-Tabs and tab groups, a command palette, syntax-highlighted diffs (unified or side by
-side), light and dark themes, English and Turkish, automatic updates.
+Tabs and tab groups, a command palette, light and dark themes, English and Turkish,
+automatic updates.
 
 </td>
 </tr>
 </table>
-
-<p align="center"><img src="docs/images/local-changes.png" alt="Local Changes: unstaged and staged files, the highlighted diff of the selected file and the commit box" width="900"></p>
-
-<p align="center"><img src="docs/images/conflict-editor.png" alt="The conflict editor: yours, the result and theirs in three aligned columns" width="900"></p>
 
 ## Download
 
