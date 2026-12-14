@@ -111,6 +111,14 @@ impl LocalChangesView {
             DiffContent::Unchanged => return self.set_diff_pane(DiffPane::Unchanged, cx),
             DiffContent::Text { patch } => patch,
         };
+        // The diff has the whole file as context (the view folds it and expands it on
+        // request); staging works on the hunks git would have cut with the preferred
+        // context. With the entire file shown, the diff is a single hunk.
+        let full_text = patch_text;
+        let patch_text = match diff_settings::shown_context() {
+            Some(context) => crate::patch::trim_context(&full_text, context),
+            None => full_text.clone(),
+        };
         if let DiffPane::Text(current) = &self.diff
             && current.section == section
             && current.path == path
@@ -119,7 +127,7 @@ impl LocalChangesView {
         {
             return; // Nothing new; keep the view (and its scroll position and selection).
         }
-        let files = match DiffFile::parse(&patch_text) {
+        let files = match DiffFile::parse(&full_text) {
             Ok(files) => files,
             Err(error) => {
                 tracing::warn!("cannot parse the diff of {path}: {error}");
@@ -133,7 +141,7 @@ impl LocalChangesView {
         let same_file = matches!(&self.diff, DiffPane::Text(current)
             if current.section == section && current.path == path);
         let preview = preview.map(|preview| self.preview_view(preview, cx));
-        self.diff_keys.set_patch(&patch_text, same_file);
+        self.diff_keys.set_patch(&full_text, same_file);
         let keys = self.diff_keys.clone();
         let loaded = LoadedDiff {
             section,

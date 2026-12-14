@@ -19,6 +19,7 @@ mod ops;
 mod overview;
 mod process;
 mod program;
+mod ref_details;
 mod refs;
 mod repo;
 mod status;

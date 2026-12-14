@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use tenon_model::{
     AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary,
     ConfigValue, DiffOptions, DiffSides, DiffTarget, Error, FileContent, FileDiff, LogPage,
-    LogQuery, MergePreview, OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo,
+    LogQuery, MergePreview, OpId, Operation, RefDetails, RefsSnapshot, RepoEvent, RepoId, RepoInfo,
     RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, TreeEntry, WorktreeStatus,
 };
 
@@ -177,6 +177,10 @@ pub enum Call {
     LogAuthors {
         repo: RepoId,
     },
+    /// The commits behind the References view's rows and the branches to clean up.
+    RefDetails {
+        repo: RepoId,
+    },
 }
 
 /// Calls that exist for tooling such as `tenon-probe`, not for the UI.
@@ -219,4 +223,5 @@ pub enum Reply {
     CheckpointChanges(Option<u32>),
     MergePreview(MergePreview),
     LogAuthors(Vec<AuthorCommits>),
+    RefDetails(RefDetails),
 }

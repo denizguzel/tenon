@@ -39,6 +39,8 @@ mod merge;
 mod net;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod os;
+#[cfg_attr(not(gui), allow(dead_code))]
+mod palette_query;
 mod patch;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod paths;
@@ -47,6 +49,8 @@ mod perf;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod preview;
 mod ref_tree;
+#[cfg_attr(not(gui), allow(dead_code))]
+mod references;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod repo_scan;
 mod settings;

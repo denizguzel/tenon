@@ -51,6 +51,7 @@ impl GitRepo {
             remotes: refs.remotes,
             branches,
             tags,
+            worktrees: refs.worktrees,
             ..RepoOverview::default()
         };
         if matches!(refs.head, Head::Unborn(_)) || refs.head_commit.is_none() {

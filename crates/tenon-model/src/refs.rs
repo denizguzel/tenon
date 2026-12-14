@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{CommitId, CommitSummary, Head};
+use crate::{CommitId, CommitSummary, Head, RefSummary};
 
 /// Branches, remotes, tags and stashes of a repository, and what it is in the middle of.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,4 +153,22 @@ pub enum RepoState {
     Reverting,
     Bisecting,
     ApplyingPatches,
+}
+
+/// The commits behind the References view's rows, and what can be cleaned up. Read next to
+/// a [`RefsSnapshot`]; the names match its entries.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefDetails {
+    /// Local branches by short name.
+    pub branches: Vec<RefSummary>,
+    /// Remote branches by short name with the remote, e.g. `origin/main`.
+    pub remote_branches: Vec<RefSummary>,
+    pub tags: Vec<RefSummary>,
+    /// Stashes as `stash@{n}`; the commit is the stash's own.
+    pub stashes: Vec<RefSummary>,
+    /// Worktrees by path; the commit is the one checked out there.
+    pub worktrees: Vec<RefSummary>,
+    /// Local branches that `git branch -d` would delete: merged into `HEAD`, and neither
+    /// checked out in a worktree nor the default branch.
+    pub merged_branches: Vec<String>,
 }

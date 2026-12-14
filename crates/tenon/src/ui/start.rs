@@ -12,7 +12,8 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     chart::{AreaChart, PieChart},
     h_flex,
-    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    input::{Input, InputEvent, InputState},
+    menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
     scroll::ScrollableElement as _,
     spinner::Spinner,
     tab::{Tab, TabBar},
@@ -27,6 +28,10 @@ use gpui_kit::{
 };
 use tenon_backend::Router;
 use tenon_model::{CommitSummary, Error, RefSummary, RepoOverview, RepoStatistics, Signature};
+
+mod row_state;
+
+use row_state::{Chip, RowState};
 
 use super::icons::Ph;
 use super::repo_view::{linux_path, repo_title};
@@ -43,6 +48,8 @@ actions!(
         ForgetSelected,
         SelectPrevious,
         SelectNext,
+        ShowDetails,
+        CloseDetails,
     ]
 );
 
@@ -56,6 +63,9 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("delete", ForgetSelected, context),
         KeyBinding::new("up", SelectPrevious, context),
         KeyBinding::new("down", SelectNext, context),
+        KeyBinding::new("right", ShowDetails, context),
+        KeyBinding::new("left", CloseDetails, context),
+        KeyBinding::new("escape", CloseDetails, context),
     ]
 }
 
@@ -88,6 +98,23 @@ fn shown_name(path: &str, cx: &App) -> String {
     super::repo_label(path, cx)
         .name
         .unwrap_or_else(|| repo_title(path))
+}
+
+/// The repositories open in tabs, for the "In a tab" chip. The workspace keeps it current
+/// with [`set_open_repos`].
+#[derive(Clone, Default)]
+struct OpenRepos(Vec<String>);
+
+impl gpui_kit::Global for OpenRepos {}
+
+/// Tells the Start page which repositories are open in tabs (paths as the tabs hold them).
+pub(super) fn set_open_repos(paths: Vec<String>, cx: &mut App) {
+    if cx
+        .try_global::<OpenRepos>()
+        .is_none_or(|open| open.0 != paths)
+    {
+        cx.set_global(OpenRepos(paths));
+    }
 }
 
 /// What the Start page asks the workspace to do.
@@ -139,6 +166,54 @@ impl Range {
     }
 }
 
+/// Which repositories the list shows, picked on the left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Section {
+    All,
+    Group(String),
+    /// A source folder, by its path.
+    Folder(String),
+}
+
+/// The order of the repositories in a block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sort {
+    /// As the recent list has them; source folders as found.
+    Recent,
+    Name,
+}
+
+impl Sort {
+    fn label(self) -> String {
+        match self {
+            Sort::Recent => fl!("start-sort-recent"),
+            Sort::Name => fl!("start-sort-name"),
+        }
+    }
+}
+
+/// A block of the list: a header that folds it, and its rows.
+struct Block {
+    /// What remembers whether the block is folded.
+    key: String,
+    title: String,
+    /// A repository dropped on the header joins this group (`Some(None)`: none).
+    drop_group: Option<Option<String>>,
+    /// The source folder the block lists, for its environment's logo.
+    folder: Option<String>,
+    lines: Vec<Line>,
+}
+
+enum Line {
+    Repo {
+        path: String,
+        depth: usize,
+        recent: bool,
+    },
+    /// A folder between a source folder and the repositories in it.
+    Folder { name: String, depth: usize },
+}
+
 enum Load<T> {
     Loading,
     Ready(T),
@@ -179,17 +254,30 @@ pub(super) struct StartView {
     /// The recent repositories whose folder is gone, found in the background.
     missing: std::collections::HashSet<String>,
     overview: Option<Load<RepoOverview>>,
+    /// What the rows show, by path: kept for the session and replaced as each
+    /// repository is read again whenever the lists are set.
+    states: std::collections::HashMap<String, RowState>,
     /// The statistics shown, with the path and range they are for.
     statistics: Option<(String, Range, Load<RepoStatistics>)>,
     tab: usize,
     range: Range,
+    section: Section,
+    sort: Sort,
+    filter: gpui_kit::Entity<InputState>,
+    /// The blocks folded by their header, by [`Block::key`].
+    collapsed: std::collections::HashSet<String>,
+    /// The selected repository's overview and statistics are shown in place of the list.
+    details: bool,
     /// The source folders are being looked through.
     scanning: bool,
     focus: FocusHandle,
     _overview_task: Task<()>,
     _statistics_task: Task<()>,
     _missing_task: Task<()>,
+    _states_task: Task<()>,
     _labels: gpui_kit::Subscription,
+    _open_repos: gpui_kit::Subscription,
+    _filter_changed: gpui_kit::Subscription,
 }
 
 impl EventEmitter<StartEvent> for StartView {}
@@ -199,8 +287,16 @@ impl StartView {
         router: Arc<Router>,
         recent: Vec<String>,
         folders: Vec<(String, Vec<String>)>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let filter =
+            cx.new(|cx| InputState::new(window, cx).placeholder(fl!("start-filter-placeholder")));
+        let filter_changed = cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         let mut this = Self {
             router,
             recent: Vec::new(),
@@ -208,15 +304,24 @@ impl StartView {
             selected: None,
             missing: Default::default(),
             overview: None,
+            states: Default::default(),
             statistics: None,
             tab: 0,
             range: Range::All,
+            section: Section::All,
+            sort: Sort::Recent,
+            filter,
+            collapsed: Default::default(),
+            details: false,
             scanning: false,
             focus: cx.focus_handle(),
             _overview_task: Task::ready(()),
             _statistics_task: Task::ready(()),
             _missing_task: Task::ready(()),
+            _states_task: Task::ready(()),
             _labels: cx.observe_global::<super::RepoLabels>(|_, cx| cx.notify()),
+            _open_repos: cx.observe_global::<OpenRepos>(|_, cx| cx.notify()),
+            _filter_changed: filter_changed,
         };
         this.set_lists(recent, folders, cx);
         this
@@ -250,13 +355,19 @@ impl StartView {
                 }
             });
         });
+        self.refresh_states(cx);
         let first = self
             .recent
             .first()
             .or_else(|| self.folders.iter().find_map(|(_, repos)| repos.first()))
             .cloned();
         let listed = |path: &String| {
-            self.recent.contains(path) || self.folders.iter().any(|(_, repos)| repos.contains(path))
+            self.recent.contains(path)
+                || self.folders.iter().any(|(_, repos)| repos.contains(path))
+                || self
+                    .states
+                    .values()
+                    .any(|state| state.linked.iter().any(|linked| &linked.path == path))
         };
         match &self.selected {
             Some(selected) if listed(selected) => {}
@@ -270,6 +381,52 @@ impl StartView {
             },
         }
         cx.notify();
+    }
+
+    /// Reads the state of the recent and grouped repositories in the background, one after
+    /// the other (a WSL repository goes through its agent), and shows each as it arrives.
+    /// Repositories only found in source folders are left out: there can be hundreds.
+    fn refresh_states(&mut self, cx: &mut Context<Self>) {
+        let mut paths = self.recent.clone();
+        for (_, grouped) in self.groups(cx) {
+            for path in grouped {
+                if !paths.contains(&path) {
+                    paths.push(path);
+                }
+            }
+        }
+        let router = Arc::clone(&self.router);
+        self._states_task = cx.spawn(async move |this, cx| {
+            for path in paths {
+                let (router, task_path) = (Arc::clone(&router), path.clone());
+                let state = cx
+                    .background_spawn(async move {
+                        let resolved = router.resolve(&task_path).ok()?;
+                        let overview = resolved.backend.overview(resolved.path).ok()?;
+                        Some(RowState::from_overview(
+                            &overview,
+                            resolved.distro.as_deref(),
+                        ))
+                    })
+                    .await;
+                let updated = this.update(cx, |this, cx| {
+                    let changed = match state {
+                        Some(state) if this.states.get(&path) != Some(&state) => {
+                            this.states.insert(path, state);
+                            true
+                        }
+                        Some(_) => false,
+                        None => this.states.remove(&path).is_some(),
+                    };
+                    if changed {
+                        cx.notify();
+                    }
+                });
+                if updated.is_err() {
+                    return;
+                }
+            }
+        });
     }
 
     pub(super) fn set_scanning(&mut self, scanning: bool, cx: &mut Context<Self>) {
@@ -349,7 +506,7 @@ impl StartView {
 
     /// Selects `path` and shows its statistics (Repository > Repository statistics).
     pub(super) fn show_statistics(&mut self, path: String, cx: &mut Context<Self>) {
-        self.select(path, cx);
+        self.show_details(path, cx);
         self.set_tab(1, cx);
     }
 
@@ -367,32 +524,237 @@ impl StartView {
         cx.notify();
     }
 
-    fn render_list(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The left column: which repositories the list shows, and ways to get a new one.
+    fn render_nav(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme().clone();
-        let scanning = self.scanning;
-        // A section header; a repository dropped on a group's header (or on Recent's, with
-        // `Some(None)`) moves to that group (or out of its own).
-        let header = |label: String, drop_group: Option<Option<String>>| {
+        let item = |id: ElementId, icon: Ph, label: String, count: Option<usize>, active: bool| {
+            h_flex()
+                .id(id)
+                .test_support()
+                .role(Role::Button)
+                .aria_label(label.clone())
+                .h_8()
+                .px_2()
+                .gap_2()
+                .rounded(theme.radius)
+                .text_sm()
+                .cursor_pointer()
+                .when(active, |this| this.bg(theme.list_active).font_medium())
+                .when(!active, |this| this.hover(|this| this.bg(theme.list_hover)))
+                .child(
+                    Icon::new(icon)
+                        .size_4()
+                        .flex_none()
+                        .text_color(theme.muted_foreground),
+                )
+                .child(div().flex_1().min_w_0().truncate().child(label))
+                .children(count.map(|count| {
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(count.to_string())
+                }))
+        };
+        let heading = |text: String| {
             div()
-                .px_3()
-                .pt_3()
+                .px_2()
+                .pt_4()
                 .pb_1()
                 .text_xs()
-                .font_semibold()
+                .font_medium()
                 .text_color(theme.muted_foreground)
-                .child(label)
-                .when_some(drop_group, |this, group| {
-                    this.drag_over::<DraggedRepo>(|style, _, _, cx| {
-                        style.bg(cx.theme().drop_target)
-                    })
-                    .on_drop(move |drag: &DraggedRepo, _, cx| {
-                        let group = group.clone();
-                        super::update_repo_label(&drag.path, cx, |label| label.group = group);
-                    })
-                })
+                .child(text)
         };
-        let mut list = v_flex()
-            .id("start-list")
+        let section = self.section.clone();
+        let mut nav = v_flex().w_full().px_2().py_2().child(
+            item(
+                "start-nav-all".into(),
+                Ph::SquaresFour,
+                fl!("start-nav-all"),
+                Some(self.all_paths().len()),
+                section == Section::All,
+            )
+            .on_click(
+                cx.listener(|this, _: &ClickEvent, _, cx| this.set_section(Section::All, cx)),
+            ),
+        );
+        let groups = self.groups(cx);
+        if !groups.is_empty() {
+            nav = nav.child(heading(fl!("start-nav-groups")));
+            for (ix, (group, paths)) in groups.into_iter().enumerate() {
+                let active = section == Section::Group(group.clone());
+                let (picked, dropped) = (group.clone(), group.clone());
+                nav = nav.child(
+                    item(
+                        ElementId::NamedInteger("start-nav-group".into(), ix as u64),
+                        Ph::FolderNotch,
+                        group,
+                        Some(paths.len()),
+                        active,
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.set_section(Section::Group(picked.clone()), cx)
+                    }))
+                    .drag_over::<DraggedRepo>(|style, _, _, cx| style.bg(cx.theme().drop_target))
+                    .on_drop(move |drag: &DraggedRepo, _, cx| {
+                        let group = Some(dropped.clone());
+                        super::update_repo_label(&drag.path, cx, |label| label.group = group);
+                    }),
+                );
+            }
+        }
+        if self.folders.iter().any(|(_, repos)| !repos.is_empty()) {
+            nav = nav.child(heading(fl!("start-nav-folders")));
+            for (ix, (folder, repos)) in self.folders.iter().enumerate() {
+                if repos.is_empty() {
+                    continue;
+                }
+                let active = section == Section::Folder(folder.clone());
+                let picked = folder.clone();
+                nav = nav.child(
+                    item(
+                        ElementId::NamedInteger("start-nav-folder".into(), ix as u64),
+                        place_icon(folder),
+                        repo_title(folder),
+                        Some(repos.len()),
+                        active,
+                    )
+                    .tooltip({
+                        let text: SharedString = shown_path(folder).into();
+                        move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+                    })
+                    .on_click(cx.listener(
+                        move |this, _: &ClickEvent, _, cx| {
+                            this.set_section(Section::Folder(picked.clone()), cx)
+                        },
+                    )),
+                );
+            }
+        }
+        nav = nav
+            .child(heading(fl!("start-nav-new")))
+            .child(
+                item(
+                    "start-nav-clone".into(),
+                    Ph::DownloadSimple,
+                    fl!("start-nav-clone"),
+                    None,
+                    false,
+                )
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(StartEvent::Clone))),
+            )
+            .child(
+                item(
+                    "start-nav-open".into(),
+                    Ph::FolderOpen,
+                    fl!("start-nav-open"),
+                    None,
+                    false,
+                )
+                .tooltip(|window, cx| {
+                    Tooltip::new(crate::i18n::fl_os!(
+                        "start-open-folder",
+                        "start-open-folder-macos"
+                    ))
+                    .build(window, cx)
+                })
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(StartEvent::PickFolder))),
+            )
+            .child(
+                item(
+                    "start-nav-init".into(),
+                    Ph::Plus,
+                    fl!("start-nav-init"),
+                    None,
+                    false,
+                )
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(StartEvent::Init))),
+            );
+        div()
+            .id("start-nav")
+            .flex_none()
+            .w(px(232.))
+            .h_full()
+            .overflow_y_scrollbar()
+            .child(nav)
+    }
+
+    fn set_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        self.section = section;
+        self.details = false;
+        cx.notify();
+    }
+
+    /// Shows the overview and statistics of `path` in place of the list.
+    fn show_details(&mut self, path: String, cx: &mut Context<Self>) {
+        self.select(path, cx);
+        self.details = true;
+        cx.notify();
+    }
+
+    /// The main card: the list of repositories, or the selected one's details.
+    fn render_main(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme().clone();
+        let details = self.details && self.selected.is_some();
+        let content: AnyElement = if details {
+            v_flex()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    h_flex().h_12().flex_none().px_3().child(
+                        Button::new("start-back")
+                            .ghost()
+                            .small()
+                            .icon(Ph::CaretLeft)
+                            .label(fl!("start-back"))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.details = false;
+                                cx.notify();
+                            })),
+                    ),
+                )
+                .child(self.render_details(cx))
+                .into_any_element()
+        } else {
+            v_flex()
+                .flex_1()
+                .min_h_0()
+                .child(self.render_header(cx))
+                .child(self.render_list(cx))
+                .into_any_element()
+        };
+        let footer = self.selected.clone().map(|path| {
+            let open_path = path.clone();
+            h_flex()
+                .h_12()
+                .flex_none()
+                .px_4()
+                .gap_3()
+                .border_t_1()
+                .border_color(theme.border)
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1p5()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(Icon::new(place_icon(&path)).size_3p5().flex_none())
+                        .child(div().min_w_0().truncate().child(shown_path(&path))),
+                )
+                .child(
+                    Button::new("start-open")
+                        .primary()
+                        .small()
+                        .label(fl!("start-open-named", name = shown_name(&path, cx)))
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                            cx.emit(StartEvent::Open(open_path.clone()))
+                        })),
+                )
+        });
+        v_flex()
+            .id("start-main")
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.move_selection(-1, cx)))
@@ -414,118 +776,204 @@ impl StartView {
                     cx.emit(StartEvent::Forget(path));
                 }
             }))
-            .flex_none()
-            .w(px(280.))
+            .on_action(cx.listener(|this, _: &ShowDetails, _, cx| {
+                if let Some(path) = this.selected.clone() {
+                    this.show_details(path, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CloseDetails, _, cx| {
+                this.details = false;
+                cx.notify();
+            }))
+            .flex_1()
+            .min_w_0()
             .h_full()
-            .border_r_1()
+            .my_2()
+            .mr_2()
+            .rounded(theme.radius_lg)
+            .border_1()
             .border_color(theme.border)
-            .bg(theme.sidebar)
+            .bg(theme.background)
+            .overflow_hidden()
+            .child(content)
+            .children(footer)
+    }
+
+    /// The bar above the list: what it shows, its order, the filter and Rescan.
+    fn render_header(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let title = match &self.section {
+            Section::All => fl!("start-nav-all"),
+            Section::Group(group) => group.clone(),
+            Section::Folder(folder) => repo_title(folder),
+        };
+        let entity = cx.entity();
+        let current = self.sort;
+        let sort = Button::new("start-sort")
+            .outline()
+            .xsmall()
+            .dropdown_caret(true)
+            .label(current.label())
+            .dropdown_menu(move |menu, _, _| {
+                [Sort::Recent, Sort::Name]
+                    .into_iter()
+                    .fold(menu, |menu, sort| {
+                        let entity = entity.clone();
+                        menu.item(
+                            PopupMenuItem::new(sort.label())
+                                .checked(sort == current)
+                                .on_click(move |_, _, cx| {
+                                    entity.update(cx, |this, cx| {
+                                        this.sort = sort;
+                                        cx.notify();
+                                    });
+                                }),
+                        )
+                    })
+            });
+        let theme = cx.theme().clone();
+        h_flex()
+            .h_12()
+            .flex_none()
+            .px_4()
+            .gap_2()
+            .child(div().text_sm().font_semibold().child(title))
+            .child(sort)
+            .when(self.scanning, |this| this.child(Spinner::new().xsmall()))
+            .child(div().flex_1())
             .child(
-                h_flex()
-                    .px_3()
-                    .h_10()
-                    .justify_between()
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(div().text_sm().font_semibold().child(fl!("start-title")))
-                            .when(scanning, |this| this.child(Spinner::new().xsmall())),
-                    )
-                    .child(
-                        Button::new("start-pick")
-                            .ghost()
-                            .xsmall()
-                            .icon(Ph::FolderOpen)
-                            .accessibility_label(crate::i18n::fl_os!(
-                                "start-open-folder",
-                                "start-open-folder-macos"
-                            ))
-                            .tooltip(crate::i18n::fl_os!(
-                                "start-open-folder",
-                                "start-open-folder-macos"
-                            ))
-                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
-                                cx.emit(StartEvent::PickFolder)
-                            })),
+                div().w(px(240.)).child(
+                    Input::new(&self.filter).small().cleanable(true).prefix(
+                        Icon::new(Ph::MagnifyingGlass)
+                            .size_3p5()
+                            .text_color(theme.muted_foreground),
                     ),
-            );
-        let mut body = v_flex().pb_2();
-        if self.recent.is_empty() && self.folders.iter().all(|(_, repos)| repos.is_empty()) {
+                ),
+            )
+            .child(
+                Button::new("start-rescan")
+                    .outline()
+                    .small()
+                    .label(fl!("start-rescan"))
+                    .tooltip(fl!("start-menu-rescan"))
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(StartEvent::Rescan))),
+            )
+    }
+
+    fn render_list(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme().clone();
+        // Every repository with a row of its own; a linked worktree among them is not
+        // listed again under its repository.
+        let rows: std::collections::HashSet<String> = self.all_paths().into_iter().collect();
+        let blocks = self.blocks(cx);
+        let mut body = v_flex().pb_3();
+        if blocks.is_empty() {
             body = body.child(
                 div()
-                    .p_3()
+                    .px_4()
+                    .py_6()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child(fl!("start-no-repositories")),
+                    .child(fl!("start-no-matches")),
             );
         }
-        // Groups first, by name, then the recent repositories not in one.
-        for (group_ix, (group, paths)) in self.groups(cx).into_iter().enumerate() {
-            body = body.child(header(group.clone(), Some(Some(group.clone()))));
-            for (ix, path) in paths.iter().enumerate() {
-                let recent = self.recent.contains(path);
-                let id = ("start-group", group_ix * 10_000 + ix);
-                let drop_group = Some(Some(group.clone()));
-                body = body.child(self.repo_row(id, path, 0, recent, drop_group, cx));
-            }
-        }
-        let ungrouped = self.ungrouped_recent(cx);
-        if !ungrouped.is_empty() {
-            body = body.child(header(fl!("start-recent"), Some(None)));
-            for (ix, path) in ungrouped.iter().enumerate() {
-                let id = ("start-recent", ix);
-                body = body.child(self.repo_row(id, path, 0, true, Some(None), cx));
-            }
-        }
-        if self.folders.iter().any(|(_, repos)| !repos.is_empty()) {
-            body = body.child(header(fl!("start-repositories"), None));
-            for (folder_ix, (folder, repos)) in self.folders.iter().enumerate() {
-                if repos.is_empty() {
-                    continue;
-                }
-                body = body.child(
-                    h_flex()
-                        .h_6()
-                        .px_3()
-                        .gap_1p5()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(Icon::new(Ph::FolderOpen).size_4().flex_none())
-                        .child(div().min_w_0().truncate().child(repo_title(folder)))
-                        // "Development" on Windows and "development" in WSL look
-                        // alike; the logo tells them apart.
-                        .child(div().flex_1())
-                        .child(Icon::new(place_icon(folder)).size_3p5().flex_none()),
-                );
-                for (ix, row) in crate::repo_scan::tree(folder, repos)
-                    .into_iter()
-                    .enumerate()
-                {
-                    match row {
-                        crate::repo_scan::Row::Folder { name, depth } => {
-                            body = body.child(
-                                h_flex()
-                                    .h_6()
-                                    .pl(px(12. + 18. * (depth + 1) as f32))
-                                    .gap_1p5()
-                                    .text_sm()
-                                    .text_color(theme.muted_foreground)
-                                    .child(Icon::new(Ph::Folder).size_4().flex_none())
-                                    .child(div().min_w_0().truncate().child(name)),
-                            );
+        for (block_ix, block) in blocks.into_iter().enumerate() {
+            let collapsed = self.collapsed.contains(&block.key);
+            let count = block
+                .lines
+                .iter()
+                .filter(|line| matches!(line, Line::Repo { .. }))
+                .count();
+            let key = block.key.clone();
+            body = body.child(
+                h_flex()
+                    .id(ElementId::NamedInteger(
+                        "start-block".into(),
+                        block_ix as u64,
+                    ))
+                    .h_8()
+                    .mt_1()
+                    .px_4()
+                    .gap_1p5()
+                    .text_xs()
+                    .font_medium()
+                    .text_color(theme.muted_foreground)
+                    .cursor_pointer()
+                    .child(
+                        Icon::new(if collapsed {
+                            Ph::CaretRight
+                        } else {
+                            Ph::CaretDown
+                        })
+                        .size_3(),
+                    )
+                    .child(block.title.clone())
+                    .child(div().child(count.to_string()))
+                    .children(
+                        block
+                            .folder
+                            .as_deref()
+                            .map(|folder| Icon::new(place_icon(folder)).size_3()),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        if !this.collapsed.remove(&key) {
+                            this.collapsed.insert(key.clone());
                         }
-                        crate::repo_scan::Row::Repo { path, depth } => {
-                            let id = ("start-found", folder_ix * 10_000 + ix);
-                            body = body.child(self.repo_row(id, &path, depth + 1, false, None, cx));
-                        }
+                        cx.notify();
+                    }))
+                    .when_some(block.drop_group.clone(), |this, group| {
+                        this.drag_over::<DraggedRepo>(|style, _, _, cx| {
+                            style.bg(cx.theme().drop_target)
+                        })
+                        .on_drop(move |drag: &DraggedRepo, _, cx| {
+                            let group = group.clone();
+                            super::update_repo_label(&drag.path, cx, |label| label.group = group);
+                        })
+                    }),
+            );
+            if collapsed {
+                continue;
+            }
+            for (ix, line) in block.lines.into_iter().enumerate() {
+                match line {
+                    Line::Folder { name, depth } => {
+                        body = body.child(
+                            h_flex()
+                                .h_7()
+                                .mx_2()
+                                .pl(px(12. + 20. * depth as f32))
+                                .gap_1p5()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(Icon::new(Ph::Folder).size_3p5().flex_none())
+                                .child(div().min_w_0().truncate().child(name)),
+                        );
+                    }
+                    Line::Repo {
+                        path,
+                        depth,
+                        recent,
+                    } => {
+                        let id = ("start-row", block_ix * 10_000 + ix);
+                        body = body
+                            .child(self.repo_row(
+                                id,
+                                &path,
+                                depth,
+                                recent,
+                                block.drop_group.clone(),
+                                cx,
+                            ))
+                            .children(self.worktree_rows(id, &path, depth, &rows, cx));
                     }
                 }
             }
         }
-        list = list.child(div().flex_1().min_h_0().overflow_y_scrollbar().child(body));
-        list
+        div()
+            .id("start-list")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scrollbar()
+            .child(body)
     }
 
     /// The groups with their repositories (recent ones and those in the source folders),
@@ -552,22 +1000,121 @@ impl StartView {
             .collect()
     }
 
-    /// Every repository in the order the list shows them, for the arrow keys.
-    fn listed(&self, cx: &App) -> Vec<String> {
-        let mut paths: Vec<String> = self
-            .groups(cx)
-            .into_iter()
-            .flat_map(|(_, paths)| paths)
-            .collect();
-        paths.extend(self.ungrouped_recent(cx));
-        for (folder, repos) in &self.folders {
-            for row in crate::repo_scan::tree(folder, repos) {
-                if let crate::repo_scan::Row::Repo { path, .. } = row {
-                    paths.push(path);
+    /// Every repository the page knows, recent ones first, each once.
+    fn all_paths(&self) -> Vec<String> {
+        let mut paths = self.recent.clone();
+        for (_, repos) in &self.folders {
+            for path in repos {
+                if !paths.contains(path) {
+                    paths.push(path.clone());
                 }
             }
         }
         paths
+    }
+
+    /// The blocks of the list for the section picked on the left, filtered and sorted:
+    /// the groups, then the recent repositories in none, then the source folders.
+    fn blocks(&self, cx: &App) -> Vec<Block> {
+        let query = self.filter.read(cx).value().trim().to_lowercase();
+        // Names only, unless the query looks like a path.
+        let in_path = query.contains(['/', '\\']);
+        let matches = |path: &str| {
+            query.is_empty()
+                || shown_name(path, cx).to_lowercase().contains(&query)
+                || (in_path && short_path(path).to_lowercase().contains(&query))
+        };
+        let repo_lines = |mut paths: Vec<String>| -> Vec<Line> {
+            if self.sort == Sort::Name {
+                paths.sort_by_cached_key(|path| shown_name(path, cx).to_lowercase());
+            }
+            paths
+                .into_iter()
+                .filter(|path| matches(path))
+                .map(|path| Line::Repo {
+                    recent: self.recent.contains(&path),
+                    path,
+                    depth: 0,
+                })
+                .collect()
+        };
+        let mut blocks = Vec::new();
+        if !matches!(self.section, Section::Folder(_)) {
+            for (group, paths) in self.groups(cx) {
+                if matches!(&self.section, Section::Group(picked) if *picked != group) {
+                    continue;
+                }
+                blocks.push(Block {
+                    key: format!("group:{group}"),
+                    title: group.clone(),
+                    drop_group: Some(Some(group)),
+                    folder: None,
+                    lines: repo_lines(paths),
+                });
+            }
+            if self.section == Section::All {
+                blocks.push(Block {
+                    key: "recent".into(),
+                    title: fl!("start-recent"),
+                    drop_group: Some(None),
+                    folder: None,
+                    lines: repo_lines(self.ungrouped_recent(cx)),
+                });
+            }
+        }
+        if !matches!(self.section, Section::Group(_)) {
+            for (folder, repos) in &self.folders {
+                if matches!(&self.section, Section::Folder(picked) if picked != folder) {
+                    continue;
+                }
+                // The folders between a source folder and its repositories only help
+                // while nothing is filtered out.
+                let lines = if query.is_empty() && self.sort == Sort::Recent {
+                    crate::repo_scan::tree(folder, repos)
+                        .into_iter()
+                        .map(|row| match row {
+                            crate::repo_scan::Row::Folder { name, depth } => {
+                                Line::Folder { name, depth }
+                            }
+                            crate::repo_scan::Row::Repo { path, depth } => Line::Repo {
+                                recent: self.recent.contains(&path),
+                                path,
+                                depth,
+                            },
+                        })
+                        .collect()
+                } else {
+                    repo_lines(repos.clone())
+                };
+                blocks.push(Block {
+                    key: format!("folder:{folder}"),
+                    title: repo_title(folder),
+                    drop_group: None,
+                    folder: Some(folder.clone()),
+                    lines,
+                });
+            }
+        }
+        blocks.retain(|block| {
+            block
+                .lines
+                .iter()
+                .any(|line| matches!(line, Line::Repo { .. }))
+        });
+        blocks
+    }
+
+    /// Every repository row in the order the list shows them, for the arrow keys.
+    fn listed(&self, cx: &App) -> Vec<String> {
+        self.blocks(cx)
+            .into_iter()
+            .filter(|block| !self.collapsed.contains(&block.key))
+            .flat_map(|block| block.lines)
+            .filter_map(|line| match line {
+                Line::Repo { path, .. } => Some(path),
+                Line::Folder { .. } => None,
+            })
+            .collect()
     }
 
     fn move_selection(&mut self, step: isize, cx: &mut Context<Self>) {
@@ -586,8 +1133,9 @@ impl StartView {
         self.select(listed[next].clone(), cx);
     }
 
-    /// A repository's row; it can be dragged onto a group. `drop_group` makes it a drop
-    /// target too: a repository dropped on it joins that group (`Some(None)`: none).
+    /// A repository's row: its badge, name and path, branch, status chips and a button to
+    /// its details. It can be dragged onto a group; `drop_group` makes it a drop target
+    /// too: a repository dropped on it joins that group (`Some(None)`: none).
     fn repo_row(
         &self,
         id: (&'static str, usize),
@@ -604,6 +1152,10 @@ impl StartView {
         let theme = cx.theme().clone();
         let selected = self.selected.as_deref() == Some(path);
         let missing = self.missing.contains(path);
+        let in_tab = self.in_tab(path, cx);
+        let state = self.states.get(path);
+        let branch = state.and_then(|state| state.head.as_ref()).map(branch_text);
+        let chips = row_state::chips(state, in_tab);
         let entity = cx.entity();
         let (select_path, open_path) = (path.to_owned(), path.to_owned());
         let menu_path = path.to_owned();
@@ -613,40 +1165,64 @@ impl StartView {
             .role(Role::ListItem)
             .aria_label(shown_name(path, cx))
             .aria_selected(selected)
-            .h_7()
-            .pl(px(12. + 18. * depth as f32))
-            .pr_3()
-            .gap_1p5()
-            .text_sm()
+            .h(px(54.))
+            .mx_2()
+            .pl(px(10. + 20. * depth as f32))
+            .pr_1()
+            .gap_3()
+            .rounded(theme.radius_lg)
             .when(selected, |this| this.bg(theme.list_active))
             .when(!selected, |this| {
                 this.hover(|this| this.bg(theme.list_hover))
             })
             .child(if missing {
-                Icon::new(Ph::Warning)
-                    .size_4()
+                div()
                     .flex_none()
-                    .text_color(theme.warning)
+                    .size_9()
+                    .rounded_lg()
+                    .bg(theme.muted)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        Icon::new(Ph::Warning)
+                            .size_4()
+                            .text_color(theme.muted_foreground),
+                    )
+                    .into_any_element()
             } else {
-                Icon::new(place_icon(path))
-                    .size_4()
-                    .flex_none()
-                    .text_color(theme.muted_foreground)
+                initials_badge(&repo_title(path), &shown_name(path, cx), cx).into_any_element()
             })
             .child(
-                div()
+                v_flex()
+                    .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .when(missing, |name| name.text_color(theme.muted_foreground))
-                    .child(shown_name(path, cx)),
+                    .child(
+                        h_flex()
+                            .gap_1p5()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .when(missing, |name| name.text_color(theme.muted_foreground))
+                                    .child(shown_name(path, cx)),
+                            )
+                            .children(super::repo_label(path, cx).color.map(|color| {
+                                div()
+                                    .flex_none()
+                                    .size_2()
+                                    .rounded_full()
+                                    .bg(label_color(color, cx))
+                            })),
+                    )
+                    .child(path_line(path, &theme)),
             )
-            .children(super::repo_label(path, cx).color.map(|color| {
-                div()
-                    .flex_none()
-                    .size_2()
-                    .rounded_full()
-                    .bg(label_color(color, cx))
-            }))
+            .child(branch_cell(branch, &theme))
+            .child(chips_cell(chips, &theme))
+            .child(self.details_button(id, 0, path, cx))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.focus.focus(window, cx);
                 if event.click_count() >= 2 {
@@ -672,20 +1248,136 @@ impl StartView {
             })
     }
 
+    /// The chevron at a row's end that shows the repository's overview and statistics.
+    fn details_button(
+        &self,
+        id: (&'static str, usize),
+        sub: usize,
+        path: &str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let path = path.to_owned();
+        Button::new(ElementId::NamedInteger(
+            format!("{}-details", id.0).into(),
+            (id.1 * 64 + sub) as u64,
+        ))
+        .ghost()
+        .small()
+        .icon(Ph::CaretRight)
+        .accessibility_label(fl!("start-show-details"))
+        .tooltip(fl!("start-show-details"))
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            this.show_details(path.clone(), cx);
+        }))
+    }
+
+    /// Whether the repository is open in a tab.
+    fn in_tab(&self, path: &str, cx: &App) -> bool {
+        cx.try_global::<OpenRepos>()
+            .is_some_and(|open| open.0.iter().any(|open| open == path))
+    }
+
+    /// The linked worktrees of the repository at `path`, indented under its row with a
+    /// guide; those that have a row of their own (in `rows`) are left out. Clicking
+    /// selects, a double click opens.
+    fn worktree_rows(
+        &self,
+        id: (&'static str, usize),
+        path: &str,
+        depth: usize,
+        rows: &std::collections::HashSet<String>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let Some(state) = self.states.get(path) else {
+            return Vec::new();
+        };
+        let theme = cx.theme().clone();
+        let mut elements = Vec::new();
+        for (ix, linked) in state
+            .linked
+            .iter()
+            .filter(|linked| !rows.contains(&linked.path))
+            .enumerate()
+        {
+            let selected = self.selected.as_deref() == Some(linked.path.as_str());
+            let in_tab = self.in_tab(&linked.path, cx);
+            let (select_path, open_path) = (linked.path.clone(), linked.path.clone());
+            let name = repo_title(&linked.path);
+            let chips = row_state::chips(None, in_tab);
+            elements.push(
+                h_flex()
+                    .id(ElementId::NamedInteger(
+                        format!("{}-linked", id.0).into(),
+                        (id.1 * 64 + ix) as u64,
+                    ))
+                    .test_support()
+                    .role(Role::ListItem)
+                    .aria_label(name.clone())
+                    .aria_selected(selected)
+                    .h(px(46.))
+                    .mx_2()
+                    .pl(px(10. + 20. * depth as f32))
+                    .pr_1()
+                    .gap_3()
+                    .rounded(theme.radius_lg)
+                    .when(selected, |this| this.bg(theme.list_active))
+                    .when(!selected, |this| {
+                        this.hover(|this| this.bg(theme.list_hover))
+                    })
+                    // The guide runs down from the repository's badge.
+                    .child(
+                        div()
+                            .flex_none()
+                            .w_9()
+                            .h_full()
+                            .flex()
+                            .justify_center()
+                            .child(div().w_px().h_full().bg(theme.border)),
+                    )
+                    .child(
+                        Icon::new(Ph::TreeStructure)
+                            .size_4()
+                            .flex_none()
+                            .text_color(theme.muted_foreground),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .font_medium()
+                                    .child(name),
+                            )
+                            .child(path_line(&linked.path, &theme)),
+                    )
+                    .child(branch_cell(linked.branch.clone(), &theme))
+                    .child(chips_cell(chips, &theme))
+                    .child(self.details_button(id, ix + 1, &linked.path, cx))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        this.focus.focus(window, cx);
+                        if event.click_count() >= 2 {
+                            cx.emit(StartEvent::Open(open_path.clone()));
+                        } else {
+                            this.select(select_path.clone(), cx);
+                        }
+                    }))
+                    .into_any_element(),
+            );
+        }
+        elements
+    }
+
     fn render_details(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let Some(path) = self.selected.clone() else {
-            return v_flex()
-                .flex_1()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(fl!("start-select"))
-                .into_any_element();
+            return div().into_any_element();
         };
-        let (open_path, explorer_path, terminal_path) = (path.clone(), path.clone(), path.clone());
+        let (explorer_path, terminal_path) = (path.clone(), path.clone());
         // The repository's glyph on a tinted tile, its name with the actions right beside
         // it, and where it lives below.
         let head = h_flex()
@@ -712,14 +1404,6 @@ impl StartView {
                         h_flex()
                             .gap_3()
                             .child(div().text_lg().font_semibold().child(repo_title(&path)))
-                            .child(
-                                Button::new("start-open")
-                                    .primary()
-                                    .label(fl!("start-open"))
-                                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                                        cx.emit(StartEvent::Open(open_path.clone()))
-                                    })),
-                            )
                             .child(
                                 Button::new("start-explorer")
                                     .ghost()
@@ -802,8 +1486,7 @@ impl StartView {
         div()
             .id("start-details")
             .flex_1()
-            .min_w_0()
-            .h_full()
+            .min_h_0()
             .overflow_y_scrollbar()
             .child(
                 v_flex()
@@ -973,13 +1656,26 @@ impl StartView {
 
 impl Render for StartView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.scanning && self.listed(cx).is_empty() {
+        if !self.scanning && self.all_paths().is_empty() {
             return self.render_empty(cx);
+        }
+        // A group or folder picked on the left that is gone shows everything again.
+        let gone = match &self.section {
+            Section::All => false,
+            Section::Group(group) => !self.groups(cx).iter().any(|(name, _)| name == group),
+            Section::Folder(folder) => !self
+                .folders
+                .iter()
+                .any(|(name, repos)| name == folder && !repos.is_empty()),
+        };
+        if gone {
+            self.section = Section::All;
         }
         h_flex()
             .size_full()
-            .child(self.render_list(cx))
-            .child(self.render_details(cx))
+            .bg(cx.theme().sidebar)
+            .child(self.render_nav(cx))
+            .child(self.render_main(cx))
             .into_any_element()
     }
 }
@@ -1193,6 +1889,134 @@ fn rename(path: String, window: &mut Window, cx: &mut App) {
     );
 }
 
+/// The branch a row shows: its name, or the start of the commit it is detached at.
+fn branch_text(head: &tenon_model::Head) -> String {
+    match head {
+        tenon_model::Head::Branch(name) | tenon_model::Head::Unborn(name) => name.clone(),
+        tenon_model::Head::Detached(id) => {
+            fl!("head-detached-short", commit = id.get(..8).unwrap_or(id))
+        }
+    }
+}
+
+/// A repository's initials on a tile whose color comes from `color_name`, its folder's
+/// name, so renaming it on the page leaves the color alone.
+fn initials_badge(color_name: &str, name: &str, cx: &App) -> impl IntoElement + use<> {
+    let hues = row_state::HUES;
+    let hue = f32::from(hues[row_state::color_index(color_name, hues.len())]) / 360.;
+    // A faint tint with letters of the same hue: the color tells repositories apart
+    // without a column of bright tiles.
+    let (fill, letters) = if cx.theme().is_dark() {
+        (
+            gpui_kit::hsla(hue, 0.3, 0.55, 0.16),
+            gpui_kit::hsla(hue, 0.4, 0.72, 1.),
+        )
+    } else {
+        (
+            gpui_kit::hsla(hue, 0.35, 0.5, 0.14),
+            gpui_kit::hsla(hue, 0.45, 0.36, 1.),
+        )
+    };
+    div()
+        .flex_none()
+        .size_9()
+        .rounded_lg()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(fill)
+        .text_color(letters)
+        .text_sm()
+        .font_semibold()
+        .child(row_state::initials(name))
+}
+
+/// The second line of a row: where the repository lives, home written as `~`.
+fn path_line(path: &str, theme: &gpui_kit::component::theme::Theme) -> impl IntoElement + use<> {
+    div()
+        .min_w_0()
+        .truncate()
+        .text_xs()
+        .font_family(theme.mono_font_family.clone())
+        .text_color(theme.muted_foreground)
+        .child(short_path(path))
+}
+
+/// A row's branch column, at the same place on every row.
+fn branch_cell(
+    branch: Option<String>,
+    theme: &gpui_kit::component::theme::Theme,
+) -> impl IntoElement + use<> {
+    h_flex()
+        .flex_none()
+        .w(px(200.))
+        .gap_1p5()
+        .text_sm()
+        .text_color(theme.muted_foreground)
+        .when_some(branch, |this, branch| {
+            this.child(Icon::new(Ph::GitBranch).size_3p5().flex_none())
+                .child(div().min_w_0().truncate().child(branch))
+        })
+}
+
+/// A row's status chips, right-aligned in a column of their own.
+fn chips_cell(
+    chips: Vec<Chip>,
+    theme: &gpui_kit::component::theme::Theme,
+) -> impl IntoElement + use<> {
+    h_flex()
+        .flex_none()
+        .w(px(190.))
+        .justify_end()
+        .gap_1()
+        .children(chips.into_iter().map(|chip| chip_element(chip, theme)))
+}
+
+/// A status chip: a small pill, tinted by what it says.
+fn chip_element(chip: Chip, theme: &gpui_kit::component::theme::Theme) -> gpui_kit::AnyElement {
+    let tinted = |color: Hsla| {
+        h_flex()
+            .flex_none()
+            .gap_0p5()
+            .px_1p5()
+            .py_0p5()
+            .rounded(theme.radius)
+            .bg(color.opacity(0.14))
+            .text_color(color)
+            .text_xs()
+            .font_medium()
+    };
+    match chip {
+        Chip::Changes(count) => tinted(theme.warning)
+            .child(fl!("start-chip-changes", count = count))
+            .into_any_element(),
+        Chip::InSync => tinted(theme.success)
+            .child(fl!("start-chip-in-sync"))
+            .into_any_element(),
+        Chip::Apart { ahead, behind } => h_flex()
+            .flex_none()
+            .gap_1()
+            .when(ahead > 0, |this| {
+                this.child(
+                    tinted(theme.success)
+                        .child(Icon::new(Ph::ArrowUp).size_3())
+                        .child(ahead.to_string()),
+                )
+            })
+            .when(behind > 0, |this| {
+                this.child(
+                    tinted(theme.warning)
+                        .child(Icon::new(Ph::ArrowDown).size_3())
+                        .child(behind.to_string()),
+                )
+            })
+            .into_any_element(),
+        Chip::InTab => tinted(theme.muted_foreground)
+            .child(fl!("start-chip-in-tab"))
+            .into_any_element(),
+    }
+}
+
 fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1240,6 +2064,19 @@ fn place_icon(path: &str) -> Ph {
     match tenon_backend::locate(path) {
         tenon_backend::Location::Wsl { .. } => Ph::FaLinux,
         tenon_backend::Location::Local(_) => super::icons::LOCAL_LOGO,
+    }
+}
+
+/// A path as a row shows it: [`shown_path`] with the home folder written as `~`.
+fn short_path(path: &str) -> String {
+    match tenon_backend::locate(path) {
+        tenon_backend::Location::Wsl { distro, path } => {
+            format!("{distro}: {}", row_state::tilde_linux(&path))
+        }
+        tenon_backend::Location::Local(path) => match crate::os::home_dir() {
+            Some(home) => row_state::tilde(&path, &home.to_string_lossy()),
+            None => path,
+        },
     }
 }
 

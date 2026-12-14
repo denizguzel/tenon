@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CommitSummary, Head, RemoteInfo, Signature, Upstream};
+use crate::{CommitSummary, Head, RemoteInfo, Signature, Upstream, WorktreeInfo};
 
 /// A repository at a glance.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +25,8 @@ pub struct RepoOverview {
     pub tags: Vec<RefSummary>,
     /// The latest commits of `HEAD`, newest first (at most five).
     pub recent: Vec<CommitSummary>,
+    /// Every worktree of the repository, the main one first, as git lists them.
+    pub worktrees: Vec<WorktreeInfo>,
 }
 
 /// A branch or tag and the commit it points to.

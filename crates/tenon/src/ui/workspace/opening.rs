@@ -197,7 +197,7 @@ impl Workspace {
         }
         let (router, recent) = (Arc::clone(&self.router), self.settings.recent.clone());
         let folders = self.found.clone();
-        let start = cx.new(|cx| StartView::new(router, recent, folders, cx));
+        let start = cx.new(|cx| StartView::new(router, recent, folders, window, cx));
         let key = self.next_key;
         self.next_key += 1;
         cx.subscribe_in(
@@ -306,7 +306,19 @@ impl Workspace {
     }
 
     /// Shows the current recent list and source folders in the Start page tabs.
+    /// Tells the Start page which repositories are open in tabs ("In a tab").
+    pub(super) fn publish_open_repos(&self, cx: &mut Context<Self>) {
+        let open = self
+            .tabs
+            .iter()
+            .filter(|tab| !tab.path.is_empty())
+            .map(|tab| tab.path.clone())
+            .collect();
+        crate::ui::start::set_open_repos(open, cx);
+    }
+
     pub(super) fn refresh_start_pages(&mut self, cx: &mut Context<Self>) {
+        self.publish_open_repos(cx);
         for tab in &self.tabs {
             if let TabState::Start(start) = &tab.state {
                 let (recent, folders) = (self.settings.recent.clone(), self.found.clone());

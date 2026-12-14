@@ -34,8 +34,8 @@ pub use ops::{
 };
 pub use overview::{AuthorCommits, MonthlyCommits, RefSummary, RepoOverview, RepoStatistics};
 pub use refs::{
-    BranchInfo, LineCounts, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState, StashInfo,
-    SubmoduleInfo, TagInfo, Upstream, WorktreeInfo, WorktreeStatus,
+    BranchInfo, LineCounts, RefDetails, RefsSnapshot, RemoteBranchInfo, RemoteInfo, RepoState,
+    StashInfo, SubmoduleInfo, TagInfo, Upstream, WorktreeInfo, WorktreeStatus,
 };
 pub use repo::{ConfigValue, Head, RepoId, RepoInfo};
 pub use status::{ConflictKind, FileChange, RepoStatus, StatusEntry};

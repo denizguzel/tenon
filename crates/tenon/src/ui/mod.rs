@@ -30,6 +30,7 @@ mod performance;
 mod preferences;
 mod preview;
 mod rebase;
+mod references;
 mod repo;
 mod repo_settings;
 mod repo_view;

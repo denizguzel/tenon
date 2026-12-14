@@ -9,9 +9,9 @@ use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
     AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary,
     ConfigValue, DiffOptions, DiffSides, DiffTarget, Error, ErrorKind, FileContent, FileDiff,
-    LogPage, LogQuery, MergePreview, OpId, OpProgress, Operation, RefreshTiming, RefsSnapshot,
-    RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result,
-    TreeEntry, WorktreeStatus,
+    LogPage, LogQuery, MergePreview, OpId, OpProgress, Operation, RefDetails, RefreshTiming,
+    RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics,
+    RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 use tenon_watch::{RepoWatcher, WatchConfig, WatchSignal};
 
@@ -457,6 +457,10 @@ impl Backend for LocalBackend {
 
     fn log_authors(&self, repo: RepoId) -> Result<Vec<AuthorCommits>> {
         self.git(repo)?.log_authors()
+    }
+
+    fn ref_details(&self, repo: RepoId) -> Result<RefDetails> {
+        self.git(repo)?.ref_details()
     }
 
     fn worktrees(&self, repo: RepoId) -> Result<Vec<WorktreeStatus>> {

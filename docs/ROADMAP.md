@@ -184,21 +184,38 @@ order, one at a time:
    `until`, `file_types` and `search_in`. A filtered list draws its matches on one line,
    since their parents are mostly not listed. Not done: custom dates, the file types a
    repository actually has, a total count beyond the loaded pages.
-7. **A commit's card on hover:** hovering a commit in the list shows its full message,
-   author, date and SHA without selecting it.
-8. **The command palette, richer:** two columns (actions and navigation) with each
-   entry's shortcut, and prefixes that jump straight to a kind of thing: `b:` branch,
-   `t:` tag, `#` SHA or message, `@` author, `/` file, `>` command.
+7. **A commit's card on hover (done 2026-12-14):** resting the pointer on a commit in
+   All Commits shows a card (`ui/history/card.rs`) with its full message, author, date
+   and SHA without selecting it.
+8. **The command palette, richer (done 2026-12-14):** "Actions" with each entry's
+   shortcut and "Go to" (branches, tags, commits) as two sections one above the other
+   rather than side by side, and prefixes that narrow it to one kind of thing: `>`
+   command, `b:` branch, `t:` tag, `#` SHA or message, `@` author (selects their newest
+   commit), `/` file (switches to Local Changes). The query is parsed in
+   `palette_query.rs`, the jumps are `ui/repo_view/palette_nav.rs`.
 9. **A References view:** local branches, remotes, tags, stashes and worktrees as
    sortable tables (name, tracking with ahead/behind, last commit, author, time, SHA)
    in tabs with counts, a filter box, and clean-up buttons ("Delete merged branches
    (N)", "Prune stale worktrees (N)").
-10. **The Start page's repositories with their state:** a colored initials badge, the
-    branch, and status chips ("4 changes", "In sync", "↑ 1 ↓ 3", "In a tab"); a
-    repository's linked worktrees indented under it.
-11. **Diff navigation:** between hunks, "Show N unchanged lines" with "↑ 20 lines" and
-    "↓ 20 lines" to expand a gap step by step; in the side-by-side diff, connector shapes
-    in the gutter that tie each change on the left to its place on the right.
+   Done (`ui/references.rs`, rows and sorting in `references.rs`, `Backend::ref_details`):
+   a third entry of the view switcher until the icon bar (item 12) replaces it. Branches
+   and Worktrees have the clean-up buttons (confirmation lists the items and the git
+   commands). Not done: keyboard cursor in the tables, resizable columns.
+10. **The Start page's repositories with their state (done 2026-12-14):** the page was
+    laid out again: a narrow column on the left (all repositories, the groups, the source
+    folders, then Clone, Open a folder and New repository) and the list in a card beside
+    it, with its order (recently opened or by name), a filter and Rescan. Each row has a
+    tinted initials badge, the name over the path (home as `~`), the branch in a column of
+    its own, status chips ("4 changes", "In sync", "↑ 1 ↓ 3", "In a tab", from
+    `start/row_state.rs`) and a chevron to the overview and statistics, which now take
+    the list's place. Linked worktrees are indented under their repository with a guide
+    (`RepoOverview::worktrees`); blocks fold; a bar at the bottom opens the selected one.
+11. **Diff navigation (partly done 2026-12-14):** a diff now loads with the whole file
+    as context and folds the unchanged stretches into gpui-kit's fold rows ("N unchanged
+    lines" with ↑ / ↓ 20 lines and expand all; `patch.rs` keeps hunk and line staging
+    on the real hunks). Not done: the side-by-side connector shapes that tie each change
+    on the left to its place on the right, since the kit's diff does not tell where its
+    rows are drawn.
 12. **A narrow icon bar on the left:** the views of a repository (Local Changes,
     History, Search, References, and later others) as an icon column with labels and
     badges (the number of changes on Local Changes), instead of the Local Changes |

@@ -1113,8 +1113,6 @@ start-open-folder = Klasör aç… (Ctrl+O)
 start-open-folder-macos = Klasör aç… (⌘O)
 start-no-repositories = Henüz repo yok. Bir repo açın ya da Tercihler'den kaynak klasör ekleyin.
 start-recent = Son açılanlar
-start-repositories = Repolar
-start-select = Soldan bir repo seçin.
 start-open = Aç
 start-menu-forget = Son açılanlardan kaldır
 start-menu-rescan = Repoları yeniden tara
@@ -1524,3 +1522,78 @@ history-result = { $count ->
 history-result-more = { $count }+ commit · { $ms } ms
 history-order-date = Önce en yeni
 history-order-topological = Dallar bir arada
+
+# A commit's hover card in History
+card-when = { $date } { $offset } · { $age }
+
+## Start sayfası satırları
+start-chip-changes = { $count ->
+   *[other] { $count } değişiklik
+}
+start-chip-in-sync = Güncel
+start-chip-in-tab = Sekmede
+
+## Komut paleti: bölümler ve önekler
+palette-actions = Eylemler
+palette-go-to = Şuraya git
+palette-commits = Commit'ler
+palette-authors = Yazarlar
+palette-files = Değişen dosyalar
+palette-branch-current = Geçerli
+palette-commit-detail = { $id } · { $author }
+palette-author-detail = { $email } · { $count } commit
+palette-hint-prefixes = > komutlar · b: dallar · t: tag'ler · # commit'ler · @ yazarlar · / dosyalar
+
+# The References view
+references-view = Referanslar
+references-filter-placeholder = Referansları süz
+references-col-name = Ad
+references-col-tracking = Takip
+references-col-branch = Branch
+references-col-message = Son commit
+references-col-stash-message = Mesaj
+references-col-author = Yazar
+references-col-time = Tarih
+references-col-sha = SHA
+references-upstream-gone = yok
+references-empty = Henüz burada bir şey yok.
+references-no-match = Süzgece uyan bir şey yok.
+references-delete-merged = Birleşmiş branch'leri sil ({ $count })
+references-delete-merged-title = Birleşmiş branch'leri sil
+references-delete-merged-description =
+    { $count ->
+        [one] Bu branch silinsin mi? Zaten geçerli branch'e birleşmiş.
+       *[other] Bu { $count } branch silinsin mi? Hepsi zaten geçerli branch'e birleşmiş.
+    }
+references-delete-merged-list = Branch'ler
+references-delete-merged-ok = Sil
+references-deleted-merged =
+    { $count ->
+        [one] { $count } branch silindi
+       *[other] { $count } branch silindi
+    }
+references-prune = Eskimiş worktree'leri temizle ({ $count })
+references-prune-title = Eskimiş worktree'leri temizle
+references-prune-description =
+    { $count ->
+        [one] Bu worktree unutulsun mu? Klasörü yok; diskte hiçbir şeye dokunulmaz.
+       *[other] Bu { $count } worktree unutulsun mu? Klasörleri yok; diskte hiçbir şeye dokunulmaz.
+    }
+references-prune-list = Worktree'ler
+references-prune-ok = Temizle
+
+start-nav-all = Tüm repolar
+start-nav-groups = Gruplar
+start-nav-folders = Kaynak klasörler
+start-nav-new = Yeni
+start-nav-clone = Clone…
+start-nav-open = Klasör aç…
+start-nav-init = Yeni repo…
+start-sort-recent = Son açılanlar önce
+start-sort-name = Ada göre
+start-filter-placeholder = Repoları filtrele
+start-rescan = Yeniden tara
+start-back = Repolar
+start-show-details = Özet ve istatistikler
+start-open-named = { $name } reposunu aç
+start-no-matches = Filtreye uyan repo yok.

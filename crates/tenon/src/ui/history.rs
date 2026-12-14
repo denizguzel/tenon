@@ -1,6 +1,7 @@
 //! All Commits: the commit list with its graph, and the details of the selected commit
 //! (message, changed files with their diff, file tree). See `docs/DESIGN.md`.
 
+mod card;
 mod details;
 mod filters;
 mod menus;
@@ -26,9 +27,9 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, Entity, EventEmitter,
     FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyBinding, MouseButton,
-    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Task, UniformListScrollHandle, Window, actions, div, prelude::FluentBuilder as _,
-    rems, uniform_list,
+    MouseMoveEvent, ParentElement as _, Render, Role, ScrollEvent, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, UniformListScrollHandle,
+    Window, actions, div, prelude::FluentBuilder as _, rems, uniform_list,
 };
 use tenon_model::{
     CommitId, CommitSummary, Error, LogOrder, LogPage, LogQuery, Operation, RefsSnapshot,
@@ -170,6 +171,8 @@ pub(super) struct HistoryView {
     /// Where each chip (in `Chip::ALL`'s order) is in the window, so the open one's panel
     /// can be drawn at the view's root: inside the list pane it would be squeezed into it.
     chip_bounds: filters::ChipBounds,
+    /// The hover card of the commit under the pointer.
+    card: card::HoverCard,
     /// The Author panel's list, with a search box, and the File type and Path inputs.
     authors: Vec<tenon_model::AuthorCommits>,
     authors_task: Option<Task<()>>,
@@ -299,6 +302,7 @@ impl HistoryView {
             chip_open: None,
             chip_closed: None,
             chip_bounds: Default::default(),
+            card: Default::default(),
             authors: Vec::new(),
             authors_task: None,
             author_search,
@@ -975,8 +979,24 @@ impl HistoryView {
         let menu_id = id.clone();
         let menu_view = view.clone();
         let right_click_id = id.clone();
+        let move_id = id.clone();
+        let leave_id = id.clone();
         let element = base
             .test_support()
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                if event.pressed_button.is_none() {
+                    this.card_pointer(&move_id, event.position, cx);
+                }
+            }))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if !*hovered {
+                    this.card_left(&leave_id, cx);
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.card_dismiss(cx)),
+            )
             .aria_label(row.summary.summary.clone())
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.focus.focus(window, cx);
@@ -988,6 +1008,7 @@ impl HistoryView {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, _, window, cx| {
+                    this.card_dismiss(cx);
                     this.focus.focus(window, cx);
                     this.select(Selected::Commit(right_click_id.clone()), cx);
                 }),
@@ -1233,6 +1254,7 @@ impl Render for HistoryView {
         let list = self.render_list(window, cx);
         let chips = self.render_chips(cx);
         let chip_panel = self.render_open_panel(window, cx);
+        let commit_card = self.render_card(window, cx);
         let result_line = self.render_result_line(cx);
         let top = v_flex()
             .size_full()
@@ -1260,7 +1282,14 @@ impl Render for HistoryView {
             )
             .child(chips)
             .children(result_line)
-            .child(div().flex_1().min_h_0().child(list));
+            .child(
+                div()
+                    .id("history-list-area")
+                    .flex_1()
+                    .min_h_0()
+                    .on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| this.card_reset(cx)))
+                    .child(list),
+            );
         // View > Hide commit details leaves the list alone, at full height.
         let body = if self.view.details_hidden {
             top.into_any_element()
@@ -1310,6 +1339,7 @@ impl Render for HistoryView {
             }))
             .child(body)
             .children(chip_panel)
+            .children(commit_card)
     }
 }
 

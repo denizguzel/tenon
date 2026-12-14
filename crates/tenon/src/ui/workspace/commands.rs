@@ -25,12 +25,15 @@ impl Workspace {
             .iter()
             .flat_map(|(_, repos)| repos.iter().cloned())
             .collect();
+        let context = self
+            .active_repo()
+            .map(|repo| repo.read(cx).palette_context());
         palette::open(
             cx.weak_entity(),
             &self.settings.recent,
             &found,
             commands,
-            self.active_repo().is_some(),
+            context,
             window,
             cx,
         );
@@ -48,6 +51,11 @@ impl Workspace {
         let repo = self.active_repo().cloned();
         match entry {
             Entry::Open(path) => self.open(path, true, cx),
+            Entry::Go(nav) => {
+                if let Some(repo) = repo {
+                    repo.update(cx, |repo, cx| repo.palette_go(nav, window, cx));
+                }
+            }
             Entry::Custom(command) => {
                 if let Some(repo) = repo {
                     repo.update(cx, |repo, cx| repo.run_custom(&command, window, cx));

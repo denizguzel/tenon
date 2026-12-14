@@ -1130,8 +1130,6 @@ start-open-folder = Open a folder… (Ctrl+O)
 start-open-folder-macos = Open a folder… (⌘O)
 start-no-repositories = No repositories yet. Open one, or add source folders in Preferences.
 start-recent = Recent
-start-repositories = Repositories
-start-select = Select a repository on the left.
 start-open = Open
 start-menu-forget = Remove from Recent
 start-menu-rescan = Rescan repositories
@@ -1550,3 +1548,83 @@ history-result = { $count ->
 history-result-more = { $count }+ commits · { $ms } ms
 history-order-date = Newest first
 history-order-topological = Branches together
+
+# A commit's hover card in History
+card-when = { $date } { $offset } · { $age }
+
+## Start page rows
+start-chip-changes = { $count ->
+    [one] { $count } change
+   *[other] { $count } changes
+}
+start-chip-in-sync = In sync
+start-chip-in-tab = In a tab
+
+## Command palette: sections and prefixes
+palette-actions = Actions
+palette-go-to = Go to
+palette-commits = Commits
+palette-authors = Authors
+palette-files = Changed files
+palette-branch-current = Current
+palette-commit-detail = { $id } · { $author }
+palette-author-detail =
+    { $count ->
+        [one] { $email } · { $count } commit
+       *[other] { $email } · { $count } commits
+    }
+palette-hint-prefixes = > commands · b: branches · t: tags · # commits · @ authors · / files
+
+# The References view
+references-view = References
+references-filter-placeholder = Filter references
+references-col-name = Name
+references-col-tracking = Tracking
+references-col-branch = Branch
+references-col-message = Last commit
+references-col-stash-message = Message
+references-col-author = Author
+references-col-time = Date
+references-col-sha = SHA
+references-upstream-gone = gone
+references-empty = Nothing here yet.
+references-no-match = Nothing matches the filter.
+references-delete-merged = Delete merged branches ({ $count })
+references-delete-merged-title = Delete merged branches
+references-delete-merged-description =
+    { $count ->
+        [one] Delete this branch? It is already merged into the checked-out branch.
+       *[other] Delete these { $count } branches? They are already merged into the checked-out branch.
+    }
+references-delete-merged-list = Branches
+references-delete-merged-ok = Delete
+references-deleted-merged =
+    { $count ->
+        [one] { $count } branch deleted
+       *[other] { $count } branches deleted
+    }
+references-prune = Prune stale worktrees ({ $count })
+references-prune-title = Prune stale worktrees
+references-prune-description =
+    { $count ->
+        [one] Forget this worktree? Its folder is gone; nothing on disk is touched.
+       *[other] Forget these { $count } worktrees? Their folders are gone; nothing on disk is touched.
+    }
+references-prune-list = Worktrees
+references-prune-ok = Prune
+
+start-nav-all = All repositories
+start-nav-groups = Groups
+start-nav-folders = Source folders
+start-nav-new = New
+start-nav-clone = Clone…
+start-nav-open = Open a folder…
+start-nav-init = New repository…
+start-sort-recent = Most recently opened
+start-sort-name = Name
+start-filter-placeholder = Filter repositories
+start-rescan = Rescan
+start-back = Repositories
+start-show-details = Overview and statistics
+start-open-named = Open { $name }
+start-no-matches = No repository matches the filter.

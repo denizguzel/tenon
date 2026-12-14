@@ -152,6 +152,92 @@ impl Patch {
         Some(Self { header, hunks })
     }
 
+    /// The patch cut down to `context` unchanged lines around each change, the way git
+    /// would have produced it with `-U<context>`: changes closer than twice the context
+    /// stay in one hunk. Only a patch of a single hunk (a diff with the whole file as
+    /// context) is regrouped; any other comes back as it is, so the result is stable under
+    /// a second call.
+    pub(crate) fn with_context(&self, context: usize) -> Patch {
+        let [hunk] = self.hunks.as_slice() else {
+            return self.clone();
+        };
+        let lines = &hunk.lines;
+        let changed = |line: &Line| line.kind != Kind::Context;
+        if !lines.iter().any(changed) {
+            return self.clone();
+        }
+        // Distance of each line from the nearest change.
+        let mut distance = vec![usize::MAX; lines.len()];
+        let mut since = usize::MAX;
+        for (ix, line) in lines.iter().enumerate() {
+            since = if changed(line) {
+                0
+            } else {
+                since.saturating_add(1)
+            };
+            distance[ix] = since;
+        }
+        let mut since = usize::MAX;
+        for (ix, line) in lines.iter().enumerate().rev() {
+            since = if changed(line) {
+                0
+            } else {
+                since.saturating_add(1)
+            };
+            distance[ix] = distance[ix].min(since);
+        }
+        // Lines before the hunk's first one, per side. A side without lines is placed
+        // after the line `start` names, otherwise `start` is its first line.
+        let before = |start: usize, len: usize| if len == 0 { start } else { start - 1 };
+        let mut old_before = before(hunk.old_start, hunk.old_len);
+        let mut new_before = before(hunk.new_start, hunk.new_len);
+        let mut hunks: Vec<Hunk> = Vec::new();
+        let mut run: Option<(usize, usize, usize)> = None; // first index, old_before, new_before
+        let close =
+            |hunks: &mut Vec<Hunk>, (first, old_at, new_at): (usize, usize, usize), end: usize| {
+                let kept = &lines[first..end];
+                let old_len = kept.iter().filter(|l| l.kind != Kind::Add).count();
+                let new_len = kept.iter().filter(|l| l.kind != Kind::Del).count();
+                hunks.push(Hunk {
+                    old_start: if old_len == 0 { old_at } else { old_at + 1 },
+                    old_len,
+                    new_start: if new_len == 0 { new_at } else { new_at + 1 },
+                    new_len,
+                    section: if first == 0 {
+                        hunk.section.clone()
+                    } else {
+                        String::new()
+                    },
+                    lines: kept.to_vec(),
+                });
+            };
+        for (ix, line) in lines.iter().enumerate() {
+            let kept = distance[ix] <= context;
+            match (kept, run) {
+                (true, None) => run = Some((ix, old_before, new_before)),
+                (false, Some(open)) => {
+                    close(&mut hunks, open, ix);
+                    run = None;
+                }
+                _ => {}
+            }
+            old_before += usize::from(line.kind != Kind::Add);
+            new_before += usize::from(line.kind != Kind::Del);
+        }
+        if let Some(open) = run {
+            close(&mut hunks, open, lines.len());
+        }
+        Patch {
+            header: self.header.clone(),
+            hunks,
+        }
+    }
+
+    /// The patch as text again, for `git apply` or for [`Patch::parse`].
+    pub(crate) fn to_text(&self) -> String {
+        self.render(&self.hunks)
+    }
+
     pub(crate) fn hunk_count(&self) -> usize {
         self.hunks.len()
     }
@@ -395,6 +481,19 @@ impl Patch {
         }
         out
     }
+}
+
+/// `text` (the output of `git diff` for one or more files) with each file's hunks cut to
+/// `context` unchanged lines around the changes. A file without hunks is left alone.
+pub(crate) fn trim_context(text: &str, context: usize) -> String {
+    let mut out = String::with_capacity(text.len());
+    for chunk in crate::diff_cursor::split_files(text) {
+        match Patch::parse(chunk) {
+            Some(patch) => out.push_str(&patch.with_context(context).to_text()),
+            None => out.push_str(chunk),
+        }
+    }
+    out
 }
 
 /// A trimmed patch of an added or deleted file that keeps context lines no longer creates or
@@ -859,5 +958,83 @@ index 0000000..1111111
         let out = patch.select_hunk(0, false).expect("patch");
         apply(dir.path(), &out, &["--cached"]);
         assert_eq!(staged_content(dir.path()), "a\r\nB\r\nc\r\n");
+    }
+
+    /// Hunk headers without the function heading git adds after them, which a regrouped
+    /// patch cannot know, and with git's short form of a one-line range.
+    fn without_sections(patch: &str) -> String {
+        patch
+            .lines()
+            .map(
+                |line| match line.strip_prefix("@@ ").and_then(|r| r.split_once(" @@")) {
+                    // Git leaves out a length of one; the regrouped patch always writes it.
+                    Some((ranges, _)) => {
+                        let ranges: Vec<&str> = ranges
+                            .split(' ')
+                            .map(|range| range.strip_suffix(",1").unwrap_or(range))
+                            .collect();
+                        format!("@@ {} @@", ranges.join(" "))
+                    }
+                    None => line.to_owned(),
+                },
+            )
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn trimming_the_context_matches_what_git_cuts() {
+        let (original, modified) = modified_file();
+        // Changes on the first and last line, and a deletion of the last lines.
+        let mut edges = modified.replace("line 1\n", "first\n");
+        edges.truncate(edges.len() - "line 40\n".len());
+        edges.push_str("last\n");
+        for changed in [modified, edges] {
+            let dir = repo_with(&original);
+            std::fs::write(dir.path().join("f.txt"), &changed).expect("write");
+            let full = git(
+                dir.path(),
+                &["diff", "--no-color", "-U1000000", "--", "f.txt"],
+            );
+            for context in [0, 1, 3, 5, 12] {
+                let expected = git(
+                    dir.path(),
+                    &["diff", "--no-color", &format!("-U{context}"), "--", "f.txt"],
+                );
+                let trimmed = trim_context(&full, context);
+                assert_eq!(
+                    without_sections(&trimmed),
+                    without_sections(&expected),
+                    "context {context}"
+                );
+                // Trimming twice changes nothing.
+                assert_eq!(trim_context(&trimmed, context), trimmed);
+            }
+        }
+    }
+
+    #[test]
+    fn trimming_keeps_a_patch_that_applies() {
+        let (original, modified) = modified_file();
+        let dir = repo_with(&original);
+        std::fs::write(dir.path().join("f.txt"), &modified).expect("write");
+        let full = git(
+            dir.path(),
+            &["diff", "--no-color", "-U1000000", "--", "f.txt"],
+        );
+        let patch = Patch::parse(&trim_context(&full, 3)).expect("parses");
+        assert_eq!(patch.hunk_count(), 3);
+        for hunk in 0..patch.hunk_count() {
+            let text = patch.select_hunk(hunk, false).expect("selects");
+            apply(dir.path(), &text, &["--cached", "--check"]);
+        }
+    }
+
+    #[test]
+    fn trimming_a_new_file_and_a_patch_without_hunks_changes_nothing() {
+        let new_file = "diff --git a/n b/n\nnew file mode 100644\nindex 0000000..1111111\n--- /dev/null\n+++ b/n\n@@ -0,0 +1,2 @@\n+a\n+b\n";
+        assert_eq!(trim_context(new_file, 3), new_file);
+        let binary = "diff --git a/x b/x\nBinary files a/x and b/x differ\n";
+        assert_eq!(trim_context(binary, 3), binary);
     }
 }

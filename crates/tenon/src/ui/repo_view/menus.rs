@@ -550,7 +550,7 @@ pub(in crate::ui) fn tag_menu(
     )
 }
 
-pub(super) fn stash_menu(menu: PopupMenu, view: &Entity<RepoView>, index: u32) -> PopupMenu {
+pub(in crate::ui) fn stash_menu(menu: PopupMenu, view: &Entity<RepoView>, index: u32) -> PopupMenu {
     let item = |label: String, operation: Operation| {
         let view = view.clone();
         PopupMenuItem::new(label).on_click(move |_, window, cx| {
@@ -809,7 +809,7 @@ pub(super) fn worktrees_header_menu(menu: PopupMenu, view: &Entity<RepoView>) ->
     )
 }
 
-pub(super) fn worktree_menu(
+pub(in crate::ui) fn worktree_menu(
     menu: PopupMenu,
     view: &Entity<RepoView>,
     worktree: &WorktreeInfo,

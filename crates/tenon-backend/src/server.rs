@@ -123,6 +123,7 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
         Call::MergePreview { repo, rev } => {
             backend.merge_preview(repo, rev).map(Reply::MergePreview)
         }
+        Call::RefDetails { repo } => backend.ref_details(repo).map(Reply::RefDetails),
         Call::LogAuthors { repo } => backend.log_authors(repo).map(Reply::LogAuthors),
         Call::Statistics { path, since, until } => backend
             .statistics(path, since, until)

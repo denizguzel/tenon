@@ -29,6 +29,23 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 - **Search filters in All Commits.** Under the search box, narrow the history by
   author, branch, time, file type and path, or search the changes themselves instead
   of the messages. The list says how many commits it found and how long it took.
+- **A commit's card on hover.** Rest the pointer on a commit in All Commits to read its
+  full message, author, date and SHA without selecting it.
+- **A richer command palette.** Actions show their shortcuts, and the palette also goes
+  to branches, tags and commits. Start with `>` for commands only, `b:` for branches,
+  `t:` for tags, `#` for a SHA or message, `@` for an author or `/` for a file.
+- **A References view.** Next to Local Changes and All Commits: local branches,
+  remotes, tags, stashes and worktrees as sortable tables with their tracking, last
+  commit, author and date, a filter, and buttons that delete merged branches or prune
+  stale worktrees after showing what they will remove.
+- **A new Start page.** Repositories are listed in wide rows with their branch and
+  state at a glance ("4 changes", "In sync", "↑ 1 ↓ 3", "In a tab"), linked worktrees
+  under their repository, and a filter and order above them. Groups and source folders
+  are on the left; the arrow at a row's end shows the repository's overview and
+  statistics.
+- **Unchanged lines fold in diffs.** The stretches between changes fold into a line
+  that says how many there are; show them 20 lines at a time upwards or downwards, or
+  all at once.
 
 ## 0.11.0 — 2026-12-14
 

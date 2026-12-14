@@ -163,12 +163,14 @@ pub(super) fn mode(cx: &App) -> DiffMode {
 /// A new, empty diff state in the preferred mode, showing every line git supplies.
 pub(super) fn new_state<V: 'static>(cx: &mut Context<V>) -> Entity<DiffState> {
     let mode = mode(cx);
+    let context = diff_settings::shown_context();
     cx.new(|cx| {
         DiffState::new(Vec::<DiffFile>::new(), cx)
             .with_mode(mode)
-            // git already cut the context to the preference (or the whole file); the kit
-            // would fold it again to its own three lines.
-            .with_context_lines(None)
+            // Diffs arrive with the whole file as context; the kit folds what is farther
+            // from a change than the preference and offers "show N unchanged lines" and
+            // 20 lines up or down on each fold.
+            .with_context_lines(context)
     })
 }
 
@@ -188,11 +190,15 @@ pub(super) fn follow_settings(
     true
 }
 
-/// Switches `state` to the preferred display mode if it is not in it.
+/// Switches `state` to the preferred display mode and context if it is not in them.
 pub(super) fn sync_mode(state: &Entity<DiffState>, cx: &mut App) {
     let mode = mode(cx);
     if state.read(cx).mode() != mode {
         state.update(cx, |state, cx| state.set_mode(mode, cx));
+    }
+    let context = diff_settings::shown_context();
+    if state.read(cx).context_lines() != context {
+        state.update(cx, |state, cx| state.set_context_lines(context, cx));
     }
 }
 
@@ -370,6 +376,10 @@ pub(super) struct DiffKeys(Rc<RefCell<KeysState>>);
 
 #[derive(Default)]
 struct KeysState {
+    /// The patch as the view handed it over, with the whole file as context.
+    patch: String,
+    /// The context `lines` were cut to; the lines are cut again when the preference moves.
+    context: Option<usize>,
     lines: DiffLines,
     cursor: Option<LineCursor>,
     /// The selection the diff showed when the keys last looked; a different one was made
@@ -412,7 +422,9 @@ impl DiffKeys {
     /// stays at its place; [`DiffKeys::restore`] shows it again once the files are set.
     pub(super) fn set_patch(&self, patch: &str, keep: bool) {
         let mut keys = self.0.borrow_mut();
-        keys.lines = DiffLines::parse(patch);
+        keys.context = diff_settings::shown_context();
+        keys.patch = patch.to_owned();
+        keys.lines = KeysState::cut(patch, keys.context);
         keys.shown = None;
         let len = keys.lines.len();
         keys.cursor = keys
@@ -462,8 +474,27 @@ impl DiffKeys {
 
     /// Whether the patch matches the files on screen (an unreadable patch has no lines).
     fn usable(&self, state: &DiffState) -> bool {
+        self.follow_context();
         let keys = self.0.borrow();
         !keys.lines.is_empty() && keys.lines.files() == state.files().len()
+    }
+
+    /// Cuts the lines to the context the preferences ask for now, keeping the cursor.
+    fn follow_context(&self) {
+        let wanted = diff_settings::shown_context();
+        let mut keys = self.0.borrow_mut();
+        if keys.context == wanted {
+            return;
+        }
+        keys.context = wanted;
+        let lines = KeysState::cut(&keys.patch, wanted);
+        keys.lines = lines;
+        keys.shown = None;
+        let len = keys.lines.len();
+        keys.cursor = keys
+            .cursor
+            .filter(|_| len > 0)
+            .map(|cursor| LineCursor::at(cursor.cursor.min(len - 1)));
     }
 
     /// Takes over a selection made with the mouse since the keys last looked.
@@ -632,6 +663,15 @@ impl DiffKeys {
 }
 
 impl KeysState {
+    /// The lines of `patch` as the diff shows them around its changes: cut to `context`
+    /// lines (all of them for `None`).
+    fn cut(patch: &str, context: Option<usize>) -> DiffLines {
+        match context {
+            Some(context) => DiffLines::parse(&crate::patch::trim_context(patch, context)),
+            None => DiffLines::parse(patch),
+        }
+    }
+
     /// The first line in view: of the two sides' top lines the kit reports, the one that is
     /// on screen (the other side's may be a line above the view, when the view starts in a
     /// run of added or removed lines).

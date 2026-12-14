@@ -220,6 +220,12 @@ impl RepoView {
                 None,
                 Mode::History,
             ))
+            .child(segment(
+                "view-references",
+                fl!("references-view"),
+                None,
+                Mode::References,
+            ))
             .into_any_element()
     }
 

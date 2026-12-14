@@ -171,7 +171,7 @@ impl DiffLines {
 }
 
 /// The `diff --git` sections of `text`; the whole text when it has none.
-fn split_files(text: &str) -> Vec<&str> {
+pub(crate) fn split_files(text: &str) -> Vec<&str> {
     let mut starts = Vec::new();
     let mut offset = 0;
     for line in text.split_inclusive('\n') {

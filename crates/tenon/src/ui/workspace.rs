@@ -420,7 +420,8 @@ impl Workspace {
 
     /// Writes the settings with the current tabs. Failures are logged, not shown: losing
     /// the tab list is not worth interrupting the user.
-    fn save(&mut self, _cx: &mut Context<Self>) {
+    fn save(&mut self, cx: &mut Context<Self>) {
+        self.publish_open_repos(cx);
         // Start page tabs are not saved; the active tab is counted among the others.
         let saved = |tab: &&Tab| !tab.path.is_empty();
         self.settings.open_tabs = self

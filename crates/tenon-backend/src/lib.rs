@@ -42,8 +42,8 @@ pub mod git_program {
 use tenon_model::{
     AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary,
     ConfigValue, DiffOptions, DiffSides, DiffTarget, FileContent, FileDiff, LogPage, LogQuery,
-    MergePreview, OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics,
-    RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
+    MergePreview, OpId, Operation, RefDetails, RefsSnapshot, RepoEvent, RepoId, RepoInfo,
+    RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 
 /// Access to git repositories, wherever they live.
@@ -152,6 +152,10 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
     /// The authors of the commits [`Backend::log`] lists without filters, with their
     /// commit counts, the most commits first.
     fn log_authors(&self, repo: RepoId) -> Result<Vec<AuthorCommits>>;
+
+    /// The last commit of every branch, tag, stash and worktree, and the local branches
+    /// that are merged into `HEAD` and can be deleted.
+    fn ref_details(&self, repo: RepoId) -> Result<RefDetails>;
 
     /// Every worktree of the repository with its changes, upstream and checked-out
     /// commit, read fresh on each call.

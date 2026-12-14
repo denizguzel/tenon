@@ -29,6 +29,7 @@ use super::flow;
 use super::history::{HistoryView, ShowLocalChanges};
 use super::local_changes::LocalChangesView;
 use super::merge_dialog;
+use super::references::ReferencesView;
 use super::repo::{RepoHandle, next_op_id};
 use super::sync_dialogs;
 use crate::i18n::fl;
@@ -38,12 +39,15 @@ use crate::text;
 mod bisect;
 mod checkpoint;
 mod menus;
+mod palette_nav;
 mod requested;
 mod sidebar;
 mod toolbar;
 mod worktrees;
 
-pub(super) use menus::{branch_menu, head_name, remote_branch_menu, tag_menu};
+pub(super) use menus::{
+    branch_menu, head_name, remote_branch_menu, stash_menu, tag_menu, worktree_menu,
+};
 pub(super) use sidebar::key_bindings;
 
 /// A repository that has just been opened, before it gets a view.
@@ -98,6 +102,7 @@ impl OpenedRepo {
 pub(super) enum Mode {
     LocalChanges,
     History,
+    References,
 }
 
 /// Sidebar sections that can be collapsed.
@@ -240,6 +245,7 @@ pub(super) struct RepoView {
     mode: Mode,
     local_changes: Entity<LocalChangesView>,
     history: Entity<HistoryView>,
+    references: Entity<ReferencesView>,
     filter: Entity<InputState>,
     collapsed: Vec<Section>,
     /// Open branch folders (`feature/…`), by [`crate::ref_tree::TreeRow::Folder`] key.
@@ -324,8 +330,15 @@ impl RepoView {
         let repo_view = cx.weak_entity();
         let history = cx.new(|cx| {
             let mut view = HistoryView::new(handle.clone(), window, cx);
-            view.repo_view = repo_view;
+            view.repo_view = repo_view.clone();
             view.set_status(&status, cx);
+            if let Some(refs) = &refs {
+                view.set_refs(refs, cx);
+            }
+            view
+        });
+        let references = cx.new(|cx| {
+            let mut view = ReferencesView::new(handle.clone(), repo_view.clone(), window, cx);
             if let Some(refs) = &refs {
                 view.set_refs(refs, cx);
             }
@@ -361,6 +374,7 @@ impl RepoView {
             mode,
             local_changes,
             history,
+            references,
             filter,
             // Tags pile up with every release; they start closed.
             collapsed: vec![Section::Tags],
@@ -443,6 +457,8 @@ impl RepoView {
         update_branch_view(&self.handle.path, cx, |view| {
             view.all_commits = mode == Mode::History;
         });
+        self.references
+            .update(cx, |view, cx| view.set_active(mode == Mode::References, cx));
         cx.notify();
     }
 
@@ -451,13 +467,19 @@ impl RepoView {
         super::performance::open(self.handle.clone(), window, cx);
     }
 
+    /// Shows another worktree of this repository in this tab (the References view's
+    /// double click on a worktree).
+    pub(in crate::ui) fn switch_to(&mut self, path: String, cx: &mut Context<Self>) {
+        cx.emit(RepoViewEvent::Switch(path));
+    }
+
     pub(super) fn handle(&self) -> RepoHandle {
         self.handle.clone()
     }
 
     /// Switches to History and shows a commit there, like a click on a ref in the
     /// sidebar. Commits outside the loaded log (stashes, old tags) still get their details.
-    fn reveal(&mut self, id: CommitId, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn reveal(&mut self, id: CommitId, cx: &mut Context<Self>) {
         self.set_mode(Mode::History, cx);
         self.history
             .update(cx, |history, cx| history.reveal(id, cx));
@@ -540,6 +562,8 @@ impl RepoView {
                 self.local_changes
                     .update(cx, |view, cx| view.set_refs(&refs, cx));
                 self.history.update(cx, |view, cx| view.set_refs(&refs, cx));
+                self.references
+                    .update(cx, |view, cx| view.set_refs(&refs, cx));
                 let old_head = self.refs.as_ref().map(|old| &old.head);
                 if old_head != Some(&refs.head)
                     && let Head::Branch(name) = &refs.head
@@ -1131,6 +1155,7 @@ impl RepoView {
         panes.extend(match self.mode {
             Mode::LocalChanges => self.local_changes.read(cx).pane_focuses(cx),
             Mode::History => self.history.read(cx).pane_focuses(cx),
+            Mode::References => self.references.read(cx).pane_focuses(cx),
         });
         if panes.is_empty() {
             return;
@@ -1301,6 +1326,7 @@ impl Render for RepoView {
         let content = match self.mode {
             Mode::LocalChanges => self.local_changes.clone().into_any_element(),
             Mode::History => self.history.clone().into_any_element(),
+            Mode::References => self.references.clone().into_any_element(),
         };
         let width = self.sidebar_dragged.unwrap_or_else(|| sidebar_width(cx));
         // The edge was let go: remember the width once, not on every step of the drag.
@@ -1462,7 +1488,7 @@ pub(super) fn linux_path(path: &str) -> Option<String> {
 
 /// How far a branch is from its upstream in one direction: an arrow and a count on a quiet
 /// chip, in `success` (ahead) or `warning` (behind).
-pub(super) fn sync_chip(
+pub(in crate::ui) fn sync_chip(
     icon: Ph,
     n: u32,
     color: gpui_kit::Hsla,
