@@ -22,12 +22,16 @@ use crate::i18n::fl;
 const BRANCH: Option<&str> = option_env!("TENON_DEV_BRANCH");
 const COMMIT: Option<&str> = option_env!("TENON_DEV_COMMIT");
 
-/// The automation port, when this build listens on one.
-fn automation_port() -> Option<u16> {
-    #[cfg(feature = "automation")]
-    return super::automation::port();
-    #[cfg(not(feature = "automation"))]
-    None
+/// How gpui-kit's driver is reached (`GPUI_KIT_DRIVER`: `stdin` or `socket:<path>`), when
+/// this build has it and was asked to start it.
+fn driver_transport() -> Option<String> {
+    if !cfg!(feature = "driver") {
+        return None;
+    }
+    std::env::var("GPUI_KIT_DRIVER")
+        .ok()
+        .map(|mode| mode.trim().to_owned())
+        .filter(|mode| !mode.is_empty())
 }
 
 /// The details shown on hover and copied by "Copy build info", one per line.
@@ -60,9 +64,9 @@ fn info_lines(settings_dir: Option<&PathBuf>) -> Vec<String> {
             None => fl!("dev-info-agent-embedded"),
         },
     );
-    lines.push(match automation_port() {
-        Some(port) => fl!("dev-info-port", port = port.to_string()),
-        None => fl!("dev-info-port-off"),
+    lines.push(match driver_transport() {
+        Some(transport) => fl!("dev-info-driver", transport = transport),
+        None => fl!("dev-info-driver-off"),
     });
     lines
 }
@@ -127,39 +131,43 @@ impl Workspace {
                             },
                         ))
                         .separator()
-                        .when_some(automation_port(), |menu, port| {
-                            menu.item(PopupMenuItem::new(fl!("dev-menu-copy-port")).on_click(
-                                move |_, window, cx| {
-                                    super::copy_to_clipboard(port.to_string(), window, cx);
-                                },
-                            ))
-                        })
                         .item(PopupMenuItem::new(fl!("dev-menu-copy-info")).on_click(
                             move |_, window, cx| {
                                 super::copy_to_clipboard(info.clone(), window, cx);
                             },
                         ))
-                        .separator()
-                        .item(
-                            PopupMenuItem::new(fl!("dev-menu-restart")).on_click(
-                                move |_, window, cx| {
-                                    let restart = restart.clone();
-                                    // A moment later, so the click finishes first (and an
-                                    // automation client gets its answer).
-                                    window
-                                        .spawn(cx, async move |cx| {
-                                            cx.background_executor()
-                                                .timer(std::time::Duration::from_millis(200))
-                                                .await;
-                                            let _ = cx.update(|window, cx| {
-                                                restart.update(cx, |this, cx| {
-                                                    this.restart_dev(window, cx)
+                        // Not while the driver reads standard input (the Windows dev
+                        // loop): the new process would inherit that pipe from this one
+                        // (Windows passes inheritable handles on), keeping the relay of
+                        // scripts/dev/driver.py waiting on a window it cannot drive.
+                        // scripts/dev/run-tenon.sh starts it again there.
+                        .when(
+                            driver_transport().as_deref() != Some("stdin"),
+                            |menu| {
+                                menu.separator().item(
+                                    PopupMenuItem::new(fl!("dev-menu-restart")).on_click(
+                                        move |_, window, cx| {
+                                            let restart = restart.clone();
+                                            // A moment later, so the click finishes first (and a
+                                            // driver client gets its answer).
+                                            window
+                                                .spawn(cx, async move |cx| {
+                                                    cx.background_executor()
+                                                        .timer(std::time::Duration::from_millis(
+                                                            200,
+                                                        ))
+                                                        .await;
+                                                    let _ = cx.update(|window, cx| {
+                                                        restart.update(cx, |this, cx| {
+                                                            this.restart_dev(window, cx)
+                                                        })
+                                                    });
                                                 })
-                                            });
-                                        })
-                                        .detach();
-                                },
-                            ),
+                                                .detach();
+                                        },
+                                    ),
+                                )
+                            },
                         )
                     }),
             )

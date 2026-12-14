@@ -118,9 +118,7 @@ class Director:
     def type(self, text, step=0.055, hold=0.3):
         """Types TEXT into the focused field, one screenshot per character."""
         for ch in text:
-            # input.sh's text command trims the line, so a space goes as a key.
-            key = ("--keys", "space") if ch == " " else ("--type", ch)
-            name = self.input(*key, wait=60)
+            name = self.input("--type", ch, wait=60)
             self.show(name, 0)
             self.t += step
         self.t += hold

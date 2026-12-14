@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts the window the demo videos are recorded from: the automation build with the
+# Starts the window the demo videos are recorded from: the driver build with the
 # release look (scripts/dev/run-tenon.sh with TENON_DEV_RELEASE_LOOK), maximized on the
 # secondary monitor, with settings of its own (%USERPROFILE%\.cache\tenon\video-config)
 # that open the demo repositories of demo-repos.sh as tabs.

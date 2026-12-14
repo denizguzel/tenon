@@ -1,6 +1,7 @@
 //! The repository toolbar (Sync, view switcher, places) and the sidebar's branch card.
 
 use crate::ui::icons::Ph;
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -186,6 +187,7 @@ impl RepoView {
             let selected = self.mode == mode;
             h_flex()
                 .id(id)
+                .test_support()
                 .role(Role::Tab)
                 .aria_label(label.clone())
                 .aria_selected(selected)

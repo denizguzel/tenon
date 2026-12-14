@@ -6,6 +6,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -233,6 +234,7 @@ impl WelcomeView {
         let rows = choices.into_iter().map(|(id, choice, icon, title, hint)| {
             h_flex()
                 .id(id)
+                .test_support()
                 .role(Role::Button)
                 .aria_label(title.clone())
                 .cursor_pointer()

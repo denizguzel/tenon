@@ -6,8 +6,6 @@
 //! `docs/DESIGN.md` for the rules).
 
 mod app_menu;
-#[cfg(feature = "automation")]
-mod automation;
 mod avatars;
 mod branch_dialog;
 mod clone;
@@ -255,8 +253,6 @@ pub(crate) fn run(
                 ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
-                #[cfg(feature = "automation")]
-                automation::start(window.window_handle(), cx);
                 let workspace =
                     cx.new(|cx| Workspace::new(router, settings, settings_path, window, cx));
                 workspace.update(cx, |workspace, cx| workspace.handoff(initial, window, cx));

@@ -86,7 +86,7 @@ pub(super) fn open(
                                 Input::new(&name)
                                     .prefix(Icon::new(Ph::GitBranch).small().text_color(muted)),
                             )
-                            .when(exists, |field| field.description(fl!("branch-new-exists"))),
+                            .when(exists, |field| field.error(fl!("branch-new-exists"))),
                     )
                     .child(
                         super::dialogs::labeled(fl!("branch-new-start")).child(

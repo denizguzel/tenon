@@ -28,7 +28,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 notify = "9"
 gix = { version = "0.91", default-features = false, features = ["status", "sha1", "parallel", "max-performance", "revision", "blob-diff"] }
-gpui-kit = { version = "0.13", features = ["tree-sitter-languages"] }
+gpui-kit = { version = "1.0", features = ["tree-sitter-languages"] }
 i18n-embed = { version = "0.16", features = ["fluent-system", "desktop-requester"] }
 i18n-embed-fl = "0.10"
 rust-embed = "8"
@@ -63,3 +63,14 @@ debug-assertions = false
 [profile.windev.package."*"]
 opt-level = 2
 debug = false
+
+# gpui-kit starts its driver (the `driver` feature, scripts/dev/input.sh) only when gpui-kit
+# itself is built with debug assertions; `cfg!(debug_assertions)` is decided per crate, so
+# this turns them on for gpui-kit alone and the window stays a GUI program. Release builds
+# have neither the feature nor the assertions. gpui-kit then re-exports a macro that
+# gpui-pre-macros only defines with debug assertions, so that crate gets them too.
+[profile.windev.package.gpui-kit]
+debug-assertions = true
+
+[profile.windev.package.gpui-pre-macros]
+debug-assertions = true

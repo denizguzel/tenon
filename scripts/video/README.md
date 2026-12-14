@@ -39,7 +39,11 @@ That runs every step below and writes the `.webm`, `.mp4` and `-poster.jpg` file
    window and saves a screenshot, and the director writes down when each screenshot
    shows in the video, where the drawn cursor goes, the camera, captions, highlight rings
    and the terminal card. The video's clock only moves by the durations the scene gives,
-   so how long the app or the automation takes does not show.
+   so how long the app or the driver takes does not show. (gpui-kit's driver can also
+   record the window itself, `input.sh --do 'record start FILE.mp4'`, but that is a
+   real-time capture: every git command's wait shows, there is no drawn cursor, camera or
+   caption, and on Windows the window runs `ffmpeg` from its own `PATH`. It suits a quick
+   look at an animation, not these videos.)
 4. `compose.py OUT FRAMES` draws the frames at 1920x1080, 30 fps: the window on a dark
    stage, the camera's eased zooms, the cursor and its click ripples, rings, the terminal
    card, captions and the tour's end card (logo from `site/public/tenon.png`).

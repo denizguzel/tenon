@@ -1,6 +1,7 @@
 //! The sections of the Preferences dialog: the navigation on the left and the cards of rows
 //! of General, Appearance, Git and Integrations.
 
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -126,6 +127,7 @@ pub(super) fn navigation(
         nav = nav.child(
             h_flex()
                 .id(("pref-section", ix))
+                .test_support()
                 .role(Role::Tab)
                 .aria_label(label.clone())
                 .aria_selected(selected)
@@ -458,6 +460,7 @@ pub(super) fn appearance_page(
         themes = themes.child(
             h_flex()
                 .id(("pref-theme", ix))
+                .test_support()
                 .role(Role::Button)
                 .aria_label(label.clone())
                 .aria_selected(selected)

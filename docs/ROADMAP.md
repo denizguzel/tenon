@@ -189,9 +189,15 @@ submodule removal, SVG previews, screen reader names and F6 between panes). What
 
 ## Notes for UI work
 
-- **gpui-kit 0.13 sources:** `~/.cargo/registry/src/index.crates.io-*/gpui-component-0.13.0`
-  and `gpui-kit-assets-0.13.0`; the kit's agent guide is under `skills/gpui-kit/` in its
-  repository.
+- **gpui-kit 1.0 sources:** `~/.cargo/registry/src/index.crates.io-*/gpui-component-1.0.0`,
+  `gpui-base-1.0.0`, `gpui-kit-assets-1.0.0` and `gpui-kit-1.0.0` (the driver); GPUI itself
+  is the official `gpui-0.3.0` since 1.0. The kit's agent guide is under `skills/gpui-kit/`
+  in its repository. From 1.0 the kit's own API follows semantic versioning; GPUI upgrades
+  (which can change the GPUI API it re-exports) come only in its minor releases.
+- **Driving the window:** `scripts/dev/input.sh` drives the dev window through gpui-kit's
+  driver; elements are found by accessible role and label. Tenon's own interactive rows,
+  tabs and buttons set `.role(...)`, `.aria_label(...)` and `.test_support()` so selectors
+  reach them (`input.sh --find role:listitem`); new ones should too.
 - **Menus:** gpui-kit's popup menu finds the shortcut it shows through the focus the menu
   opened from; with nothing focused it only finds it a frame later. The workspace takes
   the focus back whenever it is lost (`on_focus_lost`).

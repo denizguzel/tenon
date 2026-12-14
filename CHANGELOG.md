@@ -14,6 +14,17 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
   installed this way leaves updating to the system. Every release is checked on Ubuntu
   22.04, 24.04 and 26.04, Debian 12, Fedora, openSUSE Tumbleweed and Arch.
 
+### Changes
+
+- **gpui-kit 1.0.** Tenon now runs on gpui-kit 1.0, the first stable release of the UI
+  toolkit, on the official GPUI. It brings many fixes to lists, menus, dialogs, tooltips
+  and text input, better scrolling (the wheel passes on to the surrounding area at a
+  list's edge, focus moved with the keyboard scrolls into view) and names for icon-only
+  buttons, menus and selects for screen readers. Pasting several lines into a one-line
+  field, such as a branch name, now puts spaces between them instead of joining them.
+- **New branch: a taken name is shown as an error**, with an icon, in place of the field's
+  hint.
+
 ## 0.10.1 — 2026-12-14
 
 ### Fixes

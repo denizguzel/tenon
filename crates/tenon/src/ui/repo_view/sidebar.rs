@@ -3,6 +3,7 @@
 //! cursor that moves through them (Down from the filter goes into the rows).
 
 use crate::ui::icons::Ph;
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -621,7 +622,7 @@ impl RepoView {
             expanded: Some(expanded),
             kind: RowKind::Remote(remote.name.clone()),
             element: div()
-                .child(row)
+                .child(row.test_support())
                 .context_menu(move |menu, _, cx| remote_menu(menu, &view, &menu_remote, cx))
                 .into_any_element(),
         }
@@ -675,7 +676,7 @@ impl RepoView {
             expanded: None,
             kind,
             element: div()
-                .child(row)
+                .child(row.test_support())
                 .context_menu(move |menu, _, cx| {
                     remote_branch_menu(menu, &view, &menu_remote, &menu_branch, cx)
                 })
@@ -731,7 +732,7 @@ impl RepoView {
                 expanded: None,
                 kind,
                 element: div()
-                    .child(row)
+                    .child(row.test_support())
                     .context_menu(move |menu, _, _| tag_menu(menu, &view, &menu_name, &remotes))
                     .into_any_element(),
             });
@@ -776,7 +777,7 @@ impl RepoView {
                 expanded: None,
                 kind,
                 element: div()
-                    .child(row)
+                    .child(row.test_support())
                     .context_menu(move |menu, _, _| stash_menu(menu, &view, index))
                     .into_any_element(),
             });
@@ -854,7 +855,7 @@ impl RepoView {
             expanded: None,
             kind,
             element: div()
-                .child(row)
+                .child(row.test_support())
                 .context_menu(move |menu, _, _| submodule_menu(menu, &view, &path, &relative))
                 .into_any_element(),
         }
@@ -955,7 +956,7 @@ impl RepoView {
             expanded: None,
             kind,
             element: div()
-                .child(row)
+                .child(row.test_support())
                 .context_menu(move |menu, _, _| {
                     worktree_menu(menu, &view, &menu_worktree, &ui_path)
                 })
@@ -977,6 +978,7 @@ impl RepoView {
         let cursor = self.sidebar_cursor_on(&id);
         let element = h_flex()
             .id(ElementId::Name(id.clone()))
+            .test_support()
             .role(Role::TreeItem)
             .aria_label(title.clone())
             .when(!empty, |this| this.aria_expanded(!collapsed))
@@ -1061,6 +1063,7 @@ impl RepoView {
                 }
                 cx.notify();
             }))
+            .test_support()
             .into_any_element();
         BuiltRow {
             id,
@@ -1168,7 +1171,7 @@ impl RepoView {
             expanded: None,
             kind,
             element: div()
-                .child(row)
+                .child(row.test_support())
                 .context_menu(move |menu, window, cx| {
                     branch_menu(menu, &view, &menu_name, is_head, window, cx)
                 })

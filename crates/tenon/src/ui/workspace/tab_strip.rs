@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use crate::ui::icons::Ph;
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -205,6 +206,7 @@ impl Workspace {
         });
         h_flex()
             .id(ElementId::Name(format!("tab-{}", tab.key).into()))
+            .test_support()
             .role(Role::Tab)
             .aria_label(tab.title.clone())
             .aria_selected(active)

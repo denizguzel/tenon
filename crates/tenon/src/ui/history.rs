@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::ui::icons::Ph;
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, Theme,
     button::{Button, ButtonVariants as _},
@@ -873,6 +874,7 @@ impl HistoryView {
         let menu_view = view.clone();
         let right_click_id = id.clone();
         let element = base
+            .test_support()
             .aria_label(row.summary.summary.clone())
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.focus.focus(window, cx);
@@ -960,7 +962,8 @@ impl HistoryView {
             }],
             is_merge: false,
         };
-        base.aria_label(fl!("history-uncommitted", count = self.uncommitted))
+        base.test_support()
+            .aria_label(fl!("history-uncommitted", count = self.uncommitted))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.focus.focus(window, cx);
                 this.select(Selected::Uncommitted, cx);

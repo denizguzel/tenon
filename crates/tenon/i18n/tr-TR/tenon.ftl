@@ -14,11 +14,10 @@ dev-info-built = Derleme: { $age }
 dev-info-settings = Ayarlar: { $path }
 dev-info-agent = WSL ajanı: { $path }
 dev-info-agent-embedded = WSL ajanı: gömülü
-dev-info-port = Otomasyon portu: { $port }
-dev-info-port-off = Otomasyon: kapalı
+dev-info-driver = Sürücü: { $transport }
+dev-info-driver-off = Sürücü: kapalı
 dev-menu-open-settings = Ayar klasörünü aç
 dev-menu-open-logs = Log klasörünü aç
-dev-menu-copy-port = Otomasyon portunu kopyala
 dev-menu-copy-info = Derleme bilgisini kopyala
 dev-menu-restart = Yeniden başlat
 

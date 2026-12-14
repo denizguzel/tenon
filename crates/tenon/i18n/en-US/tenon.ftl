@@ -21,11 +21,10 @@ dev-info-built = Built: { $age }
 dev-info-settings = Settings: { $path }
 dev-info-agent = WSL agent: { $path }
 dev-info-agent-embedded = WSL agent: embedded
-dev-info-port = Automation port: { $port }
-dev-info-port-off = Automation: off
+dev-info-driver = Driver: { $transport }
+dev-info-driver-off = Driver: off
 dev-menu-open-settings = Open settings folder
 dev-menu-open-logs = Open logs folder
-dev-menu-copy-port = Copy automation port
 dev-menu-copy-info = Copy build info
 dev-menu-restart = Restart
 

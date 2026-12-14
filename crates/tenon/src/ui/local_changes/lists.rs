@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use crate::ui::icons::Ph;
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -227,6 +228,7 @@ impl LocalChangesView {
         let toggle = folder.to_owned();
         let element = h_flex()
             .id(ElementId::Name(format!("{prefix}-dir:{folder}").into()))
+            .test_support()
             .role(Role::TreeItem)
             .aria_label(name.to_owned())
             .aria_selected(selected)
@@ -367,6 +369,7 @@ impl LocalChangesView {
 
         let element = h_flex()
             .id(row_id)
+            .test_support()
             .role(if tree { Role::TreeItem } else { Role::ListItem })
             .aria_label(path.clone())
             .aria_selected(selected)

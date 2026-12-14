@@ -6,6 +6,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -608,6 +609,7 @@ impl StartView {
         let menu_path = path.to_owned();
         h_flex()
             .id(ElementId::NamedInteger(id.0.into(), id.1 as u64))
+            .test_support()
             .role(Role::ListItem)
             .aria_label(shown_name(path, cx))
             .aria_selected(selected)
@@ -886,6 +888,7 @@ impl StartView {
             let event = Rc::new(event);
             v_flex()
                 .id(id)
+                .test_support()
                 .role(Role::Button)
                 .aria_label(title.clone())
                 .cursor_pointer()
