@@ -4,6 +4,15 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.12.0 — 2026-12-14
+
+### New
+
+- **See the git command before it runs.** The Pull, Push, New branch, New tag and
+  Interactive rebase dialogs show the exact git command their choices make, under
+  **Will run**, and it changes as you change them; a button copies it. The interactive
+  rebase also shows the todo list it gives git.
+
 ## 0.11.0 — 2026-12-14
 
 ### New

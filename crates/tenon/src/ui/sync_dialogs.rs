@@ -13,8 +13,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     App, AppContext as _, Axis, Context, Entity, Global, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, Styled as _, Window, div,
+    MouseButton, ParentElement as _, Render, Styled as _, Window, div, prelude::FluentBuilder as _,
 };
+use tenon_backend::git_commands::command_lines;
 use tenon_model::{Operation, RefsSnapshot};
 
 use super::icons::Ph;
@@ -44,6 +45,19 @@ struct PullForm {
     target: Option<RemoteRef>,
     rebase: bool,
     autostash: bool,
+}
+
+impl PullForm {
+    /// The pull the choices make, `None` until a remote branch is picked.
+    fn operation(&self) -> Option<Operation> {
+        let target = self.target.clone()?;
+        Some(Operation::Pull {
+            remote: Some(target.remote),
+            branch: Some(target.branch),
+            rebase: self.rebase,
+            autostash: self.autostash,
+        })
+    }
 }
 
 /// The pull that Pull runs at once: from the current branch's upstream (or the remote
@@ -101,15 +115,8 @@ pub(super) fn open_pull(
             .child(form.clone())
             .footer(super::dialogs::footer(fl!("pull-ok"), true, false))
             .on_ok(move |_, window, cx| {
-                let form = ok_form.read(cx);
-                let Some(target) = form.target.clone() else {
+                let Some(operation) = ok_form.read(cx).operation() else {
                     return false;
-                };
-                let operation = Operation::Pull {
-                    remote: Some(target.remote),
-                    branch: Some(target.branch),
-                    rebase: form.rebase,
-                    autostash: form.autostash,
                 };
                 view.update(cx, |view, cx| {
                     view.start_remote(RunningKind::Pull, operation, window, cx);
@@ -149,6 +156,7 @@ impl Render for PullForm {
                     )
                 })
             });
+        let command = self.operation().as_ref().and_then(command_lines);
         Form::new()
             .label_layout(Axis::Vertical)
             .child(
@@ -181,6 +189,9 @@ impl Render for PullForm {
                         })),
                 ),
             )
+            .when_some(command, |form, lines| {
+                form.child(Field::new().child(super::dialogs::will_run(lines, cx)))
+            })
     }
 }
 
@@ -192,6 +203,23 @@ struct PushForm {
     set_upstream: bool,
     tags: bool,
     force: bool,
+}
+
+impl PushForm {
+    /// The push the choices make, `None` without a usable remote branch name.
+    fn operation(&self, cx: &App) -> Option<Operation> {
+        let remote_branch = self.branch.read(cx).value().trim().to_owned();
+        if remote_branch.is_empty() || remote_branch.starts_with('-') {
+            return None;
+        }
+        Some(Operation::Push {
+            remote: Some(self.remote.clone()),
+            branch: Some(sync::refspec(&self.local, &remote_branch)),
+            set_upstream: self.set_upstream,
+            force_with_lease: self.force,
+            tags: self.tags,
+        })
+    }
 }
 
 /// Opens the Push dialog for local branch `branch` (the current one when `None`) of the
@@ -223,14 +251,18 @@ pub(super) fn open_push(
         .map(|remote| remote.name.clone())
         .collect();
     let branch = cx.new(|cx| InputState::new(window, cx).default_value(default.target.branch));
-    let form = cx.new(|_| PushForm {
-        local: default.local,
-        remotes,
-        remote: remote.map_or(default.target.remote, str::to_owned),
-        branch,
-        set_upstream: default.set_upstream,
-        tags: false,
-        force: false,
+    let form = cx.new(|cx| {
+        // The command shown follows the remote branch name as it is typed.
+        cx.observe(&branch, |_, _, cx| cx.notify()).detach();
+        PushForm {
+            local: default.local,
+            remotes,
+            remote: remote.map_or(default.target.remote, str::to_owned),
+            branch,
+            set_upstream: default.set_upstream,
+            tags: false,
+            force: false,
+        }
     });
     window.open_dialog(cx, move |dialog, _, cx| {
         let ok_form = form.clone();
@@ -251,17 +283,8 @@ pub(super) fn open_push(
                 form.read(cx).force,
             ))
             .on_ok(move |_, window, cx| {
-                let form = ok_form.read(cx);
-                let remote_branch = form.branch.read(cx).value().trim().to_owned();
-                if remote_branch.is_empty() || remote_branch.starts_with('-') {
+                let Some(operation) = ok_form.read(cx).operation(cx) else {
                     return false;
-                }
-                let operation = Operation::Push {
-                    remote: Some(form.remote.clone()),
-                    branch: Some(sync::refspec(&form.local, &remote_branch)),
-                    set_upstream: form.set_upstream,
-                    force_with_lease: form.force,
-                    tags: form.tags,
                 };
                 view.update(cx, |view, cx| {
                     view.start_remote(RunningKind::Push, operation, window, cx);
@@ -297,6 +320,7 @@ impl Render for PushForm {
                     )
                 })
             });
+        let command = self.operation(cx).as_ref().and_then(command_lines);
         let checkbox = |id: &'static str, label: String, checked: bool| {
             Checkbox::new(id).label(label).checked(checked)
         };
@@ -378,5 +402,8 @@ impl Render for PushForm {
                         ),
                 ),
             )
+            .when_some(command, |form, lines| {
+                form.child(Field::new().child(super::dialogs::will_run(lines, cx)))
+            })
     }
 }

@@ -16,6 +16,7 @@ use gpui_kit::{
     MouseButton, ParentElement as _, Render, SharedString, Styled as _, Window, div,
     prelude::FluentBuilder as _,
 };
+use tenon_backend::git_commands::command_lines;
 use tenon_model::{CommitId, CommitSummary, Operation, RebaseAction, RebaseStep};
 
 use super::repo::RepoHandle;
@@ -49,6 +50,18 @@ impl Action {
             Action::Squash => fl!("rebase-squash"),
             Action::Fixup => fl!("rebase-fixup"),
             Action::Drop => fl!("rebase-drop"),
+        }
+    }
+
+    /// The word git's todo list uses for it.
+    fn keyword(self) -> &'static str {
+        match self {
+            Action::Pick => "pick",
+            Action::Reword => "reword",
+            Action::Edit => "edit",
+            Action::Squash => "squash",
+            Action::Fixup => "fixup",
+            Action::Drop => "drop",
         }
     }
 
@@ -176,6 +189,22 @@ impl RebasePlan {
             onto: Some(self.onto.clone()),
             steps,
         }
+    }
+
+    /// The todo list as git shows it in its editor. (A reword is written as a pick plus an
+    /// `exec` that sets the new message, which does the same.)
+    fn todo(&self) -> Vec<String> {
+        self.rows
+            .iter()
+            .map(|row| {
+                format!(
+                    "{} {} {}",
+                    row.action.keyword(),
+                    row.commit.id.short(7),
+                    row.commit.summary
+                )
+            })
+            .collect()
     }
 
     fn set_action(
@@ -351,8 +380,16 @@ impl Render for RebasePlan {
                     .overflow_y_scrollbar()
                     .children(rows),
             )
-            .when_some(problem, |this, problem| {
-                this.child(div().text_sm().text_color(theme.danger).child(problem))
+            .map(|this| match problem {
+                Some(problem) => {
+                    this.child(div().text_sm().text_color(theme.danger).child(problem))
+                }
+                None => {
+                    let command = command_lines(&self.operation(cx)).unwrap_or_default();
+                    this.child(super::dialogs::will_run(command, cx)).child(
+                        super::dialogs::code_block(fl!("rebase-todo"), self.todo(), None, cx),
+                    )
+                }
             })
     }
 }

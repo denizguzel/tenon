@@ -29,6 +29,11 @@ pub use server::serve;
 pub use tenon_git::resolve_login_environment;
 pub use wsl::{BundledAgent, WslLauncher};
 
+/// The git command lines an operation runs, to show before it runs.
+pub mod git_commands {
+    pub use tenon_git::{command_lines, command_text};
+}
+
 /// Choosing and checking the git program that Windows repositories use.
 pub mod git_program {
     pub use tenon_git::{Detection, GitVersion, MIN_VERSION, detect, set_program, version_of};

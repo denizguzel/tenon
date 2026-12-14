@@ -150,6 +150,8 @@ bisect-run-skipped = { $count ->
 bisect-run-failed-title = Komut bisect'i durdurdu
 bisect-run-failed = Komut { $code } koduyla çıktı; bu kod iyi, kötü ya da atla anlamına gelmediği için çalıştırma durdu. Komutun repoda çalıştığını denetleyin; bisect sürüyor.
 dialog-cancel = Vazgeç
+dialog-will-run = Çalıştırılacak komut
+dialog-copy-command = Komutu kopyala
 open-dialog-title = Repo aç
 open-dialog-description = Windows'ta (C:\src\proje) ya da WSL'de (\\wsl.localhost\Ubuntu\home\ben\proje) bir klasör.
 open-dialog-description-macos = Bu Mac üzerinde bir klasör (~/src/proje).
@@ -900,6 +902,7 @@ rebase-description = { $count ->
    *[other] Seçilenden sonraki { $count } commit, en eskisi önce. Her birine ne olacağını seçin ve sıralarını değiştirin.
 }
 rebase-start = Rebase
+rebase-todo = Todo listesi
 rebase-pick = Pick
 rebase-reword = Reword
 rebase-edit = Edit

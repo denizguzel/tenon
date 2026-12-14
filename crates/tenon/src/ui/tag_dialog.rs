@@ -14,6 +14,7 @@ use gpui_kit::{
     App, AppContext as _, Axis, Focusable as _, ParentElement as _, Window,
     prelude::FluentBuilder as _,
 };
+use tenon_backend::git_commands::command_lines;
 use tenon_model::Operation;
 
 use super::icons::Ph;
@@ -33,6 +34,10 @@ pub(super) fn open(
     let name = cx.new(|cx| InputState::new(window, cx));
     super::dialogs::follow_input(&name, window, cx);
     let message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6));
+    // The command shown follows the message as it is typed.
+    window
+        .observe(&message, cx, |_, window, _| window.refresh())
+        .detach();
     let push = Rc::new(Cell::new(false));
     let initial_focus = Cell::new(true);
     window.open_dialog(cx, move |dialog, window, cx| {
@@ -40,7 +45,25 @@ pub(super) fn open(
             name.focus_handle(cx).focus(window, cx);
         }
         let toggle = Rc::clone(&push);
-        let valid = crate::ref_tree::valid_ref_name(&tag_name(&name.read(cx).value()));
+        let typed = tag_name(&name.read(cx).value());
+        let valid = crate::ref_tree::valid_ref_name(&typed);
+        let command = valid.then(|| {
+            let text = message.read(cx).value().trim().to_owned();
+            let mut lines = command_lines(&Operation::CreateTag {
+                name: typed.clone(),
+                target: Some(target.clone()),
+                message: (!text.is_empty()).then_some(text),
+            })
+            .unwrap_or_default();
+            if let Some(remote) = remote.clone().filter(|_| push.get()) {
+                let push = Operation::PushTag {
+                    remote,
+                    name: typed.clone(),
+                };
+                lines.extend(command_lines(&push).unwrap_or_default());
+            }
+            lines
+        });
         let ok = (
             name.clone(),
             message.clone(),
@@ -79,6 +102,9 @@ pub(super) fn open(
                                     }),
                             ),
                         )
+                    })
+                    .when_some(command.filter(|lines| !lines.is_empty()), |form, lines| {
+                        form.child(Field::new().child(super::dialogs::will_run(lines, cx)))
                     }),
             )
             .footer(super::dialogs::footer(

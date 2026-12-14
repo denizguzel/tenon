@@ -144,11 +144,14 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
 Ideas from reviewing other git clients, agreed with the user on 2026-12-14. Done in this
 order, one at a time:
 
-1. **The git command behind a dialog:** Push, Pull, Merge, Rebase (and the other
-   operation dialogs) show the exact git invocation they will run, updated as options
-   change ("Will run: `git push origin refs/heads/main:refs/heads/main`"); the
-   interactive rebase shows the todo list it will write. The plan already exists
-   (`tenon-git/src/ops.rs` turns an `Operation` into git invocations); this shows it.
+1. **The git command behind a dialog (done 2026-12-14):** Pull, Push, New branch, New
+   tag and Interactive rebase show the command lines their choices make under "Will
+   run" (`dialogs::will_run`), with a copy button; the rebase also shows its todo list.
+   The lines come from `tenon_git::command_lines`, which uses the same plan the
+   operation runs (`plan_from_options`: operations that need no look at the
+   repository), so what is shown is what runs. Operations planned from the
+   repository's state (checkout, discard, unstage) show nothing yet. The Merge dialog
+   (2.) gets it when it is built.
 2. **A Merge dialog:** today merging runs straight from a menu. The dialog picks what to
    merge (a filterable list of local and remote branches, tags, commits), shows a
    preview line ("Merges cleanly · 2 commits · 1 file", or the files that will

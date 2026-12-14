@@ -158,6 +158,8 @@ bisect-run-skipped = { $count ->
 bisect-run-failed-title = The command stopped the bisect
 bisect-run-failed = The command exited with code { $code }, which is neither good, bad nor skip, so the run stopped. Check that the command works in the repository; the bisect is still on.
 dialog-cancel = Cancel
+dialog-will-run = Will run
+dialog-copy-command = Copy the command
 open-dialog-title = Open repository
 open-dialog-description = A folder on Windows (C:\src\project) or in WSL (\\wsl.localhost\Ubuntu\home\me\project).
 open-dialog-description-macos = A folder on this Mac (~/src/project).
@@ -917,6 +919,7 @@ rebase-description = { $count ->
    *[other] { $count } commits after the selected one, oldest first. Pick what happens to each and reorder them.
 }
 rebase-start = Rebase
+rebase-todo = Todo list
 rebase-pick = Pick
 rebase-reword = Reword
 rebase-edit = Edit

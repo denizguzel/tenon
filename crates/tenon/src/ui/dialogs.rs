@@ -9,13 +9,15 @@ use gpui_kit::component::{
     button::{Button, ButtonVariant, ButtonVariants as _},
     dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
+    h_flex,
     input::{Input, InputEvent, InputState, Textarea, TextareaState},
     scroll::ScrollableElement as _,
     v_flex,
 };
 use gpui_kit::{
     App, AppContext as _, Axis, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, RenderOnce, SharedString, Styled as _, Window, div, px,
+    ParentElement as _, PathPromptOptions, RenderOnce, SharedString, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::icons::Ph;
@@ -532,6 +534,74 @@ pub(super) fn labeled(label: impl Into<SharedString>) -> Field {
             .text_color(cx.theme().muted_foreground)
             .child(label.clone())
     })
+}
+
+/// The git command lines a dialog's choices make, under "Will run", with a button that
+/// copies them. Lines from [`tenon_backend::git_commands::command_lines`], updated as the
+/// choices change.
+pub(super) fn will_run(lines: Vec<String>, cx: &App) -> gpui_kit::AnyElement {
+    let copy = Some(fl!("dialog-copy-command"));
+    code_block(fl!("dialog-will-run"), lines, copy, cx)
+}
+
+/// Lines of code under a small label, on a tinted block; with `copy`, a button with that
+/// name copies them.
+pub(super) fn code_block(
+    label: String,
+    lines: Vec<String>,
+    copy: Option<String>,
+    cx: &App,
+) -> gpui_kit::AnyElement {
+    let theme = cx.theme();
+    let text = lines.join("\n");
+    v_flex()
+        .w_full()
+        .gap_1()
+        .child(
+            div()
+                .text_xs()
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(theme.muted_foreground)
+                .child(label.clone()),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .items_start()
+                .gap_1()
+                .pl_2()
+                .pr_1()
+                .py_1()
+                .min_h_7()
+                .rounded(theme.radius)
+                .bg(theme.muted)
+                .child(
+                    v_flex()
+                        .id(SharedString::from(format!("code-block-{label}")))
+                        .flex_1()
+                        .min_w_0()
+                        .max_h(gpui_kit::rems(12.))
+                        .overflow_y_scrollbar()
+                        .py(px(2.))
+                        .text_xs()
+                        .font_family(theme.mono_font_family.clone())
+                        .children(lines.into_iter().map(|line| div().child(line))),
+                )
+                .when_some(copy, |block, name| {
+                    block.child(
+                        Button::new("code-block-copy")
+                            .ghost()
+                            .xsmall()
+                            .icon(gpui_kit::component::Icon::new(Ph::Copy))
+                            .accessibility_label(name.clone())
+                            .tooltip(name)
+                            .on_click(move |_, window, cx| {
+                                super::copy_to_clipboard(text.clone(), window, cx);
+                            }),
+                    )
+                }),
+        )
+        .into_any_element()
 }
 
 /// gpui-kit's padding inside a dialog, on every side.

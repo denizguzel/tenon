@@ -26,7 +26,9 @@ mod tree;
 pub use config::{global_config, set_global_config};
 pub use env::{login_environment, resolve_login_environment};
 pub use ignore::IgnoreMatcher;
-pub use ops::{CancelToken, ProgressFn, clone_repository, init_repository};
+pub use ops::{
+    CancelToken, ProgressFn, clone_repository, command_lines, command_text, init_repository,
+};
 pub use overview::month_index;
 pub use program::{Detection, GitVersion, MIN_VERSION, detect, set_program, version_of};
 pub use repo::GitRepo;

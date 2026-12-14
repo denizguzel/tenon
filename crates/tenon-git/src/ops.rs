@@ -582,6 +582,9 @@ impl GitRepo {
         fn inv<const N: usize>(args: [&str; N]) -> Invocation {
             Invocation::new(args)
         }
+        if let Some(plan) = plan_from_options(operation) {
+            return plan;
+        }
         Ok(match operation {
             Op::Stage { paths } if paths.is_empty() => vec![],
             Op::Stage { paths } => vec![inv(["add", "-A"]).paths(paths)],
@@ -667,85 +670,6 @@ impl GitRepo {
                     vec![inv(["switch", "--detach", target])]
                 }
             }
-            Op::CreateBranch {
-                name,
-                start,
-                checkout,
-            } => {
-                let mut cmd = if *checkout {
-                    inv(["switch", "-c"])
-                } else {
-                    inv(["branch"])
-                };
-                cmd = cmd.arg(plain(name)?);
-                if let Some(start) = start {
-                    cmd = cmd.arg(plain(start)?);
-                }
-                vec![cmd]
-            }
-            Op::RenameBranch { from, to } => {
-                vec![inv(["branch", "-m", plain(from)?, plain(to)?])]
-            }
-            Op::DeleteBranch { name, force } => {
-                vec![inv([
-                    "branch",
-                    if *force { "-D" } else { "-d" },
-                    plain(name)?,
-                ])]
-            }
-            Op::DeleteRemoteBranch { remote, name } => vec![inv([
-                "push",
-                "--progress",
-                plain(remote)?,
-                "--delete",
-                plain(name)?,
-            ])],
-            Op::SetUpstream { branch, upstream } => match upstream {
-                Some(upstream) => vec![inv([
-                    "branch",
-                    &format!("--set-upstream-to={}", plain(upstream)?),
-                    plain(branch)?,
-                ])],
-                None => vec![inv(["branch", "--unset-upstream", plain(branch)?])],
-            },
-            Op::FastForward { branch, upstream } => vec![inv([
-                "fetch",
-                ".",
-                &format!(
-                    "refs/remotes/{}:refs/heads/{}",
-                    plain(upstream)?,
-                    plain(branch)?
-                ),
-            ])],
-            Op::CreateTag {
-                name,
-                target,
-                message,
-            } => {
-                let mut cmd = inv(["tag"]);
-                if let Some(message) = message {
-                    cmd = cmd.arg("-a").arg("-m").arg(message);
-                }
-                cmd = cmd.arg(plain(name)?);
-                if let Some(target) = target {
-                    cmd = cmd.arg(plain(target)?);
-                }
-                vec![cmd]
-            }
-            Op::DeleteTag { name } => vec![inv(["tag", "-d", plain(name)?])],
-            Op::PushTag { remote, name } => vec![inv([
-                "push",
-                "--progress",
-                plain(remote)?,
-                &format!("refs/tags/{}", plain(name)?),
-            ])],
-            Op::Merge { rev, no_ff, squash } => vec![
-                inv(["merge", "--no-edit"])
-                    .flag(*no_ff, "--no-ff")
-                    .flag(*squash, "--squash")
-                    .arg(plain(rev)?),
-            ],
-            Op::Rebase { onto } => vec![inv(["rebase", plain(onto)?])],
             Op::SetConfig { key, value } => {
                 let key = plain(key)?;
                 match value {
@@ -800,111 +724,8 @@ impl GitRepo {
                 };
                 vec![inv(["rebase", "-i", base]).env("GIT_SEQUENCE_EDITOR", editor)]
             }
-            Op::CherryPick { id } => vec![inv(["cherry-pick", plain(&id.0)?])],
-            Op::Revert { id } => vec![inv(["revert", "--no-edit", plain(&id.0)?])],
-            Op::Reset { target, mode } => {
-                let mode = match mode {
-                    ResetMode::Soft => "--soft",
-                    ResetMode::Mixed => "--mixed",
-                    ResetMode::Hard => "--hard",
-                };
-                vec![inv(["reset", mode, plain(target)?])]
-            }
             Op::Continue => vec![inv([self.sequencer_command()?, "--continue"])],
             Op::Abort => vec![inv([self.sequencer_command()?, "--abort"])],
-            Op::StashSave {
-                message,
-                include_untracked,
-                staged_only,
-                paths,
-            } => {
-                let mut cmd = inv(["stash", "push"])
-                    .flag(*include_untracked, "--include-untracked")
-                    .flag(*staged_only, "--staged");
-                if let Some(message) = message {
-                    cmd = cmd.arg("-m").arg(message);
-                }
-                if !paths.is_empty() {
-                    // Not `paths()`: `stash` breaks with `--literal-pathspecs`.
-                    cmd = cmd.arg("--");
-                    for path in paths {
-                        cmd = cmd.arg(format!(":(literal){path}"));
-                    }
-                }
-                vec![cmd]
-            }
-            Op::StashApply { index, pop } => vec![inv([
-                "stash",
-                if *pop { "pop" } else { "apply" },
-                &format!("stash@{{{index}}}"),
-            ])],
-            Op::StashDrop { index } => {
-                vec![inv(["stash", "drop", &format!("stash@{{{index}}}")])]
-            }
-            Op::Fetch { remote, prune } => {
-                let cmd = inv(["fetch", "--progress"]).flag(*prune, "--prune");
-                vec![match remote {
-                    Some(remote) => cmd.arg(plain(remote)?),
-                    None => cmd.arg("--all"),
-                }]
-            }
-            Op::Pull {
-                remote,
-                branch,
-                rebase,
-                autostash,
-            } => {
-                let mut cmd = inv([
-                    "pull",
-                    "--progress",
-                    if *rebase { "--rebase" } else { "--no-rebase" },
-                ])
-                .flag(*autostash, "--autostash");
-                if let Some(remote) = remote {
-                    cmd = cmd.arg(plain(remote)?);
-                    if let Some(branch) = branch {
-                        cmd = cmd.arg(plain(branch)?);
-                    }
-                }
-                vec![cmd]
-            }
-            Op::Push {
-                remote,
-                branch,
-                set_upstream,
-                force_with_lease,
-                tags,
-            } => {
-                let mut cmd = inv(["push", "--progress"])
-                    .flag(*set_upstream, "-u")
-                    .flag(*force_with_lease, "--force-with-lease")
-                    .flag(*tags, "--tags");
-                match (remote, branch) {
-                    (Some(remote), Some(branch)) => {
-                        cmd = cmd.arg(plain(remote)?).arg(plain(branch)?);
-                    }
-                    (Some(remote), None) => cmd = cmd.arg(plain(remote)?),
-                    (None, Some(branch)) => cmd = cmd.arg("origin").arg(plain(branch)?),
-                    (None, None) => {}
-                }
-                vec![cmd]
-            }
-            Op::AddRemote { name, url } => {
-                vec![inv(["remote", "add", plain(name)?, plain(url)?])]
-            }
-            Op::RemoveRemote { name } => vec![inv(["remote", "remove", plain(name)?])],
-            Op::EditRemote {
-                name,
-                new_name,
-                url,
-            } => {
-                let mut plan = Vec::new();
-                if name != new_name {
-                    plan.push(inv(["remote", "rename", plain(name)?, plain(new_name)?]));
-                }
-                plan.push(inv(["remote", "set-url", plain(new_name)?, plain(url)?]));
-                plan
-            }
             Op::SubmoduleUpdate {
                 init,
                 recursive,
@@ -1033,13 +854,327 @@ impl GitRepo {
                 }
                 plan
             }
+            // Planned from their options alone, above.
+            _ => unreachable!("planned by plan_from_options"),
         })
     }
 }
 
+/// The git command lines `operation` runs, as text to show and copy (`git push origin
+/// main`), for operations planned from their options alone; `None` for operations that
+/// look at the repository first, and for options git would refuse. An interactive rebase
+/// shows its `git rebase -i` line; the todo list it installs is the dialog's to show.
+pub fn command_lines(operation: &Operation) -> Option<Vec<String>> {
+    if let Operation::InteractiveRebase { onto, .. } = operation {
+        let base = match onto {
+            Some(onto) => plain(&onto.0).ok()?,
+            None => "--root",
+        };
+        return Some(vec![command_text(&["rebase", "-i", base])]);
+    }
+    let plan = plan_from_options(operation)?.ok()?;
+    Some(plan.iter().map(|inv| command_text(&inv.args)).collect())
+}
+
+/// `git` and `args` as one line a shell reads back the same: words with characters a
+/// shell treats specially are single-quoted.
+pub fn command_text<S: AsRef<str>>(args: &[S]) -> String {
+    let mut text = String::from("git");
+    for arg in args {
+        let arg = arg.as_ref();
+        text.push(' ');
+        let plain = !arg.is_empty()
+            && arg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-^~{}".contains(c));
+        if plain {
+            text.push_str(arg);
+        } else {
+            text.push('\'');
+            text.push_str(&arg.replace('\'', "'\\''"));
+            text.push('\'');
+        }
+    }
+    text
+}
+
+/// The plan of an operation that needs nothing but its own options (no look at the
+/// repository, no files written), or `None` for the others. What [`command_lines`] shows
+/// is therefore exactly what runs.
+fn plan_from_options(operation: &Operation) -> Option<Result<Vec<Invocation>>> {
+    use Operation as Op;
+    fn inv<const N: usize>(args: [&str; N]) -> Invocation {
+        Invocation::new(args)
+    }
+    let plan = || -> Result<Option<Vec<Invocation>>> {
+        Ok(Some(match operation {
+            Op::CreateBranch {
+                name,
+                start,
+                checkout,
+            } => {
+                let mut cmd = if *checkout {
+                    inv(["switch", "-c"])
+                } else {
+                    inv(["branch"])
+                };
+                cmd = cmd.arg(plain(name)?);
+                if let Some(start) = start {
+                    cmd = cmd.arg(plain(start)?);
+                }
+                vec![cmd]
+            }
+            Op::RenameBranch { from, to } => {
+                vec![inv(["branch", "-m", plain(from)?, plain(to)?])]
+            }
+            Op::DeleteBranch { name, force } => {
+                vec![inv([
+                    "branch",
+                    if *force { "-D" } else { "-d" },
+                    plain(name)?,
+                ])]
+            }
+            Op::DeleteRemoteBranch { remote, name } => vec![inv([
+                "push",
+                "--progress",
+                plain(remote)?,
+                "--delete",
+                plain(name)?,
+            ])],
+            Op::SetUpstream { branch, upstream } => match upstream {
+                Some(upstream) => vec![inv([
+                    "branch",
+                    &format!("--set-upstream-to={}", plain(upstream)?),
+                    plain(branch)?,
+                ])],
+                None => vec![inv(["branch", "--unset-upstream", plain(branch)?])],
+            },
+            Op::FastForward { branch, upstream } => vec![inv([
+                "fetch",
+                ".",
+                &format!(
+                    "refs/remotes/{}:refs/heads/{}",
+                    plain(upstream)?,
+                    plain(branch)?
+                ),
+            ])],
+            Op::CreateTag {
+                name,
+                target,
+                message,
+            } => {
+                let mut cmd = inv(["tag"]);
+                if let Some(message) = message {
+                    cmd = cmd.arg("-a").arg("-m").arg(message);
+                }
+                cmd = cmd.arg(plain(name)?);
+                if let Some(target) = target {
+                    cmd = cmd.arg(plain(target)?);
+                }
+                vec![cmd]
+            }
+            Op::DeleteTag { name } => vec![inv(["tag", "-d", plain(name)?])],
+            Op::PushTag { remote, name } => vec![inv([
+                "push",
+                "--progress",
+                plain(remote)?,
+                &format!("refs/tags/{}", plain(name)?),
+            ])],
+            Op::Merge { rev, no_ff, squash } => vec![
+                inv(["merge", "--no-edit"])
+                    .flag(*no_ff, "--no-ff")
+                    .flag(*squash, "--squash")
+                    .arg(plain(rev)?),
+            ],
+            Op::Rebase { onto } => vec![inv(["rebase", plain(onto)?])],
+            Op::CherryPick { id } => vec![inv(["cherry-pick", plain(&id.0)?])],
+            Op::Revert { id } => vec![inv(["revert", "--no-edit", plain(&id.0)?])],
+            Op::Reset { target, mode } => {
+                let mode = match mode {
+                    ResetMode::Soft => "--soft",
+                    ResetMode::Mixed => "--mixed",
+                    ResetMode::Hard => "--hard",
+                };
+                vec![inv(["reset", mode, plain(target)?])]
+            }
+            Op::StashSave {
+                message,
+                include_untracked,
+                staged_only,
+                paths,
+            } => {
+                let mut cmd = inv(["stash", "push"])
+                    .flag(*include_untracked, "--include-untracked")
+                    .flag(*staged_only, "--staged");
+                if let Some(message) = message {
+                    cmd = cmd.arg("-m").arg(message);
+                }
+                if !paths.is_empty() {
+                    // Not `paths()`: `stash` breaks with `--literal-pathspecs`.
+                    cmd = cmd.arg("--");
+                    for path in paths {
+                        cmd = cmd.arg(format!(":(literal){path}"));
+                    }
+                }
+                vec![cmd]
+            }
+            Op::StashApply { index, pop } => vec![inv([
+                "stash",
+                if *pop { "pop" } else { "apply" },
+                &format!("stash@{{{index}}}"),
+            ])],
+            Op::StashDrop { index } => {
+                vec![inv(["stash", "drop", &format!("stash@{{{index}}}")])]
+            }
+            Op::Fetch { remote, prune } => {
+                let cmd = inv(["fetch", "--progress"]).flag(*prune, "--prune");
+                vec![match remote {
+                    Some(remote) => cmd.arg(plain(remote)?),
+                    None => cmd.arg("--all"),
+                }]
+            }
+            Op::Pull {
+                remote,
+                branch,
+                rebase,
+                autostash,
+            } => {
+                let mut cmd = inv([
+                    "pull",
+                    "--progress",
+                    if *rebase { "--rebase" } else { "--no-rebase" },
+                ])
+                .flag(*autostash, "--autostash");
+                if let Some(remote) = remote {
+                    cmd = cmd.arg(plain(remote)?);
+                    if let Some(branch) = branch {
+                        cmd = cmd.arg(plain(branch)?);
+                    }
+                }
+                vec![cmd]
+            }
+            Op::Push {
+                remote,
+                branch,
+                set_upstream,
+                force_with_lease,
+                tags,
+            } => {
+                let mut cmd = inv(["push", "--progress"])
+                    .flag(*set_upstream, "-u")
+                    .flag(*force_with_lease, "--force-with-lease")
+                    .flag(*tags, "--tags");
+                match (remote, branch) {
+                    (Some(remote), Some(branch)) => {
+                        cmd = cmd.arg(plain(remote)?).arg(plain(branch)?);
+                    }
+                    (Some(remote), None) => cmd = cmd.arg(plain(remote)?),
+                    (None, Some(branch)) => cmd = cmd.arg("origin").arg(plain(branch)?),
+                    (None, None) => {}
+                }
+                vec![cmd]
+            }
+            Op::AddRemote { name, url } => {
+                vec![inv(["remote", "add", plain(name)?, plain(url)?])]
+            }
+            Op::RemoveRemote { name } => vec![inv(["remote", "remove", plain(name)?])],
+            Op::EditRemote {
+                name,
+                new_name,
+                url,
+            } => {
+                let mut plan = Vec::new();
+                if name != new_name {
+                    plan.push(inv(["remote", "rename", plain(name)?, plain(new_name)?]));
+                }
+                plan.push(inv(["remote", "set-url", plain(new_name)?, plain(url)?]));
+                plan
+            }
+            _ => return Ok(None),
+        }))
+    };
+    plan().transpose()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse_progress;
+    use super::{command_lines, command_text, parse_progress};
+    use tenon_model::{CommitId, Operation, RebaseAction, RebaseStep};
+
+    #[test]
+    fn command_lines_show_what_runs() {
+        let push = Operation::Push {
+            remote: Some("origin".into()),
+            branch: Some("main:main".into()),
+            set_upstream: true,
+            force_with_lease: false,
+            tags: false,
+        };
+        assert_eq!(
+            command_lines(&push),
+            Some(vec!["git push --progress -u origin main:main".to_owned()])
+        );
+        let pull = Operation::Pull {
+            remote: Some("origin".into()),
+            branch: Some("main".into()),
+            rebase: true,
+            autostash: true,
+        };
+        assert_eq!(
+            command_lines(&pull),
+            Some(vec![
+                "git pull --progress --rebase --autostash origin main".to_owned()
+            ])
+        );
+        let tag = Operation::CreateTag {
+            name: "v1.0".into(),
+            target: None,
+            message: Some("It's out".into()),
+        };
+        assert_eq!(
+            command_lines(&tag),
+            Some(vec![r"git tag -a -m 'It'\''s out' v1.0".to_owned()])
+        );
+        let rebase = Operation::InteractiveRebase {
+            onto: Some(CommitId("abc123".into())),
+            steps: vec![RebaseStep {
+                id: CommitId("def456".into()),
+                action: RebaseAction::Pick,
+            }],
+        };
+        assert_eq!(
+            command_lines(&rebase),
+            Some(vec!["git rebase -i abc123".to_owned()])
+        );
+    }
+
+    #[test]
+    fn command_lines_skip_what_they_cannot_tell() {
+        // Checking out looks at the repository first.
+        let checkout = Operation::Checkout {
+            target: "main".into(),
+        };
+        assert_eq!(command_lines(&checkout), None);
+        // git would read the branch as an option; the operation is refused.
+        let branch = Operation::CreateBranch {
+            name: "-f".into(),
+            start: None,
+            checkout: true,
+        };
+        assert_eq!(command_lines(&branch), None);
+    }
+
+    #[test]
+    fn command_text_quotes_only_what_needs_it() {
+        assert_eq!(
+            command_text(&["log", "HEAD~2..main", "--format=%H"]),
+            "git log HEAD~2..main --format=%H"
+        );
+        assert_eq!(
+            command_text(&["commit", "-m", "two words", ""]),
+            "git commit -m 'two words' ''"
+        );
+    }
 
     #[test]
     fn parses_progress_lines() {

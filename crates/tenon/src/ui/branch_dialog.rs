@@ -16,6 +16,7 @@ use gpui_kit::{
     App, AppContext as _, Axis, Focusable as _, ParentElement as _, SharedString, Styled as _,
     Window, div, prelude::FluentBuilder as _,
 };
+use tenon_backend::git_commands::command_lines;
 use tenon_model::{Head, Operation, RefsSnapshot};
 
 use super::dialogs;
@@ -61,6 +62,14 @@ pub(super) fn open(
         let typed = super::repo_view::branch_name(&name.read(cx).value());
         let exists = taken.contains(&typed);
         let valid = valid_ref_name(&typed) && !exists;
+        let command = valid
+            .then(|| Operation::CreateBranch {
+                name: typed.clone(),
+                start: start.clone(),
+                checkout: checkout.get(),
+            })
+            .as_ref()
+            .and_then(command_lines);
         let toggle = Rc::clone(&checkout);
         let ok = (
             name.clone(),
@@ -108,7 +117,10 @@ pub(super) fn open(
                                     window.refresh();
                                 }),
                         ),
-                    ),
+                    )
+                    .when_some(command, |form, lines| {
+                        form.child(Field::new().child(dialogs::will_run(lines, cx)))
+                    }),
             )
             .footer(dialogs::footer(fl!("branch-new-create"), valid, false))
             .on_ok(move |_, window, cx| {
