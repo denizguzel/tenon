@@ -7,10 +7,10 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use tenon_model::{
-    Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary, ConfigValue,
-    DiffOptions, DiffSides, DiffTarget, Error, ErrorKind, FileContent, FileDiff, LogPage, LogQuery,
-    MergePreview, OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics,
-    RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
+    AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary,
+    ConfigValue, DiffOptions, DiffSides, DiffTarget, Error, ErrorKind, FileContent, FileDiff,
+    LogPage, LogQuery, MergePreview, OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo,
+    RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 use tenon_proto::{
     Call, CallId, ClientMessage, DebugCall, FrameReader, FrameWriter, PROTOCOL_VERSION, Reply,
@@ -438,6 +438,13 @@ impl Backend for RemoteBackend {
     fn merge_preview(&self, repo: RepoId, rev: String) -> Result<MergePreview> {
         match self.call(Call::MergePreview { repo, rev })? {
             Reply::MergePreview(preview) => Ok(preview),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn log_authors(&self, repo: RepoId) -> Result<Vec<AuthorCommits>> {
+        match self.call(Call::LogAuthors { repo })? {
+            Reply::LogAuthors(authors) => Ok(authors),
             other => Err(unexpected(&other)),
         }
     }

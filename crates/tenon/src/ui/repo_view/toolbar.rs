@@ -119,10 +119,10 @@ impl RepoView {
         } else {
             RunningKind::Fetch
         });
-        let (action_icon, action_label, action_count) = match action {
-            RunningKind::Pull => (Ph::ArrowLineDown, fl!("header-pull"), behind),
-            RunningKind::Push => (Ph::ArrowLineUp, fl!("header-push"), ahead),
-            _ => (Ph::ArrowsClockwise, fl!("header-fetch"), 0),
+        let (action_icon, action_label) = match action {
+            RunningKind::Pull => (Ph::ArrowLineDown, fl!("header-pull")),
+            RunningKind::Push => (Ph::ArrowLineUp, fl!("header-push")),
+            _ => (Ph::ArrowsClockwise, fl!("header-fetch")),
         };
         let sync_icon = if running.is_some() {
             gpui_kit::component::spinner::Spinner::new()
@@ -142,13 +142,12 @@ impl RepoView {
                     .gap_1p5()
                     .child(sync_icon)
                     .child(action_label)
-                    .when(action_count > 0, |this| {
-                        this.child(
-                            div()
-                                .font_medium()
-                                .text_color(theme.foreground)
-                                .child(action_count.to_string()),
-                        )
+                    // Both counts, so what is waiting both ways is seen at once.
+                    .when(behind > 0, |this| {
+                        this.child(sync_chip(Ph::ArrowDown, behind, theme.warning, &theme))
+                    })
+                    .when(ahead > 0, |this| {
+                        this.child(sync_chip(Ph::ArrowUp, ahead, theme.success, &theme))
                     }),
             )
             .tooltip(if running.is_some() {
@@ -401,12 +400,13 @@ fn sync_item(
             .child(Icon::new(icon).size_3p5().text_color(muted))
             .child(div().flex_1().child(label.clone()))
             .children(count.filter(|(_, n)| *n > 0).map(|(arrow, n)| {
-                h_flex()
-                    .gap_0p5()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(Icon::new(arrow).size_3())
-                    .child(n.to_string())
+                let theme = cx.theme();
+                let color = if matches!(arrow, Ph::ArrowUp) {
+                    theme.success
+                } else {
+                    theme.warning
+                };
+                sync_chip(arrow, n, color, theme)
             }))
     })
     .disabled(running.is_some() && running != Some(kind))

@@ -167,15 +167,23 @@ order, one at a time:
    `Operation::Push` takes `branches: Vec<PushBranch>`: one `git push` with `-u` when
    all track, otherwise `git branch --set-upstream-to` for the tracking ones after it
    (which needs the remote's default fetch refspec).
-4. **A fuller status bar:** besides the place and the Live dot, the current branch,
-   "↑ 1 to push", "↓ 114 to pull", the number of uncommitted changes and when the last
-   fetch was ("last fetch 19 minutes ago").
-5. **Counts on Pull and Push:** small badges with the number of commits to pull and to
-   push on the toolbar buttons.
-6. **Search filters:** chips under the commit search box: Author (a searchable list of
-   authors with their commit counts), Branch, Time, File type, Path, and where to match
-   (message, diff); the result count and the time it took ("372 commits · 104 ms") and
-   the order (newest first). Today search is one text box.
+4. **A fuller status bar (done 2026-12-14):** besides the place and the Live dot, the
+   current branch, "↑ 1 to push", "↓ 114 to pull", the number of uncommitted changes and when the last
+   fetch was ("last fetch 19 minutes ago"). Parts that do not apply are hidden; the
+   arrows push and pull when clicked. The fetch time is `RefsSnapshot::last_fetch`
+   (the mtime of `FETCH_HEAD`), `sync::summary` gathers it all, and the bar repaints every
+   30 s so the age moves. The watcher ignores `FETCH_HEAD`, so a fetch from outside
+   Tenon that changes no ref shows its time only at the next refresh.
+5. **Counts on Pull and Push (done 2026-12-14):** small badges with the number of commits
+   to pull and to push on the sync button and in its menu.
+6. **Search filters (done 2026-12-14):** chips under History's search box
+   (`ui/history/filters.rs`): Author (searchable, with counts from `Backend::log_authors`),
+   Branch (replaces the sidebar's filter while set), Time (presets), File type, Path and
+   Match in (message or diff, the diff through `git log -S`, which reads every commit's
+   diff), plus "N commits · X ms" and the order. `LogQuery` gained `authors`, `since`,
+   `until`, `file_types` and `search_in`. A filtered list draws its matches on one line,
+   since their parents are mostly not listed. Not done: custom dates, the file types a
+   repository actually has, a total count beyond the loaded pages.
 7. **A commit's card on hover:** hovering a commit in the list shows its full message,
    author, date and SHA without selecting it.
 8. **The command palette, richer:** two columns (actions and navigation) with each

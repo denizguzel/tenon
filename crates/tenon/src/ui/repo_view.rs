@@ -126,8 +126,8 @@ pub(super) struct StatusLine {
     /// The environment's logo and name.
     pub(super) place: Ph,
     pub(super) location: SharedString,
-    /// "Last fetch: 3 minutes ago", once a fetch ran.
-    pub(super) fetched: Option<SharedString>,
+    /// The branch, what to push and pull, the changes and the last fetch.
+    pub(super) summary: crate::sync::SyncSummary,
     pub(super) watch_problem: Option<SharedString>,
     /// While the repository is watched: how many changes have arrived, so the live dot
     /// blinks once for each.
@@ -496,12 +496,12 @@ impl RepoView {
             }
             .into()
         });
-        let fetched = self.fetched.map(|time| {
-            let time = time
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |elapsed| elapsed.as_secs() as i64);
-            fl!("status-fetched", age = super::start::age_text(time)).into()
+        let fetched_here = self.fetched.map(|time| {
+            time.duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_secs() as i64)
         });
+        let summary =
+            crate::sync::summary(self.refs.as_ref(), self.status.entries.len(), fetched_here);
         StatusLine {
             place: if self.handle.distro.is_some() {
                 Ph::FaLinux
@@ -509,7 +509,7 @@ impl RepoView {
                 super::icons::LOCAL_LOGO
             },
             location: location.into(),
-            fetched,
+            summary,
             live: watch_problem.is_none().then_some(self.changes_seen),
             watch_problem,
             progress,

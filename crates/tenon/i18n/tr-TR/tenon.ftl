@@ -1479,3 +1479,48 @@ merge-preview-conflict-files = { $count ->
     [one] Bu dosyada çakışma olacak
    *[other] Bu { $count } dosyada çakışma olacak
 }
+
+## Status bar
+
+status-never-fetched = Hiç fetch edilmedi
+status-to-push = { $count } push edilecek
+status-to-pull = { $count } pull edilecek
+status-changes = { $count ->
+   *[other] { $count } commit edilmemiş değişiklik
+}
+
+# History: search filter chips
+history-filter-author = Yazar
+history-filter-author-value = Yazar: { $value }
+history-filter-author-more = Yazar: { $value } +{ $count }
+history-filter-branch = Dal
+history-filter-branch-value = Dal: { $value }
+history-filter-time = Zaman
+history-filter-time-value = Zaman: { $value }
+history-filter-type = Dosya türü
+history-filter-type-value = Dosya türü: { $value }
+history-filter-path = Yol
+history-filter-path-value = Yol: { $value }
+history-filter-match-message = Eşleşme: mesaj
+history-filter-match-diff = Eşleşme: diff
+history-filter-clear = Bu filtreyi kaldır
+history-author-placeholder = Yazar ara
+history-author-none = Yazar bulunamadı
+history-branch-all = Tüm dallar
+history-time-any = Her zaman
+history-time-week = Son 7 gün
+history-time-month = Son 30 gün
+history-time-quarter = Son 90 gün
+history-time-year = Son yıl
+history-type-placeholder = Bir uzantı yazıp Enter'a basın
+history-path-placeholder = Klasör veya dosya, örneğin src/ui
+history-path-hint = Uygulamak için Enter'a basın. Dosyada yeniden adlandırmaları izler.
+history-match-message = Mesaj, yazar veya SHA
+history-match-diff = Diff'teki değişiklikler
+history-match-diff-hint = Metni ekleyen veya kaldıran commit'leri bulur. Büyük geçmişlerde daha yavaştır.
+history-result = { $count ->
+   *[other] { $count } commit · { $ms } ms
+}
+history-result-more = { $count }+ commit · { $ms } ms
+history-order-date = Önce en yeni
+history-order-topological = Dallar bir arada

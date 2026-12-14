@@ -124,7 +124,8 @@ impl Workspace {
 
     pub(super) fn render_status_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let line = self.active_repo().map(|view| view.read(cx).status_line());
+        let repo = self.active_repo().cloned();
+        let line = repo.as_ref().map(|view| view.read(cx).status_line());
         // Without a repository (the Start page), how many there are to open.
         let known = line.is_none().then(|| {
             let mut paths: Vec<&String> = self.settings.recent.iter().collect();
@@ -165,6 +166,10 @@ impl Workspace {
                             .child(div().truncate().child(problem)),
                     )
                 })
+                .children(
+                    repo.as_ref()
+                        .map(|view| sync_parts(&line.summary, view, cx)),
+                )
                 .child(div().flex_1())
                 .when_some(line.progress, |this, progress| {
                     this.child(
@@ -174,9 +179,77 @@ impl Workspace {
                             .child(progress),
                     )
                 })
-                .children(line.fetched)
+                .child(match line.summary.last_fetch {
+                    Some(time) => fl!("status-fetched", age = crate::ui::start::age_text(time)),
+                    None => fl!("status-never-fetched"),
+                })
             })
     }
+}
+
+/// The branch, what is waiting to be pushed and pulled, and the uncommitted changes; each
+/// only when it applies. The arrows push and pull when clicked.
+fn sync_parts(
+    summary: &crate::sync::SyncSummary,
+    view: &gpui_kit::Entity<crate::ui::repo_view::RepoView>,
+    cx: &gpui_kit::App,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    let (success, warning) = (theme.success, theme.warning);
+    let part = |id: &'static str, icon: Ph, text: String, color| {
+        h_flex()
+            .id(id)
+            .gap_1()
+            .text_color(color)
+            .child(Icon::new(icon).size_3())
+            .child(text)
+    };
+    let push_view = view.clone();
+    let pull_view = view.clone();
+    h_flex()
+        .gap_3()
+        .children(
+            summary
+                .branch
+                .clone()
+                .map(|branch| part("status-branch", Ph::GitBranch, branch, theme.foreground)),
+        )
+        .when(summary.ahead > 0, |this| {
+            this.child(
+                part(
+                    "status-ahead",
+                    Ph::ArrowUp,
+                    fl!("status-to-push", count = i64::from(summary.ahead)),
+                    success,
+                )
+                .cursor_pointer()
+                .tooltip(|window, cx| Tooltip::new(fl!("header-push")).build(window, cx))
+                .on_click(move |_, window, cx| {
+                    push_view.update(cx, |this, cx| this.push(window, cx));
+                }),
+            )
+        })
+        .when(summary.behind > 0, |this| {
+            this.child(
+                part(
+                    "status-behind",
+                    Ph::ArrowDown,
+                    fl!("status-to-pull", count = i64::from(summary.behind)),
+                    warning,
+                )
+                .cursor_pointer()
+                .tooltip(|window, cx| Tooltip::new(fl!("header-pull")).build(window, cx))
+                .on_click(move |_, window, cx| {
+                    pull_view.update(cx, |this, cx| this.pull(window, cx));
+                }),
+            )
+        })
+        .when(summary.changes > 0, |this| {
+            this.child(h_flex().gap_1().child(fl!(
+                "status-changes",
+                count = i64::try_from(summary.changes).unwrap_or(i64::MAX)
+            )))
+        })
 }
 
 /// "Live" with a green dot that lights up once for every change the watcher reports.

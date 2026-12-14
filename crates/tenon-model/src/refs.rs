@@ -23,6 +23,10 @@ pub struct RefsSnapshot {
     /// The main worktree first (absent when bare), then the linked ones.
     pub worktrees: Vec<WorktreeInfo>,
     pub state: RepoState,
+    /// When the repository was last fetched, in seconds since the Unix epoch: the
+    /// modification time of `FETCH_HEAD`. `None` if it never was.
+    #[serde(default)]
+    pub last_fetch: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

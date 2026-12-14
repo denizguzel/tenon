@@ -132,6 +132,7 @@ pub(super) struct Workspace {
     pub(super) git: super::git_setup::GitSetup,
     _update_checks: Task<()>,
     _auto_fetch: Task<()>,
+    _status_clock: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -223,6 +224,18 @@ impl Workspace {
             }
         });
 
+        // The status bar's "last fetch 3 minutes ago" ages while nothing else happens.
+        let status_clock = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(30))
+                    .await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    return;
+                }
+            }
+        });
+
         super::app_menu::install(cx);
         let menu_bar = AppMenuBar::new(cx);
         let mut this = Self {
@@ -246,6 +259,7 @@ impl Workspace {
             git: Default::default(),
             _update_checks: Task::ready(()),
             _auto_fetch: auto_fetch,
+            _status_clock: status_clock,
             _subscriptions: vec![
                 appearance,
                 // Keep the focus inside the workspace: the menu bar resolves the shortcuts

@@ -7,11 +7,11 @@ use std::time::Instant;
 
 use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
-    Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary, ConfigValue,
-    DiffOptions, DiffSides, DiffTarget, Error, ErrorKind, FileContent, FileDiff, LogPage, LogQuery,
-    MergePreview, OpId, OpProgress, Operation, RefreshTiming, RefsSnapshot, RepoEvent, RepoId,
-    RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry,
-    WorktreeStatus,
+    AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary,
+    ConfigValue, DiffOptions, DiffSides, DiffTarget, Error, ErrorKind, FileContent, FileDiff,
+    LogPage, LogQuery, MergePreview, OpId, OpProgress, Operation, RefreshTiming, RefsSnapshot,
+    RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result,
+    TreeEntry, WorktreeStatus,
 };
 use tenon_watch::{RepoWatcher, WatchConfig, WatchSignal};
 
@@ -453,6 +453,10 @@ impl Backend for LocalBackend {
 
     fn merge_preview(&self, repo: RepoId, rev: String) -> Result<MergePreview> {
         self.git(repo)?.merge_preview(&rev)
+    }
+
+    fn log_authors(&self, repo: RepoId) -> Result<Vec<AuthorCommits>> {
+        self.git(repo)?.log_authors()
     }
 
     fn worktrees(&self, repo: RepoId) -> Result<Vec<WorktreeStatus>> {

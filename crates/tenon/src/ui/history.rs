@@ -2,6 +2,7 @@
 //! (message, changed files with their diff, file tree). See `docs/DESIGN.md`.
 
 mod details;
+mod filters;
 mod menus;
 mod paint;
 
@@ -159,6 +160,26 @@ pub(super) struct HistoryView {
     query: Option<String>,
     search_task: Option<Task<()>>,
 
+    /// What the chips under the search box select, and what the loaded rows were read
+    /// with.
+    filters: filters::Filters,
+    applied: filters::Filters,
+    chip_open: Option<filters::Chip>,
+    /// The chip a click outside its panel just closed, and when.
+    chip_closed: Option<(filters::Chip, std::time::Instant)>,
+    /// Where each chip (in `Chip::ALL`'s order) is in the window, so the open one's panel
+    /// can be drawn at the view's root: inside the list pane it would be squeezed into it.
+    chip_bounds: filters::ChipBounds,
+    /// The Author panel's list, with a search box, and the File type and Path inputs.
+    authors: Vec<tenon_model::AuthorCommits>,
+    authors_task: Option<Task<()>>,
+    author_search: Entity<InputState>,
+    type_input: Entity<InputState>,
+    path_input: Entity<InputState>,
+    /// When the running reload started, and how long the last one took.
+    load_started: Option<std::time::Instant>,
+    took: Option<Duration>,
+
     selected: Option<Selected>,
     /// The selection before the current one: a right click selects the row it is on, and
     /// "Compare with" offers the commit selected before.
@@ -221,6 +242,27 @@ impl HistoryView {
                 _ => {}
             },
         );
+        let author_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(fl!("history-author-placeholder")));
+        let type_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(fl!("history-type-placeholder")));
+        let path_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(fl!("history-path-placeholder")));
+        let author_events = cx.subscribe_in(&author_search, window, |_, _, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let type_events = cx.subscribe_in(&type_input, window, |this, _, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.add_typed_file_type(window, cx);
+            }
+        });
+        let path_events = cx.subscribe_in(&path_input, window, |this, _, event, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.apply_typed_path(cx);
+            }
+        });
         let diff = super::diff_view::new_state(cx);
         let mut this = Self {
             repo,
@@ -252,6 +294,18 @@ impl HistoryView {
             search,
             query: None,
             search_task: None,
+            filters: Default::default(),
+            applied: Default::default(),
+            chip_open: None,
+            chip_closed: None,
+            chip_bounds: Default::default(),
+            authors: Vec::new(),
+            authors_task: None,
+            author_search,
+            type_input,
+            path_input,
+            load_started: None,
+            took: None,
             selected: None,
             previous: None,
             order: log_order(cx),
@@ -264,9 +318,12 @@ impl HistoryView {
             diff_options: super::diff_settings::options(cx),
             _subscriptions: vec![
                 search_events,
+                author_events,
+                type_events,
+                path_events,
                 cx.observe_global::<super::ViewState>(|this, cx| this.view_changed(cx)),
                 cx.observe_global::<super::repo_view::BranchViews>(|this, cx| {
-                    if this.branch_tips(cx) != this.tips {
+                    if this.effective_tips(cx) != this.tips {
                         this.reload(cx);
                     }
                 }),
@@ -428,6 +485,43 @@ impl HistoryView {
         })
     }
 
+    /// The log's starting points: the Branch chip's branch if there is one, otherwise the
+    /// sidebar's filter.
+    fn effective_tips(&self, cx: &App) -> (Vec<String>, Vec<String>) {
+        match &self.filters.branch {
+            Some(branch) => (vec![branch.clone()], Vec::new()),
+            None => self.branch_tips(cx),
+        }
+    }
+
+    /// The log query for `filters` and the rows from `offset` on.
+    fn make_query(
+        &self,
+        filters: &filters::Filters,
+        search: Option<String>,
+        tips: (Vec<String>, Vec<String>),
+        offset: u32,
+        limit: u32,
+        cx: &App,
+    ) -> LogQuery {
+        LogQuery {
+            offset,
+            limit,
+            path: filters.path.clone(),
+            search,
+            order: log_order(cx),
+            only: tips.0,
+            hidden: tips.1,
+            first_parent: self.view.first_parent,
+            reflog: self.view.lost_commits,
+            authors: filters.authors.clone(),
+            since: filters.time.since(now()),
+            until: None,
+            file_types: filters.file_types.clone(),
+            search_in: filters.search_in,
+        }
+    }
+
     fn search_text(&self, cx: &App) -> Option<String> {
         let text = self.search.read(cx).value().trim().to_owned();
         (!text.is_empty()).then_some(text)
@@ -444,7 +538,7 @@ impl HistoryView {
 
     fn apply_search(&mut self, cx: &mut Context<Self>) {
         self.search_task = None;
-        if self.search_text(cx) != self.query {
+        if self.search_text(cx) != self.query || self.filters != self.applied {
             self.reload(cx);
         }
     }
@@ -458,20 +552,17 @@ impl HistoryView {
         self.loading_more = false;
         self.more_task = None;
         let search = self.search_text(cx);
-        let limit = (self.rows.len() as u32).clamp(PAGE, RELOAD_MAX as u32);
-        self.tips = self.branch_tips(cx);
-        let (only, hidden) = self.tips.clone();
-        let query = LogQuery {
-            offset: 0,
-            limit,
-            path: None,
-            search: search.clone(),
-            order: log_order(cx),
-            only,
-            hidden,
-            first_parent: self.view.first_parent,
-            reflog: self.view.lost_commits,
+        // A reload for the same filters keeps as many rows as there are, so the scroll
+        // position stays; new filters start from the first page.
+        let filters = self.filters.clone();
+        let limit = if filters == self.applied && search == self.query {
+            (self.rows.len() as u32).clamp(PAGE, RELOAD_MAX as u32)
+        } else {
+            PAGE
         };
+        self.tips = self.effective_tips(cx);
+        self.load_started = Some(std::time::Instant::now());
+        let query = self.make_query(&filters, search.clone(), self.tips.clone(), 0, limit, cx);
         if self.rows.is_empty() && !self.show_skeleton {
             self.skeleton_task = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor()
@@ -492,7 +583,7 @@ impl HistoryView {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
                 if this.revision == revision {
-                    this.finish_reload(result, search, cx);
+                    this.finish_reload(result, search, filters, cx);
                 }
             });
         }));
@@ -502,6 +593,7 @@ impl HistoryView {
         &mut self,
         result: Result<LogPage>,
         search: Option<String>,
+        filters: filters::Filters,
         cx: &mut Context<Self>,
     ) {
         self.skeleton_task = None;
@@ -520,6 +612,8 @@ impl HistoryView {
                 self.max_lanes = 1;
                 self.has_more = page.has_more;
                 self.query = search;
+                self.applied = filters;
+                self.took = self.load_started.take().map(|start| start.elapsed());
                 self.state = ListState::Ready;
                 self.append(page.commits);
                 if previous_listed && listed(&self.rows, &self.previous).is_none() {
@@ -554,8 +648,19 @@ impl HistoryView {
     }
 
     fn append(&mut self, commits: Vec<CommitSummary>) {
-        for summary in commits {
-            let graph = self.graph.push(&summary.id, &summary.parents);
+        // A filtered list is a list of matches, whose parents are mostly not listed: one
+        // line through the matches in their order instead of lines leading nowhere.
+        let flat = self.query.is_some() || self.applied.skips_commits();
+        let next_ids: Vec<Option<CommitId>> = commits
+            .iter()
+            .skip(1)
+            .map(|summary| Some(summary.id.clone()))
+            .chain(std::iter::once(None))
+            .collect();
+        for (summary, next) in commits.into_iter().zip(next_ids) {
+            let chained: Vec<CommitId> = next.into_iter().collect();
+            let parents: &[CommitId] = if flat { &chained } else { &summary.parents };
+            let graph = self.graph.push(&summary.id, parents);
             self.max_lanes = self.max_lanes.max(graph.width());
             let date = commits::short_date(&summary.author, now()).into();
             let sha = summary.id.short(7).to_owned().into();
@@ -581,17 +686,14 @@ impl HistoryView {
         } else {
             PAGE
         };
-        let query = LogQuery {
-            offset: self.rows.len() as u32,
+        let query = self.make_query(
+            &self.applied,
+            self.query.clone(),
+            self.tips.clone(),
+            self.rows.len() as u32,
             limit,
-            path: None,
-            search: self.query.clone(),
-            order: log_order(cx),
-            only: self.tips.0.clone(),
-            hidden: self.tips.1.clone(),
-            first_parent: self.view.first_parent,
-            reflog: self.view.lost_commits,
-        };
+            cx,
+        );
         let task = self
             .repo
             .call(cx, move |backend, id| backend.log(id, query));
@@ -622,7 +724,7 @@ impl HistoryView {
 
     /// The number of list rows: the synthetic uncommitted row first, if shown.
     fn has_uncommitted_row(&self) -> bool {
-        self.uncommitted > 0 && self.query.is_none()
+        self.uncommitted > 0 && self.query.is_none() && !self.applied.narrows()
     }
 
     fn row_count(&self) -> usize {
@@ -1088,7 +1190,7 @@ impl HistoryView {
                 )
             }
             ListState::Ready if self.row_count() == 0 => {
-                if self.query.is_some() {
+                if self.query.is_some() || self.applied.narrows() {
                     self.render_message(
                         Ph::MagnifyingGlass,
                         muted,
@@ -1129,6 +1231,9 @@ impl Render for HistoryView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let list = self.render_list(window, cx);
+        let chips = self.render_chips(cx);
+        let chip_panel = self.render_open_panel(window, cx);
+        let result_line = self.render_result_line(cx);
         let top = v_flex()
             .size_full()
             .min_h_0()
@@ -1153,6 +1258,8 @@ impl Render for HistoryView {
                             ),
                     ),
             )
+            .child(chips)
+            .children(result_line)
             .child(div().flex_1().min_h_0().child(list));
         // View > Hide commit details leaves the list alone, at full height.
         let body = if self.view.details_hidden {
@@ -1202,6 +1309,7 @@ impl Render for HistoryView {
                 }
             }))
             .child(body)
+            .children(chip_panel)
     }
 }
 

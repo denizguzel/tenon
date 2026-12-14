@@ -23,6 +23,12 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
   what it has to push ("↑ 2", "new branch", "up to date"). Check the ones to send,
   rename their remote branch if you like and choose which should track it; they go in
   one push.
+- **A fuller status bar.** It now shows the current branch, how many commits there are
+  to push and to pull (click to push or pull), the number of uncommitted changes and
+  when the last fetch was. The sync button and its menu show the same counts.
+- **Search filters in All Commits.** Under the search box, narrow the history by
+  author, branch, time, file type and path, or search the changes themselves instead
+  of the messages. The list says how many commits it found and how long it took.
 
 ## 0.11.0 — 2026-12-14
 

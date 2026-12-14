@@ -899,3 +899,169 @@ fn overview_and_statistics() {
     assert_eq!(march.authors.len(), 1);
     assert_eq!(march.authors[0].commits, 1);
 }
+
+/// A repository with four commits by two authors at known times:
+/// ann: `a.rs` (1000), bob: `b.md` (2000), ann: `src/c.RS` and `b.md` edit (3000),
+/// bob: `a.rs` edit adding "needle" (4000).
+fn filter_repo() -> tempfile::TempDir {
+    let dir = init();
+    let p = dir.path();
+    let commit = |name: &str, email: &str, message: &str, time: i64| {
+        let date = format!("@{time} +0000");
+        let out = command(p, &["commit", "-q", "-m", message])
+            .env("GIT_AUTHOR_NAME", name)
+            .env("GIT_AUTHOR_EMAIL", email)
+            .env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    };
+    write(p, "a.rs", "fn a() {}\n");
+    git(p, &["add", "."]);
+    commit("Ann", "ann@example.com", "first", 1000);
+    write(p, "b.md", "# b\n");
+    git(p, &["add", "."]);
+    commit("Bob", "bob@example.com", "second", 2000);
+    write(p, "src/c.RS", "fn c() {}\n");
+    write(p, "b.md", "# b\nmore\n");
+    git(p, &["add", "."]);
+    commit("Ann", "ANN@example.com", "third", 3000);
+    write(p, "a.rs", "fn a() {}\n// needle\n");
+    git(p, &["add", "."]);
+    commit("Bob", "bob@example.com", "fourth", 4000);
+    dir
+}
+
+fn summaries(repo: &GitRepo, query: LogQuery) -> Vec<String> {
+    let page = repo
+        .log(&LogQuery {
+            limit: 100,
+            ..query
+        })
+        .unwrap();
+    page.commits.into_iter().map(|c| c.summary).collect()
+}
+
+#[test]
+fn log_filters_by_author_name_or_email() {
+    let dir = filter_repo();
+    let repo = GitRepo::discover(dir.path()).unwrap();
+    let by = |authors: &[&str]| {
+        summaries(
+            &repo,
+            LogQuery {
+                authors: authors.iter().map(|a| a.to_string()).collect(),
+                ..Default::default()
+            },
+        )
+    };
+    assert_eq!(by(&["ann@example.com"]), ["third", "first"]);
+    assert_eq!(by(&["bob"]), ["fourth", "second"]);
+    assert_eq!(by(&["Ann", "bob@example.com"]).len(), 4);
+    assert!(by(&["nobody"]).is_empty());
+}
+
+#[test]
+fn log_filters_by_author_time() {
+    let dir = filter_repo();
+    let repo = GitRepo::discover(dir.path()).unwrap();
+    let between = |since, until| {
+        summaries(
+            &repo,
+            LogQuery {
+                since,
+                until,
+                ..Default::default()
+            },
+        )
+    };
+    assert_eq!(between(Some(2000), Some(3000)), ["third", "second"]);
+    assert_eq!(between(Some(3001), None), ["fourth"]);
+    assert_eq!(between(None, Some(999)), Vec::<String>::new());
+}
+
+#[test]
+fn log_filters_by_file_type_and_pages() {
+    let dir = filter_repo();
+    let repo = GitRepo::discover(dir.path()).unwrap();
+    let of = |types: &[&str], offset, limit| {
+        let page = repo
+            .log(&LogQuery {
+                offset,
+                limit,
+                file_types: types.iter().map(|t| t.to_string()).collect(),
+                ..Default::default()
+            })
+            .unwrap();
+        (
+            page.commits
+                .into_iter()
+                .map(|c| c.summary)
+                .collect::<Vec<_>>(),
+            page.has_more,
+        )
+    };
+    // Case-insensitive, with or without the dot.
+    assert_eq!(of(&["rs"], 0, 10).0, ["fourth", "third", "first"]);
+    assert_eq!(of(&[".md"], 0, 10).0, ["third", "second"]);
+    assert_eq!(of(&["md", "rs"], 0, 10).0.len(), 4);
+    assert_eq!(of(&["toml"], 0, 10).0, Vec::<String>::new());
+    // Paging counts matches only.
+    assert_eq!(of(&["rs"], 1, 1), (vec!["third".to_owned()], true));
+    assert_eq!(of(&["rs"], 2, 5), (vec!["first".to_owned()], false));
+}
+
+#[test]
+fn log_searches_diffs() {
+    let dir = filter_repo();
+    let repo = GitRepo::discover(dir.path()).unwrap();
+    let find = |text: &str, search_in, extra: LogQuery| {
+        summaries(
+            &repo,
+            LogQuery {
+                search: Some(text.to_owned()),
+                search_in,
+                ..extra
+            },
+        )
+    };
+    use tenon_model::LogSearchIn::{Diff, Message};
+    assert_eq!(find("NEEDLE", Diff, Default::default()), ["fourth"]);
+    // The message search does not see diffs, and the diff search does not see messages.
+    assert!(find("needle", Message, Default::default()).is_empty());
+    assert!(find("fourth", Diff, Default::default()).is_empty());
+    // Other filters still apply.
+    let ann = LogQuery {
+        authors: vec!["ann".into()],
+        ..Default::default()
+    };
+    assert!(find("needle", Diff, ann).is_empty());
+    let rs = LogQuery {
+        file_types: vec!["rs".into()],
+        ..Default::default()
+    };
+    assert_eq!(find("fn ", Diff, rs), ["third", "first"]);
+    // A regex-looking text is literal.
+    assert!(find("fn .*", Diff, Default::default()).is_empty());
+}
+
+#[test]
+fn log_authors_counts_by_email_ignoring_case() {
+    let dir = filter_repo();
+    let repo = GitRepo::discover(dir.path()).unwrap();
+    let authors = repo.log_authors().unwrap();
+    let counts: Vec<(&str, u32)> = authors
+        .iter()
+        .map(|a| (a.name.as_str(), a.commits))
+        .collect();
+    assert_eq!(counts, [("Bob", 2), ("Ann", 2)]);
+    let empty = init();
+    assert!(
+        GitRepo::discover(empty.path())
+            .unwrap()
+            .log_authors()
+            .unwrap()
+            .is_empty()
+    );
+}

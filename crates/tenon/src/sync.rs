@@ -201,6 +201,42 @@ pub(crate) fn push_order(refs: &RefsSnapshot) -> Vec<String> {
     names
 }
 
+/// What the status bar and the sync buttons say about the repository's standing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SyncSummary {
+    /// The checked-out branch; `None` when detached or without refs.
+    pub(crate) branch: Option<String>,
+    /// Commits to push to the upstream; 0 without an upstream.
+    pub(crate) ahead: u32,
+    /// Commits to pull from the upstream; 0 without an upstream.
+    pub(crate) behind: u32,
+    /// Files with uncommitted changes.
+    pub(crate) changes: usize,
+    /// When the repository was last fetched (Unix seconds); `None` if never.
+    pub(crate) last_fetch: Option<i64>,
+}
+
+/// Reads the summary from the refs, the number of changed files and a fetch time Tenon
+/// knows of itself (`fetched_here`, newer than `FETCH_HEAD` until the refs are read again).
+pub(crate) fn summary(
+    refs: Option<&RefsSnapshot>,
+    changes: usize,
+    fetched_here: Option<i64>,
+) -> SyncSummary {
+    let head = refs.and_then(|refs| refs.branches.iter().find(|branch| branch.is_head));
+    let upstream = head.and_then(|branch| branch.upstream.as_ref());
+    SyncSummary {
+        branch: refs.and_then(|refs| match &refs.head {
+            Head::Branch(name) | Head::Unborn(name) => Some(name.clone()),
+            Head::Detached(_) => None,
+        }),
+        ahead: upstream.and_then(|upstream| upstream.ahead).unwrap_or(0),
+        behind: upstream.and_then(|upstream| upstream.behind).unwrap_or(0),
+        changes,
+        last_fetch: refs.and_then(|refs| refs.last_fetch).max(fetched_here),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,6 +287,7 @@ mod tests {
             submodules: vec![],
             worktrees: vec![],
             state: RepoState::Clean,
+            last_fetch: None,
         }
     }
 
@@ -375,5 +412,59 @@ mod tests {
         assert!(valid_remote_branch("feature/x"));
         assert!(!valid_remote_branch("  "));
         assert!(!valid_remote_branch("-f"));
+    }
+
+    fn counted(ahead: Option<u32>, behind: Option<u32>) -> RefsSnapshot {
+        let mut r = refs("main", Some("origin/main"));
+        let upstream = r.branches[0].upstream.as_mut().unwrap();
+        upstream.ahead = ahead;
+        upstream.behind = behind;
+        r
+    }
+
+    #[test]
+    fn summary_counts_come_from_the_upstream() {
+        let mut r = counted(Some(1), Some(114));
+        r.last_fetch = Some(1000);
+        let s = summary(Some(&r), 3, None);
+        assert_eq!(s.branch.as_deref(), Some("main"));
+        assert_eq!((s.ahead, s.behind, s.changes), (1, 114, 3));
+        assert_eq!(s.last_fetch, Some(1000));
+
+        // A gone upstream has no counts; no upstream neither.
+        let s = summary(Some(&counted(None, None)), 0, None);
+        assert_eq!((s.ahead, s.behind), (0, 0));
+        let s = summary(Some(&refs("main", None)), 0, None);
+        assert_eq!((s.ahead, s.behind), (0, 0));
+    }
+
+    #[test]
+    fn summary_without_a_branch_or_refs() {
+        let mut r = refs("main", Some("origin/main"));
+        r.head = Head::Detached("a".repeat(40));
+        r.branches[0].is_head = false;
+        let s = summary(Some(&r), 0, None);
+        assert_eq!(s.branch, None);
+        assert_eq!((s.ahead, s.behind), (0, 0));
+
+        r.head = Head::Unborn("main".into());
+        assert_eq!(summary(Some(&r), 0, None).branch.as_deref(), Some("main"));
+
+        let s = summary(None, 2, None);
+        assert_eq!(s.branch, None);
+        assert_eq!(
+            (s.ahead, s.behind, s.changes, s.last_fetch),
+            (0, 0, 2, None)
+        );
+    }
+
+    #[test]
+    fn summary_takes_the_newer_fetch_time() {
+        let mut r = refs("main", None);
+        assert_eq!(summary(Some(&r), 0, None).last_fetch, None);
+        assert_eq!(summary(Some(&r), 0, Some(50)).last_fetch, Some(50));
+        r.last_fetch = Some(100);
+        assert_eq!(summary(Some(&r), 0, Some(50)).last_fetch, Some(100));
+        assert_eq!(summary(Some(&r), 0, Some(150)).last_fetch, Some(150));
     }
 }

@@ -91,6 +91,35 @@ pub struct LogQuery {
     /// which shows commits no ref reaches any more ("lost" commits).
     #[serde(default)]
     pub reflog: bool,
+    /// Only commits by these authors: each entry equals the author's email or name
+    /// (case-insensitive). Empty: every author.
+    #[serde(default)]
+    pub authors: Vec<String>,
+    /// Only commits authored at or after this time (seconds since the Unix epoch).
+    #[serde(default)]
+    pub since: Option<i64>,
+    /// Only commits authored at or before this time (seconds since the Unix epoch).
+    #[serde(default)]
+    pub until: Option<i64>,
+    /// Only commits that changed a file with one of these extensions (`rs`, without the
+    /// dot, case-insensitive), compared to the first parent. Empty: any file.
+    #[serde(default)]
+    pub file_types: Vec<String>,
+    /// What [`LogQuery::search`] looks at.
+    #[serde(default)]
+    pub search_in: LogSearchIn,
+}
+
+/// Where the log's search text must occur.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LogSearchIn {
+    /// The message, the author's name or email, or the start of the commit id.
+    #[default]
+    Message,
+    /// The changes the commit makes (`git log -S`: commits after which the text occurs a
+    /// different number of times in a file). Reads every commit's diff, so on a large
+    /// history it takes seconds, not milliseconds.
+    Diff,
 }
 
 /// How the log is sorted. Either way a commit comes before its parents.

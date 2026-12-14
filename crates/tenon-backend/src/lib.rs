@@ -40,10 +40,10 @@ pub mod git_program {
 }
 
 use tenon_model::{
-    Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary, ConfigValue,
-    DiffOptions, DiffSides, DiffTarget, FileContent, FileDiff, LogPage, LogQuery, MergePreview,
-    OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview,
-    RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
+    AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary,
+    ConfigValue, DiffOptions, DiffSides, DiffTarget, FileContent, FileDiff, LogPage, LogQuery,
+    MergePreview, OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics,
+    RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 
 /// Access to git repositories, wherever they live.
@@ -148,6 +148,10 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
     /// What merging `rev` into `HEAD` would do: the commits and files it brings and the
     /// files that would conflict. Changes nothing in the repository.
     fn merge_preview(&self, repo: RepoId, rev: String) -> Result<MergePreview>;
+
+    /// The authors of the commits [`Backend::log`] lists without filters, with their
+    /// commit counts, the most commits first.
+    fn log_authors(&self, repo: RepoId) -> Result<Vec<AuthorCommits>>;
 
     /// Every worktree of the repository with its changes, upstream and checked-out
     /// commit, read fresh on each call.

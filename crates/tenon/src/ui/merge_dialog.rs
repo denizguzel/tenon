@@ -792,6 +792,7 @@ mod tests {
             submodules: Vec::new(),
             worktrees: Vec::new(),
             state: RepoState::default(),
+            last_fetch: None,
         }
     }
 

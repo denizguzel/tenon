@@ -114,6 +114,7 @@ impl GitRepo {
             submodules: self.submodules(),
             worktrees: self.worktrees(),
             state: self.repo_state(),
+            last_fetch: self.last_fetch(),
         })
     }
 
@@ -288,6 +289,20 @@ impl GitRepo {
             });
         }
         Ok(stashes)
+    }
+
+    /// The modification time of `FETCH_HEAD` in the common git directory (every fetch
+    /// writes it, even one that brings nothing).
+    fn last_fetch(&self) -> Option<i64> {
+        let modified = std::fs::metadata(self.inner.common_dir().join("FETCH_HEAD"))
+            .ok()?
+            .modified()
+            .ok()?;
+        let seconds = match modified.duration_since(std::time::UNIX_EPOCH) {
+            Ok(after) => i64::try_from(after.as_secs()).ok()?,
+            Err(before) => -i64::try_from(before.duration().as_secs()).ok()?,
+        };
+        Some(seconds)
     }
 
     fn repo_state(&self) -> RepoState {

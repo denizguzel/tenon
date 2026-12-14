@@ -1503,3 +1503,50 @@ merge-preview-conflict-files = { $count ->
     [one] This file will conflict
    *[other] These { $count } files will conflict
 }
+
+## Status bar
+
+status-never-fetched = Never fetched
+status-to-push = { $count } to push
+status-to-pull = { $count } to pull
+status-changes = { $count ->
+    [one] { $count } uncommitted change
+   *[other] { $count } uncommitted changes
+}
+
+# History: search filter chips
+history-filter-author = Author
+history-filter-author-value = Author: { $value }
+history-filter-author-more = Author: { $value } +{ $count }
+history-filter-branch = Branch
+history-filter-branch-value = Branch: { $value }
+history-filter-time = Time
+history-filter-time-value = Time: { $value }
+history-filter-type = File type
+history-filter-type-value = File type: { $value }
+history-filter-path = Path
+history-filter-path-value = Path: { $value }
+history-filter-match-message = Match: message
+history-filter-match-diff = Match: diff
+history-filter-clear = Remove this filter
+history-author-placeholder = Find an author
+history-author-none = No authors found
+history-branch-all = All branches
+history-time-any = Any time
+history-time-week = Last 7 days
+history-time-month = Last 30 days
+history-time-quarter = Last 90 days
+history-time-year = Last year
+history-type-placeholder = Type an extension and press Enter
+history-path-placeholder = Folder or file, such as src/ui
+history-path-hint = Press Enter to apply. Follows renames for a file.
+history-match-message = Message, author or SHA
+history-match-diff = Changes in the diff
+history-match-diff-hint = Finds commits that added or removed the text. Slower on large histories.
+history-result = { $count ->
+    [one] { $count } commit · { $ms } ms
+   *[other] { $count } commits · { $ms } ms
+}
+history-result-more = { $count }+ commits · { $ms } ms
+history-order-date = Newest first
+history-order-topological = Branches together

@@ -24,7 +24,7 @@ pub use event::{RefreshTiming, RepoEvent};
 pub use flow::{FlowConfig, FlowKind};
 pub use history::{
     Blame, BlameHunk, ChangedFile, CommitDetails, CommitId, CommitSummary, FileContent, LogOrder,
-    LogPage, LogQuery, Signature, TreeEntry, TreeEntryKind,
+    LogPage, LogQuery, LogSearchIn, Signature, TreeEntry, TreeEntryKind,
 };
 pub use merge::{MergeMode, MergePreview, MergeRelation};
 pub use metrics::RepoMetrics;

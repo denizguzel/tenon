@@ -10,10 +10,10 @@ pub use frame::{FrameReader, FrameWriter, MAX_FRAME_LEN};
 
 use serde::{Deserialize, Serialize};
 use tenon_model::{
-    Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary, ConfigValue,
-    DiffOptions, DiffSides, DiffTarget, Error, FileContent, FileDiff, LogPage, LogQuery,
-    MergePreview, OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics,
-    RepoOverview, RepoStatistics, RepoStatus, TreeEntry, WorktreeStatus,
+    AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary,
+    ConfigValue, DiffOptions, DiffSides, DiffTarget, Error, FileContent, FileDiff, LogPage,
+    LogQuery, MergePreview, OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo,
+    RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, TreeEntry, WorktreeStatus,
 };
 
 /// Stays at 1 until the first release; from then on, bump it on every incompatible change
@@ -173,6 +173,10 @@ pub enum Call {
         repo: RepoId,
         rev: String,
     },
+    /// The authors of the commits the log lists, with their commit counts.
+    LogAuthors {
+        repo: RepoId,
+    },
 }
 
 /// Calls that exist for tooling such as `tenon-probe`, not for the UI.
@@ -214,4 +218,5 @@ pub enum Reply {
     Done,
     CheckpointChanges(Option<u32>),
     MergePreview(MergePreview),
+    LogAuthors(Vec<AuthorCommits>),
 }

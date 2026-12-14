@@ -102,6 +102,28 @@ fn scenario(backend: &dyn Backend) {
     assert_eq!(by_path.commits.len(), 1);
     assert_eq!(by_path.commits[0].summary, "add b");
 
+    // The new filters and the authors list cross the wire too.
+    let diff_hit = backend
+        .log(
+            info.id,
+            LogQuery {
+                limit: 100,
+                search: Some("two".into()),
+                search_in: tenon_model::LogSearchIn::Diff,
+                file_types: vec!["TXT".into()],
+                authors: vec!["test@example.com".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(diff_hit.commits.len(), 2); // adds "two", then rewrites it
+    let authors = backend.log_authors(info.id).unwrap();
+    assert_eq!(authors.len(), 1);
+    assert_eq!(
+        (authors[0].email.as_str(), authors[0].commits),
+        ("test@example.com", 3)
+    );
+
     let details = backend
         .commit_details(info.id, CommitId(head.clone()))
         .unwrap();

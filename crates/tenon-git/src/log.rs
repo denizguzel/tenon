@@ -1,9 +1,11 @@
+use std::collections::{HashMap, HashSet};
+
 use gix::bstr::ByteSlice;
 use gix::object::tree::EntryKind;
 use gix::revision::walk::Sorting;
 use tenon_model::{
-    ChangedFile, CommitDetails, CommitId, CommitSummary, Error, ErrorKind, FileChange, LogPage,
-    LogQuery, Result, Signature,
+    AuthorCommits, ChangedFile, CommitDetails, CommitId, CommitSummary, Error, ErrorKind,
+    FileChange, LogPage, LogQuery, LogSearchIn, Result, Signature,
 };
 
 use crate::GitRepo;
@@ -52,6 +54,20 @@ impl GitRepo {
             .as_deref()
             .map(str::to_lowercase)
             .filter(|s| !s.is_empty());
+        // A diff search asks git once for every matching commit; the walk below then keeps
+        // those, in its own order and with every other filter.
+        let diff_matches = match (&needle, query.search_in) {
+            (Some(_), LogSearchIn::Diff) => Some(self.diff_matches(query)?),
+            _ => None,
+        };
+        let authors: Vec<String> = query.authors.iter().map(|a| a.to_lowercase()).collect();
+        let file_types: Vec<String> = query
+            .file_types
+            .iter()
+            .map(|t| t.trim().trim_start_matches('.').to_lowercase())
+            .filter(|t| !t.is_empty())
+            .collect();
+        let by_author = !authors.is_empty() || query.since.is_some() || query.until.is_some();
 
         let mut walk = self.inner.rev_walk(tips).sorting(match query.order {
             tenon_model::LogOrder::Date => Sorting::DateOrder,
@@ -71,6 +87,17 @@ impl GitRepo {
         for info in walk {
             let info = info.map_err(Error::internal)?;
             let mut touched = None;
+            if let Some(matches) = &diff_matches
+                && !matches.contains(&info.id)
+            {
+                continue;
+            }
+            if by_author {
+                let loaded = info.object().map_err(Error::internal)?;
+                if !author_matches(&loaded, &authors, query.since, query.until)? {
+                    continue;
+                }
+            }
             if !names.is_empty() {
                 let Some((name, added)) = self.touched_name(&info, &names)? else {
                     continue;
@@ -83,8 +110,11 @@ impl GitRepo {
                 }
                 touched = Some(name);
             }
+            if !file_types.is_empty() && !self.changes_type(&info, &file_types)? {
+                continue;
+            }
             let mut commit = None;
-            if let Some(needle) = &needle {
+            if let (Some(needle), None) = (&needle, &diff_matches) {
                 let loaded = info.object().map_err(Error::internal)?;
                 if !commit_matches(&loaded, &info.id.to_string(), needle)? {
                     continue;
@@ -116,6 +146,98 @@ impl GitRepo {
             paths,
             has_more,
         })
+    }
+
+    /// Every commit (full id) from `query`'s starting points whose changes add or remove
+    /// the search text, from `git log -S -i`. Merges have no diff of their own and never
+    /// match.
+    fn diff_matches(&self, query: &LogQuery) -> Result<HashSet<gix::ObjectId>> {
+        let text = query.search.as_deref().unwrap_or_default();
+        let pickaxe = format!("-S{text}");
+        let mut args = vec!["log", "-i", "--format=%H", pickaxe.as_str()];
+        if query.first_parent {
+            args.push("--first-parent");
+        }
+        let tips: Vec<String>;
+        if query.only.is_empty() && query.hidden.is_empty() && !query.reflog {
+            args.extend(["--branches", "--tags", "--remotes", "HEAD"]);
+        } else {
+            let mut ids = self.log_tips(&query.only, &query.hidden)?;
+            if query.reflog {
+                ids.extend(self.reflog_tips()?);
+            }
+            ids.sort();
+            ids.dedup();
+            tips = ids.iter().map(|id| id.to_string()).collect();
+            args.extend(tips.iter().map(String::as_str));
+        }
+        args.push("--");
+        let out = self.query(&args, &crate::CancelToken::default())?;
+        Ok(String::from_utf8_lossy(&out)
+            .lines()
+            .filter_map(|line| gix::ObjectId::from_hex(line.trim().as_bytes()).ok())
+            .collect())
+    }
+
+    /// Whether the commit changed a file with one of the extensions `types` (lowercase,
+    /// no dot) compared to its first parent.
+    fn changes_type(&self, info: &gix::revision::walk::Info<'_>, types: &[String]) -> Result<bool> {
+        let new_tree = info
+            .object()
+            .map_err(Error::internal)?
+            .tree()
+            .map_err(Error::internal)?;
+        let old_tree = self.first_parent_tree(&info.parent_ids)?;
+        let options = gix::diff::Options::default().with_rewrites(None);
+        let changes = self
+            .inner
+            .diff_tree_to_tree(old_tree.as_ref(), Some(&new_tree), options)
+            .map_err(Error::internal)?;
+        Ok(changes.iter().any(|change| {
+            let path = change.location().to_str_lossy().to_lowercase();
+            let name = path.rsplit('/').next().unwrap_or_default();
+            name.rsplit_once('.')
+                .is_some_and(|(stem, ext)| !stem.is_empty() && types.iter().any(|t| t == ext))
+        }))
+    }
+
+    /// Who wrote how many of the commits the log lists without filters (every branch,
+    /// remote branch and tag), the most commits first. Authors are told apart by email,
+    /// ignoring case; the name is the most recent one used with it.
+    pub fn log_authors(&self) -> Result<Vec<AuthorCommits>> {
+        if self.refs()?.head_commit.is_none() && self.log_tips(&[], &[])?.is_empty() {
+            return Ok(Vec::new());
+        }
+        let out = self.query(
+            &[
+                "log",
+                "--format=%aE%x09%aN",
+                "--branches",
+                "--tags",
+                "--remotes",
+                "HEAD",
+            ],
+            &crate::CancelToken::default(),
+        )?;
+        let mut authors: Vec<AuthorCommits> = Vec::new();
+        let mut by_email: HashMap<String, usize> = HashMap::new();
+        for line in String::from_utf8_lossy(&out).lines() {
+            let Some((email, name)) = line.split_once('\t') else {
+                continue;
+            };
+            let index = *by_email.entry(email.to_lowercase()).or_insert_with(|| {
+                authors.push(AuthorCommits {
+                    name: name.to_owned(),
+                    email: email.to_owned(),
+                    commits: 0,
+                });
+                authors.len() - 1
+            });
+            authors[index].commits += 1;
+        }
+        // Stable: equal counts stay in order of first (newest) appearance.
+        authors.sort_by_key(|a| std::cmp::Reverse(a.commits));
+        Ok(authors)
     }
 
     pub fn commit_details(&self, id: &CommitId) -> Result<CommitDetails> {
@@ -328,6 +450,26 @@ impl GitRepo {
             _ => None,
         }))
     }
+}
+
+fn author_matches(
+    commit: &gix::Commit<'_>,
+    authors: &[String],
+    since: Option<i64>,
+    until: Option<i64>,
+) -> Result<bool> {
+    let decoded = commit.decode().map_err(Error::internal)?;
+    let author = decoded.author().map_err(Error::internal)?;
+    let time = author.time().unwrap_or_default().seconds;
+    if since.is_some_and(|since| time < since) || until.is_some_and(|until| time > until) {
+        return Ok(false);
+    }
+    if authors.is_empty() {
+        return Ok(true);
+    }
+    let name = author.name.to_str_lossy().to_lowercase();
+    let email = author.email.to_str_lossy().to_lowercase();
+    Ok(authors.iter().any(|a| *a == email || *a == name))
 }
 
 fn commit_matches(commit: &gix::Commit<'_>, hex: &str, needle: &str) -> Result<bool> {
