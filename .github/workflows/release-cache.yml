@@ -32,7 +32,7 @@ jobs:
     outputs:
       build: ${{ steps.diff.outputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: diff
         env:
           BEFORE: ${{ github.event.before }}
@@ -76,7 +76,7 @@ jobs:
             package: tenon
             target: x86_64-apple-darwin
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       # rust-toolchain.toml pins the toolchain that builds, so the target goes to that
       # one (the action's own `targets` would go to stable).

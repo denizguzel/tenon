@@ -34,7 +34,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: v
         run: |
           crate=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -56,7 +56,7 @@ jobs:
     needs: check
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-musl
@@ -67,7 +67,7 @@ jobs:
       - name: musl C compiler (mimalloc is C)
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: cargo build --locked --release -p tenon-agent --target x86_64-unknown-linux-musl
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: agent
           path: target/x86_64-unknown-linux-musl/release/tenon-agent
@@ -78,13 +78,13 @@ jobs:
     needs: [check, agent]
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: release-windows
           save-if: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: agent
           path: agent
@@ -135,7 +135,7 @@ jobs:
           if (Test-Path "$dir\tenon.exe") { throw "tenon.exe was not removed" }
           if (Test-Path "$startMenu\Tenon.lnk") { throw "the Start menu shortcut was not removed" }
           if (Test-Path -LiteralPath $entry) { throw "the uninstall entry was not removed" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: |
@@ -151,7 +151,7 @@ jobs:
       matrix:
         target: [aarch64-apple-darwin, x86_64-apple-darwin]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       # rust-toolchain.toml pins the toolchain that builds, so the target goes to that
       # one (the action's own `targets` would go to stable).
@@ -164,7 +164,7 @@ jobs:
       - env:
           TENON_RELEASE: "1"
         run: cargo build --locked --release -p tenon --target ${{ matrix.target }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/tenon
@@ -174,12 +174,12 @@ jobs:
     needs: [check, macos-build]
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: macos-aarch64-apple-darwin
           path: target/aarch64-apple-darwin/release
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: macos-x86_64-apple-darwin
           path: target/x86_64-apple-darwin/release
@@ -197,7 +197,7 @@ jobs:
           codesign --verify --strict unpacked/Tenon.app
           test -x unpacked/Tenon.app/Contents/MacOS/tenon
           hdiutil verify "dist/tenon-$version-macos-universal.dmg"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos
           path: |
@@ -211,7 +211,7 @@ jobs:
     # newer.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -259,7 +259,7 @@ jobs:
           HOME="$home" XDG_DATA_HOME= "$home/.local/bin/tenon" --uninstall
           test ! -e "$home/.local/bin/tenon"
           test ! -e "$home/.local/share/applications/tenon.desktop"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: dist/*
@@ -286,8 +286,8 @@ jobs:
           - image: archlinux:latest
             how: package
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: linux
           path: dist
@@ -310,12 +310,12 @@ jobs:
       # To start pages.yml, which puts the new packages in the apt and rpm repositories.
       actions: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: windows
           path: parts
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: linux
           path: parts/linux
@@ -327,7 +327,7 @@ jobs:
           cp "parts/dist/tenon-${{ needs.check.outputs.version }}-windows-x64-setup.exe" dist/
           (cd dist && sha256sum -- * > SHA256SUMS)
           ls -l dist && cat dist/SHA256SUMS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-files
           path: dist/*
@@ -356,11 +356,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: macos
           path: macos
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: github.ref_type != 'tag'
         with:
           name: release-files
