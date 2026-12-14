@@ -83,12 +83,63 @@ install_macos() {
     open "$dest/Tenon.app"
 }
 
+# The package manager, which names the packages below.
+package_manager() {
+    if command -v apt-get >/dev/null 2>&1; then echo apt
+    elif command -v dnf >/dev/null 2>&1; then echo dnf
+    elif command -v pacman >/dev/null 2>&1; then echo pacman
+    elif command -v zypper >/dev/null 2>&1; then echo zypper
+    fi
+}
+
+# The libraries the Linux executable needs that this system lacks, as the package names
+# of its package manager; nothing when all are there (or ldd is missing to tell). The
+# Vulkan loader is opened at run time rather than linked, so ldd cannot see it.
+missing_packages() {
+    command -v ldd >/dev/null 2>&1 || return 0
+    libs=$(ldd "$1" 2>/dev/null | awk '/not found/ { print $1 }')
+    if ! ldconfig -p 2>/dev/null | grep -q 'libvulkan\.so\.1 '; then
+        command -v ldconfig >/dev/null 2>&1 && libs="$libs libvulkan.so.1"
+    fi
+    [ -n "$(printf %s "$libs" | tr -d ' ')" ] || return 0
+    for lib in $libs; do
+        case "$pm:$lib" in
+            apt:libxkbcommon-x11.so.0 | zypper:libxkbcommon-x11.so.0) printf '%s\n' libxkbcommon-x11-0 ;;
+            dnf:libxkbcommon-x11.so.0 | pacman:libxkbcommon-x11.so.0) printf '%s\n' libxkbcommon-x11 ;;
+            apt:libxkbcommon.so.0 | zypper:libxkbcommon.so.0) printf '%s\n' libxkbcommon0 ;;
+            dnf:libxkbcommon.so.0 | pacman:libxkbcommon.so.0) printf '%s\n' libxkbcommon ;;
+            apt:libxcb.so.1 | zypper:libxcb.so.1) printf '%s\n' libxcb1 ;;
+            dnf:libxcb.so.1 | pacman:libxcb.so.1) printf '%s\n' libxcb ;;
+            apt:libvulkan.so.1 | zypper:libvulkan.so.1) printf '%s\n' libvulkan1 ;;
+            dnf:libvulkan.so.1) printf '%s\n' vulkan-loader ;;
+            pacman:libvulkan.so.1) printf '%s\n' vulkan-icd-loader ;;
+            *) printf '%s\n' "$lib" ;;
+        esac
+    done
+}
+
 install_linux() {
     [ "$(uname -m)" = x86_64 ] || fail "Tenon for Linux is built for x86_64 only, not $(uname -m)"
     file=tenon-$version-linux-x64
     say "downloading Tenon $version for Linux"
     fetch "$file"
     chmod +x "$tmp/$file"
+    pm=$(package_manager)
+    packages=$(missing_packages "$tmp/$file" | tr '\n' ' ' | sed 's/ $//')
+    if [ -n "$packages" ]; then
+        case "$pm" in
+            apt) install="sudo apt-get install $packages" ;;
+            dnf) install="sudo dnf install $packages" ;;
+            pacman) install="sudo pacman -S $packages" ;;
+            zypper) install="sudo zypper install $packages" ;;
+            *) install= ;;
+        esac
+        if [ -n "$install" ]; then
+            fail "Tenon needs libraries this system does not have yet. Install them, then run this again:
+    $install"
+        fi
+        fail "Tenon needs these libraries, which this system does not have yet: $packages"
+    fi
     # Copies itself to ~/.local/bin, adds the menu entry and starts the installed copy,
     # which inherits this output: kept away from the terminal it would keep writing to.
     if ! "$tmp/$file" --install >"$tmp/install.log" 2>&1; then

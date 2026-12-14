@@ -250,6 +250,8 @@ pub(crate) fn run(
                 window_bounds: Some(bounds),
                 window_min_size: Some(size(px(960.), px(600.))),
                 app_id: Some("tenon".into()),
+                #[cfg(target_os = "linux")]
+                icon: window_icon(),
                 ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
@@ -290,4 +292,26 @@ pub(crate) fn run(
             .detach();
             cx.activate(true);
         });
+}
+
+/// The window's own icon, which X11 task bars and window switchers show. Wayland has
+/// none: there the compositor finds `tenon.desktop` (written by `tenon --install`) by the
+/// window's app id and takes the icon from it.
+#[cfg(target_os = "linux")]
+fn window_icon() -> Option<std::sync::Arc<image::RgbaImage>> {
+    match image::load_from_memory_with_format(
+        include_bytes!("../../assets/tenon.png"),
+        image::ImageFormat::Png,
+    ) {
+        // 128 pixels: a 256-pixel icon is 65,538 words, just over what one X11 request
+        // carries without the BIG-REQUESTS extension, and the property stays empty.
+        Ok(icon) => Some(std::sync::Arc::new(
+            icon.resize(128, 128, image::imageops::FilterType::Lanczos3)
+                .into_rgba8(),
+        )),
+        Err(error) => {
+            tracing::warn!("the window icon could not be decoded: {error}");
+            None
+        }
+    }
 }

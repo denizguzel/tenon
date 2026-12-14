@@ -1,7 +1,7 @@
 //! Small reusable dialogs: ask for text, confirm an action, answer git's questions, show a
 //! command's output.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui_kit::component::{
@@ -25,7 +25,8 @@ use tenon_model::CredentialRequest;
 use crate::i18n::fl;
 
 /// Lets the user pick a folder with the system's folder dialog; `on_pick` gets its path.
-/// Nothing happens if the dialog is cancelled or there is none.
+/// Nothing happens if the dialog is cancelled. Where there is no folder dialog (on Linux
+/// without xdg-desktop-portal's file chooser) the path is asked for as text instead.
 pub(super) fn pick_folder(
     prompt: String,
     window: &mut Window,
@@ -36,14 +37,35 @@ pub(super) fn pick_folder(
         files: false,
         directories: true,
         multiple: false,
-        prompt: Some(prompt.into()),
+        prompt: Some(prompt.clone().into()),
     });
     window
-        .spawn(cx, async move |cx| {
-            if let Ok(Ok(Some(paths))) = picked.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                let _ = cx.update(|window, cx| on_pick(path.display().to_string(), window, cx));
+        .spawn(cx, async move |cx| match picked.await {
+            Ok(Ok(Some(paths))) => {
+                if let Some(path) = paths.into_iter().next() {
+                    let _ = cx.update(|window, cx| on_pick(path.display().to_string(), window, cx));
+                }
+            }
+            // Cancelled, or the platform dropped the request.
+            Ok(Ok(None)) | Err(_) => {}
+            Ok(Err(error)) => {
+                tracing::warn!("no folder dialog, asking for the path: {error}");
+                let on_pick = RefCell::new(Some(on_pick));
+                let _ = cx.update(|window, cx| {
+                    self::prompt(
+                        window,
+                        cx,
+                        fl!("folder-path-title"),
+                        Some(fl!("folder-path-description")),
+                        String::new(),
+                        prompt,
+                        move |path, window, cx| {
+                            if let Some(on_pick) = on_pick.borrow_mut().take() {
+                                on_pick(path, window, cx);
+                            }
+                        },
+                    );
+                });
             }
         })
         .detach();

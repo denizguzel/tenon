@@ -4,6 +4,20 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.10.1 — 2026-12-14
+
+### Fixes
+
+- **Linux: installing tells you which library is missing.** On systems without
+  `libxkbcommon-x11` (or the Vulkan loader), the install script stopped with a loader
+  error. It now names the packages and the command that installs them, for example
+  `sudo apt-get install libxkbcommon-x11-0`; the archive's README lists them too.
+- **Linux: Add folder works without a folder dialog.** Where the desktop offers no folder
+  dialog, adding a source folder, or choosing the folder to clone into, did nothing; Tenon
+  now asks for the path as text, as Open repository already did.
+- **Linux: the window has its icon on X11.** Task bars and window switchers of X11
+  desktops showed a generic icon.
+
 ## 0.10.0 — 2026-12-13
 
 ### New

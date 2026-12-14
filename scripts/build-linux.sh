@@ -54,7 +54,13 @@ or install it for your user (no root needed):
 That copies it to ~/.local/bin/tenon, adds Tenon to your application menu and starts
 it. Tenon then keeps itself up to date. To remove it again: tenon --uninstall
 
-It needs git 2.35 or later, and a desktop with Wayland or X11 and a Vulkan driver.
+It needs git 2.35 or later, and a desktop with Wayland or X11 and a Vulkan driver. If
+it says a library cannot be found, install these (most desktops have them already):
+
+    Debian, Ubuntu:  sudo apt-get install libxkbcommon-x11-0 libvulkan1
+    Fedora:          sudo dnf install libxkbcommon-x11 vulkan-loader
+    Arch:            sudo pacman -S libxkbcommon-x11 vulkan-icd-loader
+    openSUSE:        sudo zypper install libxkbcommon-x11-0 libvulkan1
 
 https://github.com/denizguzel/tenon
 README
