@@ -1,0 +1,24 @@
+[package]
+name = "tenon-ai"
+description = "Language model providers and commit message prompts for Tenon's AI features."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Only the UI depends on this crate; the WSL agent stays free of HTTP, TLS and secrets.
+
+[dependencies]
+tenon-model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tempfile.workspace = true
+ureq.workspace = true
+rustls.workspace = true
+keyring.workspace = true
+
+[dev-dependencies]
+
+[lints]
+workspace = true

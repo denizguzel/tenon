@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use tenon_model::{
-    AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary,
-    ConfigValue, DiffOptions, DiffSides, DiffTarget, Error, ErrorKind, FileContent, FileDiff,
-    LogChunk, LogPage, LogQuery, LogSessionId, MergePreview, OpId, Operation, RefDetails,
-    RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics,
-    RepoStatus, Result, TreeEntry, WorktreeStatus,
+    AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitContext, CommitContextRequest,
+    CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget, Error,
+    ErrorKind, FileContent, FileDiff, LogChunk, LogPage, LogQuery, LogSessionId, MergePreview,
+    OpId, Operation, RefDetails, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics,
+    RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 use tenon_proto::{
     Call, CallId, ClientMessage, DebugCall, FrameReader, FrameWriter, PROTOCOL_VERSION, Reply,
@@ -439,6 +439,13 @@ impl Backend for RemoteBackend {
     fn merge_preview(&self, repo: RepoId, rev: String) -> Result<MergePreview> {
         match self.call(Call::MergePreview { repo, rev })? {
             Reply::MergePreview(preview) => Ok(preview),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn commit_context(&self, repo: RepoId, request: CommitContextRequest) -> Result<CommitContext> {
+        match self.call(Call::CommitContext { repo, request })? {
+            Reply::CommitContext(context) => Ok(context),
             other => Err(unexpected(&other)),
         }
     }

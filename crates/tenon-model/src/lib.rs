@@ -19,8 +19,8 @@ mod repo;
 mod status;
 
 pub use ai::{
-    CommitContext, CommitContextRequest, ContextChange, ContextFile, Convention, LeftOut,
-    MaskedSecret, RepoInstruction, SecretKind,
+    AiFailure, AiProvider, CommitContext, CommitContextRequest, ContextChange, ContextFile,
+    Convention, LeftOut, MaskedSecret, MaskedSource, RepoInstruction, SecretKind,
 };
 pub use checkpoint::{Checkpoint, CheckpointAction};
 pub use diff::{DiffContent, DiffOptions, DiffSides, DiffTarget, FileDiff};

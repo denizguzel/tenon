@@ -32,19 +32,26 @@ pub struct CommitContext {
     pub branch: Option<String>,
     /// An issue key found in the branch name (`ABC-123`, `#42`), if any.
     pub issue_key: Option<String>,
-    /// Every file in the commit, whether its diff was sent or not.
+    /// Every file in the commit, whether its diff was sent or not, in git's order. Empty
+    /// when nothing is staged (and not amending): not an error, but nothing to describe.
     pub files: Vec<ContextFile>,
     /// The diff text that is sent: budgeted, with left-out files removed and secrets masked.
+    /// Unified diffs with `a/` and `b/` prefixes; a truncated file ends with a line
+    /// `[... N more lines in this file left out]`. At most `budget_tokens * 4` bytes.
     pub diff: String,
-    /// The repository's recent commit subjects and bodies, newest first.
+    /// The repository's recent commit messages (subject and body, each cut at 2 KiB), newest
+    /// first, from the first-parent history of `HEAD` (of its parent when amending), merges
+    /// skipped. Secrets in them are masked like in the diff.
     pub recent_messages: Vec<String>,
-    /// The message convention the recent messages follow.
+    /// The message convention the last 30 subjects follow, however many messages were asked
+    /// for.
     pub convention: Convention,
     /// Instructions read from the repository (empty when reading them is off).
     pub instructions: Vec<RepoInstruction>,
-    /// The message of the commit being amended.
+    /// The message of the commit being amended, with secrets masked.
     pub amended_message: Option<String>,
-    /// Values that looked like secrets and were replaced before sending.
+    /// Values that looked like secrets and were replaced before sending, in `diff`,
+    /// `instructions`, `recent_messages` and `amended_message`.
     pub masked: Vec<MaskedSecret>,
 }
 
@@ -118,10 +125,30 @@ pub struct RepoInstruction {
 /// A value replaced before sending.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MaskedSecret {
+    /// Where the value was.
+    pub source: MaskedSource,
+    /// The file it was in, or the [`RepoInstruction::source`] it was read from; empty for
+    /// a commit message.
     pub path: String,
-    /// 1-based line in the new version of the file.
+    /// 1-based line in the new version of the file, or in the old version when `removed`;
+    /// for an instruction or a message, the line in its text.
     pub line: u32,
     pub kind: SecretKind,
+    /// The line was removed by the commit.
+    pub removed: bool,
+}
+
+/// What a masked value was part of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MaskedSource {
+    Diff,
+    Instruction,
+    /// The message of the commit being amended.
+    AmendedMessage,
+    /// One of [`CommitContext::recent_messages`], by its index there.
+    RecentMessage {
+        index: u32,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,8 +157,77 @@ pub enum SecretKind {
     PrivateKey,
     /// A token with a known shape (cloud provider keys, GitHub tokens, JWTs, ...).
     Token,
-    /// A value assigned to a name like `password`, `secret`, `api_key`.
+    /// A value assigned to a name like `password`, `secret`, `api_key`, or the password of
+    /// a URL (`scheme://user:password@host`).
     Assignment,
     /// A long random-looking string.
     HighEntropy,
+}
+
+/// A service or program that writes text for Tenon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum AiProvider {
+    /// The Claude API with the user's own key.
+    Anthropic,
+    /// A server with an OpenAI-compatible chat completions endpoint: OpenAI, OpenRouter, or a
+    /// local server such as Ollama, LM Studio or llama.cpp.
+    OpenAiCompatible,
+    /// The user's own `claude` program (Claude Code), signed in by the user.
+    ClaudeCode,
+    /// The user's own `codex` program (Codex CLI), signed in by the user.
+    Codex,
+    /// The user's own `gemini` program (Gemini CLI), signed in by the user.
+    GeminiCli,
+}
+
+/// Why a request to a language model failed. The UI explains each and says what to do;
+/// `message` fields carry the service's or program's own words, not localized by us.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AiFailure {
+    /// No API key is stored for the provider and none is in its environment variable.
+    NoKey,
+    /// The system keychain (Credential Manager, Keychain, Secret Service) cannot be used.
+    KeychainUnavailable,
+    /// The service refused the key (HTTP 401).
+    AuthRejected,
+    /// The service refused this request for the key's account or organization (HTTP 403).
+    Forbidden { message: String },
+    /// Too many requests; try again after `retry_after_secs` when the service said.
+    RateLimited { retry_after_secs: Option<u32> },
+    /// The account is out of credit or reached its spending limit.
+    QuotaExceeded,
+    /// The service or server does not have this model (or the account cannot use it).
+    ModelNotFound { model: String },
+    /// The request was too large for the model's context window.
+    ContextTooLarge,
+    /// The service is overloaded or temporarily unavailable.
+    Overloaded,
+    /// The service failed with a server error.
+    ServerError { status: u16 },
+    /// The service rejected the request; `message` is its own explanation.
+    RequestRejected { status: u16, message: String },
+    /// The server could not be reached (DNS, connection refused, proxy). For local servers
+    /// this usually means it is not running.
+    Unreachable { host: String },
+    /// The secure connection failed (certificate not trusted, TLS interception).
+    Tls { host: String },
+    /// The server stopped answering.
+    TimedOut,
+    /// The model declined to answer (a safety classifier stopped it).
+    Refused,
+    /// The answer could not be read (not the expected format).
+    InvalidResponse,
+    /// The model answered with no text.
+    EmptyResponse,
+    /// The program was not found.
+    CliMissing { program: String },
+    /// The program runs but is not signed in; the user signs in in a terminal.
+    CliNotSignedIn { program: String },
+    /// The program failed. `code` is its exit code when it exited; `message` its own error
+    /// output (last lines).
+    CliFailed {
+        program: String,
+        code: Option<i32>,
+        message: String,
+    },
 }

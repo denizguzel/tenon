@@ -124,6 +124,9 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
             backend.merge_preview(repo, rev).map(Reply::MergePreview)
         }
         Call::RefDetails { repo } => backend.ref_details(repo).map(Reply::RefDetails),
+        Call::CommitContext { repo, request } => backend
+            .commit_context(repo, request)
+            .map(Reply::CommitContext),
         Call::LogAuthors { repo } => backend.log_authors(repo).map(Reply::LogAuthors),
         Call::LogStart { repo, query } => backend.log_start(repo, query).map(Reply::LogSession),
         Call::LogNext {

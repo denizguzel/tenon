@@ -10,11 +10,11 @@ pub use frame::{FrameReader, FrameWriter, MAX_FRAME_LEN};
 
 use serde::{Deserialize, Serialize};
 use tenon_model::{
-    AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary,
-    ConfigValue, DiffOptions, DiffSides, DiffTarget, Error, FileContent, FileDiff, LogChunk,
-    LogPage, LogQuery, LogSessionId, MergePreview, OpId, Operation, RefDetails, RefsSnapshot,
-    RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, TreeEntry,
-    WorktreeStatus,
+    AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitContext, CommitContextRequest,
+    CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget, Error,
+    FileContent, FileDiff, LogChunk, LogPage, LogQuery, LogSessionId, MergePreview, OpId,
+    Operation, RefDetails, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview,
+    RepoStatistics, RepoStatus, TreeEntry, WorktreeStatus,
 };
 
 /// Stays at 1 until the first release; from then on, bump it on every incompatible change
@@ -199,6 +199,11 @@ pub enum Call {
     RefDetails {
         repo: RepoId,
     },
+    /// What a language model gets to write a commit message.
+    CommitContext {
+        repo: RepoId,
+        request: CommitContextRequest,
+    },
 }
 
 /// Calls that exist for tooling such as `tenon-probe`, not for the UI.
@@ -245,4 +250,5 @@ pub enum Reply {
     LogChunk(LogChunk),
     Count(u64),
     RefDetails(RefDetails),
+    CommitContext(CommitContext),
 }

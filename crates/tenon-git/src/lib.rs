@@ -7,7 +7,9 @@
 mod bisect;
 mod blame;
 mod checkpoint;
+mod commit_context;
 mod config;
+pub mod context_rules;
 mod diff;
 mod env;
 mod failure;
@@ -22,6 +24,7 @@ mod program;
 mod ref_details;
 mod refs;
 mod repo;
+mod secrets;
 mod status;
 mod tree;
 

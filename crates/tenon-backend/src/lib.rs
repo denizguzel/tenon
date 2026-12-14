@@ -35,17 +35,23 @@ pub mod git_commands {
     pub use tenon_git::{command_lines, command_text};
 }
 
+/// The rules [`Backend::commit_context`] follows (never-send list, lockfiles, generated
+/// files, limits, issue keys, conventions), for the UI to list them.
+pub mod commit_context_rules {
+    pub use tenon_git::context_rules::*;
+}
+
 /// Choosing and checking the git program that Windows repositories use.
 pub mod git_program {
     pub use tenon_git::{Detection, GitVersion, MIN_VERSION, detect, set_program, version_of};
 }
 
 use tenon_model::{
-    AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary,
-    ConfigValue, DiffOptions, DiffSides, DiffTarget, FileContent, FileDiff, LogChunk, LogPage,
-    LogQuery, LogSessionId, MergePreview, OpId, Operation, RefDetails, RefsSnapshot, RepoEvent,
-    RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry,
-    WorktreeStatus,
+    AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitContext, CommitContextRequest,
+    CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget,
+    FileContent, FileDiff, LogChunk, LogPage, LogQuery, LogSessionId, MergePreview, OpId,
+    Operation, RefDetails, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview,
+    RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 
 /// Access to git repositories, wherever they live.
@@ -166,6 +172,15 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
     /// What merging `rev` into `HEAD` would do: the commits and files it brings and the
     /// files that would conflict. Changes nothing in the repository.
     fn merge_preview(&self, repo: RepoId, rev: String) -> Result<MergePreview>;
+
+    /// What a language model gets to write the message of the commit the staged changes
+    /// would make (or of `HEAD` amended with them, with `request.amend`): the files with
+    /// their line counts, the budgeted diff with left-out files and masked secrets listed,
+    /// the branch and its issue key, recent messages and their convention, and the
+    /// repository's instruction files. Built next to the files (in the agent for WSL
+    /// repositories); reads only staged content. Nothing staged gives a context without
+    /// files, not an error.
+    fn commit_context(&self, repo: RepoId, request: CommitContextRequest) -> Result<CommitContext>;
 
     /// The authors of the commits [`Backend::log`] lists without filters, with their
     /// commit counts, the most commits first.

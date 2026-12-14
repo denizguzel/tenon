@@ -34,6 +34,11 @@ i18n-embed-fl = "0.10"
 rust-embed = "8"
 fluent-syntax = "0.12"
 tempfile = "3"
+# HTTP for AI providers only (tenon-ai): rustls with ring (aws-lc-rs needs cmake/NASM on
+# Windows) and the operating system's certificate store.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+keyring = "4"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

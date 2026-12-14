@@ -108,6 +108,7 @@ pub(crate) fn error(error: &Error) -> String {
         ErrorKind::NotFound { what } => fl!("error-not-found", what = what.as_str()),
         ErrorKind::Internal => fl!("error-internal"),
         ErrorKind::BisectRunStopped { reason } => bisect_run_stop(reason).1,
+        ErrorKind::Ai { provider, failure } => ai_failure(*provider, failure),
     }
 }
 
@@ -331,6 +332,101 @@ pub(crate) fn operation_done(operation: &Operation) -> Option<String> {
         },
         _ => return None,
     })
+}
+
+/// The name of a language model provider.
+pub(crate) fn ai_provider(provider: tenon_model::AiProvider) -> String {
+    use tenon_model::AiProvider;
+    match provider {
+        AiProvider::Anthropic => fl!("ai-provider-anthropic"),
+        AiProvider::OpenAiCompatible => fl!("ai-provider-openai-compatible"),
+        AiProvider::ClaudeCode => fl!("ai-provider-claude-code"),
+        AiProvider::Codex => fl!("ai-provider-codex"),
+        AiProvider::GeminiCli => fl!("ai-provider-gemini-cli"),
+    }
+}
+
+/// Why a request to a language model failed.
+fn ai_failure(provider: tenon_model::AiProvider, failure: &tenon_model::AiFailure) -> String {
+    use tenon_model::AiFailure;
+    let name = ai_provider(provider);
+    let provider = name.as_str();
+    match failure {
+        AiFailure::NoKey => fl!("error-ai-no-key", provider = provider),
+        AiFailure::KeychainUnavailable => fl!("error-ai-keychain"),
+        AiFailure::AuthRejected => fl!("error-ai-auth-rejected", provider = provider),
+        AiFailure::Forbidden { message } => {
+            fl!(
+                "error-ai-forbidden",
+                provider = provider,
+                message = message.as_str()
+            )
+        }
+        AiFailure::RateLimited {
+            retry_after_secs: Some(seconds),
+        } => fl!(
+            "error-ai-rate-limited-for",
+            provider = provider,
+            seconds = u64::from(*seconds)
+        ),
+        AiFailure::RateLimited {
+            retry_after_secs: None,
+        } => fl!("error-ai-rate-limited", provider = provider),
+        AiFailure::QuotaExceeded => fl!("error-ai-quota", provider = provider),
+        AiFailure::ModelNotFound { model } => {
+            fl!(
+                "error-ai-model-not-found",
+                provider = provider,
+                model = model.as_str()
+            )
+        }
+        AiFailure::ContextTooLarge => fl!("error-ai-context-too-large"),
+        AiFailure::Overloaded => fl!("error-ai-overloaded", provider = provider),
+        AiFailure::ServerError { status } => {
+            fl!(
+                "error-ai-server-error",
+                provider = provider,
+                status = u64::from(*status)
+            )
+        }
+        AiFailure::RequestRejected { status, message } => fl!(
+            "error-ai-request-rejected",
+            provider = provider,
+            status = u64::from(*status),
+            message = message.as_str()
+        ),
+        AiFailure::Unreachable { host } => fl!("error-ai-unreachable", host = host.as_str()),
+        AiFailure::Tls { host } => fl!("error-ai-tls", host = host.as_str()),
+        AiFailure::TimedOut => fl!("error-ai-timed-out", provider = provider),
+        AiFailure::Refused => fl!("error-ai-refused"),
+        AiFailure::InvalidResponse => fl!("error-ai-invalid-response", provider = provider),
+        AiFailure::EmptyResponse => fl!("error-ai-empty-response"),
+        AiFailure::CliMissing { program } => {
+            fl!("error-ai-cli-missing", program = program.as_str())
+        }
+        AiFailure::CliNotSignedIn { program } => {
+            fl!("error-ai-cli-not-signed-in", program = program.as_str())
+        }
+        AiFailure::CliFailed {
+            program,
+            code: Some(code),
+            message,
+        } => fl!(
+            "error-ai-cli-failed-code",
+            program = program.as_str(),
+            code = i64::from(*code),
+            message = message.as_str()
+        ),
+        AiFailure::CliFailed {
+            program,
+            code: None,
+            message,
+        } => fl!(
+            "error-ai-cli-failed",
+            program = program.as_str(),
+            message = message.as_str()
+        ),
+    }
 }
 
 #[cfg(test)]

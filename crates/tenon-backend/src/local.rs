@@ -7,11 +7,12 @@ use std::time::Instant;
 
 use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
-    AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary,
-    ConfigValue, DiffOptions, DiffSides, DiffTarget, Error, ErrorKind, FileContent, FileDiff,
-    LogChunk, LogPage, LogQuery, LogSessionId, MergePreview, OpId, OpProgress, Operation,
-    RefDetails, RefreshTiming, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics,
-    RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
+    AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitContext, CommitContextRequest,
+    CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget, Error,
+    ErrorKind, FileContent, FileDiff, LogChunk, LogPage, LogQuery, LogSessionId, MergePreview,
+    OpId, OpProgress, Operation, RefDetails, RefreshTiming, RefsSnapshot, RepoEvent, RepoId,
+    RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry,
+    WorktreeStatus,
 };
 use tenon_watch::{RepoWatcher, WatchConfig, WatchSignal};
 
@@ -515,6 +516,10 @@ impl Backend for LocalBackend {
 
     fn merge_preview(&self, repo: RepoId, rev: String) -> Result<MergePreview> {
         self.git(repo)?.merge_preview(&rev)
+    }
+
+    fn commit_context(&self, repo: RepoId, request: CommitContextRequest) -> Result<CommitContext> {
+        self.git(repo)?.commit_context(&request)
     }
 
     fn log_authors(&self, repo: RepoId) -> Result<Vec<AuthorCommits>> {

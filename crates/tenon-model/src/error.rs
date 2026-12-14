@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::{AiFailure, AiProvider};
+
 /// An error that can cross the process boundary and be shown to the user.
 ///
 /// `kind` is what the UI localizes. `detail` is English diagnostic text for logs and for a
@@ -66,6 +68,12 @@ pub enum ErrorKind {
     Internal,
     /// `git bisect run` stopped without naming the first bad commit. The bisect stays on.
     BisectRunStopped { reason: BisectRunStop },
+    /// A request to a language model (commit messages and other AI features) failed.
+    /// Cancelling one is [`ErrorKind::Cancelled`].
+    Ai {
+        provider: AiProvider,
+        failure: AiFailure,
+    },
 }
 
 /// Why `git bisect run` stopped before it found the first bad commit.
