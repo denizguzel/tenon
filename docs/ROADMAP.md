@@ -388,7 +388,7 @@ submodule removal, SVG previews, screen reader names and F6 between panes). What
   Windows (its config, credential manager and SSH setup are what users expect), found on
   `PATH`, then where Git for Windows installs itself, or set in Preferences
   (`tenon-git/src/program.rs`); WSL repositories use WSL's git through the agent. Without a
-  usable git (2.35 or later), the Start page offers to install it with winget
+  usable git (2.34 or later), the Start page offers to install it with winget
   (`ui/git_setup.rs`).
 
 ## Blocked

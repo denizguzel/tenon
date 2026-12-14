@@ -8,8 +8,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
-/// The oldest git Tenon works with: `git stash push --staged` needs 2.35.
-pub const MIN_VERSION: (u32, u32) = (2, 35);
+/// The oldest git Tenon works with: 2.34, the one Ubuntu 22.04 ships. (Stashing only the
+/// staged changes needs 2.35; nothing offers it.)
+pub const MIN_VERSION: (u32, u32) = (2, 34);
 
 static PROGRAM: RwLock<Option<PathBuf>> = RwLock::new(None);
 
@@ -156,10 +157,10 @@ mod tests {
         let apple = GitVersion::parse("git version 2.39.3 (Apple Git-146)").expect("parses");
         assert_eq!(apple.text, "2.39.3");
 
-        let old = GitVersion::parse("git version 2.34.1").expect("parses");
+        let old = GitVersion::parse("git version 2.33.8").expect("parses");
         assert!(!old.is_supported());
         assert!(
-            GitVersion::parse("git version 2.35")
+            GitVersion::parse("git version 2.34.1")
                 .expect("parses")
                 .is_supported()
         );

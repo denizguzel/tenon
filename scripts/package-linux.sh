@@ -78,7 +78,7 @@ Version: $pkgversion
 Architecture: amd64
 Maintainer: Tenon <https://github.com/denizguzel/tenon>
 Installed-Size: $size
-Depends: libc6 (>= 2.35), libgcc-s1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libvulkan1, git (>= 1:2.35)
+Depends: libc6 (>= 2.35), libgcc-s1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libvulkan1, git (>= 1:2.34)
 Recommends: mesa-vulkan-drivers
 Section: vcs
 Priority: optional
@@ -118,7 +118,7 @@ Summary: Git client that shows every change the moment it is made
 License: Apache-2.0
 URL: $site/
 # The libraries ldd lists are found by rpm itself; these two are opened at run time.
-Requires: git-core >= 2.35
+Requires: git-core >= 2.34
 Requires: libxkbcommon-x11.so.0()(64bit)
 Requires: libvulkan.so.1()(64bit)
 Recommends: mesa-vulkan-drivers

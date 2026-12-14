@@ -122,6 +122,7 @@ pub enum Operation {
     StashSave {
         message: Option<String>,
         include_untracked: bool,
+        /// Only the staged changes (`--staged`, git 2.35 or later).
         staged_only: bool,
         /// Only these files; all changes when empty.
         paths: Vec<String>,

@@ -53,7 +53,7 @@ repository, so later versions come with your system's updates.
 [latest release](https://github.com/denizguzel/tenon/releases/latest) and run it. If
 SmartScreen warns, choose **More info**, then **Run anyway**.
 
-You need Git 2.35 or newer. Apart from the Linux packages nothing needs administrator
+You need Git 2.34 or newer. Apart from the Linux packages nothing needs administrator
 rights, and Tenon updates itself.
 
 <details>
