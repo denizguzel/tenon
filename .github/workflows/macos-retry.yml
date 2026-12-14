@@ -1,0 +1,58 @@
+name: Retry macOS
+
+# GitHub's macOS runners are sometimes short (arm64 capacity). A job that no runner picks
+# up is cancelled after about 15 minutes, with nothing wrong in the code. This reruns such
+# jobs (and what waits on them, such as "Add the macOS files") until they get a runner:
+# right after a release or CI run ends, then every hour for a week after the run started.
+# Only runs whose jobs that did not pass are all cancelled macOS jobs are rerun; a real
+# failure, or another job not passing, is left alone.
+
+on:
+  workflow_run:
+    workflows: [Release, CI]
+    types: [completed]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+# One at a time, so a run is never rerun twice.
+concurrency:
+  group: macos-retry
+
+jobs:
+  retry:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      EVENT_RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Rerun the macOS jobs no runner picked up
+        run: |
+          if [ -n "$EVENT_RUN" ]; then
+            runs=$EVENT_RUN
+          else
+            since=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+            # Every release of the past week, and the latest CI run on master (the one a
+            # release waits for).
+            runs="$(gh run list --workflow release.yml --event push --created ">=$since" -L 20 --json databaseId,headBranch --jq '.[] | select(.headBranch | startswith("v")) | .databaseId')
+          $(gh run list --workflow ci.yml --branch master --event push --created ">=$since" -L 1 --json databaseId --jq '.[].databaseId')"
+          fi
+          for run in $runs; do
+            # "rerun" when the run is over and every job that did not pass is a cancelled
+            # macOS job.
+            verdict=$(gh run view "$run" --json status,jobs --jq '
+              [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] as $open
+              | if .status != "completed" or ($open | length) == 0 then "leave"
+                elif all($open[]; (.name | test("^macos"; "i")) and .conclusion == "cancelled") then "rerun"
+                else "leave" end')
+            echo "run $run: $verdict"
+            if [ "$verdict" = rerun ]; then
+              gh run rerun "$run" --failed
+            fi
+          done

@@ -298,9 +298,12 @@ jobs:
       - if: matrix.how == 'package'
         run: scripts/ci/check-linux-distro.sh --package dist
 
+  # macOS is not waited for: its runners are often short (GitHub's arm64 capacity), so
+  # the release goes out with the Windows and Linux files and `macos-publish` adds the
+  # macOS ones when they are built. A failed macOS job is rerun on its own.
   publish:
     name: Package and publish
-    needs: [check, agent, windows, macos, linux, distributions]
+    needs: [check, agent, windows, linux, distributions]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -314,10 +317,6 @@ jobs:
           path: parts
       - uses: actions/download-artifact@v4
         with:
-          name: macos
-          path: parts/macos
-      - uses: actions/download-artifact@v4
-        with:
           name: linux
           path: parts/linux
       - name: Package
@@ -326,7 +325,6 @@ jobs:
           cp parts/linux/* dist/
           cp parts/target/release/tenon.exe "dist/tenon-${{ needs.check.outputs.version }}-windows-x64.exe"
           cp "parts/dist/tenon-${{ needs.check.outputs.version }}-windows-x64-setup.exe" dist/
-          cp parts/macos/*.zip parts/macos/*.dmg dist/
           (cd dist && sha256sum -- * > SHA256SUMS)
           ls -l dist && cat dist/SHA256SUMS
       - uses: actions/upload-artifact@v4
@@ -347,3 +345,43 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref master
+
+  # Adds the macOS files to the release `publish` made, whenever they are ready.
+  # SHA256SUMS goes first, so an updater never finds a file without its checksum; the
+  # updater offers a release only once its platform's file is there.
+  macos-publish:
+    name: Add the macOS files
+    needs: [check, macos, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos
+          path: macos
+      - uses: actions/download-artifact@v4
+        if: github.ref_type != 'tag'
+        with:
+          name: release-files
+          path: published
+      - name: The checksums of every file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.ref_type }}" = tag ]; then
+            mkdir published
+            gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --dir published
+          fi
+          (cd macos && sha256sum -- *.zip *.dmg) > macos.sums
+          # A rerun replaces the macOS lines instead of adding them twice.
+          grep -v -e '-macos-' published/SHA256SUMS > SHA256SUMS || true
+          cat macos.sums >> SHA256SUMS
+          cat SHA256SUMS
+      - name: Upload to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$GITHUB_REF_NAME" macos/*.zip macos/*.dmg --clobber --repo "$GITHUB_REPOSITORY"

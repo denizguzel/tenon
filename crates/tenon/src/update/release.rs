@@ -26,7 +26,8 @@ pub(crate) struct Available {
     /// skipping versions sees everything that changed.
     pub(crate) notes: Vec<Notes>,
     /// What the in-app update needs; `None` when the release has no file for this
-    /// platform (then the user is sent to the release page).
+    /// platform (then the user is sent to the release page). On macOS a release is only
+    /// offered once its file is there.
     pub(crate) download: Option<Download>,
 }
 
@@ -113,15 +114,19 @@ fn is_download_url(url: &str) -> bool {
 /// `current`, with the notes of every release in between. Drafts, pre-releases and pages
 /// outside the repository are ignored.
 pub(super) fn decide(current: &str, json: &str) -> Result<Option<Available>, String> {
-    decide_for(current, json, platform_name)
+    // The macOS files join a release after the others (`release.yml` does not wait for
+    // macOS runners), so until they are there the release is not offered on macOS.
+    decide_for(current, json, platform_name, cfg!(target_os = "macos"))
 }
 
 /// `decide` with the platform's file name as a parameter, so tests do not depend on the
-/// platform they run on.
+/// platform they run on. With `wait_for_file`, a release without this platform's file
+/// and its checksums is skipped instead of offered through its page.
 fn decide_for(
     current: &str,
     json: &str,
     asset_name: impl Fn(&str) -> Option<String>,
+    wait_for_file: bool,
 ) -> Result<Option<Available>, String> {
     let raws: Vec<Raw> =
         serde_json::from_str(json).map_err(|err| format!("release answer: {err}"))?;
@@ -134,6 +139,11 @@ fn decide_for(
                 && is_newer(current, &raw.tag_name)
         })
         .filter_map(|raw| Some((Version::parse(&raw.tag_name)?, raw)))
+        .filter(|(_, raw)| {
+            !wait_for_file
+                || asset_name(&version_of(&raw.tag_name))
+                    .is_none_or(|name| download_of(raw, name).is_some())
+        })
         .collect();
     newer.sort_by(|a, b| b.0.cmp(&a.0));
     let notes = newer
@@ -150,25 +160,28 @@ fn decide_for(
         return Ok(None);
     };
     let version = version_of(&raw.tag_name);
-    let find = |name: &str| {
-        raw.assets
-            .iter()
-            .find(|asset| asset.name == name && is_download_url(&asset.browser_download_url))
-            .map(|asset| asset.browser_download_url.clone())
-    };
-    let download = asset_name(&version).and_then(|name| {
-        Some(Download {
-            asset_url: find(&name)?,
-            sums_url: find(SUMS)?,
-            name,
-        })
-    });
+    let download = asset_name(&version).and_then(|name| download_of(&raw, name));
     Ok(Some(Available {
         version,
         url: raw.html_url,
         notes,
         download,
     }))
+}
+
+/// The release's file `name` and its checksums, when both are published here.
+fn download_of(raw: &Raw, name: String) -> Option<Download> {
+    let find = |name: &str| {
+        raw.assets
+            .iter()
+            .find(|asset| asset.name == name && is_download_url(&asset.browser_download_url))
+            .map(|asset| asset.browser_download_url.clone())
+    };
+    Some(Download {
+        asset_url: find(&name)?,
+        sums_url: find(SUMS)?,
+        name,
+    })
 }
 
 /// `v0.3.0` → `0.3.0`.
@@ -328,7 +341,9 @@ mod tests {
             PAGE,
             &assets(&["tenon-0.3.0-test", "SHA256SUMS", "other"]),
         );
-        let got = decide_for("0.2.0", &json, for_test).unwrap().unwrap();
+        let got = decide_for("0.2.0", &json, for_test, false)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             got.download,
             Some(Download {
@@ -347,9 +362,38 @@ mod tests {
             &["other"][..],
         ] {
             let json = answer("v0.3.0", PAGE, &assets(names));
-            let got = decide_for("0.2.0", &json, for_test).unwrap().unwrap();
+            let got = decide_for("0.2.0", &json, for_test, false)
+                .unwrap()
+                .unwrap();
             assert_eq!(got.download, None, "{names:?}");
         }
+    }
+
+    #[test]
+    fn waiting_for_the_file_skips_a_release_until_it_is_there() {
+        let page = |v: &str| format!("https://github.com/denizguzel/tenon/releases/tag/v{v}");
+        let with_file = |v: &str| {
+            release(
+                &format!("v{v}"),
+                &page(v),
+                &assets(&[&format!("tenon-{v}-test"), "SHA256SUMS"]),
+            )
+        };
+        let without = release("v0.4.0", &page("0.4.0"), &assets(&["SHA256SUMS"]));
+        let json = format!("[{without},{}]", with_file("0.3.0"));
+        let got = decide_for("0.2.0", &json, for_test, true).unwrap().unwrap();
+        assert_eq!(got.version, "0.3.0");
+        assert_eq!(got.notes, [notes("0.3.0", "notes")]);
+        assert!(got.download.is_some());
+
+        assert_eq!(decide_for("0.3.0", &json, for_test, true).unwrap(), None);
+        let json = format!("[{},{}]", with_file("0.4.0"), with_file("0.3.0"));
+        let got = decide_for("0.3.0", &json, for_test, true).unwrap().unwrap();
+        assert_eq!(got.version, "0.4.0");
+
+        // Without a file name for this platform there is nothing to wait for.
+        let got = decide_for("0.3.0", &format!("[{without}]"), |_| None, true).unwrap();
+        assert_eq!(got.map(|a| a.version), Some("0.4.0".into()));
     }
 
     #[test]
@@ -359,7 +403,9 @@ mod tests {
             PAGE,
             r#","assets":[{"name":"tenon-0.3.0-test","browser_download_url":"https://evil.example/x"},{"name":"SHA256SUMS","browser_download_url":"https://evil.example/s"}]"#,
         );
-        let got = decide_for("0.2.0", &json, for_test).unwrap().unwrap();
+        let got = decide_for("0.2.0", &json, for_test, false)
+            .unwrap()
+            .unwrap();
         assert_eq!(got.download, None);
     }
 

@@ -24,6 +24,8 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
   field, such as a branch name, now puts spaces between them instead of joining them.
 - **New branch: a taken name is shown as an error**, with an icon, in place of the field's
   hint.
+- **On macOS an update is offered once its macOS files are published.** Releases no
+  longer wait for the macOS build: Windows and Linux get them first, and macOS follows.
 - **Git 2.34 is enough** (it was 2.35), so the git that Ubuntu 22.04 ships works without a
   newer one from elsewhere.
 
