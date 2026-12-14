@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{CommitId, FlowConfig, FlowKind, RepoId};
+use crate::{CommitId, FlowConfig, FlowKind, MergeMode, RepoId};
 
 /// Identifies a running [`Operation`] so it can be cancelled and its progress matched.
 /// Chosen by the caller; unique per backend connection.
@@ -80,10 +80,15 @@ pub enum Operation {
         remote: String,
         name: String,
     },
+    /// Merges `rev` into the current branch. `message` replaces git's own message for
+    /// the merge (or squash) commit; `log` adds the merged commits' summaries to it;
+    /// without `commit` the result is left staged (`--no-commit`) to be committed later.
     Merge {
         rev: String,
-        no_ff: bool,
-        squash: bool,
+        mode: MergeMode,
+        message: Option<String>,
+        log: bool,
+        commit: bool,
     },
     Rebase {
         onto: String,

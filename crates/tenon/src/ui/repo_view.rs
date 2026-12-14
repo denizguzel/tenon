@@ -28,6 +28,7 @@ use super::dialogs;
 use super::flow;
 use super::history::{HistoryView, ShowLocalChanges};
 use super::local_changes::LocalChangesView;
+use super::merge_dialog;
 use super::repo::{RepoHandle, next_op_id};
 use super::sync_dialogs;
 use crate::i18n::fl;
@@ -781,18 +782,20 @@ impl RepoView {
                 } else {
                     return;
                 };
-                items.push(item(
-                    fl!(
+                let merge_view = view.clone();
+                let merged = other.clone();
+                items.push(
+                    PopupMenuItem::new(fl!(
                         "menu-merge-into-head",
                         name = other.as_str(),
                         head = current.as_str()
-                    ),
-                    Operation::Merge {
-                        rev: other.clone(),
-                        no_ff: false,
-                        squash: false,
-                    },
-                ));
+                    ))
+                    .on_click(move |_, window, cx| {
+                        let this = merge_view.read(cx);
+                        let (repo, refs) = (this.handle.clone(), this.refs.clone());
+                        merge_dialog::open(repo, refs, Some(merged.clone()), None, window, cx);
+                    }),
+                );
                 items.push(item(
                     fl!(
                         "menu-rebase-onto",

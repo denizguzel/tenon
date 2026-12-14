@@ -22,6 +22,7 @@ mod history;
 mod icons;
 mod licenses;
 mod local_changes;
+mod merge_dialog;
 mod merge_view;
 mod palette;
 mod patch;

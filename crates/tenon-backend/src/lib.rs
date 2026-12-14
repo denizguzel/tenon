@@ -41,9 +41,9 @@ pub mod git_program {
 
 use tenon_model::{
     Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary, ConfigValue,
-    DiffOptions, DiffSides, DiffTarget, FileContent, FileDiff, LogPage, LogQuery, OpId, Operation,
-    RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics,
-    RepoStatus, Result, TreeEntry, WorktreeStatus,
+    DiffOptions, DiffSides, DiffTarget, FileContent, FileDiff, LogPage, LogQuery, MergePreview,
+    OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview,
+    RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 
 /// Access to git repositories, wherever they live.
@@ -144,6 +144,10 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
     /// (untracked ones included), or `None` without a checkpoint. Leaves nothing behind,
     /// so it can be asked after every change.
     fn checkpoint_changes(&self, repo: RepoId) -> Result<Option<u32>>;
+
+    /// What merging `rev` into `HEAD` would do: the commits and files it brings and the
+    /// files that would conflict. Changes nothing in the repository.
+    fn merge_preview(&self, repo: RepoId, rev: String) -> Result<MergePreview>;
 
     /// Every worktree of the repository with its changes, upstream and checked-out
     /// commit, read fresh on each call.

@@ -307,7 +307,7 @@ state-abort = Abort
 ## Branch, tag and stash actions
 
 menu-checkout = Check out
-menu-merge-into-head = Merge '{ $name }' into '{ $head }'
+menu-merge-into-head = Merge '{ $name }' into '{ $head }'…
 menu-rebase-onto = Rebase '{ $head }' onto '{ $name }'
 menu-delete = Delete…
 menu-branch-pull = Pull…
@@ -909,7 +909,7 @@ dialog-close = Close
 
 ## Interactive rebase
 
-menu-commit-merge = Merge into '{ $head }'
+menu-commit-merge = Merge into '{ $head }'…
 menu-commit-rebase = Rebase '{ $head }' onto this
 menu-commit-interactive-rebase = Interactive rebase…
 rebase-title = Interactive rebase
@@ -1439,3 +1439,62 @@ start-empty-create-hint = Start a new repository in a folder.
 start-empty-add = Add an existing one
 start-empty-add-hint = Open a folder that already is a repository.
 start-empty-drop = Or drop a folder onto the window.
+
+## Merge dialog
+
+merge-title = Merge into '{ $head }'
+merge-hint = Brings a branch, tag or commit into the current branch.
+merge-ok = Merge
+merge-what = What to merge
+merge-pick = Choose a branch, tag or commit
+merge-search = Search
+merge-mode = How
+merge-mode-fast-forward = Fast-forward
+merge-mode-fast-forward-description = Moves the branch forward when it has no commits of its own, and makes a merge commit otherwise.
+merge-mode-merge-commit = Merge commit
+merge-mode-merge-commit-description = Always makes a merge commit, even when the branch could move forward.
+merge-mode-ff-only = Fast-forward only
+merge-mode-ff-only-description = Only moves the branch forward, and stops when both sides have new commits.
+merge-mode-ff-only-impossible = Both sides have commits of their own, so this cannot fast-forward.
+merge-mode-squash = Squash
+merge-mode-squash-description = Brings all the changes in as one commit that does not link to the merged branch.
+merge-message = Commit message
+merge-message-squash = Left empty, git lists the squashed commits
+merge-commit-now = Commit now
+merge-log = Add the merged commits' summaries (--log)
+merge-preview-loading = Checking what the merge would do…
+merge-preview-failed = Could not check what the merge would do.
+merge-preview-up-to-date = Already up to date: there is nothing to merge.
+merge-preview-unrelated = The two histories share no commit, so they cannot be merged.
+merge-preview-fast-forward = Fast-forward · { $commits ->
+    [one] { $commits } commit
+   *[other] { $commits } commits
+} · { $files ->
+    [one] { $files } file
+   *[other] { $files } files
+}
+merge-preview-clean = Merges cleanly · { $commits ->
+    [one] { $commits } commit
+   *[other] { $commits } commits
+} · { $files ->
+    [one] { $files } file
+   *[other] { $files } files
+}
+merge-preview-conflicting = Has conflicts · { $commits ->
+    [one] { $commits } commit
+   *[other] { $commits } commits
+} · { $files ->
+    [one] { $files } file
+   *[other] { $files } files
+}
+merge-preview-counts = { $commits ->
+    [one] { $commits } commit
+   *[other] { $commits } commits
+} · { $files ->
+    [one] { $files } file
+   *[other] { $files } files
+}
+merge-preview-conflict-files = { $count ->
+    [one] This file will conflict
+   *[other] These { $count } files will conflict
+}

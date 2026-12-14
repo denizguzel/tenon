@@ -9,8 +9,8 @@ use std::thread::JoinHandle;
 use tenon_model::{
     Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary, ConfigValue,
     DiffOptions, DiffSides, DiffTarget, Error, ErrorKind, FileContent, FileDiff, LogPage, LogQuery,
-    OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview,
-    RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
+    MergePreview, OpId, Operation, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics,
+    RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 use tenon_proto::{
     Call, CallId, ClientMessage, DebugCall, FrameReader, FrameWriter, PROTOCOL_VERSION, Reply,
@@ -431,6 +431,13 @@ impl Backend for RemoteBackend {
     fn checkpoint_changes(&self, repo: RepoId) -> Result<Option<u32>> {
         match self.call(Call::CheckpointChanges { repo })? {
             Reply::CheckpointChanges(count) => Ok(count),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn merge_preview(&self, repo: RepoId, rev: String) -> Result<MergePreview> {
+        match self.call(Call::MergePreview { repo, rev })? {
+            Reply::MergePreview(preview) => Ok(preview),
             other => Err(unexpected(&other)),
         }
     }

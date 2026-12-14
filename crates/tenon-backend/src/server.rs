@@ -120,6 +120,9 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
         Call::CheckpointChanges { repo } => backend
             .checkpoint_changes(repo)
             .map(Reply::CheckpointChanges),
+        Call::MergePreview { repo, rev } => {
+            backend.merge_preview(repo, rev).map(Reply::MergePreview)
+        }
         Call::Statistics { path, since, until } => backend
             .statistics(path, since, until)
             .map(Reply::Statistics),

@@ -51,17 +51,7 @@ pub(super) fn commit_menu(
         ))
         // Merging or rebasing the current branch onto its own tip does nothing.
         .when(!is_head_commit, |menu| {
-            menu.item(operation_item(
-                view,
-                Ph::GitMerge,
-                fl!("menu-commit-merge", head = head.as_str()),
-                Operation::Merge {
-                    rev: id.0.clone(),
-                    no_ff: false,
-                    squash: false,
-                },
-            ))
-            .item(operation_item(
+            menu.item(merge_item(view, &id, &head)).item(operation_item(
                 view,
                 Ph::GitBranch,
                 fl!("menu-commit-rebase", head = head.as_str()),
@@ -129,6 +119,23 @@ fn operation_item(
         .icon(icon)
         .on_click(move |_, window, cx| {
             view.read(cx).run(operation.clone(), window, cx);
+        })
+}
+
+/// "Merge into the current branch…": opens the Merge dialog with this commit picked.
+fn merge_item(view: &Entity<HistoryView>, id: &CommitId, head: &str) -> PopupMenuItem {
+    let (view, id) = (view.clone(), id.clone());
+    PopupMenuItem::new(fl!("menu-commit-merge", head = head))
+        .icon(Ph::GitMerge)
+        .on_click(move |_, window, cx| {
+            let history = view.read(cx);
+            let summary = history
+                .rows
+                .iter()
+                .find(|row| row.summary.id == id)
+                .map(|row| row.summary.summary.clone());
+            let (repo, refs) = (history.repo.clone(), history.refs.clone());
+            super::super::merge_dialog::open(repo, refs, Some(id.0.clone()), summary, window, cx);
         })
 }
 

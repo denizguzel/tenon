@@ -93,6 +93,16 @@ fn run_item(view: &Entity<RepoView>, label: String, operation: Operation) -> Pop
     })
 }
 
+/// A menu item that opens the Merge dialog with `rev` picked.
+fn merge_item(view: &Entity<RepoView>, rev: &str, label: String) -> PopupMenuItem {
+    let (view, rev) = (view.clone(), rev.to_owned());
+    PopupMenuItem::new(label).on_click(move |_, window, cx| {
+        let this = view.read(cx);
+        let (repo, refs) = (this.handle.clone(), this.refs.clone());
+        crate::ui::merge_dialog::open(repo, refs, Some(rev.clone()), None, window, cx);
+    })
+}
+
 /// What a branch's menu needs to know about its upstream.
 struct UpstreamInfo {
     /// The branch's upstream, if it has one.
@@ -384,14 +394,10 @@ pub(in crate::ui) fn branch_menu(
         .when(syncing, |menu| menu.separator());
     if !is_head {
         menu = menu
-            .item(run_item(
+            .item(merge_item(
                 view,
+                name,
                 fl!("menu-merge-into-head", name = name, head = head.as_str()),
-                Operation::Merge {
-                    rev: name.to_owned(),
-                    no_ff: false,
-                    squash: false,
-                },
             ))
             .item(run_item(
                 view,
@@ -472,17 +478,14 @@ pub(in crate::ui) fn remote_branch_menu(
         },
     ))
     .item(worktree)
-    .item(run(
+    .item(merge_item(
+        view,
+        &full,
         fl!(
             "menu-merge-into-head",
             name = full.as_str(),
             head = head.as_str()
         ),
-        Operation::Merge {
-            rev: full.clone(),
-            no_ff: false,
-            squash: false,
-        },
     ))
     .item(run(
         fl!(

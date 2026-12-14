@@ -12,6 +12,13 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
   Interactive rebase dialogs show the exact git command their choices make, under
   **Will run**, and it changes as you change them; a button copies it. The interactive
   rebase also shows the todo list it gives git.
+- **A Merge dialog.** Merging a branch, tag or commit now opens a dialog instead of
+  running at once. Pick what to merge from a searchable list, and see before you merge
+  what it would do: how many commits and files it brings, whether it is a fast-forward,
+  and which files would conflict (with git 2.38 or newer). Choose how to merge
+  (fast-forward when possible, always a merge commit, fast-forward only or squash),
+  edit the message, add the merged commits' summaries (`--log`) or leave the result
+  uncommitted.
 
 ## 0.11.0 — 2026-12-14
 

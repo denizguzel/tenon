@@ -299,7 +299,7 @@ state-abort = İptal et
 ## Branch, tag and stash actions
 
 menu-checkout = Checkout
-menu-merge-into-head = '{ $name }' branch'ini '{ $head }' branch'ine merge et
+menu-merge-into-head = '{ $name }' branch'ini '{ $head }' branch'ine merge et…
 menu-rebase-onto = '{ $head }' branch'ini '{ $name }' üzerine rebase et
 menu-delete = Sil…
 menu-branch-pull = Pull…
@@ -892,7 +892,7 @@ dialog-close = Kapat
 
 ## Interactive rebase
 
-menu-commit-merge = '{ $head }' branch'ine merge et
+menu-commit-merge = '{ $head }' branch'ine merge et…
 menu-commit-rebase = '{ $head }' branch'ini bu commit üzerine rebase et
 menu-commit-interactive-rebase = Interactive rebase…
 rebase-title = Interactive rebase
@@ -1415,3 +1415,62 @@ start-empty-create-hint = Bir klasörde yeni bir repo başlatın.
 start-empty-add = Var olanı ekle
 start-empty-add-hint = Zaten repo olan bir klasörü açın.
 start-empty-drop = Ya da pencereye bir klasör bırakın.
+
+## Merge dialog
+
+merge-title = '{ $head }' branch'ine merge et
+merge-hint = Bir branch'i, tag'i ya da commit'i geçerli branch'e getirir.
+merge-ok = Merge et
+merge-what = Merge edilecek
+merge-pick = Bir branch, tag ya da commit seçin
+merge-search = Ara
+merge-mode = Yöntem
+merge-mode-fast-forward = İleri sar
+merge-mode-fast-forward-description = Branch'in kendine ait commit'i yoksa branch'i ileri taşır, varsa bir merge commit oluşturur.
+merge-mode-merge-commit = Merge commit
+merge-mode-merge-commit-description = Branch ileri taşınabilse bile her zaman bir merge commit oluşturur.
+merge-mode-ff-only = Yalnızca ileri sar
+merge-mode-ff-only-description = Branch'i yalnızca ileri taşır, iki tarafta da yeni commit varsa durur.
+merge-mode-ff-only-impossible = İki tarafta da kendine ait commit var, bu yüzden ileri sarılamaz.
+merge-mode-squash = Squash
+merge-mode-squash-description = Tüm değişiklikleri, merge edilen branch'e bağlanmayan tek bir commit olarak getirir.
+merge-message = Commit mesajı
+merge-message-squash = Boş bırakılırsa git squash edilen commit'leri listeler
+merge-commit-now = Şimdi commit et
+merge-log = Merge edilen commit'lerin özetlerini ekle (--log)
+merge-preview-loading = Merge'ün ne yapacağı denetleniyor…
+merge-preview-failed = Merge'ün ne yapacağı denetlenemedi.
+merge-preview-up-to-date = Zaten güncel: merge edilecek bir şey yok.
+merge-preview-unrelated = İki geçmişin ortak commit'i yok, bu yüzden merge edilemez.
+merge-preview-fast-forward = İleri sarılır · { $commits ->
+    [one] { $commits } commit
+   *[other] { $commits } commit
+} · { $files ->
+    [one] { $files } dosya
+   *[other] { $files } dosya
+}
+merge-preview-clean = Çakışmadan merge edilir · { $commits ->
+    [one] { $commits } commit
+   *[other] { $commits } commit
+} · { $files ->
+    [one] { $files } dosya
+   *[other] { $files } dosya
+}
+merge-preview-conflicting = Çakışma var · { $commits ->
+    [one] { $commits } commit
+   *[other] { $commits } commit
+} · { $files ->
+    [one] { $files } dosya
+   *[other] { $files } dosya
+}
+merge-preview-counts = { $commits ->
+    [one] { $commits } commit
+   *[other] { $commits } commit
+} · { $files ->
+    [one] { $files } dosya
+   *[other] { $files } dosya
+}
+merge-preview-conflict-files = { $count ->
+    [one] Bu dosyada çakışma olacak
+   *[other] Bu { $count } dosyada çakışma olacak
+}

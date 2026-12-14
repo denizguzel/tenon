@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
-    BisectRunStop, CommitId, ErrorKind, GitFailure, Operation as Op, ResetMode, Result,
+    BisectRunStop, CommitId, ErrorKind, GitFailure, MergeMode, Operation as Op, ResetMode, Result,
 };
 use tenon_test_support::*;
 
@@ -562,8 +562,10 @@ fn merge_conflict_then_abort_and_continue() {
         dir,
         Op::Merge {
             rev: "side".into(),
-            no_ff: false,
-            squash: false,
+            mode: MergeMode::FastForward,
+            message: None,
+            log: false,
+            commit: true,
         },
     )
     .unwrap_err();
@@ -585,8 +587,10 @@ fn merge_conflict_then_abort_and_continue() {
         dir,
         Op::Merge {
             rev: "side".into(),
-            no_ff: false,
-            squash: false,
+            mode: MergeMode::FastForward,
+            message: None,
+            log: false,
+            commit: true,
         },
     )
     .unwrap_err();

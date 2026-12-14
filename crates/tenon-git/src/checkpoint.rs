@@ -132,15 +132,15 @@ impl GitRepo {
 /// Files for one snapshot next to the repository's own: a private index (the real one
 /// keeps what the user staged) and, when asked for, an object directory of its own.
 /// Their names must not look like git state to the watcher. Removed on drop.
-struct Scratch {
-    index: String,
+pub(crate) struct Scratch {
+    pub(crate) index: String,
     objects: std::path::PathBuf,
     /// The repository's object directory, quoted for `GIT_ALTERNATE_OBJECT_DIRECTORIES`.
-    alternates: String,
+    pub(crate) alternates: String,
 }
 
 impl Scratch {
-    fn new(repo: &GitRepo) -> Result<Self> {
+    pub(crate) fn new(repo: &GitRepo) -> Result<Self> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let name = format!(
             "tenon-snapshot-{}-{}",
@@ -166,7 +166,7 @@ impl Scratch {
     }
 
     /// Creates the scratch object directory and returns its path.
-    fn objects(&self) -> Result<String> {
+    pub(crate) fn objects(&self) -> Result<String> {
         std::fs::create_dir_all(&self.objects).map_err(Error::internal)?;
         Ok(self.objects.to_string_lossy().into_owned())
     }

@@ -13,6 +13,7 @@ mod env;
 mod failure;
 mod ignore;
 mod log;
+mod merge;
 mod metrics;
 mod ops;
 mod overview;

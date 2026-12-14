@@ -7,8 +7,8 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use tenon_model::{
-    ConflictResolution, Error, ErrorKind, Head, LfsCommand, Operation, PatchTarget, RebaseAction,
-    RebaseStep, ResetMode, Result,
+    ConflictResolution, Error, ErrorKind, Head, LfsCommand, MergeMode, Operation, PatchTarget,
+    RebaseAction, RebaseStep, ResetMode, Result,
 };
 
 use crate::GitRepo;
@@ -980,12 +980,40 @@ fn plan_from_options(operation: &Operation) -> Option<Result<Vec<Invocation>>> {
                 plain(remote)?,
                 &format!("refs/tags/{}", plain(name)?),
             ])],
-            Op::Merge { rev, no_ff, squash } => vec![
-                inv(["merge", "--no-edit"])
-                    .flag(*no_ff, "--no-ff")
-                    .flag(*squash, "--squash")
-                    .arg(plain(rev)?),
-            ],
+            Op::Merge {
+                rev,
+                mode,
+                message,
+                log,
+                commit,
+            } => {
+                let rev = plain(rev)?;
+                // Without `-m`, `--no-edit` keeps git from opening an editor.
+                let with_message = |cmd: Invocation| match message {
+                    Some(message) => cmd.arg("-m").arg(message),
+                    None => cmd.arg("--no-edit"),
+                };
+                match mode {
+                    MergeMode::FastForwardOnly => vec![inv(["merge", "--ff-only", rev])],
+                    // `--squash` never commits; the commit is a step of its own.
+                    MergeMode::Squash => {
+                        let mut plan = vec![inv(["merge", "--squash", rev])];
+                        if *commit {
+                            plan.push(with_message(inv(["commit"])));
+                        }
+                        plan
+                    }
+                    MergeMode::FastForward | MergeMode::MergeCommit => vec![
+                        with_message(
+                            inv(["merge"])
+                                .flag(*mode == MergeMode::MergeCommit, "--no-ff")
+                                .flag(!*commit, "--no-commit")
+                                .flag(*log, "--log"),
+                        )
+                        .arg(rev),
+                    ],
+                }
+            }
             Op::Rebase { onto } => vec![inv(["rebase", plain(onto)?])],
             Op::CherryPick { id } => vec![inv(["cherry-pick", plain(&id.0)?])],
             Op::Revert { id } => vec![inv(["revert", "--no-edit", plain(&id.0)?])],
@@ -1099,7 +1127,7 @@ fn plan_from_options(operation: &Operation) -> Option<Result<Vec<Invocation>>> {
 #[cfg(test)]
 mod tests {
     use super::{command_lines, command_text, parse_progress};
-    use tenon_model::{CommitId, Operation, RebaseAction, RebaseStep};
+    use tenon_model::{CommitId, MergeMode, Operation, RebaseAction, RebaseStep};
 
     #[test]
     fn command_lines_show_what_runs() {
@@ -1145,6 +1173,34 @@ mod tests {
         assert_eq!(
             command_lines(&rebase),
             Some(vec!["git rebase -i abc123".to_owned()])
+        );
+        let merge = |mode, message: Option<&str>, log, commit| Operation::Merge {
+            rev: "feature".into(),
+            mode,
+            message: message.map(str::to_owned),
+            log,
+            commit,
+        };
+        let lines = |op| command_lines(&op).unwrap();
+        assert_eq!(
+            lines(merge(MergeMode::FastForward, None, false, true)),
+            ["git merge --no-edit feature"]
+        );
+        assert_eq!(
+            lines(merge(MergeMode::MergeCommit, Some("Join"), true, false)),
+            ["git merge --no-ff --no-commit --log -m Join feature"]
+        );
+        assert_eq!(
+            lines(merge(MergeMode::FastForwardOnly, None, false, true)),
+            ["git merge --ff-only feature"]
+        );
+        assert_eq!(
+            lines(merge(MergeMode::Squash, None, false, true)),
+            ["git merge --squash feature", "git commit --no-edit"]
+        );
+        assert_eq!(
+            lines(merge(MergeMode::Squash, Some("All in one"), false, false)),
+            ["git merge --squash feature"]
         );
     }
 

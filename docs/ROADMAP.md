@@ -152,13 +152,15 @@ order, one at a time:
    repository), so what is shown is what runs. Operations planned from the
    repository's state (checkout, discard, unstage) show nothing yet. The Merge dialog
    (2.) gets it when it is built.
-2. **A Merge dialog:** today merging runs straight from a menu. The dialog picks what to
-   merge (a filterable list of local and remote branches, tags, commits), shows a
-   preview line ("Merges cleanly · 2 commits · 1 file", or the files that will
-   conflict, from `git merge-tree`), a segmented choice of how (merge commit `--no-ff`,
-   fast-forward, fast-forward only, squash) with one sentence on what it does, an
-   editable merge message and "Commit now" / "Add the merged commits' summaries
-   (`--log`)".
+2. **A Merge dialog (done 2026-12-14):** the branch, tag and commit menus and dropping
+   a branch on another open `ui/merge_dialog.rs` with the target preselected: a
+   searchable picker of local and remote branches, tags and the commit, a preview line
+   from `Backend::merge_preview` (`tenon-git/src/merge.rs`: relation, commit and file
+   counts, conflicting files from `git merge-tree --write-tree` run against a scratch
+   object directory so nothing is written, git's own message from `fmt-merge-msg`;
+   conflicts are unknown before git 2.38), a segmented choice of `MergeMode`
+   (fast-forward when possible, merge commit, fast-forward only, squash) with a
+   sentence on each, the message, "Commit now", `--log` and "Will run".
 3. **Push several branches at once:** the Push dialog lists the local branches as rows,
    each with a checkbox, an editable remote branch name, what is pending ("↑ 1", "new
    branch") and a Track checkbox; push all tags and force (with lease) stay below.
