@@ -1,0 +1,83 @@
+name: Release cache (macOS)
+
+# Compiles the dependencies of the release builds on master and saves them, so that
+# release-macos.yml (which runs on tags and can only read master's caches) does not start from
+# nothing. Runs when the dependencies change, and every few days: a cache nobody read for
+# a week is dropped, and a new stable Rust needs a new one. Each job's shared-key and
+# cargo command must stay the same as in release-macos.yml. Apart from release-cache.yml so
+# that nothing waits for GitHub's macOS runners.
+on:
+  push:
+    branches: [master]
+    paths: [Cargo.lock, .github/workflows/release-cache-macos.yml]
+  schedule:
+    - cron: "17 3 */5 * *"
+  workflow_dispatch:
+
+concurrency:
+  group: release-cache-macos
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # A release only changes the workspace's own versions in Cargo.lock; the dependencies
+  # are the same, and so is the cache.
+  changed:
+    name: Did the dependencies change?
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.diff.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && git fetch -q --depth=1 origin "$BEFORE" 2>/dev/null; then
+            # Cargo.lock without the version lines of the workspace's crates.
+            dependencies() { awk '/^name = "tenon(-[a-z-]+)?"$/ { getline; next } { print }'; }
+            if [ "$(git show "$BEFORE:Cargo.lock" | dependencies)" = "$(dependencies < Cargo.lock)" ] \
+              && git diff --quiet "$BEFORE" HEAD -- .github/workflows/release-cache-macos.yml; then
+              build=false
+            fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.key }}
+    needs: changed
+    if: needs.changed.outputs.build == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: release-macos-aarch64-apple-darwin
+            os: macos-latest
+            package: tenon
+            target: aarch64-apple-darwin
+          - key: release-macos-x86_64-apple-darwin
+            os: macos-latest
+            package: tenon
+            target: x86_64-apple-darwin
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      # rust-toolchain.toml pins the toolchain that builds, so the target goes to that
+      # one (the action's own `targets` would go to stable).
+      - if: matrix.target
+        run: rustup target add ${{ matrix.target }}
+      - id: cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ matrix.key }}
+      # With the very cache already there, restoring it was all there was to do.
+      - if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: cargo build --locked --release -p ${{ matrix.package }} ${{ matrix.target && format('--target {0}', matrix.target) || '' }}

@@ -4,7 +4,7 @@ name: Release cache
 # release.yml (which runs on tags and can only read master's caches) does not start from
 # nothing. Runs when the dependencies change, and every few days: a cache nobody read for
 # a week is dropped, and a new stable Rust needs a new one. Each job's shared-key and
-# cargo command must stay the same as in release.yml.
+# cargo command must stay the same as in release.yml. macOS: release-cache-macos.yml.
 on:
   push:
     branches: [master]
@@ -67,14 +67,6 @@ jobs:
           - key: release-linux
             os: ubuntu-22.04
             package: tenon
-          - key: release-macos-aarch64-apple-darwin
-            os: macos-latest
-            package: tenon
-            target: aarch64-apple-darwin
-          - key: release-macos-x86_64-apple-darwin
-            os: macos-latest
-            package: tenon
-            target: x86_64-apple-darwin
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

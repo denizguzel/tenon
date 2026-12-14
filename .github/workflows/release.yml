@@ -8,6 +8,7 @@ name: Release
 # restore caches saved on master, so release-cache.yml compiles the dependencies there
 # and the jobs here restore them (never save): what is left is the workspace and linking.
 # Each job's shared-key and cargo command must stay the same as in release-cache.yml.
+# macOS has workflows of its own (release-macos.yml, release-cache-macos.yml).
 on:
   push:
     tags: ["v*"]
@@ -142,68 +143,6 @@ jobs:
             target/release/tenon.exe
             dist/*-setup.exe
 
-  # One job per architecture, side by side; both compile on Apple Silicon.
-  macos-build:
-    name: macOS build (${{ matrix.target }})
-    needs: check
-    runs-on: macos-latest
-    strategy:
-      matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      # rust-toolchain.toml pins the toolchain that builds, so the target goes to that
-      # one (the action's own `targets` would go to stable).
-      - run: rustup target add ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: release-macos-${{ matrix.target }}
-          save-if: false
-      # No WSL on macOS, so no agent is embedded.
-      - env:
-          TENON_RELEASE: "1"
-        run: cargo build --locked --release -p tenon --target ${{ matrix.target }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: macos-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/tenon
-
-  macos:
-    name: macOS bundle
-    needs: [check, macos-build]
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: macos-aarch64-apple-darwin
-          path: target/aarch64-apple-darwin/release
-      - uses: actions/download-artifact@v8
-        with:
-          name: macos-x86_64-apple-darwin
-          path: target/x86_64-apple-darwin/release
-      # One app for Apple Silicon and Intel. Signed ad hoc unless a Developer ID is set
-      # up (see RELEASING.md).
-      - name: Build Tenon.app, the zip and the disk image
-        run: scripts/build-macos.sh --universal --prebuilt --out dist
-      - name: Check the bundle
-        run: |
-          version=${{ needs.check.outputs.version }}
-          archs=$(lipo -archs dist/Tenon.app/Contents/MacOS/tenon)
-          case "$archs" in *arm64*x86_64*|*x86_64*arm64*) ;; *) echo "::error::not universal: $archs"; exit 1 ;; esac
-          # The updater unpacks the zip with ditto and expects Tenon.app inside.
-          mkdir unpacked && ditto -x -k "dist/tenon-$version-macos-universal.zip" unpacked
-          codesign --verify --strict unpacked/Tenon.app
-          test -x unpacked/Tenon.app/Contents/MacOS/tenon
-          hdiutil verify "dist/tenon-$version-macos-universal.dmg"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: macos
-          path: |
-            dist/*.zip
-            dist/*.dmg
-
   linux:
     name: Linux build
     needs: check
@@ -298,9 +237,8 @@ jobs:
       - if: matrix.how == 'package'
         run: scripts/ci/check-linux-distro.sh --package dist
 
-  # macOS is not waited for: its runners are often short (GitHub's arm64 capacity), so
-  # the release goes out with the Windows and Linux files and `macos-publish` adds the
-  # macOS ones when they are built. A failed macOS job is rerun on its own.
+  # macOS is built by release-macos.yml, which adds its files to this release when they
+  # are ready: GitHub's macOS runners are often short, and nothing here waits for them.
   publish:
     name: Package and publish
     needs: [check, agent, windows, linux, distributions]
@@ -345,43 +283,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref master
-
-  # Adds the macOS files to the release `publish` made, whenever they are ready.
-  # SHA256SUMS goes first, so an updater never finds a file without its checksum; the
-  # updater offers a release only once its platform's file is there.
-  macos-publish:
-    name: Add the macOS files
-    needs: [check, macos, publish]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: macos
-          path: macos
-      - uses: actions/download-artifact@v8
-        if: github.ref_type != 'tag'
-        with:
-          name: release-files
-          path: published
-      - name: The checksums of every file
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ "${{ github.ref_type }}" = tag ]; then
-            mkdir published
-            gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --dir published
-          fi
-          (cd macos && sha256sum -- *.zip *.dmg) > macos.sums
-          # A rerun replaces the macOS lines instead of adding them twice.
-          grep -v -e '-macos-' published/SHA256SUMS > SHA256SUMS || true
-          cat macos.sums >> SHA256SUMS
-          cat SHA256SUMS
-      - name: Upload to the release
-        if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload "$GITHUB_REF_NAME" SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
-          gh release upload "$GITHUB_REF_NAME" macos/*.zip macos/*.dmg --clobber --repo "$GITHUB_REPOSITORY"

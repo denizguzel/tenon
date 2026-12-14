@@ -1,0 +1,157 @@
+name: Release macOS
+
+# Builds Tenon.app for a release and adds its files to the GitHub Release that
+# release.yml publishes. Kept apart so that nothing waits for GitHub's macOS runners,
+# which are often short: the release goes out with the Windows and Linux files, and the
+# macOS ones join it whenever this is done (the in-app updater on macOS offers a release
+# only once they are there). A job no runner picked up is rerun by macos-retry.yml.
+#
+# A version tag runs it. By hand: with a tag (`v0.11.0`) it builds that tag and adds the
+# files to its release; without one it builds the current branch and only attaches the
+# files to the run. The jobs restore the caches release-cache-macos.yml saves on master;
+# their shared-key and cargo command must stay the same as there.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to add the macOS files to (empty: build only)"
+        required: false
+        default: ""
+
+concurrency:
+  group: release-macos-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name || '') }}
+
+jobs:
+  check:
+    name: Check the version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG || github.ref }}
+      - id: v
+        run: |
+          crate=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ -n "$TAG" ] && [ "${TAG#v}" != "$crate" ]; then
+            echo "::error::Tag $TAG does not match the Cargo.toml version $crate"
+            exit 1
+          fi
+          echo "version=$crate" >> "$GITHUB_OUTPUT"
+
+  # One job per architecture, side by side; both compile on Apple Silicon.
+  build:
+    name: macOS build (${{ matrix.target }})
+    needs: check
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      # rust-toolchain.toml pins the toolchain that builds, so the target goes to that
+      # one (the action's own `targets` would go to stable).
+      - run: rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-macos-${{ matrix.target }}
+          save-if: false
+      # No WSL on macOS, so no agent is embedded.
+      - env:
+          TENON_RELEASE: "1"
+        run: cargo build --locked --release -p tenon --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/tenon
+
+  bundle:
+    name: macOS bundle
+    needs: [check, build]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG || github.ref }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-aarch64-apple-darwin
+          path: target/aarch64-apple-darwin/release
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-x86_64-apple-darwin
+          path: target/x86_64-apple-darwin/release
+      # One app for Apple Silicon and Intel. Signed ad hoc unless a Developer ID is set
+      # up (see RELEASING.md).
+      - name: Build Tenon.app, the zip and the disk image
+        run: scripts/build-macos.sh --universal --prebuilt --out dist
+      - name: Check the bundle
+        run: |
+          version=${{ needs.check.outputs.version }}
+          archs=$(lipo -archs dist/Tenon.app/Contents/MacOS/tenon)
+          case "$archs" in *arm64*x86_64*|*x86_64*arm64*) ;; *) echo "::error::not universal: $archs"; exit 1 ;; esac
+          # The updater unpacks the zip with ditto and expects Tenon.app inside.
+          mkdir unpacked && ditto -x -k "dist/tenon-$version-macos-universal.zip" unpacked
+          codesign --verify --strict unpacked/Tenon.app
+          test -x unpacked/Tenon.app/Contents/MacOS/tenon
+          hdiutil verify "dist/tenon-$version-macos-universal.dmg"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: |
+            dist/*.zip
+            dist/*.dmg
+
+  # Waits for release.yml to publish the release, then adds the files. SHA256SUMS goes
+  # first, so an updater never finds a file without its checksum.
+  publish:
+    name: Add the macOS files
+    needs: bundle
+    if: inputs.tag || github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos
+          path: macos
+      - name: Wait for the release
+        run: |
+          for i in $(seq 1 170); do
+            gh release view "$TAG" --json tagName >/dev/null 2>&1 && exit 0
+            sleep 60
+          done
+          echo "::error::release $TAG was not published"
+          exit 1
+      - name: The checksums of every file
+        run: |
+          mkdir published
+          gh release download "$TAG" --pattern SHA256SUMS --dir published
+          (cd macos && sha256sum -- *.zip *.dmg) > macos.sums
+          # A rerun replaces the macOS lines instead of adding them twice.
+          grep -v -e '-macos-' published/SHA256SUMS > SHA256SUMS || true
+          cat macos.sums >> SHA256SUMS
+          cat SHA256SUMS
+      - name: Upload to the release
+        run: |
+          gh release upload "$TAG" SHA256SUMS --clobber
+          gh release upload "$TAG" macos/*.zip macos/*.dmg --clobber

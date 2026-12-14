@@ -26,21 +26,22 @@ git push origin master v0.3.0
 The workflow refuses a tag that differs from the `Cargo.toml` version or has no
 `CHANGELOG.md` section, builds the static Linux agent, embeds it in a Windows build made
 with `TENON_RELEASE=1` (only such builds check for updates by themselves), builds the
-installer with Inno Setup and tests installing and uninstalling it on the runner, builds
-`Tenon.app` for Apple Silicon and Intel with `scripts/build-macos.sh --universal`
-(checking the bundle, its signature and the zip the updater unpacks), builds the Linux
+installer with Inno Setup and tests installing and uninstalling it on the runner, builds the Linux
 executable and its archive with `scripts/build-linux.sh` on the oldest Ubuntu runner
 (and tests `--install` and `--uninstall` in a scratch home), and publishes the release. To rehearse without publishing, run the workflow by hand from the Actions
 tab: the files are attached to the run.
 
-macOS does not hold a release up. GitHub's macOS runners are often short, so the release
-is published with the Windows and Linux files as soon as those pass, and the job "Add the
-macOS files" adds the zip and the disk image (and their lines in `SHA256SUMS`) once the
-macOS build is done. Until then the in-app updater on macOS does not offer the new
-version. A macOS job that no runner picked up is cancelled after about 15 minutes;
-`.github/workflows/macos-retry.yml` then reruns the cancelled macOS jobs of that release
-(or CI) run: right away, then every hour for a week. `gh run rerun <run id> --failed` does
-the same by hand. A macOS job that really fails is not retried.
+macOS never holds anything up: it has workflows of its own, since GitHub's macOS runners
+are often short. The same tag starts `.github/workflows/release-macos.yml`, which builds
+`Tenon.app` for Apple Silicon and Intel with `scripts/build-macos.sh --universal`
+(checking the bundle, its signature and the zip the updater unpacks), waits for `release.yml` to publish the release and then adds the zip and the
+disk image (and their lines in `SHA256SUMS`). Until then the in-app updater on macOS does
+not offer the new version. `ci-macos.yml` is the macOS half of CI, and `scripts/release.sh`
+waits only for `ci.yml`; `release-cache-macos.yml` keeps the macOS caches. A macOS job
+that no runner picked up is cancelled after about 15 minutes; `macos-retry.yml` then
+reruns it, right away and then every hour for a week. Jobs that failed or were cancelled
+by hand are left alone. To build a release's macOS files again, run "Release macOS" from
+the Actions tab with its tag (`gh workflow run release-macos.yml -f tag=v0.3.0`).
 
 The builds start from a cache of the compiled dependencies. A tag's run can only read
 caches saved on master, so `.github/workflows/release-cache.yml` builds them there: when

@@ -1,15 +1,15 @@
 name: Retry macOS
 
 # GitHub's macOS runners are sometimes short (arm64 capacity). A job that no runner picks
-# up is cancelled after about 15 minutes, with nothing wrong in the code. This reruns such
-# jobs (and what waits on them, such as "Add the macOS files") until they get a runner:
-# right after a release or CI run ends, then every hour for a week after the run started.
-# Only runs whose jobs that did not pass are all cancelled macOS jobs are rerun; a real
-# failure, or another job not passing, is left alone.
+# up is cancelled after about 15 minutes ("The job was not acquired by Runner"), with
+# nothing wrong in the code. This reruns such jobs of the macOS workflows (and what
+# waits on them, such as "Add the macOS files") until they get a runner: right after a
+# run ends, then every hour for a week after it started. Jobs that failed, or that
+# someone cancelled, are left alone.
 
 on:
   workflow_run:
-    workflows: [Release, CI]
+    workflows: [Release macOS, CI macOS, Release cache (macOS)]
     types: [completed]
   schedule:
     - cron: "17 * * * *"
@@ -17,6 +17,7 @@ on:
 
 permissions:
   actions: write
+  checks: read
 
 # One at a time, so a run is never rerun twice.
 concurrency:
@@ -24,7 +25,7 @@ concurrency:
 
 jobs:
   retry:
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'success')
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -38,21 +39,30 @@ jobs:
             runs=$EVENT_RUN
           else
             since=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
-            # Every release of the past week, and the latest CI run on master (the one a
-            # release waits for).
-            runs="$(gh run list --workflow release.yml --event push --created ">=$since" -L 20 --json databaseId,headBranch --jq '.[] | select(.headBranch | startswith("v")) | .databaseId')
-          $(gh run list --workflow ci.yml --branch master --event push --created ">=$since" -L 1 --json databaseId --jq '.[].databaseId')"
+            # The latest run of each macOS workflow and every macOS release of the week.
+            runs="$(gh run list --workflow release-macos.yml --created ">=$since" -L 20 --json databaseId --jq '.[].databaseId')
+          $(gh run list --workflow ci-macos.yml --branch master --created ">=$since" -L 1 --json databaseId --jq '.[].databaseId')
+          $(gh run list --workflow release-cache-macos.yml --created ">=$since" -L 1 --json databaseId --jq '.[].databaseId')"
           fi
           for run in $runs; do
-            # "rerun" when the run is over and every job that did not pass is a cancelled
-            # macOS job.
-            verdict=$(gh run view "$run" --json status,jobs --jq '
-              [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] as $open
-              | if .status != "completed" or ($open | length) == 0 then "leave"
-                elif all($open[]; (.name | test("^macos"; "i")) and .conclusion == "cancelled") then "rerun"
-                else "leave" end')
-            echo "run $run: $verdict"
-            if [ "$verdict" = rerun ]; then
+            # Over, and every job that did not pass was cancelled (or skipped after one).
+            jobs=$(gh run view "$run" --json status,jobs --jq '
+              if .status != "completed" then empty
+              else [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")]
+                | if length > 0 and all(.[]; .conclusion == "cancelled") then .[].databaseId else empty end
+              end')
+            [ -n "$jobs" ] || { echo "run $run: nothing to do"; continue; }
+            # Cancelled because no runner came, not by someone.
+            starved=false
+            for job in $jobs; do
+              if gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message' | grep -q "not acquired by Runner"; then
+                starved=true
+              fi
+            done
+            if $starved; then
+              echo "run $run: rerun"
               gh run rerun "$run" --failed
+            else
+              echo "run $run: cancelled by hand, left alone"
             fi
           done
