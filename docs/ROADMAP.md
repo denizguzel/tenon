@@ -139,6 +139,55 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
 - **Distribution:** per-user install (`--install`), updates from GitHub Releases with notes,
   CI on Linux and Windows, English and Turkish.
 
+## Planned UI work (2026-12-14)
+
+Ideas from reviewing other git clients, agreed with the user on 2026-12-14. Done in this
+order, one at a time:
+
+1. **The git command behind a dialog:** Push, Pull, Merge, Rebase (and the other
+   operation dialogs) show the exact git invocation they will run, updated as options
+   change ("Will run: `git push origin refs/heads/main:refs/heads/main`"); the
+   interactive rebase shows the todo list it will write. The plan already exists
+   (`tenon-git/src/ops.rs` turns an `Operation` into git invocations); this shows it.
+2. **A Merge dialog:** today merging runs straight from a menu. The dialog picks what to
+   merge (a filterable list of local and remote branches, tags, commits), shows a
+   preview line ("Merges cleanly · 2 commits · 1 file", or the files that will
+   conflict, from `git merge-tree`), a segmented choice of how (merge commit `--no-ff`,
+   fast-forward, fast-forward only, squash) with one sentence on what it does, an
+   editable merge message and "Commit now" / "Add the merged commits' summaries
+   (`--log`)".
+3. **Push several branches at once:** the Push dialog lists the local branches as rows,
+   each with a checkbox, an editable remote branch name, what is pending ("↑ 1", "new
+   branch") and a Track checkbox; push all tags and force (with lease) stay below.
+4. **A fuller status bar:** besides the place and the Live dot, the current branch,
+   "↑ 1 to push", "↓ 114 to pull", the number of uncommitted changes and when the last
+   fetch was ("last fetch 19 minutes ago").
+5. **Counts on Pull and Push:** small badges with the number of commits to pull and to
+   push on the toolbar buttons.
+6. **Search filters:** chips under the commit search box: Author (a searchable list of
+   authors with their commit counts), Branch, Time, File type, Path, and where to match
+   (message, diff); the result count and the time it took ("372 commits · 104 ms") and
+   the order (newest first). Today search is one text box.
+7. **A commit's card on hover:** hovering a commit in the list shows its full message,
+   author, date and SHA without selecting it.
+8. **The command palette, richer:** two columns (actions and navigation) with each
+   entry's shortcut, and prefixes that jump straight to a kind of thing: `b:` branch,
+   `t:` tag, `#` SHA or message, `@` author, `/` file, `>` command.
+9. **A References view:** local branches, remotes, tags, stashes and worktrees as
+   sortable tables (name, tracking with ahead/behind, last commit, author, time, SHA)
+   in tabs with counts, a filter box, and clean-up buttons ("Delete merged branches
+   (N)", "Prune stale worktrees (N)").
+10. **The Start page's repositories with their state:** a colored initials badge, the
+    branch, and status chips ("4 changes", "In sync", "↑ 1 ↓ 3", "In a tab"); a
+    repository's linked worktrees indented under it.
+11. **Diff navigation:** between hunks, "Show N unchanged lines" with "↑ 20 lines" and
+    "↓ 20 lines" to expand a gap step by step; in the side-by-side diff, connector shapes
+    in the gutter that tie each change on the left to its place on the right.
+12. **A narrow icon bar on the left:** the views of a repository (Local Changes,
+    History, Search, References, and later others) as an icon column with labels and
+    badges (the number of changes on Local Changes), instead of the Local Changes |
+    All Commits switcher; the settings at its bottom.
+
 ## Not done yet
 
 The gaps listed after the design review were closed on 2026-12-11 (View menu options,
