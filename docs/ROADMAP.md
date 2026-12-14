@@ -237,6 +237,19 @@ order, one at a time:
     checked) or tags, fast-forward, create local branches, compare two, show only or
     hide in History, pin, copy names. The Branches header selects merged branches or
     those whose upstream is gone.
+14. **Huge repositories (done 2026-12-15, tried on the Linux kernel, 1.5M commits):**
+    History reads the log through a backend session (`log_start`/`log_next`, the walk
+    runs on its own thread and pauses between chunks; `tenon-backend/src/log_session.rs`)
+    instead of offset pages, keeps compact rows with lane layout checkpoints
+    (`log_rows.rs`, `ui/history/walk.rs`), shows a "Reading history" banner and a
+    footer, and lists the walk in the title bar's task indicator (`ui/tasks.rs`,
+    `workspace/task_pill.rs`, which also lists fetch, pull, push, clone, bisect and bulk
+    actions). An author strip (`authors.rs`, `log_authors` now walks with gix and reads
+    authors in parallel) sits over the list. The backend says when it writes a
+    commit-graph (`RepoInfo::writing_commit_graph`, `RepoEvent::CommitGraphDone`) and
+    History restarts its walk afterwards. Still slow on the kernel: every refs change
+    reads the whole log again (~10 s); a new graph engine is being built beside it
+    with its own benchmark.
 
 ## Not done yet
 

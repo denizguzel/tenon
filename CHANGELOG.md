@@ -69,6 +69,23 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
   ones, compares two of them, shows only them in History or hides them, pins them and
   copies their names. The Branches header picks the branches already merged, or those
   whose upstream was deleted.
+- **History keeps up with huge repositories.** All Commits shows the newest commits at
+  once and reads the rest in the background while you scroll: a banner says how far it
+  is ("The newest 521,000 of 1,509,847 commits are in"), the end of the list says how
+  many are loaded, and searches report how much of the history they went through. On
+  the Linux kernel (1.5 million commits) the list starts in about a second and the
+  whole history is in within seconds, in a fraction of the memory the rows took
+  before.
+- **Running tasks in the title bar.** Fetches, pulls, pushes, clones, a bisect run,
+  actions on several refs and reading a long history show as a small indicator with
+  their progress ("2 tasks · 34%"); click it to see each one, go to its repository or
+  cancel it.
+- **Top authors over the commit list.** A line of the most active authors with their
+  commit counts; click one to show only their commits, or open the full list. Hide it
+  from its menu.
+- **Faster history on large repositories without a commit-graph.** Tenon writes one in
+  the background when a repository has none and lists it as a running task; History
+  starts over once it is there.
 
 ### Fixes
 

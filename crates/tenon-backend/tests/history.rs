@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::Command;
 
 use tenon_backend::{Backend, LocalBackend};
-use tenon_model::{CommitId, ErrorKind, FileChange, Head, LogQuery};
+use tenon_model::{CommitId, ErrorKind, FileChange, Head, LogQuery, RepoEvent};
 use tenon_test_support::git_trimmed as git;
 use tenon_watch::WatchConfig;
 
@@ -51,7 +51,23 @@ fn repo_with_history() -> tempfile::TempDir {
 
 fn scenario(backend: &dyn Backend) {
     let dir = repo_with_history();
+    let events = backend.subscribe();
     let info = backend.open_repo(dir.path().to_str().unwrap()).unwrap();
+
+    // A fresh repository has no commit-graph; the backend writes one and says so.
+    assert!(info.writing_commit_graph);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match events.recv_timeout(left).expect("no CommitGraphDone event") {
+            RepoEvent::CommitGraphDone { repo, written } if repo == info.id => {
+                assert!(written);
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert!(dir.path().join(".git/objects/info/commit-graph").exists());
 
     let refs = backend.refs(info.id).unwrap();
     assert_eq!(refs.head, Head::Branch("master".into()));
@@ -88,6 +104,30 @@ fn scenario(backend: &dyn Backend) {
     assert_eq!(summaries.len(), 3);
     assert!(summaries.contains(&"add b") && summaries.contains(&"first"));
     assert!(!all.has_more);
+
+    // A log session hands over the same commits chunk by chunk, then says it is done.
+    let session = backend.log_start(info.id, LogQuery::default()).unwrap();
+    let first = backend.log_next(info.id, session, 2).unwrap();
+    assert_eq!(first.commits.len(), 2);
+    assert!(!first.done);
+    let rest = backend.log_next(info.id, session, 100).unwrap();
+    assert!(rest.done);
+    assert_eq!(rest.walked, 3);
+    let streamed: Vec<_> = first
+        .commits
+        .iter()
+        .chain(&rest.commits)
+        .map(|c| c.id.clone())
+        .collect();
+    let paged: Vec<_> = all.commits.iter().map(|c| c.id.clone()).collect();
+    assert_eq!(streamed, paged);
+    assert!(backend.log_next(info.id, session, 100).unwrap().done);
+    assert_eq!(backend.log_count(info.id, LogQuery::default()).unwrap(), 3);
+    // A stopped session is over.
+    let stopped = backend.log_start(info.id, LogQuery::default()).unwrap();
+    backend.log_stop(info.id, stopped).unwrap();
+    let after = backend.log_next(info.id, stopped, 100).unwrap();
+    assert!(after.done && after.commits.is_empty());
 
     let by_path = backend
         .log(
@@ -162,4 +202,41 @@ fn remote_backend_history_over_pipes() {
     scenario(&remote);
     drop(remote);
     server.join().unwrap().unwrap();
+}
+
+/// Times a log session on a big repository: `TENON_BIG_REPO=/path cargo test --release -p
+/// tenon-backend --test history big_repo_log_session -- --ignored --nocapture`.
+#[test]
+#[ignore = "needs a big repository in TENON_BIG_REPO"]
+fn big_repo_log_session() {
+    let Ok(path) = std::env::var("TENON_BIG_REPO") else {
+        return;
+    };
+    let backend = LocalBackend::new(WatchConfig::default());
+    let info = backend.open_repo(&path).unwrap();
+    let start = std::time::Instant::now();
+    let total = backend.log_count(info.id, LogQuery::default()).unwrap();
+    println!("count {total} in {:?}", start.elapsed());
+    let start = std::time::Instant::now();
+    let session = backend.log_start(info.id, LogQuery::default()).unwrap();
+    let mut loaded = 0;
+    let mut first = true;
+    loop {
+        let chunk = backend
+            .log_next(info.id, session, if first { 300 } else { 20_000 })
+            .unwrap();
+        loaded += chunk.commits.len();
+        if first {
+            println!(
+                "first chunk of {} in {:?}",
+                chunk.commits.len(),
+                start.elapsed()
+            );
+            first = false;
+        }
+        if chunk.done {
+            break;
+        }
+    }
+    println!("{loaded} commits in {:?}", start.elapsed());
 }

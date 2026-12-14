@@ -25,6 +25,11 @@ pub struct RepoInfo {
     /// Why changes in this repository will not be noticed automatically; `None` when live
     /// updates work. The repository is usable either way.
     pub watch_error: Option<crate::Error>,
+    /// The repository had no commit-graph file, so the backend is writing one in the
+    /// background; [`crate::RepoEvent::CommitGraphDone`] follows. Reading the history is
+    /// much slower on large repositories until then.
+    #[serde(default)]
+    pub writing_commit_graph: bool,
 }
 
 /// Where `HEAD` points.

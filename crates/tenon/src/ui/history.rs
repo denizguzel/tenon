@@ -6,6 +6,11 @@ mod details;
 mod filters;
 mod menus;
 mod paint;
+mod walk;
+
+// The title bar's task indicator reads `HistoryView::walk_progress` and listens for
+// `WalkChanged`.
+pub(super) use walk::WalkChanged;
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -27,21 +32,19 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, Entity, EventEmitter,
     FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyBinding, MouseButton,
-    MouseMoveEvent, ParentElement as _, Render, Role, ScrollEvent, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, UniformListScrollHandle,
-    Window, actions, div, prelude::FluentBuilder as _, rems, uniform_list,
+    MouseMoveEvent, ParentElement as _, Render, Role, ScrollEvent, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Task, UniformListScrollHandle, Window, actions, div,
+    prelude::FluentBuilder as _, rems, uniform_list,
 };
-use tenon_model::{
-    CommitId, CommitSummary, Error, LogOrder, LogPage, LogQuery, Operation, RefsSnapshot,
-    RepoStatus, Result,
-};
+use tenon_model::{CommitId, Error, LogOrder, LogQuery, Operation, RefsSnapshot, RepoStatus};
 
 use super::dialogs;
 use super::repo::RepoHandle;
 use super::theme::TenonColors;
 use crate::commits::{self, CommitRefs};
-use crate::graph::{GraphLayout, GraphRow};
+use crate::graph::GraphRow;
 use crate::i18n::fl;
+use crate::log_rows::LogRows;
 use crate::text;
 use paint::{DotStyle, GraphMetrics};
 
@@ -75,15 +78,9 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
     ]
 }
 
-/// Commits per request.
-const PAGE: u32 = 300;
-/// Load the next page when the visible range gets this close to the end.
+/// Rows past the last visible one a reload of the same query reads before it replaces
+/// the list, so the rows on screen stay where they are.
 const PREFETCH: usize = 60;
-/// Most commits a reload re-reads in one request, to keep the scroll position.
-const RELOAD_MAX: usize = 3000;
-/// Most commits one request reads while looking for a commit to reveal; the requests
-/// double up to this so an old commit takes a few requests, not hundreds.
-const REVEAL_MAX: u32 = 20_000;
 
 /// Emitted when the user wants the Local Changes view (double click on the uncommitted row).
 pub(super) struct ShowLocalChanges;
@@ -106,13 +103,6 @@ enum Loadable<T> {
     Failed(Error),
 }
 
-struct CommitRow {
-    summary: CommitSummary,
-    graph: GraphRow,
-    date: SharedString,
-    sha: SharedString,
-}
-
 enum ListState {
     /// Nothing requested yet or the first request is running.
     Loading,
@@ -132,21 +122,23 @@ pub(super) struct HistoryView {
     tree_scroll: UniformListScrollHandle,
     content_scroll: UniformListScrollHandle,
 
-    rows: Vec<CommitRow>,
-    graph: GraphLayout,
-    max_lanes: usize,
+    /// The commits listed, in compact form; see [`crate::log_rows`].
+    rows: LogRows,
+    /// The walk filling `rows` has more to read.
     has_more: bool,
     state: ListState,
     /// Bumped by every reload; results of older requests are dropped.
     revision: u64,
-    loading_more: bool,
+    /// The walk of the log that fills the list; see [`walk`].
+    walk: walk::Walk,
+    /// The end of the list rows last drawn, so a reload knows how many are on screen.
+    visible_end: usize,
     /// A commit to scroll to once the log is read far enough to contain it (a click on an
     /// old branch or tag in the sidebar).
     pending_reveal: Option<CommitId>,
     /// Whether the skeleton rows show (the first load took longer than 150 ms).
     show_skeleton: bool,
     load_task: Option<Task<()>>,
-    more_task: Option<Task<()>>,
     skeleton_task: Option<Task<()>>,
 
     refs: Option<RefsSnapshot>,
@@ -176,6 +168,7 @@ pub(super) struct HistoryView {
     /// The Author panel's list, with a search box, and the File type and Path inputs.
     authors: Vec<tenon_model::AuthorCommits>,
     authors_task: Option<Task<()>>,
+    author_strip: filters::AuthorStrip,
     author_search: Entity<InputState>,
     type_input: Entity<InputState>,
     path_input: Entity<InputState>,
@@ -208,6 +201,7 @@ pub(super) struct HistoryView {
 }
 
 impl EventEmitter<ShowLocalChanges> for HistoryView {}
+impl EventEmitter<WalkChanged> for HistoryView {}
 
 impl Focusable for HistoryView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -277,17 +271,15 @@ impl HistoryView {
             files_scroll: UniformListScrollHandle::new(),
             tree_scroll: UniformListScrollHandle::new(),
             content_scroll: UniformListScrollHandle::new(),
-            rows: Vec::new(),
-            graph: GraphLayout::new(8),
-            max_lanes: 1,
+            rows: LogRows::new(false),
             has_more: false,
             state: ListState::Loading,
             revision: 0,
-            loading_more: false,
+            walk: Default::default(),
+            visible_end: 0,
             pending_reveal: None,
             show_skeleton: false,
             load_task: None,
-            more_task: None,
             skeleton_task: None,
             refs: None,
             labels: Rc::default(),
@@ -305,6 +297,7 @@ impl HistoryView {
             card: Default::default(),
             authors: Vec::new(),
             authors_task: None,
+            author_strip: Default::default(),
             author_search,
             type_input,
             path_input,
@@ -334,10 +327,6 @@ impl HistoryView {
                 cx.observe_global::<super::diff_settings::DiffSettings>(|this, cx| {
                     if this.order != log_order(cx) {
                         this.reload(cx);
-                    }
-                    // The date format may have changed.
-                    for row in &mut this.rows {
-                        row.date = commits::short_date(&row.summary.author, now()).into();
                     }
                     let tree = super::diff_settings::get(cx).changes_tree;
                     if let Some(details) = this.details.as_mut()
@@ -454,9 +443,9 @@ impl HistoryView {
 
     /// The commit's id, author, date and message as text (Copy commit info).
     fn info_of(&self, id: &CommitId) -> Option<String> {
-        let row = self.rows.iter().find(|row| &row.summary.id == id)?;
+        let row = self.rows.get(self.rows.position(id)?)?;
         let message = self.message_of(id)?;
-        Some(commits::commit_info(&id.0, &row.summary.author, &message))
+        Some(commits::commit_info(&id.0, &row.signature(), &message))
     }
 
     fn copy_info(&self, id: &CommitId, window: &mut Window, cx: &mut App) {
@@ -498,19 +487,17 @@ impl HistoryView {
         }
     }
 
-    /// The log query for `filters` and the rows from `offset` on.
+    /// The log query for `filters`; a log session reads it from the start to the end.
     fn make_query(
         &self,
         filters: &filters::Filters,
         search: Option<String>,
         tips: (Vec<String>, Vec<String>),
-        offset: u32,
-        limit: u32,
         cx: &App,
     ) -> LogQuery {
         LogQuery {
-            offset,
-            limit,
+            offset: 0,
+            limit: 0,
             path: filters.path.clone(),
             search,
             order: log_order(cx),
@@ -547,183 +534,6 @@ impl HistoryView {
         }
     }
 
-    /// Reads the log from the start, keeping the old rows on screen until the new ones
-    /// arrive.
-    fn reload(&mut self, cx: &mut Context<Self>) {
-        self.order = log_order(cx);
-        self.revision += 1;
-        let revision = self.revision;
-        self.loading_more = false;
-        self.more_task = None;
-        let search = self.search_text(cx);
-        // A reload for the same filters keeps as many rows as there are, so the scroll
-        // position stays; new filters start from the first page.
-        let filters = self.filters.clone();
-        let limit = if filters == self.applied && search == self.query {
-            (self.rows.len() as u32).clamp(PAGE, RELOAD_MAX as u32)
-        } else {
-            PAGE
-        };
-        self.tips = self.effective_tips(cx);
-        self.load_started = Some(std::time::Instant::now());
-        let query = self.make_query(&filters, search.clone(), self.tips.clone(), 0, limit, cx);
-        if self.rows.is_empty() && !self.show_skeleton {
-            self.skeleton_task = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(150))
-                    .await;
-                let _ = this.update(cx, |this, cx| {
-                    if this.revision == revision && matches!(this.state, ListState::Loading) {
-                        this.show_skeleton = true;
-                        cx.notify();
-                    }
-                });
-            }));
-        }
-        let task = self
-            .repo
-            .call(cx, move |backend, id| backend.log(id, query));
-        self.load_task = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.revision == revision {
-                    this.finish_reload(result, search, filters, cx);
-                }
-            });
-        }));
-    }
-
-    fn finish_reload(
-        &mut self,
-        result: Result<LogPage>,
-        search: Option<String>,
-        filters: filters::Filters,
-        cx: &mut Context<Self>,
-    ) {
-        self.skeleton_task = None;
-        self.show_skeleton = false;
-        match result {
-            Ok(page) => {
-                // Where the selected commit was, in case a rewrite (rebase, amend) replaced it.
-                let listed = |rows: &[CommitRow], selected: &Option<Selected>| match selected {
-                    Some(Selected::Commit(id)) => rows.iter().position(|row| &row.summary.id == id),
-                    _ => None,
-                };
-                let old_index = listed(&self.rows, &self.selected);
-                let previous_listed = listed(&self.rows, &self.previous).is_some();
-                self.rows.clear();
-                self.graph = GraphLayout::new(8);
-                self.max_lanes = 1;
-                self.has_more = page.has_more;
-                self.query = search;
-                self.applied = filters;
-                self.took = self.load_started.take().map(|start| start.elapsed());
-                self.state = ListState::Ready;
-                self.append(page.commits);
-                if previous_listed && listed(&self.rows, &self.previous).is_none() {
-                    self.previous = None;
-                }
-                if let Some(index) = old_index
-                    && listed(&self.rows, &self.selected).is_none()
-                {
-                    // Gone from the list: select what took its place, which after a reword
-                    // or edit is the rewritten commit.
-                    self.selected = None;
-                    if let Some(row) = self.rows.get(index.min(self.rows.len().saturating_sub(1))) {
-                        let id = row.summary.id.clone();
-                        self.select(Selected::Commit(id), cx);
-                        self.previous = None;
-                    }
-                }
-                if self.selected.is_none()
-                    && let Some(first) = self.rows.first()
-                {
-                    let id = first.summary.id.clone();
-                    self.select(Selected::Commit(id), cx);
-                }
-                self.continue_reveal(cx);
-            }
-            Err(error) => {
-                tracing::warn!("reading the history failed: {error}");
-                self.state = ListState::Failed(error);
-            }
-        }
-        cx.notify();
-    }
-
-    fn append(&mut self, commits: Vec<CommitSummary>) {
-        // A filtered list is a list of matches, whose parents are mostly not listed: one
-        // line through the matches in their order instead of lines leading nowhere.
-        let flat = self.query.is_some() || self.applied.skips_commits();
-        let next_ids: Vec<Option<CommitId>> = commits
-            .iter()
-            .skip(1)
-            .map(|summary| Some(summary.id.clone()))
-            .chain(std::iter::once(None))
-            .collect();
-        for (summary, next) in commits.into_iter().zip(next_ids) {
-            let chained: Vec<CommitId> = next.into_iter().collect();
-            let parents: &[CommitId] = if flat { &chained } else { &summary.parents };
-            let graph = self.graph.push(&summary.id, parents);
-            self.max_lanes = self.max_lanes.max(graph.width());
-            let date = commits::short_date(&summary.author, now()).into();
-            let sha = summary.id.short(7).to_owned().into();
-            self.rows.push(CommitRow {
-                summary,
-                graph,
-                date,
-                sha,
-            });
-        }
-    }
-
-    fn load_more(&mut self, cx: &mut Context<Self>) {
-        if self.loading_more || !self.has_more || matches!(self.state, ListState::Failed(_)) {
-            return;
-        }
-        self.loading_more = true;
-        let revision = self.revision;
-        // Looking for a commit to reveal: read as many again as are loaded, so the requests
-        // double.
-        let limit = if self.pending_reveal.is_some() {
-            (self.rows.len() as u32).clamp(PAGE, REVEAL_MAX)
-        } else {
-            PAGE
-        };
-        let query = self.make_query(
-            &self.applied,
-            self.query.clone(),
-            self.tips.clone(),
-            self.rows.len() as u32,
-            limit,
-            cx,
-        );
-        let task = self
-            .repo
-            .call(cx, move |backend, id| backend.log(id, query));
-        self.more_task = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.revision != revision {
-                    return;
-                }
-                this.loading_more = false;
-                match result {
-                    Ok(page) => {
-                        this.has_more = page.has_more;
-                        this.append(page.commits);
-                    }
-                    Err(error) => {
-                        tracing::warn!("reading more of the history failed: {error}");
-                        this.has_more = false;
-                    }
-                }
-                this.continue_reveal(cx);
-                cx.notify();
-            });
-        }));
-    }
-
     // Selection
 
     /// The number of list rows: the synthetic uncommitted row first, if shown.
@@ -739,11 +549,7 @@ impl HistoryView {
         let offset = usize::from(self.has_uncommitted_row());
         match self.selected.as_ref()? {
             Selected::Uncommitted => self.has_uncommitted_row().then_some(0),
-            Selected::Commit(id) => self
-                .rows
-                .iter()
-                .position(|row| &row.summary.id == id)
-                .map(|ix| ix + offset),
+            Selected::Commit(id) => self.rows.position(id).map(|ix| ix + offset),
         }
     }
 
@@ -754,7 +560,7 @@ impl HistoryView {
         }
         self.rows
             .get(index - offset)
-            .map(|row| Selected::Commit(row.summary.id.clone()))
+            .map(|row| Selected::Commit(row.id()))
     }
 
     fn select(&mut self, selected: Selected, cx: &mut Context<Self>) {
@@ -791,25 +597,24 @@ impl HistoryView {
     }
 
     /// Selects a commit and scrolls it into the middle of the list. A commit further back
-    /// than the loaded rows shows its details at once while the log is read up to it; one
-    /// the log does not contain (a stash, a hidden branch) keeps only its details.
+    /// than the loaded rows shows its details at once, and the list scrolls to it when the
+    /// walk reaches it; one the log does not contain (a stash, a hidden branch) keeps only
+    /// its details.
     pub(super) fn reveal(&mut self, id: CommitId, cx: &mut Context<Self>) {
         self.pending_reveal = None;
         if self.scroll_to_commit(&id, cx) {
             return;
         }
         self.select(Selected::Commit(id.clone()), cx);
-        self.pending_reveal = Some(id);
-        // While the first page is loading, `finish_reload` carries on from here.
-        if matches!(self.state, ListState::Ready) {
-            self.load_more(cx);
+        if self.walking() {
+            self.pending_reveal = Some(id);
         }
     }
 
     /// Selects `id` and centers it, if it is loaded.
     fn scroll_to_commit(&mut self, id: &CommitId, cx: &mut Context<Self>) -> bool {
         let offset = usize::from(self.has_uncommitted_row());
-        let Some(ix) = self.rows.iter().position(|row| &row.summary.id == id) else {
+        let Some(ix) = self.rows.position(id) else {
             return false;
         };
         self.scroll
@@ -828,10 +633,8 @@ impl HistoryView {
             self.pending_reveal = None;
             return;
         }
-        if self.scroll_to_commit(&id, cx) || !self.has_more {
+        if self.scroll_to_commit(&id, cx) || !self.walking() {
             self.pending_reveal = None;
-        } else {
-            self.load_more(cx);
         }
     }
 
@@ -854,10 +657,8 @@ impl HistoryView {
             _ => None,
         }
         .or_else(|| {
-            self.rows
-                .iter()
-                .find(|row| &row.summary.id == id)
-                .map(|row| row.summary.summary.clone())
+            let row = self.rows.get(self.rows.position(id)?)?;
+            Some(row.summary().to_owned())
         })
     }
 }
@@ -898,16 +699,21 @@ impl HistoryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        if range.end + PREFETCH >= self.row_count() {
-            self.load_more(cx);
-        }
+        self.visible_end = range.end;
         let theme = cx.theme().clone();
         let metrics = GraphMetrics::new(window);
+        let offset = usize::from(self.has_uncommitted_row());
+        // The graph cells of the commits in view, laid out again from the copy of the
+        // layout before them.
+        let first = range.start.saturating_sub(offset);
+        let graph = self
+            .rows
+            .graph(first..range.end.saturating_sub(offset).max(first));
         let paint = RowPaint {
             colors: TenonColors::get(cx),
             checkout: self.checkout_ref(cx),
             metrics,
-            graph_width: metrics.width(self.max_lanes, window),
+            graph_width: metrics.width(self.rows.max_lanes(), window),
             focused: self.focus.contains_focused(window, cx) || self.search_focused(window, cx),
             selected_ix: self.selected_index(),
             uncommitted: self.has_uncommitted_row(),
@@ -917,8 +723,18 @@ impl HistoryView {
             theme,
         };
         let view = cx.entity();
+        let count = self.row_count();
         range
-            .map(|ix| self.render_row(ix, &paint, &view, cx))
+            .map(|ix| {
+                if ix >= count {
+                    return self.render_footer(ix, cx);
+                }
+                let cell = ix
+                    .checked_sub(offset)
+                    .and_then(|row| graph.get(row.checked_sub(first)?))
+                    .cloned();
+                self.render_row(ix, cell, &paint, &view, cx)
+            })
             .collect()
     }
 
@@ -927,6 +743,7 @@ impl HistoryView {
     fn render_row(
         &self,
         ix: usize,
+        cell: Option<GraphRow>,
         paint: &RowPaint<'_>,
         view: &Entity<Self>,
         cx: &mut Context<Self>,
@@ -962,14 +779,15 @@ impl HistoryView {
             return self.render_uncommitted_row(base, behind, is_selected, paint, cx);
         }
         let row_ix = ix - usize::from(paint.uncommitted);
-        let Some(row) = self.rows.get(row_ix) else {
+        let (Some(row), Some(cell)) = (self.rows.get(row_ix), cell) else {
             return base.into_any_element();
         };
-        let id = row.summary.id.clone();
+        let id = row.id();
+        let summary = row.summary();
         let is_head = self.head_commit.as_ref() == Some(&id);
         let dot = if is_head {
             DotStyle::Head
-        } else if row.graph.is_merge {
+        } else if cell.is_merge {
             DotStyle::Merge
         } else {
             DotStyle::Normal
@@ -997,7 +815,7 @@ impl HistoryView {
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.card_dismiss(cx)),
             )
-            .aria_label(row.summary.summary.clone())
+            .aria_label(summary.to_owned())
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.focus.focus(window, cx);
                 this.select(Selected::Commit(click_id.clone()), cx);
@@ -1014,7 +832,7 @@ impl HistoryView {
                 }),
             )
             .child(paint::graph_cell(
-                row.graph.clone(),
+                cell,
                 dot,
                 paint.metrics,
                 paint.graph_width,
@@ -1033,7 +851,7 @@ impl HistoryView {
                         paint.colors,
                         theme,
                         3,
-                        &format!("row-{}", row.summary.id.0),
+                        &format!("row-{}", id.0),
                         Some(&paint.checkout),
                     ))
                     .child(
@@ -1041,12 +859,12 @@ impl HistoryView {
                             .min_w_0()
                             .truncate()
                             .when(is_head, |this| this.font_medium())
-                            .child(marked(&row.summary.summary, paint.query, paint.mark)),
+                            .child(marked(summary, paint.query, paint.mark)),
                     ),
             )
-            .child(author_cell(row, paint, cx))
-            .child(sha_cell(row, paint))
-            .child(date_cell(ix, row, theme));
+            .child(author_cell(&row, paint, cx))
+            .child(sha_cell(&row, paint))
+            .child(date_cell(&id, &row, theme));
         div()
             .id(ElementId::from(("commit-menu", ix)))
             .w_full()
@@ -1073,8 +891,9 @@ impl HistoryView {
         let (column, color) = self
             .head_commit
             .as_ref()
-            .and_then(|id| self.rows.iter().find(|row| &row.summary.id == id))
-            .map_or((0, 0), |row| (row.graph.column, row.graph.color));
+            .and_then(|id| self.rows.position(id))
+            .and_then(|ix| self.rows.graph(ix..ix + 1).pop())
+            .map_or((0, 0), |row| (row.column, row.color));
         let cell = GraphRow {
             column,
             color,
@@ -1210,6 +1029,8 @@ impl HistoryView {
                     cx,
                 )
             }
+            // A search that has not found anything yet: the banner says how far it is.
+            ListState::Ready if self.row_count() == 0 && self.walking() => div().into_any_element(),
             ListState::Ready if self.row_count() == 0 => {
                 if self.query.is_some() || self.applied.narrows() {
                     self.render_message(
@@ -1236,7 +1057,8 @@ impl HistoryView {
                 super::scroll::with_scrollbar(
                     uniform_list(
                         "history-commits",
-                        self.row_count(),
+                        // The footer row comes last.
+                        self.row_count() + usize::from(!self.rows.is_empty()),
                         cx.processor(|this, range, window, cx| this.render_rows(range, window, cx)),
                     )
                     .track_scroll(&self.scroll)
@@ -1253,9 +1075,11 @@ impl Render for HistoryView {
         let theme = cx.theme().clone();
         let list = self.render_list(window, cx);
         let chips = self.render_chips(cx);
+        let author_strip = self.render_author_strip(cx);
         let chip_panel = self.render_open_panel(window, cx);
         let commit_card = self.render_card(window, cx);
         let result_line = self.render_result_line(cx);
+        let banner = self.render_walk_banner(cx);
         let top = v_flex()
             .size_full()
             .min_h_0()
@@ -1281,7 +1105,9 @@ impl Render for HistoryView {
                     ),
             )
             .child(chips)
+            .children(author_strip)
             .children(result_line)
+            .children(banner)
             .child(
                 div()
                     .id("history-list-area")
@@ -1383,7 +1209,12 @@ struct RowPaint<'a> {
 }
 
 /// The author's avatar and name.
-fn author_cell(row: &CommitRow, paint: &RowPaint<'_>, cx: &mut App) -> gpui_kit::Div {
+fn author_cell(
+    row: &crate::log_rows::Row<'_>,
+    paint: &RowPaint<'_>,
+    cx: &mut App,
+) -> gpui_kit::Div {
+    let author = row.author();
     h_flex()
         .w(rems(10.))
         .flex_none()
@@ -1391,8 +1222,8 @@ fn author_cell(row: &CommitRow, paint: &RowPaint<'_>, cx: &mut App) -> gpui_kit:
         .gap_1p5()
         // Toned down, so the faces do not outshine the messages.
         .child(div().flex_none().opacity(0.8).child(super::avatars::avatar(
-            &row.summary.author.name,
-            &row.summary.author.email,
+            &author.name,
+            &author.email,
             super::theme::zoomed(18., cx),
             cx,
         )))
@@ -1401,12 +1232,17 @@ fn author_cell(row: &CommitRow, paint: &RowPaint<'_>, cx: &mut App) -> gpui_kit:
                 .min_w_0()
                 .truncate()
                 .text_color(paint.theme.muted_foreground)
-                .child(marked(&row.summary.author.name, paint.query, paint.mark)),
+                .child(marked(&author.name, paint.query, paint.mark)),
         )
 }
 
 /// The short id.
-fn sha_cell(row: &CommitRow, paint: &RowPaint<'_>) -> gpui_kit::Div {
+fn sha_cell(row: &crate::log_rows::Row<'_>, paint: &RowPaint<'_>) -> gpui_kit::Div {
+    let sha = row.short_id(7);
+    // The search matches ids by their start only.
+    let query = paint
+        .query
+        .filter(|query| sha.starts_with(&query.trim().to_lowercase()));
     div()
         .w(rems(4.5))
         .flex_none()
@@ -1414,25 +1250,19 @@ fn sha_cell(row: &CommitRow, paint: &RowPaint<'_>) -> gpui_kit::Div {
         .font_family(paint.theme.mono_font_family.clone())
         .text_xs()
         .text_color(paint.theme.muted_foreground)
-        .child(marked(
-            &row.sha,
-            // The search matches ids by their start only.
-            paint
-                .query
-                .filter(|query| row.sha.starts_with(&query.trim().to_lowercase())),
-            paint.mark,
-        ))
+        .child(marked(&sha, query, paint.mark))
 }
 
 /// The relative date, with the full date as a tooltip.
-fn date_cell(ix: usize, row: &CommitRow, theme: &Theme) -> impl IntoElement {
-    let full: SharedString = commits::format_date(&row.summary.author).into();
+fn date_cell(id: &CommitId, row: &crate::log_rows::Row<'_>, theme: &Theme) -> impl IntoElement {
+    let signature = row.signature();
+    let short = commits::short_date(&signature, now());
     div()
-        .id(ElementId::from(("commit-date", ix)))
+        .id(ElementId::Name(format!("commit-date-{}", id.0).into()))
         .w(rems(8.5))
         .flex_none()
         .text_right()
         .text_color(theme.muted_foreground)
-        .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
-        .child(row.date.clone())
+        .tooltip(move |window, cx| Tooltip::new(commits::format_date(&signature)).build(window, cx))
+        .child(short)
 }

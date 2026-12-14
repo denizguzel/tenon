@@ -20,6 +20,9 @@ pub enum RepoEvent {
     Progress(OpProgress),
     /// A running operation waits for an answer to git's question.
     CredentialRequested(CredentialRequest),
+    /// The background commit-graph write announced by `RepoInfo::writing_commit_graph`
+    /// ended; `written` is false when it failed (the history still works, only slower).
+    CommitGraphDone { repo: RepoId, written: bool },
     /// A problem that does not close the repository, such as hitting the watch limit.
     Problem { repo: RepoId, error: Error },
 }

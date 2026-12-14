@@ -129,11 +129,7 @@ fn merge_item(view: &Entity<HistoryView>, id: &CommitId, head: &str) -> PopupMen
         .icon(Ph::GitMerge)
         .on_click(move |_, window, cx| {
             let history = view.read(cx);
-            let summary = history
-                .rows
-                .iter()
-                .find(|row| row.summary.id == id)
-                .map(|row| row.summary.summary.clone());
+            let summary = history.rows.summary(&id).map(|row| row.summary);
             let (repo, refs) = (history.repo.clone(), history.refs.clone());
             super::super::merge_dialog::open(repo, refs, Some(id.0.clone()), summary, window, cx);
         })
@@ -447,9 +443,9 @@ fn rebase_submenu(
     let parents = |id: &CommitId| {
         history
             .rows
-            .iter()
-            .find(|row| &row.summary.id == id)
-            .map(|row| row.summary.parents.clone())
+            .position(id)
+            .and_then(|row| history.rows.get(row))
+            .map(|row| row.parents())
     };
     // `None` outside: a merge (a rebase would flatten it) or a commit not loaded.
     // `Some(None)` is the root commit.

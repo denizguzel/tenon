@@ -89,6 +89,7 @@ impl Workspace {
                     h_flex()
                         .px_1()
                         .gap_1()
+                        .children(self.render_task_pill(cx))
                         .when(!crate::update::RELEASE_BUILD, |this| {
                             this.child(self.render_dev_badge(cx))
                         })

@@ -283,6 +283,34 @@ progress-pushing = Pushing…
 # e.g. "Fetching… 45%"
 progress-percent = { $action } { $percent }%
 
+## Running tasks: the title bar's pill and its list
+
+# The title bar's pill while work runs, e.g. "2 tasks · 34%".
+tasks-pill = { $count ->
+    [one] 1 task
+   *[other] { $count } tasks
+}
+tasks-pill-percent = { $count ->
+    [one] 1 task · { $percent }%
+   *[other] { $count } tasks · { $percent }%
+}
+# The pill once the last task ended while its list was open.
+tasks-none = No tasks
+tasks-tooltip = Running tasks
+tasks-title = Running tasks
+tasks-empty = Nothing is running.
+tasks-percent = { $percent }%
+tasks-cancel = Cancel
+tasks-fetching = Fetching
+tasks-pulling = Pulling
+tasks-pushing = Pushing
+tasks-cloning = Cloning
+tasks-bisect = Running git bisect
+tasks-reading-history = Reading history
+tasks-searching-history = Searching history
+tasks-commit-graph = Speeding up history
+tasks-commit-graph-detail = Writing a commit-graph; large histories load slowly until it is done
+
 ## Sidebar
 
 sidebar-filter-placeholder = Filter branches and tags
@@ -1588,6 +1616,20 @@ history-filter-match-diff = Match: diff
 history-filter-clear = Remove this filter
 history-author-placeholder = Find an author
 history-author-none = No authors found
+# The strip of top authors over the commit list. $count in -more is already formatted
+# with digit grouping; $count in -chip is a plain number.
+history-authors-loading = Counting authors…
+history-authors-more = +{ $count } more…
+history-authors-more-tooltip = All authors, with a search
+history-author-chip = { $name }, { $count ->
+    [one] { $count } commit
+   *[other] { $count } commits
+}
+history-author-chip-tooltip = { $name } <{ $email }>
+history-authors-hide = Hide top authors
+history-authors-show = Top authors over the commit list
+# Put between groups of three digits in large counts (18,539).
+number-group-separator = ,
 history-branch-all = All branches
 history-time-any = Any time
 history-time-week = Last 7 days
@@ -1601,12 +1643,45 @@ history-match-message = Message, author or SHA
 history-match-diff = Changes in the diff
 history-match-diff-hint = Finds commits that added or removed the text. Slower on large histories.
 history-result = { $count ->
-    [one] { $count } commit · { $ms } ms
-   *[other] { $count } commits · { $ms } ms
+    [one] { $shown } commit · { $ms } ms
+   *[other] { $shown } commits · { $ms } ms
 }
-history-result-more = { $count }+ commits · { $ms } ms
+history-result-more = { $shown }+ commits · { $ms } ms
 history-order-date = Newest first
 history-order-topological = Branches together
+# History's commit list while the log is read in the background. $loaded, $total,
+# $matches, $walked and $shown are numbers already written with thousands separators;
+# $count is the plain number, for plurals.
+history-walk-title = Reading history
+history-walk-title-search = Searching history
+history-walk-newest = The newest { $loaded } of { $total } commits are in
+history-walk-newest-uncounted = The newest { $loaded } commits are in
+history-walk-matches = { $count ->
+    [one] One match found · { $walked } of { $total } commits searched
+   *[other] { $matches } matches found · { $walked } of { $total } commits searched
+}
+history-walk-matches-uncounted = { $count ->
+    [one] One match found · { $walked } commits searched
+   *[other] { $matches } matches found · { $walked } commits searched
+}
+history-walk-percent = { $percent }%
+history-walk-view-tasks = View tasks
+history-footer-walking = { $count ->
+    [one] One commit loaded · still walking…
+   *[other] { $shown } commits loaded · still walking…
+}
+history-footer-searching = { $count ->
+    [one] One match so far · still searching…
+   *[other] { $shown } matches so far · still searching…
+}
+history-footer-done = { $count ->
+    [one] One commit
+   *[other] { $shown } commits
+}
+history-footer-matches = { $count ->
+    [one] One matching commit
+   *[other] { $shown } matching commits
+}
 
 # A commit's hover card in History
 card-when = { $date } { $offset } · { $age }

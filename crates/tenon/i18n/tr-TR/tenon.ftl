@@ -275,6 +275,34 @@ progress-pushing = Push yapılıyor…
 # e.g. "Fetching… 45%"
 progress-percent = { $action } %{ $percent }
 
+## Running tasks: the title bar's pill and its list
+
+# The title bar's pill while work runs, e.g. "2 tasks · 34%".
+tasks-pill = { $count ->
+    [one] 1 görev
+   *[other] { $count } görev
+}
+tasks-pill-percent = { $count ->
+    [one] 1 görev · %{ $percent }
+   *[other] { $count } görev · %{ $percent }
+}
+# The pill once the last task ended while its list was open.
+tasks-none = Görev yok
+tasks-tooltip = Süren görevler
+tasks-title = Süren görevler
+tasks-empty = Şu an çalışan bir şey yok.
+tasks-percent = %{ $percent }
+tasks-cancel = İptal et
+tasks-fetching = Fetch yapılıyor
+tasks-pulling = Pull yapılıyor
+tasks-pushing = Push yapılıyor
+tasks-cloning = Clone'lanıyor
+tasks-bisect = git bisect çalışıyor
+tasks-reading-history = Geçmiş okunuyor
+tasks-searching-history = Geçmişte aranıyor
+tasks-commit-graph = Geçmiş hızlandırılıyor
+tasks-commit-graph-detail = commit-graph yazılıyor; bitene kadar büyük repoların geçmişi yavaş yüklenir
+
 ## Sidebar
 
 sidebar-filter-placeholder = Dalları ve etiketleri filtrele
@@ -1563,6 +1591,17 @@ history-filter-match-diff = Eşleşme: diff
 history-filter-clear = Bu filtreyi kaldır
 history-author-placeholder = Yazar ara
 history-author-none = Yazar bulunamadı
+# The strip of top authors over the commit list. $count in -more is already formatted
+# with digit grouping; $count in -chip is a plain number.
+history-authors-loading = Yazarlar sayılıyor…
+history-authors-more = +{ $count } yazar daha…
+history-authors-more-tooltip = Tüm yazarlar, aramayla
+history-author-chip = { $name }, { $count } commit
+history-author-chip-tooltip = { $name } <{ $email }>
+history-authors-hide = Öne çıkan yazarları gizle
+history-authors-show = Commit listesinin üstünde öne çıkan yazarlar
+# Put between groups of three digits in large counts (18.539).
+number-group-separator = .
 history-branch-all = Tüm dallar
 history-time-any = Her zaman
 history-time-week = Son 7 gün
@@ -1576,11 +1615,44 @@ history-match-message = Mesaj, yazar veya SHA
 history-match-diff = Diff'teki değişiklikler
 history-match-diff-hint = Metni ekleyen veya kaldıran commit'leri bulur. Büyük geçmişlerde daha yavaştır.
 history-result = { $count ->
-   *[other] { $count } commit · { $ms } ms
+   *[other] { $shown } commit · { $ms } ms
 }
-history-result-more = { $count }+ commit · { $ms } ms
+history-result-more = { $shown }+ commit · { $ms } ms
 history-order-date = Önce en yeni
 history-order-topological = Dallar bir arada
+# History's commit list while the log is read in the background. $loaded, $total,
+# $matches, $walked and $shown are numbers already written with thousands separators;
+# $count is the plain number, for plurals.
+history-walk-title = Geçmiş okunuyor
+history-walk-title-search = Geçmişte aranıyor
+history-walk-newest = { $total } commit'in en yeni { $loaded } tanesi geldi
+history-walk-newest-uncounted = En yeni { $loaded } commit geldi
+history-walk-matches = { $count ->
+    [one] Bir eşleşme bulundu · { $total } commit'in { $walked } tanesi tarandı
+   *[other] { $matches } eşleşme bulundu · { $total } commit'in { $walked } tanesi tarandı
+}
+history-walk-matches-uncounted = { $count ->
+    [one] Bir eşleşme bulundu · { $walked } commit tarandı
+   *[other] { $matches } eşleşme bulundu · { $walked } commit tarandı
+}
+history-walk-percent = %{ $percent }
+history-walk-view-tasks = Görevleri göster
+history-footer-walking = { $count ->
+    [one] Bir commit yüklendi · okuma sürüyor…
+   *[other] { $shown } commit yüklendi · okuma sürüyor…
+}
+history-footer-searching = { $count ->
+    [one] Şimdilik bir eşleşme · arama sürüyor…
+   *[other] Şimdilik { $shown } eşleşme · arama sürüyor…
+}
+history-footer-done = { $count ->
+    [one] Bir commit
+   *[other] { $shown } commit
+}
+history-footer-matches = { $count ->
+    [one] Bir eşleşen commit
+   *[other] { $shown } eşleşen commit
+}
 
 # A commit's hover card in History
 card-when = { $date } { $offset } · { $age }

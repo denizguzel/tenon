@@ -36,6 +36,7 @@ fn bind_tab_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
     .on_action(cx.listener(|this, _: &OpenRepository, window, cx| this.pick_repository(window, cx)))
     .on_action(cx.listener(|this, _: &OpenStartPage, window, cx| this.open_start_page(window, cx)))
     .on_action(cx.listener(|this, _: &CloseTab, _, cx| this.close(this.active, cx)))
+    .on_action(cx.listener(|this, _: &crate::ui::tasks::ShowTasks, _, cx| this.show_tasks(cx)))
     .on_action(cx.listener(|this, _: &ReopenClosedTab, _, cx| {
         if let Some(path) = this.closed.pop() {
             this.open(path, true, cx);

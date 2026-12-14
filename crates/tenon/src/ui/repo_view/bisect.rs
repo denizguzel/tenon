@@ -12,6 +12,7 @@ use crate::i18n::fl;
 use crate::ui::dialogs;
 use crate::ui::icons::Ph;
 use crate::ui::repo::next_op_id;
+use crate::ui::tasks;
 use crate::ui::toast;
 
 impl RepoView {
@@ -49,9 +50,19 @@ impl RepoView {
             .call(cx, move |backend, id| backend.run(id, op, operation));
         let handle = self.handle.clone();
         let history = self.history.downgrade();
+        let view = cx.weak_entity();
+        // Listed while the command runs; the task ends with this future.
+        let task = tasks::NewTask::new(fl!("tasks-bisect"))
+            .icon(Ph::BugBeetle)
+            .repo(tasks::TaskRepo::of(&self.handle))
+            .cancel(move |_, cx| {
+                let _ = view.update(cx, |this, cx| this.cancel_bisect_run(cx));
+            })
+            .start(cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = run.await;
             let _ = this.update_in(cx, |this, _, cx| {
+                task.finish(cx);
                 if this.bisect_run == Some(op) {
                     this.bisect_run = None;
                     cx.notify();

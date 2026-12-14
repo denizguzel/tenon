@@ -28,6 +28,7 @@ mod tree;
 pub use config::{global_config, set_global_config};
 pub use env::{login_environment, resolve_login_environment};
 pub use ignore::IgnoreMatcher;
+pub use log::LogStep;
 pub use ops::{
     CancelToken, ProgressFn, clone_repository, command_lines, command_text, init_repository,
 };

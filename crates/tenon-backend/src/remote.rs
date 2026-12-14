@@ -9,9 +9,9 @@ use std::thread::JoinHandle;
 use tenon_model::{
     AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary,
     ConfigValue, DiffOptions, DiffSides, DiffTarget, Error, ErrorKind, FileContent, FileDiff,
-    LogPage, LogQuery, MergePreview, OpId, Operation, RefDetails, RefsSnapshot, RepoEvent, RepoId,
-    RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry,
-    WorktreeStatus,
+    LogChunk, LogPage, LogQuery, LogSessionId, MergePreview, OpId, Operation, RefDetails,
+    RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics,
+    RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 use tenon_proto::{
     Call, CallId, ClientMessage, DebugCall, FrameReader, FrameWriter, PROTOCOL_VERSION, Reply,
@@ -446,6 +446,38 @@ impl Backend for RemoteBackend {
     fn ref_details(&self, repo: RepoId) -> Result<RefDetails> {
         match self.call(Call::RefDetails { repo })? {
             Reply::RefDetails(details) => Ok(details),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn log_start(&self, repo: RepoId, query: LogQuery) -> Result<LogSessionId> {
+        match self.call(Call::LogStart { repo, query })? {
+            Reply::LogSession(session) => Ok(session),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn log_next(&self, repo: RepoId, session: LogSessionId, limit: u32) -> Result<LogChunk> {
+        match self.call(Call::LogNext {
+            repo,
+            session,
+            limit,
+        })? {
+            Reply::LogChunk(chunk) => Ok(chunk),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn log_stop(&self, repo: RepoId, session: LogSessionId) -> Result<()> {
+        match self.call(Call::LogStop { repo, session })? {
+            Reply::Done => Ok(()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn log_count(&self, repo: RepoId, query: LogQuery) -> Result<u64> {
+        match self.call(Call::LogCount { repo, query })? {
+            Reply::Count(count) => Ok(count),
             other => Err(unexpected(&other)),
         }
     }

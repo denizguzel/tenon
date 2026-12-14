@@ -20,8 +20,8 @@ use tenon_model::CommitId;
 use super::{HistoryView, paint};
 use crate::commits::{self, Age};
 use crate::i18n::fl;
+use crate::ui::avatars;
 use crate::ui::theme::{TenonColors, zoomed};
-use crate::ui::{avatars, history::CommitRow};
 
 /// How long the pointer rests on a row before its card shows.
 const SHOW_DELAY: Duration = Duration::from_millis(500);
@@ -235,7 +235,7 @@ impl HistoryView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (id, at) = self.card.shown.clone()?;
-        let row = self.rows.iter().find(|row| row.summary.id == id)?;
+        let summary = self.rows.summary(&id)?;
         let theme = cx.theme().clone();
         let colors = TenonColors::get(cx);
         let width = zoomed(WIDTH, cx);
@@ -246,7 +246,7 @@ impl HistoryView {
         } else {
             (Anchor::TopLeft, point(at.x, at.y + px(22.)))
         };
-        let content = self.card_content(row, colors, cx);
+        let content = self.card_content(&summary, colors, cx);
         Some(
             deferred(
                 anchored()
@@ -275,12 +275,11 @@ impl HistoryView {
 
     fn card_content(
         &self,
-        row: &CommitRow,
+        summary: &tenon_model::CommitSummary,
         colors: TenonColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
-        let summary = &row.summary;
         let author = &summary.author;
         let full = self.card.messages.get(&summary.id).map(String::as_str);
         let message = card_message(&summary.summary, full);
@@ -332,7 +331,7 @@ impl HistoryView {
                         div()
                             .flex_none()
                             .font_family(theme.mono_font_family.clone())
-                            .child(row.sha.clone()),
+                            .child(summary.id.short(7).to_owned()),
                     )
                     .child(div().min_w_0().truncate().child(when)),
             )

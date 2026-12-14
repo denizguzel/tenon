@@ -238,6 +238,19 @@ impl ClockStyle {
     pub(crate) const ALL: [ClockStyle; 2] = [ClockStyle::TwentyFourHour, ClockStyle::TwelveHour];
 }
 
+/// `value` with `separator` between groups of three digits: `1,509,847`.
+pub(crate) fn group_digits(value: u64, separator: &str) -> String {
+    let digits = value.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3 * separator.len());
+    for (ix, digit) in digits.chars().enumerate() {
+        if ix > 0 && (digits.len() - ix).is_multiple_of(3) {
+            out.push_str(separator);
+        }
+        out.push(digit);
+    }
+    out
+}
+
 /// The chosen styles, for [`format_date`]; set from the preferences.
 static DATE_FORMAT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -558,6 +571,15 @@ mod tests {
         );
         assert_eq!(format_offset(&sig(0, -(5 * 3600 + 1800))), "-0530");
         assert_eq!(format_offset(&sig(0, 3600)), "+0100");
+    }
+
+    #[test]
+    fn digits_are_grouped_in_thousands() {
+        assert_eq!(group_digits(0, ","), "0");
+        assert_eq!(group_digits(999, ","), "999");
+        assert_eq!(group_digits(1000, ","), "1,000");
+        assert_eq!(group_digits(1_509_847, "."), "1.509.847");
+        assert_eq!(group_digits(521_000, ","), "521,000");
     }
 
     #[test]

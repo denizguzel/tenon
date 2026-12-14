@@ -135,6 +135,23 @@ pub enum LogOrder {
 /// A page of the log of all refs (branches, remote branches, tags, `HEAD`, stashes
 /// excluded), newest first, in topological order: a commit always comes before its
 /// parents, and otherwise by committer date (like `git log --all --date-order`).
+/// A log read in the background, chunk by chunk; see `Backend::log_start`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct LogSessionId(pub u64);
+
+/// The next commits of a log read in the background, in the order of [`LogPage`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogChunk {
+    pub commits: Vec<CommitSummary>,
+    /// With [`LogQuery::path`]: the path in each commit, parallel to `commits`.
+    pub paths: Vec<String>,
+    /// How many commits the walk has gone through so far, kept by the filters or not:
+    /// with `Backend::log_count`, how far it is.
+    pub walked: u64,
+    /// The walk is over; no chunk follows.
+    pub done: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogPage {
     pub commits: Vec<CommitSummary>,

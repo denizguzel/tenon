@@ -11,9 +11,11 @@ use tenon_model::{Error, ErrorKind, OpId, RepoEvent, RepoId};
 use crate::i18n::fl;
 use crate::text;
 use crate::ui::clone::CloneRequest;
+use crate::ui::icons::Ph;
 use crate::ui::repo::next_op_id;
 use crate::ui::repo_view::{OpenedRepo, RepoView, RepoViewEvent, repo_title};
 use crate::ui::start::{StartEvent, StartView};
+use crate::ui::tasks::{self, TaskProgress};
 use crate::ui::{clone, dialogs};
 
 use super::{Cloning, Tab, TabState, Workspace};
@@ -409,11 +411,23 @@ impl Workspace {
             let backend = Arc::clone(&resolved.backend);
             let _ = this.update_in(cx, |this, window, cx| {
                 let events = this.watch_clone(key, op, Arc::clone(&backend), window, cx);
+                let cancel = Arc::clone(&backend);
+                let task = tasks::NewTask::new(fl!("tasks-cloning"))
+                    .icon(Ph::DownloadSimple)
+                    .repo(tasks::TaskRepo::new(task_path.clone()))
+                    .cancel(move |_, cx| {
+                        let backend = Arc::clone(&cancel);
+                        cx.background_executor()
+                            .spawn(async move { backend.cancel(op) })
+                            .detach();
+                    })
+                    .start(cx);
                 if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.key == key) {
                     tab.state = TabState::Cloning(Cloning {
                         op,
                         backend: Arc::clone(&backend),
                         progress: None,
+                        task,
                         _events: events,
                     });
                     cx.notify();
@@ -489,6 +503,15 @@ impl Workspace {
                             .find(|tab| tab.key == key)
                             .map(|tab| &mut tab.state)
                         {
+                            cloning.task.set_progress(
+                                progress.percent.map_or(TaskProgress::Unknown, |percent| {
+                                    TaskProgress::Fraction(f32::from(percent) / 100.)
+                                }),
+                                cx,
+                            );
+                            cloning
+                                .task
+                                .set_detail(Some(progress.phase.clone().into()), cx);
                             cloning.progress = Some(progress);
                             cx.notify();
                         }

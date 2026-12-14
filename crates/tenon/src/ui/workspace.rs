@@ -32,6 +32,7 @@ mod failure;
 mod opening;
 mod tab_strip;
 mod tabs;
+mod task_pill;
 
 actions!(
     tenon,
@@ -86,6 +87,8 @@ struct Cloning {
     op: OpId,
     backend: Arc<dyn Backend>,
     progress: Option<OpProgress>,
+    /// Its entry in the title bar's task list, which ends with the state.
+    task: super::tasks::TaskHandle,
     /// Shows the clone's progress and credential prompts; dropped with the state.
     _events: Task<()>,
 }
@@ -130,6 +133,10 @@ pub(super) struct Workspace {
     pub(super) updates: Updates,
     menu_bar: Entity<AppMenuBar>,
     pub(super) git: super::git_setup::GitSetup,
+    /// Whether the title bar's list of running tasks is open.
+    tasks_open: bool,
+    /// Redraws once a task that just started has run long enough to show.
+    _tasks_reveal: Task<()>,
     _update_checks: Task<()>,
     _auto_fetch: Task<()>,
     _status_clock: Task<()>,
@@ -257,6 +264,8 @@ impl Workspace {
             found: Vec::new(),
             updates: Updates::default(),
             git: Default::default(),
+            tasks_open: false,
+            _tasks_reveal: Task::ready(()),
             _update_checks: Task::ready(()),
             _auto_fetch: auto_fetch,
             _status_clock: status_clock,
@@ -300,6 +309,7 @@ impl Workspace {
                     this.menu_bar.update(cx, |bar, cx| bar.reload(cx));
                     cx.notify();
                 }),
+                cx.observe_global::<super::tasks::Tasks>(|this, cx| this.tasks_changed(cx)),
                 cx.observe_global::<super::repo_view::SidebarWidth>(|this, cx| {
                     this.settings.sidebar_width = super::repo_view::sidebar_width(cx);
                     this.save(cx);

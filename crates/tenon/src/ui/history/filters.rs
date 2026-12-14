@@ -1,29 +1,37 @@
 //! The chips under History's search box (Author, Branch, Time, File type, Path, Match) and
-//! the line with the result count, the time the query took and the order.
+//! the line with the result count, the time the query took and the order; and the strip of
+//! top authors under them, whose chips pick authors for the Author chip.
 //!
 //! A chip opens a small panel under it; the panel stays open while several authors or
 //! file types are picked and closes when the pointer goes down outside it. Every change
 //! reads the log again from the start (`HistoryView::filters_changed`).
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Selectable as _, Sizable as _, ThemeStyled as _,
+    ActiveTheme as _, Icon, Selectable as _, Sizable as _, StyledExt as _, ThemeStyled as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     input::Input,
+    menu::{ContextMenuExt as _, PopupMenuItem},
+    tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::{
     AnyElement, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, anchored, canvas,
-    deferred, div, point, prelude::FluentBuilder as _, px,
+    ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, anchored,
+    canvas, deferred, div, point, prelude::FluentBuilder as _, px, rems,
 };
 use tenon_model::{LogOrder, LogSearchIn, RefsSnapshot};
 
 use super::HistoryView;
+use crate::authors;
 use crate::i18n::fl;
 use crate::ui::icons::Ph;
+use crate::ui::{avatars, theme::zoomed};
 
 /// Where each chip was drawn, in `Chip::ALL`'s order.
 pub(super) type ChipBounds =
@@ -149,6 +157,19 @@ impl Chip {
             Chip::Match => "history-chip-match",
         }
     }
+}
+
+/// The author strip's measurements, kept between frames: the chips are laid out once to
+/// learn how many fit, and the next frame shows that many.
+#[derive(Debug, Default)]
+pub(super) struct AuthorStrip {
+    /// The authors were asked for; they are read once (the Author panel reads them again
+    /// when it opens).
+    requested: bool,
+    /// How many chips show; `None` until the strip was first measured.
+    shown: Rc<Cell<Option<usize>>>,
+    /// Where each chip laid out ended (in window coordinates) on the last frame.
+    ends: Rc<RefCell<Vec<f32>>>,
 }
 
 /// A click that closed a panel by going down outside it is the same click that lands on
@@ -429,6 +450,203 @@ impl HistoryView {
             .into_any_element()
     }
 
+    /// The strip of top authors over the commit list (unless the View options hide it): one
+    /// line of chips with avatar, name and commit count, as many as fit, then "+N more…",
+    /// which opens the Author panel. A chip picks or drops its author in the Author chip.
+    /// The counts cover every branch, whatever the log shows.
+    pub(super) fn render_author_strip(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.view.author_strip_hidden {
+            return None;
+        }
+        if !self.author_strip.requested {
+            self.author_strip.requested = true;
+            self.load_authors(cx);
+        }
+        let theme = cx.theme().clone();
+        let strip = h_flex()
+            .id("history-author-strip")
+            .flex_none()
+            .h_7()
+            .px_2()
+            .gap_1()
+            .items_center()
+            .overflow_hidden()
+            .text_xs()
+            .border_b_1()
+            .border_color(theme.border)
+            .context_menu(|menu, _, _| {
+                menu.item(
+                    PopupMenuItem::new(fl!("history-authors-hide"))
+                        .icon(Ph::EyeSlash)
+                        .on_click(|_, _, cx| {
+                            crate::ui::update_view_options(cx, |view| {
+                                view.author_strip_hidden = true;
+                            });
+                        }),
+                )
+            });
+        if self.authors.len() < 2 {
+            // One author has nothing to pick between; no authors at all once read.
+            return (self.authors.is_empty() && self.authors_task.is_some()).then(|| {
+                strip
+                    .text_color(theme.muted_foreground)
+                    .child(fl!("history-authors-loading"))
+                    .into_any_element()
+            });
+        }
+
+        let top = &self.authors[..self.authors.len().min(authors::STRIP_MAX)];
+        let visible = self.author_strip.shown.get().unwrap_or(0).min(top.len());
+        {
+            let mut ends = self.author_strip.ends.borrow_mut();
+            ends.clear();
+            ends.resize(top.len(), f32::MAX);
+        }
+        let separator = fl!("number-group-separator");
+        let hover = theme.list_hover;
+        let avatar_size = zoomed(14., cx);
+        let mut chips = Vec::with_capacity(top.len() + 1);
+        for (ix, author) in top.iter().enumerate() {
+            let active = self
+                .filters
+                .authors
+                .iter()
+                .any(|a| a.eq_ignore_ascii_case(&author.email));
+            let label = fl!(
+                "history-author-chip",
+                name = author.name.clone(),
+                count = author.commits
+            );
+            let tooltip = fl!(
+                "history-author-chip-tooltip",
+                name = author.name.clone(),
+                email = author.email.clone()
+            );
+            let email = author.email.clone();
+            let ends = self.author_strip.ends.clone();
+            chips.push(
+                h_flex()
+                    .id(ElementId::from(("history-author-chip", ix)))
+                    .test_support()
+                    .role(Role::Button)
+                    .aria_label(label)
+                    .aria_selected(active)
+                    .relative()
+                    .flex_none()
+                    .h_5()
+                    .px_1()
+                    .gap_1()
+                    .items_center()
+                    .rounded(theme.radius)
+                    .border_1()
+                    .cursor_pointer()
+                    .when(active, |this| {
+                        this.border_color(theme.primary)
+                            .bg(theme.primary.opacity(0.12))
+                            .text_color(theme.foreground)
+                    })
+                    .when(!active, |this| {
+                        this.border_color(gpui_kit::transparent_black())
+                            .text_color(theme.muted_foreground)
+                            .hover(move |style| style.bg(hover))
+                    })
+                    // Laid out but not drawn until it is known to fit.
+                    .when(ix >= visible, |this| this.invisible())
+                    .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_author(&email, cx)))
+                    .child(div().flex_none().child(avatars::avatar(
+                        &author.name,
+                        &author.email,
+                        avatar_size,
+                        cx,
+                    )))
+                    .child(
+                        div()
+                            .max_w(rems(10.))
+                            .truncate()
+                            .when(active, |this| this.font_medium())
+                            .child(author.name.clone()),
+                    )
+                    .child(div().flex_none().text_color(theme.muted_foreground).child(
+                        crate::commits::group_digits(author.commits.into(), &separator),
+                    ))
+                    .child(
+                        canvas(
+                            move |bounds, _, _| {
+                                if let Some(end) = ends.borrow_mut().get_mut(ix) {
+                                    *end = f32::from(bounds.right());
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .size_full(),
+                    )
+                    .into_any_element(),
+            );
+        }
+        // Last, so every chip has recorded where it ends: works out how many fit and, when
+        // that changed, draws again (a redraw asked for while drawing is dropped).
+        let ends = self.author_strip.ends.clone();
+        let shown_cell = self.author_strip.shown.clone();
+        let slack = f32::from(zoomed(24., cx));
+        chips.push(
+            canvas(
+                move |bounds, window, _| {
+                    let start = f32::from(bounds.left());
+                    let ends: Vec<f32> = ends.borrow().iter().map(|end| end - start).collect();
+                    let current = shown_cell.get();
+                    let next = authors::settle(
+                        current.unwrap_or(0),
+                        &ends,
+                        f32::from(bounds.size.width),
+                        slack,
+                    );
+                    if current != Some(next) {
+                        shown_cell.set(Some(next));
+                        window.on_next_frame(|window, _| window.refresh());
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full()
+            .into_any_element(),
+        );
+
+        let more = self.authors.len() - visible;
+        let more_chip = (more > 0).then(|| {
+            let count = crate::commits::group_digits(more as u64, &separator);
+            Button::new("history-authors-more")
+                .xsmall()
+                .ghost()
+                .flex_none()
+                .label(fl!("history-authors-more", count = count))
+                .tooltip(fl!("history-authors-more-tooltip"))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if this.chip_open != Some(Chip::Author) {
+                        this.toggle_chip(Chip::Author, window, cx);
+                    }
+                }))
+        });
+        Some(
+            strip
+                .child(
+                    h_flex()
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .gap_1()
+                        .items_center()
+                        .overflow_hidden()
+                        .children(chips),
+                )
+                .children(more_chip)
+                .into_any_element(),
+        )
+    }
+
     /// The open chip's panel, under the chip, drawn above everything else in the view.
     pub(super) fn render_open_panel(
         &self,
@@ -565,6 +783,19 @@ impl HistoryView {
                                 )
                             }),
                     )
+                    .child(div().h_px().my_0p5().bg(theme.border))
+                    .child(self.panel_row(
+                        "history-authors-strip-toggle",
+                        fl!("history-authors-show"),
+                        None,
+                        !self.view.author_strip_hidden,
+                        |_, _, cx| {
+                            crate::ui::update_view_options(cx, |view| {
+                                view.author_strip_hidden = !view.author_strip_hidden;
+                            });
+                        },
+                        cx,
+                    ))
                     .into_any_element()
             }
             Chip::Branch => {
@@ -740,10 +971,11 @@ impl HistoryView {
         let theme = cx.theme().clone();
         let count = self.rows.len();
         let ms = took.as_millis() as u64;
+        let shown = super::walk::number(count as u64);
         let result = if self.has_more {
-            fl!("history-result-more", count = count, ms = ms)
+            fl!("history-result-more", shown = shown, ms = ms)
         } else {
-            fl!("history-result", count = count, ms = ms)
+            fl!("history-result", count = count, shown = shown, ms = ms)
         };
         let order = match self.order {
             LogOrder::Date => fl!("history-order-date"),

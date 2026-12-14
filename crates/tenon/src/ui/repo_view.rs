@@ -277,6 +277,10 @@ pub(super) struct RepoView {
     bisect_run: Option<OpId>,
     /// The command last given to `git bisect run`, offered again next time.
     bisect_command: String,
+    /// The task shown while the backend writes a commit-graph for this repository.
+    commit_graph_task: Option<super::tasks::TaskHandle>,
+    /// The task shown while History reads a long log.
+    history_task: Option<super::tasks::TaskHandle>,
     _events: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -285,6 +289,8 @@ struct Running {
     op: OpId,
     kind: RunningKind,
     progress: Option<OpProgress>,
+    /// Its entry in the title bar's task list.
+    task: super::tasks::TaskHandle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -349,6 +355,10 @@ impl RepoView {
         let show_local = cx.subscribe(&history, |this, _, _: &ShowLocalChanges, cx| {
             this.set_mode(Mode::LocalChanges, cx);
         });
+        let walk_changed =
+            cx.subscribe(&history, |this, _, _: &super::history::WalkChanged, cx| {
+                this.update_history_task(cx);
+            });
         let filter =
             cx.new(|cx| InputState::new(window, cx).placeholder(fl!("sidebar-filter-placeholder")));
         let filter_changed = cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
@@ -393,11 +403,57 @@ impl RepoView {
             checkpoint_changes: Default::default(),
             bisect_run: None,
             bisect_command: String::new(),
+            commit_graph_task: None,
+            history_task: None,
             _events: events_task,
-            _subscriptions: vec![filter_changed, show_local],
+            _subscriptions: vec![filter_changed, show_local, walk_changed],
         }
         .with_flow_loaded(cx)
         .with_checkpoint_loaded(cx)
+        .with_commit_graph_task(cx)
+    }
+
+    /// Mirrors History's long log walk in the title bar's task list.
+    fn update_history_task(&mut self, cx: &mut Context<Self>) {
+        let Some(progress) = self.history.read(cx).walk_progress() else {
+            if let Some(task) = self.history_task.take() {
+                task.finish(cx);
+            }
+            return;
+        };
+        let task = match &self.history_task {
+            Some(task) => task,
+            None => {
+                let title = if progress.filtered {
+                    fl!("tasks-searching-history")
+                } else {
+                    fl!("tasks-reading-history")
+                };
+                let task = super::tasks::NewTask::new(title)
+                    .icon(Ph::GitCommit)
+                    .repo(super::tasks::TaskRepo::of(&self.handle))
+                    .start(cx);
+                self.history_task.insert(task)
+            }
+        };
+        match progress.total {
+            Some(total) => task.set_steps(progress.walked, total, cx),
+            None => task.set_progress(super::tasks::TaskProgress::Unknown, cx),
+        }
+    }
+
+    /// Lists the backend's commit-graph write as a task: until it is done, reading the
+    /// history of a large repository is much slower.
+    fn with_commit_graph_task(mut self, cx: &mut Context<Self>) -> Self {
+        if self.info.writing_commit_graph {
+            let task = super::tasks::NewTask::new(fl!("tasks-commit-graph"))
+                .icon(Ph::Gauge)
+                .repo(super::tasks::TaskRepo::of(&self.handle))
+                .detail(fl!("tasks-commit-graph-detail"))
+                .start(cx);
+            self.commit_graph_task = Some(task);
+        }
+        self
     }
 
     fn with_flow_loaded(self, cx: &mut Context<Self>) -> Self {
@@ -582,6 +638,17 @@ impl RepoView {
                 if let Some(running) = &mut self.running
                     && running.op == progress.op
                 {
+                    running.task.set_progress(
+                        progress
+                            .percent
+                            .map_or(super::tasks::TaskProgress::Unknown, |percent| {
+                                super::tasks::TaskProgress::Fraction(f32::from(percent) / 100.)
+                            }),
+                        cx,
+                    );
+                    running
+                        .task
+                        .set_detail(Some(progress.phase.clone().into()), cx);
                     running.progress = Some(progress);
                     cx.notify();
                 }
@@ -596,6 +663,15 @@ impl RepoView {
             RepoEvent::Problem { repo, error } if repo == self.info.id => {
                 self.problem = Some(error);
                 cx.notify();
+            }
+            RepoEvent::CommitGraphDone { repo, written } if repo == self.info.id => {
+                if let Some(task) = self.commit_graph_task.take() {
+                    task.finish(cx);
+                }
+                if written {
+                    self.history
+                        .update(cx, |history, cx| history.restart_walk(cx));
+                }
             }
             _ => {}
         }
@@ -726,17 +802,31 @@ impl RepoView {
             self.last_fetch = Some(std::time::Instant::now());
             self.fetched = Some(std::time::SystemTime::now());
         }
+        let (title, icon) = match kind {
+            RunningKind::Fetch => (fl!("tasks-fetching"), Ph::ArrowClockwise),
+            RunningKind::Pull => (fl!("tasks-pulling"), Ph::ArrowLineDown),
+            RunningKind::Push => (fl!("tasks-pushing"), Ph::ArrowLineUp),
+        };
+        let handle = self.handle.clone();
+        let task = super::tasks::NewTask::new(title)
+            .icon(icon)
+            .repo(super::tasks::TaskRepo::of(&self.handle))
+            .cancel(move |_, cx| handle.cancel(op, cx))
+            .start(cx);
         self.running = Some(Running {
             op,
             kind,
             progress: None,
+            task,
         });
         let task = self.handle.run_with_id(op, operation, window, cx);
         cx.spawn(async move |this, cx| {
             task.await;
             let _ = this.update(cx, |this, cx| {
-                if this.running.as_ref().is_some_and(|r| r.op == op) {
-                    this.running = None;
+                if this.running.as_ref().is_some_and(|r| r.op == op)
+                    && let Some(running) = this.running.take()
+                {
+                    running.task.finish(cx);
                     cx.notify();
                 }
             });

@@ -40,6 +40,7 @@ pub(crate) struct GraphRow {
 
 impl GraphRow {
     /// Number of columns this row touches.
+    #[cfg(test)]
     pub(crate) fn width(&self) -> usize {
         self.segments
             .iter()
@@ -52,30 +53,39 @@ impl GraphRow {
 
 /// A lane: a vertical line waiting for a commit further down.
 #[derive(Debug, Clone)]
-struct Lane {
-    expects: CommitId,
-    color: usize,
+struct Lane<K> {
+    expects: K,
+    color: u32,
 }
 
 /// Lays out rows one by one. Keep one per log; feed it every commit in order.
-#[derive(Debug)]
-pub(crate) struct GraphLayout {
-    lanes: Vec<Option<Lane>>,
-    palette_size: usize,
-    next_color: usize,
+///
+/// `K` identifies commits; the history list uses compact binary ids. The state is cheap to
+/// clone, so a long log can keep a copy every few hundred rows and lay out any stretch of
+/// rows again from the copy before it instead of keeping every row's lines.
+#[derive(Debug, Clone)]
+pub(crate) struct GraphLayout<K = CommitId> {
+    lanes: Vec<Option<Lane<K>>>,
+    palette_size: u32,
+    next_color: u32,
 }
 
-impl GraphLayout {
+impl<K: Eq + Clone> GraphLayout<K> {
     /// `palette_size` is the number of lane colors; must be at least 1.
     pub(crate) fn new(palette_size: usize) -> Self {
         Self {
             lanes: Vec::new(),
-            palette_size: palette_size.max(1),
+            palette_size: u32::try_from(palette_size.max(1)).unwrap_or(u32::MAX),
             next_color: 0,
         }
     }
 
-    fn take_color(&mut self) -> usize {
+    /// The number of lanes open between the last row and the next, gaps included.
+    pub(crate) fn lanes(&self) -> usize {
+        self.lanes.len()
+    }
+
+    fn take_color(&mut self) -> u32 {
         let color = self.next_color;
         self.next_color = (self.next_color + 1) % self.palette_size;
         color
@@ -92,18 +102,43 @@ impl GraphLayout {
     }
 
     /// Lays out the next commit.
-    pub(crate) fn push(&mut self, id: &CommitId, parents: &[CommitId]) -> GraphRow {
-        let expecting: Vec<usize> = self
-            .lanes
-            .iter()
-            .enumerate()
-            .filter(|(_, lane)| lane.as_ref().is_some_and(|lane| &lane.expects == id))
-            .map(|(column, _)| column)
-            .collect();
+    #[cfg(test)]
+    pub(crate) fn push(&mut self, id: &K, parents: &[K]) -> GraphRow {
+        self.push_drawn(id, parents, usize::MAX)
+    }
 
+    /// Lays out the next commit, keeping only the lines that touch the first `drawn`
+    /// columns: a history with hundreds of lanes open shows a dozen.
+    pub(crate) fn push_drawn(&mut self, id: &K, parents: &[K], drawn: usize) -> GraphRow {
         let mut segments = Vec::new();
-        let (column, color) = match expecting.first() {
-            Some(&column) => {
+        let (column, color, _) = self.step(id, parents, Some((&mut segments, drawn)));
+        GraphRow {
+            column,
+            color,
+            segments,
+            is_merge: parents.len() > 1,
+        }
+    }
+
+    /// Lays out the next commit without its lines, for a pass that only keeps the state;
+    /// returns the number of columns the row touches, like [`GraphRow::width`].
+    pub(crate) fn advance(&mut self, id: &K, parents: &[K]) -> usize {
+        self.step(id, parents, None).2
+    }
+
+    /// Lays out the next commit: its column, its color and its width, with its lines into
+    /// `segments` if given.
+    fn step(
+        &mut self,
+        id: &K,
+        parents: &[K],
+        mut segments: Option<(&mut Vec<Segment>, usize)>,
+    ) -> (usize, usize, usize) {
+        let expects =
+            |lane: &Option<Lane<K>>| lane.as_ref().is_some_and(|lane| &lane.expects == id);
+        let first = self.lanes.iter().position(expects);
+        let (column, color) = match first {
+            Some(column) => {
                 let color = self.lanes[column].as_ref().map_or(0, |lane| lane.color);
                 (column, color)
             }
@@ -113,26 +148,30 @@ impl GraphLayout {
                 (column, self.take_color())
             }
         };
+        let mut width = column + 1;
 
         // Lines from above: into the dot, or straight through.
-        for (lane_column, lane) in self.lanes.iter().enumerate() {
-            let Some(lane) = lane else { continue };
-            if expecting.contains(&lane_column) {
-                segments.push(Segment {
-                    from: (lane_column, Anchor::Top),
-                    to: (column, Anchor::Center),
-                    color: lane.color,
-                });
+        for (lane_column, slot) in self.lanes.iter_mut().enumerate() {
+            let Some(lane) = slot else { continue };
+            width = width.max(lane_column + 1);
+            let into_dot = &lane.expects == id;
+            let to = if into_dot {
+                (column, Anchor::Center)
             } else {
+                (lane_column, Anchor::Bottom)
+            };
+            if let Some((segments, drawn)) = segments.as_mut()
+                && lane_column.min(to.0) < *drawn
+            {
                 segments.push(Segment {
                     from: (lane_column, Anchor::Top),
-                    to: (lane_column, Anchor::Bottom),
-                    color: lane.color,
+                    to,
+                    color: lane.color as usize,
                 });
             }
-        }
-        for &lane_column in &expecting {
-            self.lanes[lane_column] = None;
+            if into_dot {
+                *slot = None;
+            }
         }
 
         // Lines down to the parents.
@@ -144,6 +183,9 @@ impl GraphLayout {
             let (target, lane_color) = match (index, existing) {
                 // The first parent continues in the commit's own column...
                 (0, _) => {
+                    if column >= self.lanes.len() {
+                        self.lanes.resize(column + 1, None);
+                    }
                     self.lanes[column] = Some(Lane {
                         expects: parent.clone(),
                         color,
@@ -166,23 +208,22 @@ impl GraphLayout {
                     (target, lane_color)
                 }
             };
-            segments.push(Segment {
-                from: (column, Anchor::Center),
-                to: (target, Anchor::Bottom),
-                color: if index == 0 { color } else { lane_color },
-            });
+            width = width.max(target + 1);
+            if let Some((segments, drawn)) = segments.as_mut()
+                && column.min(target) < *drawn
+            {
+                segments.push(Segment {
+                    from: (column, Anchor::Center),
+                    to: (target, Anchor::Bottom),
+                    color: if index == 0 { color } else { lane_color } as usize,
+                });
+            }
         }
 
         while self.lanes.last().is_some_and(Option::is_none) {
             self.lanes.pop();
         }
-
-        GraphRow {
-            column,
-            color,
-            segments,
-            is_merge: parents.len() > 1,
-        }
+        (column, color as usize, width)
     }
 }
 
@@ -276,5 +317,41 @@ mod tests {
         let second = graph.push(&id("a"), &[]);
         assert_eq!(first.column, second.column);
         assert_eq!(first.color, second.color);
+    }
+
+    #[test]
+    fn advance_matches_push_and_a_clone_continues_alike() {
+        let rows: &[(&str, &[&str])] = &[
+            ("m", &["a", "s"]),
+            ("t", &["s"]),
+            ("s", &["base"]),
+            ("a", &["base"]),
+            ("base", &[]),
+        ];
+        let mut pushed = GraphLayout::new(8);
+        let mut advanced = GraphLayout::new(8);
+        let mut copy = None;
+        for (ix, (commit, parents)) in rows.iter().enumerate() {
+            let parents: Vec<CommitId> = parents.iter().map(|p| id(p)).collect();
+            if ix == 2 {
+                copy = Some(advanced.clone());
+            }
+            let row = pushed.push(&id(commit), &parents);
+            assert_eq!(advanced.advance(&id(commit), &parents), row.width());
+        }
+        // Laying out from the copy gives the same rows as the first pass.
+        let mut copy = copy.expect("taken at row 2");
+        let mut again = GraphLayout::new(8);
+        let first: Vec<GraphRow> = rows
+            .iter()
+            .map(|(commit, parents)| {
+                let parents: Vec<CommitId> = parents.iter().map(|p| id(p)).collect();
+                again.push(&id(commit), &parents)
+            })
+            .collect();
+        for (ix, (commit, parents)) in rows.iter().enumerate().skip(2) {
+            let parents: Vec<CommitId> = parents.iter().map(|p| id(p)).collect();
+            assert_eq!(copy.push(&id(commit), &parents), first[ix]);
+        }
     }
 }

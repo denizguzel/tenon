@@ -3,6 +3,7 @@
 //! These types carry data, never user-facing text. Turning them into localized strings is
 //! the UI's job, so nothing here should contain prose meant for the user.
 
+mod ai;
 mod checkpoint;
 mod diff;
 mod error;
@@ -17,14 +18,18 @@ mod refs;
 mod repo;
 mod status;
 
+pub use ai::{
+    CommitContext, CommitContextRequest, ContextChange, ContextFile, Convention, LeftOut,
+    MaskedSecret, RepoInstruction, SecretKind,
+};
 pub use checkpoint::{Checkpoint, CheckpointAction};
 pub use diff::{DiffContent, DiffOptions, DiffSides, DiffTarget, FileDiff};
 pub use error::{BisectRunStop, Error, ErrorKind, GitFailure};
 pub use event::{RefreshTiming, RepoEvent};
 pub use flow::{FlowConfig, FlowKind};
 pub use history::{
-    Blame, BlameHunk, ChangedFile, CommitDetails, CommitId, CommitSummary, FileContent, LogOrder,
-    LogPage, LogQuery, LogSearchIn, Signature, TreeEntry, TreeEntryKind,
+    Blame, BlameHunk, ChangedFile, CommitDetails, CommitId, CommitSummary, FileContent, LogChunk,
+    LogOrder, LogPage, LogQuery, LogSearchIn, LogSessionId, Signature, TreeEntry, TreeEntryKind,
 };
 pub use merge::{MergeMode, MergePreview, MergeRelation};
 pub use metrics::RepoMetrics;

@@ -9,6 +9,8 @@
 
 mod agent;
 #[cfg_attr(not(gui), allow(dead_code))]
+mod authors;
+#[cfg_attr(not(gui), allow(dead_code))]
 mod avatar;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod bisect;
@@ -32,6 +34,9 @@ mod hosting;
 mod i18n;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod licenses;
+// Only the window lists the log.
+#[cfg_attr(not(gui), allow(dead_code))]
+mod log_rows;
 mod logging;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod merge;

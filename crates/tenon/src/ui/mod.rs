@@ -42,6 +42,7 @@ mod style;
 mod submodules;
 mod sync_dialogs;
 mod tag_dialog;
+mod tasks;
 mod theme;
 mod toast;
 mod updates;

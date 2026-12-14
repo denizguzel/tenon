@@ -22,7 +22,11 @@ use crate::ref_selection::{self, PickedRef, Selection};
 use crate::settings::BranchMark;
 use crate::ui::compare::{self, CompareWith};
 use crate::ui::references::{Cleanup, cleanup_dialog};
-use crate::ui::repo::RepoHandle;
+use crate::ui::repo::{RepoHandle, next_op_id};
+use crate::ui::tasks;
+use std::cell::Cell;
+use std::rc::Rc;
+use tenon_model::OpId;
 
 impl RepoView {
     /// The bar under the sidebar's rows while several refs are picked: how many, Delete,
@@ -255,33 +259,70 @@ fn run_all_item(
     operations: Vec<Operation>,
 ) -> PopupMenuItem {
     let view = view.clone();
-    PopupMenuItem::new(label).on_click(move |_, window, cx| {
+    PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
         let handle = view.read(cx).handle.clone();
-        run_all(handle, operations.clone(), window, cx, |_, _, _| {});
+        run_all(
+            handle,
+            label.clone(),
+            operations.clone(),
+            window,
+            cx,
+            |_, _, _| {},
+        );
     })
 }
 
 /// Runs `operations` in order; one that fails does not stop the rest (each failure shows
-/// on its own). `done` gets how many went through.
+/// on its own). Listed as a task called `title` while it runs; cancelling it stops the
+/// running operation and skips the rest. `done` gets how many went through.
 fn run_all(
     handle: RepoHandle,
+    title: String,
     operations: Vec<Operation>,
     window: &mut Window,
     cx: &mut App,
     done: impl FnOnce(usize, &mut Window, &mut App) + 'static,
 ) {
+    let total = operations.len() as u64;
+    // The operation running now, and whether the rest are called off.
+    let current = Rc::new(Cell::new(None::<OpId>));
+    let cancelled = Rc::new(Cell::new(false));
+    let task = {
+        let (handle, current, cancelled) = (handle.clone(), current.clone(), cancelled.clone());
+        tasks::NewTask::new(title.trim_end_matches('…').to_owned())
+            .repo(tasks::TaskRepo::of(&handle))
+            .progress(tasks::TaskProgress::Steps { done: 0, total })
+            .cancel(move |_, cx| {
+                cancelled.set(true);
+                if let Some(op) = current.get() {
+                    handle.cancel(op, cx);
+                }
+            })
+            .start(cx)
+    };
     window
         .spawn(cx, async move |cx| {
             let mut succeeded = 0;
-            for operation in operations {
-                let Ok(task) = cx.update(|window, cx| handle.run(operation, window, cx)) else {
+            for (ran, operation) in (0u64..).zip(operations) {
+                if cancelled.get() {
+                    break;
+                }
+                let op = next_op_id();
+                current.set(Some(op));
+                let Ok(run) = cx.update(|window, cx| {
+                    task.set_steps(ran, total, cx);
+                    handle.run_with_id(op, operation, window, cx)
+                }) else {
                     return;
                 };
-                if task.await {
+                if run.await {
                     succeeded += 1;
                 }
             }
-            let _ = cx.update(|window, cx| done(succeeded, window, cx));
+            let _ = cx.update(|window, cx| {
+                task.finish(cx);
+                done(succeeded, window, cx)
+            });
         })
         .detach();
 }
@@ -380,6 +421,7 @@ fn open_delete_dialog(
             let view = view.clone();
             run_all(
                 handle.clone(),
+                fl!("bulk-delete-title", count = count),
                 operations.clone(),
                 window,
                 cx,

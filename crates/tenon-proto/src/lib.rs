@@ -11,9 +11,10 @@ pub use frame::{FrameReader, FrameWriter, MAX_FRAME_LEN};
 use serde::{Deserialize, Serialize};
 use tenon_model::{
     AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary,
-    ConfigValue, DiffOptions, DiffSides, DiffTarget, Error, FileContent, FileDiff, LogPage,
-    LogQuery, MergePreview, OpId, Operation, RefDetails, RefsSnapshot, RepoEvent, RepoId, RepoInfo,
-    RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, TreeEntry, WorktreeStatus,
+    ConfigValue, DiffOptions, DiffSides, DiffTarget, Error, FileContent, FileDiff, LogChunk,
+    LogPage, LogQuery, LogSessionId, MergePreview, OpId, Operation, RefDetails, RefsSnapshot,
+    RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, TreeEntry,
+    WorktreeStatus,
 };
 
 /// Stays at 1 until the first release; from then on, bump it on every incompatible change
@@ -177,6 +178,23 @@ pub enum Call {
     LogAuthors {
         repo: RepoId,
     },
+    LogStart {
+        repo: RepoId,
+        query: LogQuery,
+    },
+    LogNext {
+        repo: RepoId,
+        session: LogSessionId,
+        limit: u32,
+    },
+    LogStop {
+        repo: RepoId,
+        session: LogSessionId,
+    },
+    LogCount {
+        repo: RepoId,
+        query: LogQuery,
+    },
     /// The commits behind the References view's rows and the branches to clean up.
     RefDetails {
         repo: RepoId,
@@ -223,5 +241,8 @@ pub enum Reply {
     CheckpointChanges(Option<u32>),
     MergePreview(MergePreview),
     LogAuthors(Vec<AuthorCommits>),
+    LogSession(LogSessionId),
+    LogChunk(LogChunk),
+    Count(u64),
     RefDetails(RefDetails),
 }

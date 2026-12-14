@@ -165,6 +165,8 @@ pub(crate) struct ViewOptions {
     pub(crate) first_parent: bool,
     /// The commit list shows only the current branch.
     pub(crate) active_branch_only: bool,
+    /// All Commits leaves out the strip of top authors over the commit list.
+    pub(crate) author_strip_hidden: bool,
 }
 
 /// How diffs and commit lists are shown.

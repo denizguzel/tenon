@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Instant;
@@ -9,13 +9,14 @@ use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
     AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary,
     ConfigValue, DiffOptions, DiffSides, DiffTarget, Error, ErrorKind, FileContent, FileDiff,
-    LogPage, LogQuery, MergePreview, OpId, OpProgress, Operation, RefDetails, RefreshTiming,
-    RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics,
-    RepoStatus, Result, TreeEntry, WorktreeStatus,
+    LogChunk, LogPage, LogQuery, LogSessionId, MergePreview, OpId, OpProgress, Operation,
+    RefDetails, RefreshTiming, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics,
+    RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 use tenon_watch::{RepoWatcher, WatchConfig, WatchSignal};
 
 use crate::broadcast::Broadcast;
+use crate::log_session;
 use crate::{Backend, askpass};
 
 /// Reads repositories in this process and watches them for changes.
@@ -30,6 +31,7 @@ pub struct LocalBackend {
 struct Shared {
     config: WatchConfig,
     next_id: AtomicU32,
+    next_log: AtomicU64,
     repos: Mutex<HashMap<RepoId, OpenRepo>>,
     /// Running operations, for [`Backend::cancel`] and to place credential requests.
     ops: Arc<Mutex<HashMap<OpId, (RepoId, CancelToken)>>>,
@@ -48,6 +50,8 @@ struct OpenRepo {
     /// Asks the refresher for a refresh, after operations whose effects the watcher does
     /// not see (e.g. `.git/worktrees`).
     poke: Option<flume::Sender<WatchSignal>>,
+    /// Log walks kept open for [`Backend::log_next`]; dropping one ends its walk.
+    log_sessions: HashMap<LogSessionId, flume::Sender<log_session::NextChunk>>,
 }
 
 impl Drop for OpenRepo {
@@ -68,6 +72,7 @@ impl LocalBackend {
             shared: Arc::new(Shared {
                 config,
                 next_id: AtomicU32::new(1),
+                next_log: AtomicU64::new(1),
                 repos: Mutex::new(HashMap::new()),
                 ops: Arc::new(Mutex::new(HashMap::new())),
                 askpass: None,
@@ -104,6 +109,7 @@ impl LocalBackend {
             shared: Arc::new(Shared {
                 config,
                 next_id: AtomicU32::new(1),
+                next_log: AtomicU64::new(1),
                 repos: Mutex::new(HashMap::new()),
                 ops,
                 askpass,
@@ -250,10 +256,12 @@ impl Backend for LocalBackend {
             }
         };
 
+        let writing_commit_graph = !git.has_commit_graph();
         let info = RepoInfo {
             id,
             workdir: git.workdir().display().to_string(),
             watch_error,
+            writing_commit_graph,
         };
         self.repos().insert(
             id,
@@ -262,19 +270,32 @@ impl Backend for LocalBackend {
                 watcher,
                 refresher,
                 poke,
+                log_sessions: HashMap::new(),
             },
         );
         tracing::info!("opened {id} at {}", info.workdir);
-        let graph_repo = self.git(id)?;
-        let spawned = std::thread::Builder::new()
-            .name(format!("tenon-commit-graph {id}"))
-            .spawn(move || {
-                if let Err(error) = graph_repo.ensure_commit_graph() {
-                    tracing::warn!("cannot write a commit-graph: {error}");
-                }
-            });
-        if let Err(err) = spawned {
-            tracing::warn!("cannot start the commit-graph thread: {err}");
+        if writing_commit_graph {
+            let graph_repo = self.git(id)?;
+            let events = Arc::clone(&self.shared.events);
+            let spawned = std::thread::Builder::new()
+                .name(format!("tenon-commit-graph {id}"))
+                .spawn(move || {
+                    let started = Instant::now();
+                    let written = match graph_repo.write_commit_graph() {
+                        Ok(()) => {
+                            tracing::info!("{id}: commit-graph written in {:?}", started.elapsed());
+                            true
+                        }
+                        Err(error) => {
+                            tracing::warn!("cannot write a commit-graph: {error}");
+                            false
+                        }
+                    };
+                    events.send(&RepoEvent::CommitGraphDone { repo: id, written });
+                });
+            if let Err(err) = spawned {
+                tracing::warn!("cannot start the commit-graph thread: {err}");
+            }
         }
         Ok(info)
     }
@@ -305,6 +326,47 @@ impl Backend for LocalBackend {
 
     fn log(&self, repo: RepoId, query: LogQuery) -> Result<LogPage> {
         self.git(repo)?.log(&query)
+    }
+
+    fn log_start(&self, repo: RepoId, query: LogQuery) -> Result<LogSessionId> {
+        let git = self.git(repo)?;
+        let requests = log_session::spawn(git, query)?;
+        let session = LogSessionId(self.shared.next_log.fetch_add(1, Ordering::Relaxed));
+        let mut repos = self.repos();
+        let open = repos
+            .get_mut(&repo)
+            .ok_or_else(|| Error::new(ErrorKind::UnknownRepo, format!("{repo} is not open")))?;
+        // Sessions whose walk is over (their thread gone) are dropped as new ones start.
+        open.log_sessions
+            .retain(|_, requests| !requests.is_disconnected());
+        open.log_sessions.insert(session, requests);
+        Ok(session)
+    }
+
+    fn log_next(&self, repo: RepoId, session: LogSessionId, limit: u32) -> Result<LogChunk> {
+        let requests = self
+            .repos()
+            .get(&repo)
+            .and_then(|open| open.log_sessions.get(&session).cloned());
+        match requests {
+            // Waits outside the lock: the walk may take a while.
+            Some(requests) => log_session::next(&requests, limit),
+            None => Ok(LogChunk {
+                done: true,
+                ..LogChunk::default()
+            }),
+        }
+    }
+
+    fn log_stop(&self, repo: RepoId, session: LogSessionId) -> Result<()> {
+        if let Some(open) = self.repos().get_mut(&repo) {
+            open.log_sessions.remove(&session);
+        }
+        Ok(())
+    }
+
+    fn log_count(&self, repo: RepoId, query: LogQuery) -> Result<u64> {
+        self.git(repo)?.log_count(&query)
     }
 
     fn rebase_commits(&self, repo: RepoId, onto: Option<CommitId>) -> Result<Vec<CommitSummary>> {

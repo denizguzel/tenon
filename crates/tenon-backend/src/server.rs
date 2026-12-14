@@ -125,6 +125,14 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
         }
         Call::RefDetails { repo } => backend.ref_details(repo).map(Reply::RefDetails),
         Call::LogAuthors { repo } => backend.log_authors(repo).map(Reply::LogAuthors),
+        Call::LogStart { repo, query } => backend.log_start(repo, query).map(Reply::LogSession),
+        Call::LogNext {
+            repo,
+            session,
+            limit,
+        } => backend.log_next(repo, session, limit).map(Reply::LogChunk),
+        Call::LogStop { repo, session } => backend.log_stop(repo, session).map(|()| Reply::Done),
+        Call::LogCount { repo, query } => backend.log_count(repo, query).map(Reply::Count),
         Call::Statistics { path, since, until } => backend
             .statistics(path, since, until)
             .map(Reply::Statistics),

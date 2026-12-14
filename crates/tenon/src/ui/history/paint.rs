@@ -80,100 +80,121 @@ pub(super) fn graph_cell(
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _: &mut App| {
-            let top = bounds.origin.y;
-            let bottom = top + bounds.size.height;
-            let center = top + bounds.size.height / 2.;
-            let y = |anchor: Anchor| match anchor {
-                Anchor::Top => top,
-                Anchor::Center => center,
-                Anchor::Bottom => bottom,
-            };
-            let half = bounds.size.height / 2.;
-            for segment in &row.segments {
-                let color = if dot == DotStyle::Hollow {
-                    muted
-                } else {
-                    colors.lane(segment.color)
-                };
-                let (x1, y1) = (
-                    metrics.x(bounds.origin.x, segment.from.0),
-                    y(segment.from.1),
-                );
-                let (x2, y2) = (metrics.x(bounds.origin.x, segment.to.0), y(segment.to.1));
-                let mut builder = PathBuilder::stroke(px(STROKE));
-                builder.move_to(point(x1, y1));
-                if segment.from.0 == segment.to.0 {
-                    builder.line_to(point(x2, y2));
-                } else {
-                    // Quarter arcs with radius = half the row height (less when the lanes
-                    // are closer), joined to the lane and the dot by straight pieces.
-                    let direction = if x2 > x1 { 1. } else { -1. };
-                    let radius = half.min((x2 - x1).abs());
-                    match (segment.from.1, segment.to.1) {
-                        (Anchor::Top, Anchor::Center) => {
-                            builder.line_to(point(x1, center - radius));
-                            builder.curve_to(
-                                point(x1 + radius * direction, center),
-                                point(x1, center),
-                            );
-                            builder.line_to(point(x2, center));
-                        }
-                        (Anchor::Center, Anchor::Bottom) => {
-                            builder.line_to(point(x2 - radius * direction, center));
-                            builder.curve_to(point(x2, center + radius), point(x2, center));
-                            builder.line_to(point(x2, bottom));
-                        }
-                        _ => builder.line_to(point(x2, y2)),
-                    }
-                }
-                if let Ok(path) = builder.build() {
-                    window.paint_path(path, color);
-                }
-            }
-
-            let cx = metrics.x(bounds.origin.x, row.column);
-            let dot_color = if dot == DotStyle::Hollow {
-                muted
-            } else {
-                colors.lane(row.color)
-            };
-            let circle = |diameter: f32, fill: Hsla, border: f32, border_color: Hsla| {
-                let size = px(diameter);
-                quad(
-                    Bounds::new(
-                        point(cx - size / 2., center - size / 2.),
-                        gpui_kit::size(size, size),
-                    ),
-                    // The HEAD frame keeps the node's proportions.
-                    px(CORNER * diameter / DOT),
-                    fill,
-                    px(border),
-                    border_color,
-                    BorderStyle::Solid,
-                )
-            };
-            match dot {
-                DotStyle::Normal => window.paint_quad(circle(DOT, dot_color, 0., dot_color)),
-                DotStyle::Merge => {
-                    window.paint_quad(circle(DOT, background, STROKE, dot_color));
-                }
-                DotStyle::Hollow => {
-                    window.paint_quad(circle(DOT + 1., background, STROKE, dot_color));
-                }
-                DotStyle::Head => {
-                    window.paint_quad(circle(HEAD_RING, background, STROKE, dot_color));
-                    if row.is_merge {
-                        window.paint_quad(circle(DOT, background, STROKE, dot_color));
-                    } else {
-                        window.paint_quad(circle(DOT, dot_color, 0., dot_color));
-                    }
-                }
-            }
+            paint_graph(
+                &row, dot, metrics, colors, background, muted, bounds, window,
+            );
         },
     )
     .w(width)
     .h(metrics.height)
     .flex_none()
+}
+
+#[allow(clippy::too_many_arguments, reason = "the parts of one graph cell")]
+fn paint_graph(
+    row: &GraphRow,
+    dot: DotStyle,
+    metrics: GraphMetrics,
+    colors: TenonColors,
+    background: Hsla,
+    muted: Hsla,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+) {
+    let top = bounds.origin.y;
+    let bottom = top + bounds.size.height;
+    let center = top + bounds.size.height / 2.;
+    let y = |anchor: Anchor| match anchor {
+        Anchor::Top => top,
+        Anchor::Center => center,
+        Anchor::Bottom => bottom,
+    };
+    let half = bounds.size.height / 2.;
+    // The lanes that fit the cell; a history with hundreds of lanes open (the Linux
+    // kernel) leaves out the lines of the others, and a commit further right gets its
+    // dot at the edge.
+    let fits = (((bounds.size.width - metrics.pad * 2.) / metrics.pitch).floor() as usize).max(1);
+    for segment in row
+        .segments
+        .iter()
+        .filter(|segment| segment.from.0 < fits && segment.to.0 < fits)
+    {
+        let color = if dot == DotStyle::Hollow {
+            muted
+        } else {
+            colors.lane(segment.color)
+        };
+        let (x1, y1) = (
+            metrics.x(bounds.origin.x, segment.from.0),
+            y(segment.from.1),
+        );
+        let (x2, y2) = (metrics.x(bounds.origin.x, segment.to.0), y(segment.to.1));
+        let mut builder = PathBuilder::stroke(px(STROKE));
+        builder.move_to(point(x1, y1));
+        if segment.from.0 == segment.to.0 {
+            builder.line_to(point(x2, y2));
+        } else {
+            // Quarter arcs with radius = half the row height (less when the lanes
+            // are closer), joined to the lane and the dot by straight pieces.
+            let direction = if x2 > x1 { 1. } else { -1. };
+            let radius = half.min((x2 - x1).abs());
+            match (segment.from.1, segment.to.1) {
+                (Anchor::Top, Anchor::Center) => {
+                    builder.line_to(point(x1, center - radius));
+                    builder.curve_to(point(x1 + radius * direction, center), point(x1, center));
+                    builder.line_to(point(x2, center));
+                }
+                (Anchor::Center, Anchor::Bottom) => {
+                    builder.line_to(point(x2 - radius * direction, center));
+                    builder.curve_to(point(x2, center + radius), point(x2, center));
+                    builder.line_to(point(x2, bottom));
+                }
+                _ => builder.line_to(point(x2, y2)),
+            }
+        }
+        if let Ok(path) = builder.build() {
+            window.paint_path(path, color);
+        }
+    }
+
+    let cx = metrics.x(bounds.origin.x, row.column.min(fits - 1));
+    let dot_color = if dot == DotStyle::Hollow {
+        muted
+    } else {
+        colors.lane(row.color)
+    };
+    let circle = |diameter: f32, fill: Hsla, border: f32, border_color: Hsla| {
+        let size = px(diameter);
+        quad(
+            Bounds::new(
+                point(cx - size / 2., center - size / 2.),
+                gpui_kit::size(size, size),
+            ),
+            // The HEAD frame keeps the node's proportions.
+            px(CORNER * diameter / DOT),
+            fill,
+            px(border),
+            border_color,
+            BorderStyle::Solid,
+        )
+    };
+    match dot {
+        DotStyle::Normal => window.paint_quad(circle(DOT, dot_color, 0., dot_color)),
+        DotStyle::Merge => {
+            window.paint_quad(circle(DOT, background, STROKE, dot_color));
+        }
+        DotStyle::Hollow => {
+            window.paint_quad(circle(DOT + 1., background, STROKE, dot_color));
+        }
+        DotStyle::Head => {
+            window.paint_quad(circle(HEAD_RING, background, STROKE, dot_color));
+            if row.is_merge {
+                window.paint_quad(circle(DOT, background, STROKE, dot_color));
+            } else {
+                window.paint_quad(circle(DOT, dot_color, 0., dot_color));
+            }
+        }
+    }
 }
 
 /// Checks out a ref by name; a double click on a badge calls it.

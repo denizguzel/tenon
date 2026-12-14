@@ -141,15 +141,17 @@ pub fn init_repository(path: &Path) -> Result<()> {
 }
 
 impl GitRepo {
-    /// Writes a commit-graph file if the repository has none. Walking the history in date
-    /// order without one has to read every commit before returning the first (hundreds of
-    /// milliseconds on large repositories); with one it takes a few milliseconds. Meant to
-    /// run in the background after opening a repository.
-    pub fn ensure_commit_graph(&self) -> Result<()> {
+    /// Whether the repository has a commit-graph file. Walking the history in date order
+    /// without one has to read every commit before returning the first (seconds on large
+    /// repositories); with one it takes a few milliseconds.
+    pub fn has_commit_graph(&self) -> bool {
         let info = self.common_dir().join("objects").join("info");
-        if info.join("commit-graph").exists() || info.join("commit-graphs").exists() {
-            return Ok(());
-        }
+        info.join("commit-graph").exists() || info.join("commit-graphs").exists()
+    }
+
+    /// Writes a commit-graph file for every reachable commit. Meant to run in the
+    /// background after opening a repository that has none ([`Self::has_commit_graph`]).
+    pub fn write_commit_graph(&self) -> Result<()> {
         let args = ["commit-graph", "write", "--reachable"].map(String::from);
         let finished = exec_quiet(self.workdir(), &args)?;
         if finished.success() {

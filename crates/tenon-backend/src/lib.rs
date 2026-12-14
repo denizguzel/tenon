@@ -14,6 +14,7 @@ pub mod askpass;
 mod broadcast;
 mod local;
 mod location;
+mod log_session;
 mod remote;
 mod router;
 mod server;
@@ -41,9 +42,10 @@ pub mod git_program {
 
 use tenon_model::{
     AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitDetails, CommitId, CommitSummary,
-    ConfigValue, DiffOptions, DiffSides, DiffTarget, FileContent, FileDiff, LogPage, LogQuery,
-    MergePreview, OpId, Operation, RefDetails, RefsSnapshot, RepoEvent, RepoId, RepoInfo,
-    RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
+    ConfigValue, DiffOptions, DiffSides, DiffTarget, FileContent, FileDiff, LogChunk, LogPage,
+    LogQuery, LogSessionId, MergePreview, OpId, Operation, RefDetails, RefsSnapshot, RepoEvent,
+    RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry,
+    WorktreeStatus,
 };
 
 /// Access to git repositories, wherever they live.
@@ -65,6 +67,22 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
 
     /// A page of the commit log; see [`LogPage`].
     fn log(&self, repo: RepoId, query: LogQuery) -> Result<LogPage>;
+
+    /// Starts walking the log of `query` (its offset and limit aside) in the background;
+    /// [`Backend::log_next`] takes its commits chunk by chunk, without walking again from
+    /// the start for each.
+    fn log_start(&self, repo: RepoId, query: LogQuery) -> Result<LogSessionId>;
+
+    /// The next commits of a log session: up to `limit`, or fewer when the filters keep
+    /// few and some time has passed, so the caller can show how far the walk is. The last
+    /// chunk says it is done.
+    fn log_next(&self, repo: RepoId, session: LogSessionId, limit: u32) -> Result<LogChunk>;
+
+    /// Ends a log session before its walk is over.
+    fn log_stop(&self, repo: RepoId, session: LogSessionId) -> Result<()>;
+
+    /// How many commits the walk of `query` goes through, filters aside.
+    fn log_count(&self, repo: RepoId, query: LogQuery) -> Result<u64>;
 
     fn commit_details(&self, repo: RepoId, id: CommitId) -> Result<CommitDetails>;
 

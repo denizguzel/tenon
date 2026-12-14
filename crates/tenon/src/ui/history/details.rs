@@ -721,11 +721,12 @@ impl HistoryView {
                 }))
                 // One parent also shows its subject, as far as it fits.
                 .when(single_parent, |this| {
-                    let title = self
-                        .rows
-                        .iter()
-                        .find(|row| Some(&row.summary.id) == data.parents.first())
-                        .map(|row| row.summary.summary.clone())
+                    let title = data
+                        .parents
+                        .first()
+                        .and_then(|parent| self.rows.position(parent))
+                        .and_then(|row| self.rows.get(row))
+                        .map(|row| row.summary().to_owned())
                         .unwrap_or_default();
                     this.child(
                         div()
