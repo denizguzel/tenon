@@ -481,6 +481,7 @@ impl Render for Workspace {
                         .bg(theme.warning),
                 ))
             });
+        let root = root.child(chrome::title_bar_guard());
         // Folders dropped onto the window open as repositories.
         let root = root.on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| {
             for path in dropped.paths().iter().filter(|path| path.is_dir()) {

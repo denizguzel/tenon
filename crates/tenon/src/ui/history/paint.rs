@@ -256,58 +256,27 @@ fn ref_badge(
     colors: TenonColors,
     theme: &gpui_kit::component::Theme,
 ) -> gpui_kit::Div {
-    let (icon, frame) = match label.kind {
-        RefKind::Head => (
-            Ph::Check,
-            badge_frame(
-                theme.primary_foreground,
-                colors.head_badge,
-                colors.head_badge,
-            ),
-        ),
-        RefKind::Branch => (
-            Ph::GitBranch,
-            badge_frame(
-                theme.foreground,
-                colors.badge_background,
-                colors.badge_border,
-            ),
-        ),
-        // A remote branch without a local one: the same pill as a local branch, told apart by
-        // its cloud icon (a transparent pill read as disabled next to the filled ones).
-        RefKind::Remote => (
-            Ph::Cloud,
-            badge_frame(
-                theme.foreground,
-                colors.badge_background,
-                colors.badge_border,
-            ),
-        ),
-        // Tags and stashes keep the neutral frame of a branch; only their icon is colored,
-        // so the accent stays the one strong color in the list.
-        RefKind::Tag | RefKind::Stash => (
-            if label.kind == RefKind::Tag {
-                Ph::Tag
-            } else {
-                Ph::Archive
-            },
-            badge_frame(
-                theme.foreground,
-                colors.badge_background,
-                colors.badge_border,
-            ),
+    // HEAD is the one filled badge; the others are their kind's color on a tint of it. A
+    // remote branch without a local one is told apart from a local branch by its cloud icon.
+    let (icon, base) = match label.kind {
+        RefKind::Head => (Ph::Check, None),
+        RefKind::Branch => (Ph::GitBranch, Some(colors.branch_badge)),
+        RefKind::Remote => (Ph::Cloud, Some(colors.branch_badge)),
+        RefKind::Tag => (Ph::Tag, Some(colors.tag_badge)),
+        RefKind::Stash => (Ph::Archive, Some(colors.stash_badge)),
+    };
+    let frame = match base {
+        Some(base) => {
+            let (text, fill, border) = colors.badge(base);
+            badge_frame(text, fill, border)
+        }
+        None => badge_frame(
+            theme.primary_foreground,
+            colors.head_badge,
+            colors.head_badge,
         ),
     };
-    let icon_color = match label.kind {
-        RefKind::Tag => Some(colors.tag_foreground),
-        RefKind::Stash => Some(colors.stash_foreground),
-        _ => None,
-    };
-    let icon = Icon::new(icon).size_3();
-    let mut frame = frame.child(match icon_color {
-        Some(color) => icon.text_color(color),
-        None => icon,
-    });
+    let mut frame = frame.child(Icon::new(icon).size_3());
     if label.in_sync_remote.is_some() {
         frame = frame.child(Icon::new(Ph::Cloud).size_3());
     }

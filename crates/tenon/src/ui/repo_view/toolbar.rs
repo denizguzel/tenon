@@ -1,45 +1,33 @@
-//! The repository toolbar (Sync, view switcher, places) and the sidebar's branch card.
+//! The repository toolbar: the current branch, Fetch, Pull and Push, and places.
 
 use crate::ui::icons::Ph;
-use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
-    v_flex,
 };
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, div,
-    prelude::FluentBuilder as _, rems,
+    AnyElement, ClickEvent, Context, Entity, IntoElement, ParentElement as _, SharedString,
+    Styled as _, div, prelude::FluentBuilder as _, px, rems,
 };
 use tenon_model::{Head, Operation};
 
-use super::{Mode, RepoView, RunningKind, sidebar_width, sync_chip};
+use super::{RepoView, RunningKind};
 use crate::i18n::fl;
 use crate::ui::flow;
 
 impl RepoView {
-    /// The header above the active view: Sync with its menu on the left, the view
-    /// switcher in the middle, and the repository's places on the right. The workspace
+    /// The header above the active view: the current branch on the left; Fetch, Pull,
+    /// Push, the checkpoint and the repository's places on the right (the views are on the rail, `rail.rs`). The workspace
     /// draws it under the tabs for the active repository.
     pub(in crate::ui) fn render_toolbar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let sidebar_toggle = self.render_sidebar_toggle(cx);
         let sync_group = self.render_sync_group(cx);
-        let switcher = self.render_view_switcher(cx);
+        let branch_picker = self.render_branch_picker(cx);
         let checkpoint = self.render_checkpoint(cx);
         let open_in = self.render_open_in(cx);
-        let settings = Button::new("repo-settings")
-            .ghost()
-            .small()
-            .icon(Icon::new(Ph::Wrench))
-            .accessibility_label(fl!("repo-settings-title"))
-            .tooltip(fl!("repo-settings-title"))
-            .on_click(
-                cx.listener(|this, _: &ClickEvent, window, cx| this.open_settings(window, cx)),
-            );
         h_flex()
             .flex_none()
             .h(rems(2.25))
@@ -50,16 +38,18 @@ impl RepoView {
             .child(
                 h_flex()
                     .flex_1()
+                    .min_w_0()
                     .gap_1()
                     .child(sidebar_toggle)
-                    .child(sync_group),
+                    .child(branch_picker),
             )
-            .child(switcher)
             .child(
                 h_flex()
-                    .flex_1()
+                    .flex_none()
                     .justify_end()
                     .gap_1()
+                    .child(sync_group)
+                    .child(div().w_px().h_4().mx_1().bg(theme.border))
                     .child(checkpoint)
                     .child(
                         h_flex()
@@ -68,9 +58,7 @@ impl RepoView {
                             .border_1()
                             .border_color(theme.border)
                             .overflow_hidden()
-                            .child(open_in)
-                            .child(div().w_px().h_full().bg(theme.border))
-                            .child(settings),
+                            .child(open_in),
                     ),
             )
     }
@@ -102,130 +90,114 @@ impl RepoView {
             .into_any_element()
     }
 
-    /// Sync and its menu as one split button.
+    /// Fetch, Pull and Push as buttons of their own, the commits waiting each way as a
+    /// badge on Pull and Push, and a menu with the pull options and stash. While one of
+    /// them runs it shows a spinner and a click cancels it; the others wait.
     fn render_sync_group(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let (_, ahead, behind) = self.head_sync();
         let running = self.running.as_ref().map(|r| r.kind);
         let view = cx.entity();
         let has_changes = !self.status.entries.is_empty();
-
-        // The button names what a click does: pull when behind, push when ahead, fetch
-        // otherwise (or what is running, which a click cancels).
-        let action = running.unwrap_or(if behind > 0 {
-            RunningKind::Pull
-        } else if ahead > 0 {
-            RunningKind::Push
-        } else {
-            RunningKind::Fetch
-        });
-        let (action_icon, action_label) = match action {
-            RunningKind::Pull => (Ph::ArrowLineDown, fl!("header-pull")),
-            RunningKind::Push => (Ph::ArrowLineUp, fl!("header-push")),
-            _ => (Ph::ArrowsClockwise, fl!("header-fetch")),
-        };
-        let sync_icon = if running.is_some() {
-            gpui_kit::component::spinner::Spinner::new()
-                .small()
-                .into_any_element()
-        } else {
-            Icon::new(action_icon).small().into_any_element()
-        };
-        // Not `loading(busy)`: a loading button ignores clicks, and the click cancels.
-        let sync = Button::new("sync")
-            .ghost()
-            .small()
-            .accessibility_label(action_label.clone())
-            .child(
-                h_flex()
-                    .min_w(rems(4.5))
-                    .gap_1p5()
-                    .child(sync_icon)
-                    .child(action_label)
-                    // Both counts, so what is waiting both ways is seen at once.
-                    .when(behind > 0, |this| {
-                        this.child(sync_chip(Ph::ArrowDown, behind, theme.warning, &theme))
-                    })
-                    .when(ahead > 0, |this| {
-                        this.child(sync_chip(Ph::ArrowUp, ahead, theme.success, &theme))
-                    }),
-            )
-            .tooltip(if running.is_some() {
-                fl!("toolbar-cancel-tooltip")
+        let button = |id: &'static str,
+                      kind: RunningKind,
+                      icon: Ph,
+                      label: String,
+                      tooltip: String,
+                      badge: u32,
+                      cx: &mut Context<Self>| {
+            let busy = running == Some(kind);
+            let icon = if busy {
+                gpui_kit::component::spinner::Spinner::new()
+                    .small()
+                    .into_any_element()
             } else {
-                fl!("header-sync-tooltip")
-            })
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.sync(window, cx)));
-        let sync_menu = Button::new("sync-menu")
+                Icon::new(icon).small().into_any_element()
+            };
+            // Not `loading(busy)`: a loading button ignores clicks, and the click cancels.
+            Button::new(id)
+                .ghost()
+                .small()
+                .disabled(running.is_some() && !busy)
+                .accessibility_label(label.clone())
+                .child(
+                    h_flex()
+                        .gap_1p5()
+                        .child(div().relative().child(icon).when(badge > 0, |this| {
+                            this.child(
+                                div()
+                                    .absolute()
+                                    .top(px(-7.))
+                                    .left(px(8.))
+                                    .min_w(px(15.))
+                                    .h(px(15.))
+                                    .px(px(3.))
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .bg(theme.primary)
+                                    .text_color(theme.primary_foreground)
+                                    .text_size(px(10.))
+                                    .font_medium()
+                                    .child(if badge > 999 {
+                                        "999+".to_owned()
+                                    } else {
+                                        badge.to_string()
+                                    }),
+                            )
+                        }))
+                        .child(label),
+                )
+                .tooltip(if busy {
+                    fl!("toolbar-cancel-tooltip")
+                } else {
+                    tooltip
+                })
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.run_remote(kind, window, cx)
+                }))
+        };
+        let fetch = button(
+            "sync-fetch",
+            RunningKind::Fetch,
+            Ph::ArrowsClockwise,
+            fl!("header-fetch"),
+            fl!("header-fetch-tooltip"),
+            0,
+            cx,
+        );
+        let pull = button(
+            "sync-pull",
+            RunningKind::Pull,
+            Ph::ArrowLineDown,
+            fl!("header-pull"),
+            fl!("header-pull-tooltip", count = behind),
+            behind,
+            cx,
+        );
+        let push = button(
+            "sync-push",
+            RunningKind::Push,
+            Ph::ArrowLineUp,
+            fl!("header-push"),
+            fl!("header-push-tooltip", count = ahead),
+            ahead,
+            cx,
+        );
+        let more = Button::new("sync-menu")
             .ghost()
             .small()
-            .icon(Icon::new(Ph::CaretDown))
+            .icon(Icon::new(Ph::DotsThree))
             .accessibility_label(fl!("header-sync-menu"))
             .tooltip(fl!("header-sync-menu"))
-            .dropdown_menu(move |menu, _, _| {
-                sync_menu(menu, &view, running, ahead, behind, has_changes)
-            });
+            .dropdown_menu(move |menu, _, _| sync_menu(menu, &view, running, has_changes));
         h_flex()
-            .h_6()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-            .overflow_hidden()
-            .child(sync)
-            .child(div().w_px().h_full().bg(theme.border))
-            .child(sync_menu)
-            .into_any_element()
-    }
-
-    /// The Local Changes / All Commits switcher, with the change count as a badge.
-    fn render_view_switcher(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let changes = self.status.entries.len();
-        let has_changes = changes > 0;
-        let segment = |id: &'static str, label: String, badge: Option<usize>, mode: Mode| {
-            let selected = self.mode == mode;
-            h_flex()
-                .id(id)
-                .test_support()
-                .role(Role::Tab)
-                .aria_label(label.clone())
-                .aria_selected(selected)
-                .map(|this| crate::ui::style::segment(this, selected, cx))
-                .child(label)
-                .children(badge.map(|n| {
-                    div()
-                        .px_1p5()
-                        .rounded_full()
-                        .text_xs()
-                        .bg(if selected { theme.primary } else { theme.muted })
-                        .text_color(if selected {
-                            theme.primary_foreground
-                        } else {
-                            theme.muted_foreground
-                        })
-                        .child(n.to_string())
-                }))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_mode(mode, cx)))
-        };
-        crate::ui::style::segmented(cx)
-            .child(segment(
-                "view-changes",
-                fl!("sidebar-local-changes"),
-                has_changes.then_some(changes),
-                Mode::LocalChanges,
-            ))
-            .child(segment(
-                "view-history",
-                fl!("sidebar-all-commits"),
-                None,
-                Mode::History,
-            ))
-            .child(segment(
-                "view-references",
-                fl!("references-view"),
-                None,
-                Mode::References,
-            ))
+            .gap_0p5()
+            .child(fetch)
+            .child(pull)
+            .child(push)
+            .child(more)
             .into_any_element()
     }
 
@@ -253,11 +225,10 @@ impl RepoView {
             .into_any_element()
     }
 
-    /// The card at the top of the sidebar: the current branch, its upstream and how far
-    /// apart they are. A click opens the branch menu: switch, create, git-flow.
-    pub(super) fn render_branch_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The current branch at the toolbar's left; a click opens the branch menu: switch,
+    /// create, git-flow, and the repository's settings.
+    fn render_branch_picker(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let (upstream, ahead, behind) = self.head_sync();
         let (icon, name): (Ph, SharedString) = match &self.status.head {
             Head::Branch(name) | Head::Unborn(name) => (Ph::GitBranch, name.clone().into()),
             Head::Detached(id) => (
@@ -276,104 +247,77 @@ impl RepoView {
             .unwrap_or_default();
         let flow = self.flow_context(cx);
         let view = cx.entity();
-        let chip = |icon: Ph, n: u32, color| sync_chip(icon, n, color, &theme);
-        let card = Button::new("branch-card")
-            .accessibility_label(name.clone())
+        Button::new("branch-picker")
             .ghost()
-            .mx_2()
-            .mt_2()
-            .mb_1()
-            .h(rems(3.25))
-            .px_2p5()
-            .rounded(theme.radius_lg)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
+            .small()
+            .accessibility_label(name.clone())
+            .tooltip(fl!("header-branch-tooltip"))
             .child(
                 h_flex()
-                    .w_full()
-                    .gap_2()
+                    .gap_1p5()
+                    .max_w(px(260.))
                     .child(
-                        div()
+                        Icon::new(icon)
+                            .size_3p5()
                             .flex_none()
-                            .size_7()
-                            .rounded(theme.radius)
-                            .bg(theme.primary.opacity(0.15))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(Icon::new(icon).size_4().text_color(theme.primary)),
+                            .text_color(theme.muted_foreground),
                     )
+                    .child(div().min_w_0().truncate().font_medium().child(name))
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().text_sm().font_semibold().truncate().child(name))
-                            .child(
-                                h_flex()
-                                    .gap_1()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(div().min_w_0().truncate().child(
-                                        upstream.unwrap_or_else(|| fl!("branch-card-no-upstream")),
-                                    ))
-                                    .when(ahead > 0, |this| {
-                                        this.child(chip(Ph::ArrowUp, ahead, theme.success))
-                                    })
-                                    .when(behind > 0, |this| {
-                                        this.child(chip(Ph::ArrowDown, behind, theme.warning))
-                                    }),
-                            ),
-                    )
-                    .child(
-                        Icon::new(Ph::CaretUpDown)
-                            .size_4()
+                        Icon::new(Ph::CaretDown)
+                            .size_3()
+                            .flex_none()
                             .text_color(theme.muted_foreground),
                     ),
-            );
-        // The menu is as wide as the card: the sidebar less the card's margins.
-        let card_rems = sidebar_width(cx) - 1.;
-        card.dropdown_menu(move |menu, window, cx| {
-            let width = window.rem_size() * card_rems;
-            let mut menu = menu
-                .max_h(window.rem_size() * 20.)
-                .scrollable(true)
-                .min_w(width)
-                .max_w(width)
-                .label(fl!("branch-card-switch"));
-            for branch in &branches {
-                let (view, target) = (view.clone(), branch.clone());
-                let is_current = current.as_deref() == Some(branch.as_str());
-                menu = menu.item(
-                    PopupMenuItem::new(branch.clone())
-                        .checked(is_current)
-                        .on_click(move |_, window, cx| {
-                            if !is_current {
-                                view.update(cx, |this, cx| {
-                                    this.run(
-                                        Operation::Checkout {
-                                            target: target.clone(),
-                                        },
-                                        window,
-                                        cx,
-                                    )
-                                });
-                            }
-                        }),
-                );
-            }
-            let new_view = view.clone();
-            let flow = flow.clone();
-            menu.separator()
-                .item(PopupMenuItem::new(fl!("menu-bar-new-branch")).on_click(
-                    move |_, window, cx| {
-                        new_view.update(cx, |this, cx| this.new_branch(None, window, cx));
-                    },
-                ))
-                .submenu(fl!("toolbar-git-flow"), window, cx, move |menu, _, _| {
-                    flow::menu(menu, &flow)
-                })
-        })
+            )
+            .dropdown_menu(move |menu, window, cx| {
+                let mut menu = menu
+                    .max_h(window.rem_size() * 20.)
+                    .scrollable(true)
+                    .min_w(px(260.))
+                    .max_w(px(400.))
+                    .label(fl!("branch-card-switch"));
+                for branch in &branches {
+                    let (view, target) = (view.clone(), branch.clone());
+                    let is_current = current.as_deref() == Some(branch.as_str());
+                    menu = menu.item(
+                        PopupMenuItem::new(branch.clone())
+                            .checked(is_current)
+                            .on_click(move |_, window, cx| {
+                                if !is_current {
+                                    view.update(cx, |this, cx| {
+                                        this.run(
+                                            Operation::Checkout {
+                                                target: target.clone(),
+                                            },
+                                            window,
+                                            cx,
+                                        )
+                                    });
+                                }
+                            }),
+                    );
+                }
+                let new_view = view.clone();
+                let settings_view = view.clone();
+                let flow = flow.clone();
+                menu.separator()
+                    .item(PopupMenuItem::new(fl!("menu-bar-new-branch")).on_click(
+                        move |_, window, cx| {
+                            new_view.update(cx, |this, cx| this.new_branch(None, window, cx));
+                        },
+                    ))
+                    .submenu(fl!("toolbar-git-flow"), window, cx, move |menu, _, _| {
+                        flow::menu(menu, &flow)
+                    })
+                    .separator()
+                    .item(PopupMenuItem::new(fl!("menu-repo-settings")).on_click(
+                        move |_, window, cx| {
+                            settings_view.update(cx, |this, cx| this.open_settings(window, cx));
+                        },
+                    ))
+            })
+            .into_any_element()
     }
 }
 
@@ -388,64 +332,16 @@ fn icon_menu_item(icon: Ph, label: String) -> PopupMenuItem {
     })
 }
 
-/// One of the sync menu's fetch, pull and push rows, with how many commits it moves.
-fn sync_item(
-    view: &Entity<RepoView>,
-    running: Option<RunningKind>,
-    icon: Ph,
-    label: String,
-    count: Option<(Ph, u32)>,
-    kind: RunningKind,
-) -> PopupMenuItem {
-    let view = view.clone();
-    PopupMenuItem::element(move |_, cx| {
-        let muted = cx.theme().muted_foreground;
-        h_flex()
-            .w_full()
-            .gap_2()
-            .child(Icon::new(icon).size_3p5().text_color(muted))
-            .child(div().flex_1().child(label.clone()))
-            .children(count.filter(|(_, n)| *n > 0).map(|(arrow, n)| {
-                let theme = cx.theme();
-                let color = if matches!(arrow, Ph::ArrowUp) {
-                    theme.success
-                } else {
-                    theme.warning
-                };
-                sync_chip(arrow, n, color, theme)
-            }))
-    })
-    .disabled(running.is_some() && running != Some(kind))
-    .on_click(move |_, window, cx| {
-        view.update(cx, |this, cx| this.run_remote(kind, window, cx));
-    })
-}
-
-/// The menu next to Sync: fetch, pull (with options), push and stash.
+/// The menu after Push: pull with options and stash.
 fn sync_menu(
     menu: PopupMenu,
     view: &Entity<RepoView>,
     running: Option<RunningKind>,
-    ahead: u32,
-    behind: u32,
     has_changes: bool,
 ) -> PopupMenu {
-    let item = |icon, label, count, kind| sync_item(view, running, icon, label, count, kind);
     let stash_view = view.clone();
     let options_view = view.clone();
     menu.min_w(gpui_kit::px(220.))
-        .item(item(
-            Ph::ArrowsClockwise,
-            fl!("menu-fetch"),
-            None,
-            RunningKind::Fetch,
-        ))
-        .item(item(
-            Ph::ArrowLineDown,
-            fl!("menu-pull"),
-            Some((Ph::ArrowDown, behind)),
-            RunningKind::Pull,
-        ))
         .item(
             icon_menu_item(Ph::SlidersHorizontal, fl!("menu-pull-options"))
                 .disabled(running.is_some())
@@ -453,12 +349,6 @@ fn sync_menu(
                     options_view.update(cx, |this, cx| this.pull_with_options(window, cx));
                 }),
         )
-        .item(item(
-            Ph::ArrowLineUp,
-            fl!("menu-push"),
-            Some((Ph::ArrowUp, ahead)),
-            RunningKind::Push,
-        ))
         .separator()
         .item(
             icon_menu_item(Ph::Archive, fl!("menu-stash"))

@@ -308,7 +308,7 @@ fn branch_sync_items(
         PopupMenuItem::new(fl!("menu-branch-push", remote = remote.as_str())).on_click(
             move |_, window, cx| {
                 view.update(cx, |this, cx| {
-                    this.push_branch(branch.clone(), None, window, cx)
+                    this.push_branches(vec![branch.clone()], None, window, cx)
                 });
             },
         )
@@ -771,6 +771,7 @@ pub(super) fn submodules_menu(menu: PopupMenu, view: &Entity<RepoView>) -> Popup
 pub(super) fn branches_header_menu(menu: PopupMenu, view: &Entity<RepoView>) -> PopupMenu {
     let new_branch = view.clone();
     let new_worktree = view.clone();
+    let (merged, gone) = (view.clone(), view.clone());
     menu.item(
         PopupMenuItem::new(fl!("menu-new-branch")).on_click(move |_, window, cx| {
             new_branch.update(cx, |this, cx| this.new_branch(None, window, cx));
@@ -779,6 +780,17 @@ pub(super) fn branches_header_menu(menu: PopupMenu, view: &Entity<RepoView>) -> 
     .item(
         PopupMenuItem::new(fl!("menu-new-worktree")).on_click(move |_, window, cx| {
             new_worktree.update(cx, |this, cx| this.add_worktree(None, window, cx));
+        }),
+    )
+    .separator()
+    .item(
+        PopupMenuItem::new(fl!("menu-select-merged")).on_click(move |_, window, cx| {
+            super::bulk::select_merged(&merged, window, cx);
+        }),
+    )
+    .item(
+        PopupMenuItem::new(fl!("menu-select-gone")).on_click(move |_, window, cx| {
+            super::bulk::select_gone(&gone, window, cx);
         }),
     )
 }

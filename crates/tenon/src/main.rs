@@ -48,6 +48,8 @@ mod paths;
 mod perf;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod preview;
+#[cfg_attr(not(gui), allow(dead_code))]
+mod ref_selection;
 mod ref_tree;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod references;
@@ -59,6 +61,8 @@ mod ssh;
 mod sync;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod tab_groups;
+#[cfg_attr(not(gui), allow(dead_code))]
+mod tab_titles;
 mod text;
 #[cfg(gui)]
 mod ui;

@@ -95,19 +95,21 @@ impl Default for Settings {
 }
 
 /// How the Start page shows a repository: a name of its own instead of the folder's, a
-/// color, and the group it is listed in.
+/// color, and the group it is listed in; and whether its tab is pinned.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct RepoLabel {
     pub(crate) name: Option<String>,
     pub(crate) color: Option<LabelColor>,
     pub(crate) group: Option<String>,
+    /// Its tab is pinned: drawn small at the start of the tab strip, outside any group.
+    pub(crate) pinned: bool,
 }
 
 #[cfg_attr(not(gui), allow(dead_code))]
 impl RepoLabel {
     pub(crate) fn is_empty(&self) -> bool {
-        self.name.is_none() && self.color.is_none() && self.group.is_none()
+        self.name.is_none() && self.color.is_none() && self.group.is_none() && !self.pinned
     }
 }
 
@@ -322,6 +324,22 @@ impl BranchView {
         }
     }
 
+    /// Turns a mark on or off for several refs at once, as [`Self::toggle`] does for one.
+    pub(crate) fn set_marks(&mut self, mark: BranchMark, references: &[String], on: bool) {
+        for reference in references {
+            if self.has(mark, reference) != on {
+                self.toggle(mark, reference);
+            }
+        }
+    }
+
+    /// History starts from these refs only: they become the filtered ones, replacing any
+    /// filtered before, and none of them stays hidden.
+    pub(crate) fn show_only(&mut self, references: &[String]) {
+        self.filtered = references.to_vec();
+        self.hidden.retain(|r| !references.contains(r));
+    }
+
     /// Moves the marks of a renamed ref along with it.
     pub(crate) fn rename(&mut self, from: &str, to: &str) {
         for list in [&mut self.pinned, &mut self.filtered, &mut self.hidden] {
@@ -478,6 +496,26 @@ mod tests {
 
         std::fs::write(&path, "not json").unwrap();
         assert_eq!(Settings::load(&path), Settings::default());
+    }
+
+    #[test]
+    fn marks_for_several_refs() {
+        let (a, b, c) = (
+            "refs/heads/a".to_owned(),
+            "refs/remotes/origin/b".to_owned(),
+            "refs/heads/c".to_owned(),
+        );
+        let mut view = BranchView::default();
+        view.toggle(BranchMark::Filtered, &c);
+        view.toggle(BranchMark::Hidden, &a);
+        view.show_only(&[a.clone(), b.clone()]);
+        assert_eq!(view.filtered, [a.clone(), b.clone()]);
+        assert!(view.hidden.is_empty());
+        view.set_marks(BranchMark::Hidden, &[a.clone(), c.clone()], true);
+        assert_eq!(view.hidden, [a.clone(), c.clone()]);
+        assert_eq!(view.filtered, [b]);
+        view.set_marks(BranchMark::Hidden, &[a.clone(), c.clone()], false);
+        assert!(view.hidden.is_empty());
     }
 
     #[test]

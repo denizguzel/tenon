@@ -25,7 +25,7 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
   one push.
 - **A fuller status bar.** It now shows the current branch, how many commits there are
   to push and to pull (click to push or pull), the number of uncommitted changes and
-  when the last fetch was. The sync button and its menu show the same counts.
+  when the last fetch was. The Pull and Push buttons show the same counts.
 - **Search filters in All Commits.** Under the search box, narrow the history by
   author, branch, time, file type and path, or search the changes themselves instead
   of the messages. The list says how many commits it found and how long it took.
@@ -34,7 +34,7 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 - **A richer command palette.** Actions show their shortcuts, and the palette also goes
   to branches, tags and commits. Start with `>` for commands only, `b:` for branches,
   `t:` for tags, `#` for a SHA or message, `@` for an author or `/` for a file.
-- **A References view.** Next to Local Changes and All Commits: local branches,
+- **A References view.** Local branches,
   remotes, tags, stashes and worktrees as sortable tables with their tracking, last
   commit, author and date, a filter, and buttons that delete merged branches or prune
   stale worktrees after showing what they will remove.
@@ -43,9 +43,42 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
   under their repository, and a filter and order above them. Groups and source folders
   are on the left; the arrow at a row's end shows the repository's overview and
   statistics.
+- **Views on a rail.** A narrow column at the left of a repository switches between
+  Changes (with the number of changes), History and Refs, opens the Worktrees overview
+  and a terminal, and opens Preferences from the gear at its bottom. It replaces the
+  switcher in the toolbar. A repository's own settings are in the Repository menu, the
+  tab's menu and the branch picker's menu.
+- **A cleaner toolbar.** The current branch sits at its left; click it to switch
+  branches, create one or start a git-flow branch. Fetch, Pull and Push are separate
+  buttons, with the number of commits to pull and to push on them. The branch card at
+  the top of the sidebar is gone; the current branch's row there shows how far it is
+  from its upstream.
+- **Easier to read tabs.** Tabs of repositories with the same name show the folder
+  that tells them apart. A tab is as wide as its name, the open tab a little wider and
+  in bold. Tabs that could not open are dimmed and narrow, and the tab menu closes them
+  all at once. Pin a tab from its menu to keep it first as a small badge; Close others
+  leaves pinned tabs open.
 - **Unchanged lines fold in diffs.** The stretches between changes fold into a line
   that says how many there are; show them 20 lines at a time upwards or downwards, or
   all at once.
+- **Pick several refs in the sidebar.** Ctrl+click (Cmd on macOS) adds a branch, remote
+  branch or tag, Shift+click or Shift+Up/Down picks a range, Ctrl+A all of them, and
+  Escape lets go. A bar under the rows says how many are picked. Their menu deletes them
+  in one go (with the tags on a remote too, if you like), pushes the branches or the
+  tags, fast-forwards the branches that are behind, creates local branches for remote
+  ones, compares two of them, shows only them in History or hides them, pins them and
+  copies their names. The Branches header picks the branches already merged, or those
+  whose upstream was deleted.
+
+### Fixes
+
+- A dialog now closes when you click the title bar, as it does anywhere else around
+  it; a double click there no longer maximizes or restores the window behind it.
+- Diff rows sometimes kept their old width after the view grew, leaving an empty strip
+  on the right until the mouse moved.
+- The About dialog describes Tenon in the same words as its website.
+- Branch, tag and stash badges in History are easier to read in both themes: each kind
+  has its own calm color instead of a gray pill that melted into selected rows.
 
 ## 0.11.0 — 2026-12-14
 

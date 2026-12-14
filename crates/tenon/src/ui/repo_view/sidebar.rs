@@ -1,4 +1,4 @@
-//! The sidebar: the current-branch card is in `toolbar`; here the sections for branches,
+//! The sidebar: the sections for branches,
 //! remotes, tags, stashes, submodules and worktrees, the rows they share, and the keyboard
 //! cursor that moves through them (Down from the filter goes into the rows).
 
@@ -31,6 +31,7 @@ use super::{
     branch_view, local_ref, remote_branch_menu, sidebar_width, sync_chip, tag_menu,
 };
 use crate::i18n::fl;
+use crate::ref_selection::{PickedRef, Selection};
 use crate::ref_tree::{NavMove, NavRow, TreeRow};
 use crate::settings::{BranchMark, BranchView};
 
@@ -55,8 +56,16 @@ gpui_kit::actions!(
         Activate,
         /// What a click on the cursor's row does.
         Select,
-        /// Back to the filter.
+        /// Back to the filter, or first out of a selection of several refs.
         FocusFilter,
+        /// The cursor one row up, picking the rows on the way.
+        ExtendUp,
+        /// The cursor one row down, picking the rows on the way.
+        ExtendDown,
+        /// Adds the cursor's ref to the picked ones, or takes it out.
+        TogglePick,
+        /// Picks every branch, remote branch and tag shown.
+        PickAll,
     ]
 );
 
@@ -78,6 +87,10 @@ pub(in crate::ui) fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("enter", Activate, rows),
         KeyBinding::new("space", Select, rows),
         KeyBinding::new("escape", FocusFilter, rows),
+        KeyBinding::new("shift-up", ExtendUp, rows),
+        KeyBinding::new("shift-down", ExtendDown, rows),
+        KeyBinding::new("ctrl-space", TogglePick, rows),
+        KeyBinding::new(crate::ui::primary!("a"), PickAll, rows),
         // The keyboard's context menu key does what Shift+F10 (the kit's) does.
         KeyBinding::new("menu", ShowContextMenu, None),
     ]
@@ -93,6 +106,8 @@ pub(super) struct SidebarKeys {
     rows: Vec<NavEntry>,
     /// Whether the rows had the focus when they were drawn.
     focused: bool,
+    /// The refs picked with clicks, Ctrl and Shift, for the bulk actions.
+    pub(super) selection: Selection,
 }
 
 impl SidebarKeys {
@@ -103,6 +118,7 @@ impl SidebarKeys {
             cursor: None,
             rows: Vec::new(),
             focused: false,
+            selection: Selection::default(),
         }
     }
 
@@ -140,10 +156,15 @@ enum RowKind {
         is_head: bool,
     },
     RemoteBranch {
-        full: String,
+        remote: String,
+        name: String,
         commit: CommitId,
     },
-    /// A tag or a stash: a click shows its commit.
+    Tag {
+        name: String,
+        commit: CommitId,
+    },
+    /// A stash: a click shows its commit.
     Commit(CommitId),
     Submodule(String),
     Worktree {
@@ -151,6 +172,30 @@ enum RowKind {
         /// The current worktree or a missing one: nothing to switch to.
         inert: bool,
     },
+}
+
+impl RowKind {
+    /// The ref a row stands for, if it can be picked.
+    fn picked(&self) -> Option<PickedRef> {
+        match self {
+            Self::Branch { name, .. } => Some(PickedRef::Branch(name.clone())),
+            Self::RemoteBranch { remote, name, .. } => Some(PickedRef::RemoteBranch {
+                remote: remote.clone(),
+                name: name.clone(),
+            }),
+            Self::Tag { name, .. } => Some(PickedRef::Tag(name.clone())),
+            _ => None,
+        }
+    }
+}
+
+/// The element id of a picked ref's row.
+fn row_id(picked: &PickedRef) -> String {
+    match picked {
+        PickedRef::Branch(name) => format!("branch-{name}"),
+        PickedRef::RemoteBranch { remote, name } => format!("remote-branch-{remote}/{name}"),
+        PickedRef::Tag(name) => format!("tag-{name}"),
+    }
 }
 
 /// The sidebar's rows as they are built: the scroll area's children and the rows of them
@@ -216,13 +261,11 @@ impl RepoView {
         self.sidebar_keys.rows = rows;
         let scroll = self.sidebar_keys.scroll.clone();
 
-        let card = self.render_branch_card(cx);
         // The split's divider draws the right edge.
         v_flex()
             .size_full()
             .bg(theme.sidebar)
             .text_color(theme.sidebar_foreground)
-            .child(card)
             .child(
                 div()
                     .flex_none()
@@ -280,7 +323,32 @@ impl RepoView {
                                 this.activate_sidebar_row(false, window, cx);
                             }))
                             .on_action(cx.listener(|this, _: &FocusFilter, window, cx| {
-                                this.filter.focus_handle(cx).focus(window, cx);
+                                if this.sidebar_keys.selection.is_multiple() {
+                                    this.sidebar_keys.selection.clear();
+                                    cx.notify();
+                                } else {
+                                    this.filter.focus_handle(cx).focus(window, cx);
+                                }
+                            }))
+                            .on_action(cx.listener(|this, _: &ExtendUp, _, cx| {
+                                this.extend_sidebar_cursor(-1, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &ExtendDown, _, cx| {
+                                this.extend_sidebar_cursor(1, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &TogglePick, _, cx| {
+                                let keys = &mut this.sidebar_keys;
+                                if let Some(picked) =
+                                    keys.cursor_ix().and_then(|ix| keys.rows[ix].kind.picked())
+                                {
+                                    keys.selection.toggle(picked);
+                                    cx.notify();
+                                }
+                            }))
+                            .on_action(cx.listener(|this, _: &PickAll, _, cx| {
+                                let order = this.picked_order();
+                                this.sidebar_keys.selection.set(order);
+                                cx.notify();
                             }))
                             .children(
                                 elements
@@ -290,6 +358,72 @@ impl RepoView {
                     )
                     .child(Scrollbar::vertical(&scroll)),
             )
+            .children(self.render_pick_bar(cx))
+    }
+
+    /// The refs of the rows shown, in order: what Shift picks across.
+    fn picked_order(&self) -> Vec<PickedRef> {
+        self.sidebar_keys
+            .rows
+            .iter()
+            .filter_map(|row| row.kind.picked())
+            .collect()
+    }
+
+    /// A click on a ref's row. With Ctrl (Cmd) or Shift it only changes the picked refs
+    /// and returns true; a plain click picks this ref alone and the row goes on to do what
+    /// it does.
+    fn pick_clicked(
+        &mut self,
+        kind: &RowKind,
+        id: &SharedString,
+        event: &ClickEvent,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(picked) = kind.picked() else {
+            return false;
+        };
+        self.sidebar_keys.cursor = Some(id.clone());
+        cx.notify();
+        let modifiers = event.modifiers();
+        if modifiers.secondary(cx) {
+            self.sidebar_keys.selection.toggle(picked);
+            true
+        } else if modifiers.shift {
+            let order = self.picked_order();
+            self.sidebar_keys.selection.extend(&order, picked);
+            true
+        } else {
+            if event.click_count() == 1 {
+                self.sidebar_keys.selection.click(picked);
+            }
+            false
+        }
+    }
+
+    /// Shift+Up and Shift+Down: moves the cursor and picks the refs from where the
+    /// picking started to the cursor.
+    fn extend_sidebar_cursor(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let keys = &mut self.sidebar_keys;
+        if keys.selection.len() == 0
+            && let Some(from) = keys.cursor_ix().and_then(|ix| keys.rows[ix].kind.picked())
+        {
+            keys.selection.click(from);
+        }
+        self.move_sidebar_cursor(delta, cx);
+        let keys = &self.sidebar_keys;
+        if let Some(to) = keys.cursor_ix().and_then(|ix| keys.rows[ix].kind.picked()) {
+            let order = self.picked_order();
+            self.sidebar_keys.selection.extend(&order, to);
+            cx.notify();
+        }
+    }
+
+    /// Whether a right click on the row of `picked` opens the bulk menu: it is one of
+    /// several picked refs.
+    fn bulk_menu_for(view: &Entity<RepoView>, picked: &PickedRef, cx: &gpui_kit::App) -> bool {
+        let selection = &view.read(cx).sidebar_keys.selection;
+        selection.is_multiple() && selection.contains(picked)
     }
 
     /// Every row of the sidebar, in the order drawn.
@@ -390,6 +524,9 @@ impl RepoView {
             return;
         };
         let kind = self.sidebar_keys.rows[ix].kind.clone();
+        if !double && let Some(picked) = kind.picked() {
+            self.sidebar_keys.selection.click(picked);
+        }
         match kind {
             RowKind::Section(_) | RowKind::Folder(_) | RowKind::Remote(_) => {
                 self.toggle_sidebar_row(&kind);
@@ -406,14 +543,19 @@ impl RepoView {
                     self.run(Operation::Checkout { target: name }, window, cx);
                 }
             }
-            RowKind::RemoteBranch { full, commit } => {
+            RowKind::RemoteBranch {
+                remote,
+                name,
+                commit,
+            } => {
                 if double {
-                    self.run(Operation::Checkout { target: full }, window, cx);
+                    let target = format!("{remote}/{name}");
+                    self.run(Operation::Checkout { target }, window, cx);
                 } else {
                     self.reveal(commit, cx);
                 }
             }
-            RowKind::Commit(commit) => self.reveal(commit, cx),
+            RowKind::Tag { commit, .. } | RowKind::Commit(commit) => self.reveal(commit, cx),
             RowKind::Submodule(path) => {
                 if double {
                     cx.emit(RepoViewEvent::Open(path));
@@ -643,9 +785,12 @@ impl RepoView {
         let menu_branch = branch.name.clone();
         let id: SharedString = format!("remote-branch-{full}").into();
         let kind = RowKind::RemoteBranch {
-            full: full.clone(),
+            remote: branch.remote.clone(),
+            name: branch.name.clone(),
             commit: commit.clone(),
         };
+        let (click_kind, click_id) = (kind.clone(), id.clone());
+        let picked = kind.picked();
         let row = self
             .ref_row(
                 id.clone(),
@@ -657,6 +802,9 @@ impl RepoView {
                 cx,
             )
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if this.pick_clicked(&click_kind, &click_id, event, cx) {
+                    return;
+                }
                 if event.click_count() == 1 {
                     this.reveal(commit.clone(), cx);
                 } else {
@@ -677,7 +825,12 @@ impl RepoView {
             kind,
             element: div()
                 .child(row.test_support())
-                .context_menu(move |menu, _, cx| {
+                .context_menu(move |menu, window, cx| {
+                    if let Some(picked) = &picked
+                        && Self::bulk_menu_for(&view, picked, cx)
+                    {
+                        return super::bulk::bulk_menu(menu, &view, window, cx);
+                    }
                     remote_branch_menu(menu, &view, &menu_remote, &menu_branch, cx)
                 })
                 .into_any_element(),
@@ -710,7 +863,12 @@ impl RepoView {
             let menu_name = tag.name.clone();
             let commit = tag.target.clone();
             let id: SharedString = format!("tag-{}", tag.name).into();
-            let kind = RowKind::Commit(commit.clone());
+            let kind = RowKind::Tag {
+                name: tag.name.clone(),
+                commit: commit.clone(),
+            };
+            let (click_kind, click_id) = (kind.clone(), id.clone());
+            let picked = PickedRef::Tag(tag.name.clone());
             let row = self
                 .ref_row(
                     id.clone(),
@@ -721,8 +879,10 @@ impl RepoView {
                     1,
                     cx,
                 )
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.reveal(commit.clone(), cx);
+                .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                    if !this.pick_clicked(&click_kind, &click_id, event, cx) {
+                        this.reveal(commit.clone(), cx);
+                    }
                 }));
             let view = cx.entity();
             let remotes = remotes.clone();
@@ -733,7 +893,12 @@ impl RepoView {
                 kind,
                 element: div()
                     .child(row.test_support())
-                    .context_menu(move |menu, _, _| tag_menu(menu, &view, &menu_name, &remotes))
+                    .context_menu(move |menu, window, cx| {
+                        if Self::bulk_menu_for(&view, &picked, cx) {
+                            return super::bulk::bulk_menu(menu, &view, window, cx);
+                        }
+                        tag_menu(menu, &view, &menu_name, &remotes)
+                    })
                     .into_any_element(),
             });
         }
@@ -1085,12 +1250,10 @@ impl RepoView {
     ) -> BuiltRow {
         let theme = cx.theme().clone();
         let name = branch.name.clone();
-        // How far the branch is from its upstream, as the branch card's chips; the current
-        // branch shows it on the card already.
+        // How far the branch is from its upstream.
         let counts = branch
             .upstream
             .as_ref()
-            .filter(|_| !branch.is_head)
             .map(|upstream| {
                 [
                     (Ph::ArrowUp, upstream.ahead.unwrap_or(0), theme.success),
@@ -1125,6 +1288,8 @@ impl RepoView {
             commit: commit.clone(),
             is_head,
         };
+        let (click_kind, click_id) = (kind.clone(), id.clone());
+        let picked = PickedRef::Branch(name.clone());
         let row = self
             .ref_row(id.clone(), icon, label, String::new(), is_head, depth, cx)
             .children(counts)
@@ -1152,6 +1317,9 @@ impl RepoView {
                 }
             }))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if this.pick_clicked(&click_kind, &click_id, event, cx) {
+                    return;
+                }
                 if event.click_count() == 1 {
                     this.reveal(commit.clone(), cx);
                 } else if !is_head {
@@ -1173,6 +1341,9 @@ impl RepoView {
             element: div()
                 .child(row.test_support())
                 .context_menu(move |menu, window, cx| {
+                    if Self::bulk_menu_for(&view, &picked, cx) {
+                        return super::bulk::bulk_menu(menu, &view, window, cx);
+                    }
                     branch_menu(menu, &view, &menu_name, is_head, window, cx)
                 })
                 .into_any_element(),
@@ -1196,6 +1367,13 @@ impl RepoView {
         let tooltip: Option<SharedString> =
             (label.chars().count() + 2 * depth > 30).then(|| label.clone().into());
         let cursor = self.sidebar_cursor_on(&id);
+        let selection = &self.sidebar_keys.selection;
+        let picked = selection
+            .picked()
+            .iter()
+            .any(|picked| row_id(picked) == id.as_ref());
+        // Among several picked rows, the cursor is the one with the ring.
+        let ring = cursor && selection.is_multiple();
         h_flex()
             .id(ElementId::Name(id))
             .role(Role::ListItem)
@@ -1207,6 +1385,10 @@ impl RepoView {
                     .aria_selected(true)
                     .bg(theme.list_active)
             })
+            .when(picked, |this| {
+                this.aria_selected(true).bg(theme.list_active)
+            })
+            .when(ring, |this| this.border_1().border_color(theme.ring))
             .mx_1()
             .h_6()
             .pr_2()
@@ -1214,7 +1396,9 @@ impl RepoView {
             .gap_1p5()
             .rounded(theme.radius)
             .text_sm()
-            .when(!cursor, |this| this.hover(|this| this.bg(theme.list_hover)))
+            .when(!cursor && !picked, |this| {
+                this.hover(|this| this.bg(theme.list_hover))
+            })
             .when(emphasized, |this| this.font_medium())
             // One `w_4` column per level below the first, with a guide line, as in the file
             // trees.

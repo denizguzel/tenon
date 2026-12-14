@@ -255,9 +255,9 @@ menu-mac-minimize = Minimize
 menu-log-folder = Open log folder
 about-version = Version { $version }
 about-development = { $version } (development build)
-about-description = A git client that shows every change the moment it happens, in Windows and WSL repositories alike.
-about-description-macos = A git client that shows every change the moment it happens.
-about-description-linux = A git client that shows every change the moment it happens.
+about-description = The git client that keeps up: every change shows up the moment it's made, in WSL repositories too.
+about-description-macos = The git client that keeps up: every change shows up the moment it's made.
+about-description-linux = The git client that keeps up: every change shows up the moment it's made.
 about-built-with = Written in Rust with GPUI and gpui-kit.
 about-license = Licensed under the Apache License 2.0.
 about-licenses = Open source licenses
@@ -274,9 +274,7 @@ toolbar-cancel-tooltip = Click to cancel
 header-fetch = Fetch
 header-pull = Pull
 header-push = Push
-header-sync-tooltip = Pull when behind, push when ahead, otherwise fetch
-header-sync-menu = Fetch, pull, push and stash
-branch-card-no-upstream = No upstream
+header-sync-menu = Pull with options and stash
 branch-card-switch = Switch branch
 head-detached-short = Detached at { $commit }
 progress-fetching = Fetching…
@@ -295,6 +293,67 @@ sidebar-remotes = Remotes
 sidebar-tags = Tags
 sidebar-stashes = Stashes
 sidebar-tree-label = Branches, remotes and tags
+
+## Several refs picked in the sidebar
+sidebar-picked = { $count ->
+    [one] 1 selected
+   *[other] { $count } selected
+}
+sidebar-picked-actions = Actions for the selected refs
+sidebar-picked-clear = Clear the selection
+sidebar-none-merged = No branch is merged into the current branch.
+sidebar-none-gone = No branch has an upstream that was deleted.
+menu-select-merged = Select merged branches
+menu-select-gone = Select branches whose upstream was deleted
+bulk-push-branches = { $count ->
+    [one] Push 1 branch…
+   *[other] Push { $count } branches…
+}
+bulk-fast-forward = { $count ->
+    [one] Fast-forward 1 branch to its upstream
+   *[other] Fast-forward { $count } branches to their upstreams
+}
+bulk-local-branches = { $count ->
+    [one] Create 1 local branch
+   *[other] Create { $count } local branches
+}
+bulk-push-tags = { $count ->
+    [one] Push 1 tag to { $remote }
+   *[other] Push { $count } tags to { $remote }
+}
+bulk-compare = Compare { $from } with { $to }
+bulk-show-only = Show only these in History
+bulk-hide = Hide from History
+bulk-pin = { $count ->
+    [one] Pin 1 branch
+   *[other] Pin { $count } branches
+}
+bulk-unpin = { $count ->
+    [one] Unpin 1 branch
+   *[other] Unpin { $count } branches
+}
+bulk-copy-names = Copy names
+bulk-delete = { $count ->
+    [one] Delete 1 ref…
+   *[other] Delete { $count } refs…
+}
+bulk-delete-tags-remote = Delete, and the tags on { $remote } too…
+bulk-delete-title = { $count ->
+    [one] Delete 1 ref
+   *[other] Delete { $count } refs
+}
+bulk-delete-description = Local branches are deleted even if they are not merged. What is deleted on a remote is gone for everyone.
+bulk-delete-list = To delete
+bulk-delete-unmerged = Not merged into the current branch, so their commits may be lost: { $names }
+bulk-delete-head = { $name } is checked out and stays.
+bulk-delete-ok = Delete
+bulk-deleted = { $count ->
+    [one] Deleted 1 ref
+   *[other] Deleted { $count } refs
+}
+bulk-item-branch = Branch { $name }
+bulk-item-remote-branch = Remote branch { $name }
+bulk-item-tag = Tag { $name }
 state-merging = A merge is in progress.
 state-rebasing = A rebase is in progress.
 state-cherry-picking = A cherry-pick is in progress.
@@ -1628,3 +1687,38 @@ start-back = Repositories
 start-show-details = Overview and statistics
 start-open-named = Open { $name }
 start-no-matches = No repository matches the filter.
+
+## The rail at the left of a repository
+rail-label = Views
+rail-changes = Changes
+rail-changes-tooltip = Local Changes (Ctrl+1)
+rail-changes-tooltip-macos = Local Changes (⌘1)
+rail-history = History
+rail-history-tooltip = All Commits (Ctrl+2)
+rail-history-tooltip-macos = All Commits (⌘2)
+rail-references = Refs
+rail-worktrees = Worktrees
+rail-worktrees-tooltip = Worktrees overview
+rail-terminal = Terminal
+rail-preferences = Preferences
+rail-preferences-tooltip = Preferences (Ctrl+,)
+rail-preferences-tooltip-macos = Preferences (⌘,)
+
+## The toolbar's branch picker and sync buttons
+header-branch-tooltip = Switch branch, create one or start a git-flow branch
+header-fetch-tooltip = Fetch the remotes' new commits
+header-pull-tooltip = { $count ->
+        [0] Pull into the current branch
+        [one] Pull 1 commit into the current branch
+       *[other] Pull { $count } commits into the current branch
+    }
+header-push-tooltip = { $count ->
+        [0] Push branches
+        [one] Push 1 commit, or more branches
+       *[other] Push { $count } commits, or more branches
+    }
+
+## Pinned tabs and tabs that could not open
+tab-menu-pin = Pin tab
+tab-menu-unpin = Unpin tab
+tab-menu-close-unopened = Close tabs that could not open

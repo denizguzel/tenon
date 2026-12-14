@@ -390,6 +390,8 @@ struct KeysState {
     /// The diff's height and the height of one line, as last painted.
     viewport: Pixels,
     row_height: Pixels,
+    /// The diff's size as last painted, to notice when it changes.
+    size: gpui_kit::Size<Pixels>,
 }
 
 /// Where a key moves the cursor.
@@ -723,6 +725,7 @@ pub(super) fn keyboard<V: 'static>(
         state.read(cx).focus_handle(cx).is_focused(window) && window.last_input_was_keyboard();
     let ring = cx.theme().ring;
     let measured = keys.clone();
+    let resized = state.clone();
     let on = |how: Move, extend: bool| {
         let (keys, state) = (keys.clone(), state.clone());
         move |window: &mut Window, cx: &mut App| {
@@ -765,6 +768,15 @@ pub(super) fn keyboard<V: 'static>(
                     keys.viewport = bounds.size.height;
                     // The kit's line height.
                     keys.row_height = font_size * 1.6;
+                    // The kit learns its new size while it paints and asks for a new layout
+                    // then, which GPUI drops in the middle of a frame: its rows would keep
+                    // their old width until something else redraws the window. One more
+                    // frame after a resize lays them out at the new width.
+                    if keys.size != bounds.size {
+                        keys.size = bounds.size;
+                        let state = resized.clone();
+                        window.on_next_frame(move |_, cx| state.update(cx, |_, cx| cx.notify()));
+                    }
                 },
                 |_, _, _, _| {},
             )

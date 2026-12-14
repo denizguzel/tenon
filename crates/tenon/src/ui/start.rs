@@ -1902,21 +1902,7 @@ fn branch_text(head: &tenon_model::Head) -> String {
 /// A repository's initials on a tile whose color comes from `color_name`, its folder's
 /// name, so renaming it on the page leaves the color alone.
 fn initials_badge(color_name: &str, name: &str, cx: &App) -> impl IntoElement + use<> {
-    let hues = row_state::HUES;
-    let hue = f32::from(hues[row_state::color_index(color_name, hues.len())]) / 360.;
-    // A faint tint with letters of the same hue: the color tells repositories apart
-    // without a column of bright tiles.
-    let (fill, letters) = if cx.theme().is_dark() {
-        (
-            gpui_kit::hsla(hue, 0.3, 0.55, 0.16),
-            gpui_kit::hsla(hue, 0.4, 0.72, 1.),
-        )
-    } else {
-        (
-            gpui_kit::hsla(hue, 0.35, 0.5, 0.14),
-            gpui_kit::hsla(hue, 0.45, 0.36, 1.),
-        )
-    };
+    let (fill, letters) = badge_colors(color_name, cx);
     div()
         .flex_none()
         .size_9()
@@ -1929,6 +1915,43 @@ fn initials_badge(color_name: &str, name: &str, cx: &App) -> impl IntoElement + 
         .text_sm()
         .font_semibold()
         .child(row_state::initials(name))
+}
+
+/// A pinned tab's badge: the repository's initials in its Start page colors, small.
+pub(super) fn tab_badge(path: &str, title: &str, cx: &App) -> impl IntoElement + use<> {
+    let (fill, letters) = badge_colors(&repo_title(path), cx);
+    div()
+        .flex_none()
+        .size_5()
+        .rounded_md()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(fill)
+        .text_color(letters)
+        .text_size(px(10.))
+        .font_semibold()
+        .child(row_state::initials(title))
+}
+
+/// The fill and letter colors of a repository's badge, from `color_name`, its folder's
+/// name.
+fn badge_colors(color_name: &str, cx: &App) -> (Hsla, Hsla) {
+    let hues = row_state::HUES;
+    let hue = f32::from(hues[row_state::color_index(color_name, hues.len())]) / 360.;
+    // A faint tint with letters of the same hue: the color tells repositories apart
+    // without a column of bright tiles.
+    if cx.theme().is_dark() {
+        (
+            gpui_kit::hsla(hue, 0.3, 0.55, 0.16),
+            gpui_kit::hsla(hue, 0.4, 0.72, 1.),
+        )
+    } else {
+        (
+            gpui_kit::hsla(hue, 0.35, 0.5, 0.14),
+            gpui_kit::hsla(hue, 0.45, 0.36, 1.),
+        )
+    }
 }
 
 /// The second line of a row: where the repository lives, home written as `~`.

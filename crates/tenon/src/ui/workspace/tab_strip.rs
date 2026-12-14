@@ -42,6 +42,7 @@ impl Workspace {
             .iter()
             .map(|tab| crate::ui::repo_label(&tab.path, cx))
             .collect();
+        let suffixes = self.title_suffixes();
         // The strip's children: group chips among the tabs, so the active tab's child index
         // differs from its tab index.
         let mut children = 0;
@@ -56,7 +57,9 @@ impl Workspace {
             .track_scroll(&self.tab_scroll);
         for (ix, label) in labels.iter().enumerate() {
             let active = ix == self.active;
-            let group = label.group.as_deref();
+            let pinned = label.pinned && !self.tabs[ix].path.is_empty();
+            // A pinned tab stays out of its group.
+            let group = label.group.as_deref().filter(|_| !pinned);
             let group_state = group.and_then(|name| self.settings.tab_groups.get(name));
             let group_color = group_state
                 .and_then(|state| state.color)
@@ -65,7 +68,7 @@ impl Workspace {
                 let collapsed = group_state.is_some_and(|state| state.collapsed);
                 let count = labels
                     .iter()
-                    .filter(|label| label.group.as_deref() == Some(name))
+                    .filter(|label| !label.pinned && label.group.as_deref() == Some(name))
                     .count();
                 let chip = GroupChip {
                     first_ix: ix,
@@ -85,11 +88,21 @@ impl Workspace {
                 active_child = children;
             }
             children += 1;
-            strip = strip.child(self.render_tab_cell(ix, label, group_color, cx));
+            strip = strip.child(self.render_tab_cell(
+                ix,
+                label,
+                group_color.filter(|_| !pinned),
+                suffixes[ix].clone(),
+                cx,
+            ));
         }
         // After the last group in the strip (expanded or not), a drop edge for what goes
         // after it; elsewhere the next chip's or tab's edge is that place.
-        if let Some(name) = labels.last().and_then(|label| label.group.as_deref()) {
+        if let Some(name) = labels
+            .last()
+            .filter(|label| !label.pinned)
+            .and_then(|label| label.group.as_deref())
+        {
             strip = strip.child(group_edge(name, false, &cx.entity()));
         }
         if active_key != self.revealed_tab {
@@ -136,29 +149,58 @@ impl Workspace {
             )
     }
 
+    /// What each tab shows after its title so tabs with the same title can be told apart.
+    fn title_suffixes(&self) -> Vec<Option<SharedString>> {
+        let entries: Vec<(&str, &str)> = self
+            .tabs
+            .iter()
+            .map(|tab| (tab.title.as_ref(), tab.path.as_str()))
+            .collect();
+        crate::tab_titles::distinguishers(&entries)
+            .into_iter()
+            .map(|suffix| suffix.map(SharedString::from))
+            .collect()
+    }
+
     /// The strip's cell of tab `ix`: the tab, its group's underline and its context menu.
+    /// Tabs are as wide as their title within limits; the active one is never cut short,
+    /// a pinned one is only its badge and one that could not open is kept narrow.
     fn render_tab_cell(
         &self,
         ix: usize,
         label: &crate::settings::RepoLabel,
         group_color: Option<gpui_kit::Hsla>,
+        suffix: Option<SharedString>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let (workspace, key) = (cx.entity(), self.tabs[ix].key);
+        let tab = &self.tabs[ix];
+        let (workspace, key) = (cx.entity(), tab.key);
+        let active = ix == self.active;
+        let pinned = label.pinned && !tab.path.is_empty();
+        let failed = matches!(tab.state, TabState::Failed(_));
         let tab_color = label
             .color
             .map(|color| crate::ui::start::label_color(color, cx));
         div()
             .relative()
-            .min_w(rems(7.5))
-            .max_w(rems(15.))
+            .map(|this| {
+                if pinned {
+                    this.flex_none()
+                } else if active {
+                    this.flex_none().min_w(rems(4.5)).max_w(rems(22.))
+                } else if failed {
+                    this.min_w(rems(3.5)).max_w(rems(11.))
+                } else {
+                    this.min_w(rems(4.5)).max_w(rems(15.))
+                }
+            })
             .h_full()
             .border_r_1()
-            .border_color(theme.border)
-            .child(self.render_tab(ix, tab_color, cx))
+            .border_color(theme.border.opacity(0.6))
+            .child(self.render_tab(ix, tab_color, suffix, pinned, cx))
             // A group's tabs are underlined in its color.
-            .when(label.group.is_some(), |this| {
+            .when(label.group.is_some() && !pinned, |this| {
                 this.child(
                     div()
                         .absolute()
@@ -178,6 +220,8 @@ impl Workspace {
         &self,
         ix: usize,
         tab_color: Option<gpui_kit::Hsla>,
+        suffix: Option<SharedString>,
+        pinned: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.theme().clone();
@@ -197,8 +241,16 @@ impl Workspace {
         let loading = matches!(tab.state, TabState::Opening | TabState::Cloning(_));
         // A tab whose folder could not be opened says so before it is clicked.
         let failed = matches!(tab.state, TabState::Failed(_));
-        // The full path as opened; the title is only the folder name.
-        let full_path = (!tab.path.is_empty()).then(|| SharedString::from(tab.path.clone()));
+        // The full path as opened; the title is only the folder name. A pinned tab, which
+        // shows no title, names it first.
+        let full_path = (!tab.path.is_empty()).then(|| {
+            SharedString::from(if pinned {
+                format!("{title}\n{}", tab.path)
+            } else {
+                tab.path.clone()
+            })
+        });
+        let badge = pinned.then(|| crate::ui::start::tab_badge(&tab.path, &tab.title, cx));
         // Where the repository lives: a WSL distribution or Windows.
         let place = (!tab.path.is_empty()).then(|| match tenon_backend::locate(&tab.path) {
             tenon_backend::Location::Wsl { .. } => Ph::FaLinux,
@@ -213,10 +265,11 @@ impl Workspace {
             .group("tab")
             .relative()
             .h_full()
-            .pl_3()
-            .pr_1()
+            .when(pinned, |this| this.px_2())
+            .when(!pinned, |this| this.pl_3().pr_1())
             .gap_1p5()
             .text_sm()
+            .when(failed && !active, |this| this.opacity(0.55))
             .when(active, |this| {
                 // The active tab has to win over tabs tinted with their repository's
                 // color: it is washed with the accent (or its own color), carries it
@@ -224,7 +277,7 @@ impl Workspace {
                 let accent = tab_color.unwrap_or(theme.primary);
                 this.bg(theme.tab_active)
                     .text_color(theme.foreground)
-                    .font_medium()
+                    .font_semibold()
                     .child(
                         div()
                             .absolute()
@@ -242,7 +295,7 @@ impl Workspace {
                     )
             })
             .when(!active, |this| {
-                this.text_color(theme.tab_foreground)
+                this.text_color(theme.foreground.opacity(0.8))
                     .when_some(tab_color, |this, color| {
                         this.bg(color.opacity(INACTIVE_TAB_TINT))
                     })
@@ -289,27 +342,68 @@ impl Workspace {
             )
             .when(loading, |this| this.child(Spinner::new().xsmall()))
             .when(failed, |this| {
-                this.child(Icon::new(Ph::Warning).size_4().text_color(theme.warning))
+                this.child(Icon::new(Ph::Warning).size_3p5().text_color(theme.warning))
             })
-            .when_some(place.filter(|_| !loading && !failed), |this, icon| {
-                this.child(Icon::new(icon).size_4().text_color(match tab_color {
-                    Some(color) => color,
-                    None if active => theme.primary,
-                    None => theme.foreground.opacity(0.7),
+            .when_some(badge.filter(|_| !loading && !failed), |this, badge| {
+                // The dot of a repository with changes sits on the badge.
+                this.child(div().relative().child(badge).when(dirty, |this| {
+                    this.child(
+                        div()
+                            .absolute()
+                            .top(px(-2.))
+                            .right(px(-2.))
+                            .size_2()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(theme.tab_bar)
+                            .bg(if active {
+                                theme.primary
+                            } else {
+                                theme.muted_foreground
+                            }),
+                    )
                 }))
             })
+            .when_some(
+                place.filter(|_| !loading && !failed && !pinned),
+                |this, icon| {
+                    this.child(Icon::new(icon).size_4().text_color(match tab_color {
+                        Some(color) => color,
+                        None if active => theme.primary,
+                        None => theme.foreground.opacity(0.7),
+                    }))
+                },
+            )
             .when_some(full_path, |this, path| {
                 this.tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
             })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .when(failed, |title| title.opacity(0.6))
-                    .child(title),
-            )
-            .child(tab_trailing_slot(tab.key, ix, active, dirty, cx))
+            .when(!pinned, |this| {
+                this.child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        // The title gives way last: the folder after it is cut first.
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .max_w(rems(11.))
+                                .truncate()
+                                .child(title),
+                        )
+                        .children(suffix.map(|suffix| {
+                            div()
+                                .min_w_0()
+                                .max_w(rems(8.))
+                                .truncate()
+                                .text_xs()
+                                .font_normal()
+                                .text_color(theme.muted_foreground)
+                                .child(suffix)
+                        })),
+                )
+                .child(tab_trailing_slot(tab.key, ix, active, dirty, cx))
+            })
     }
 
     /// An invisible element that notes whether the strip overflows. That is known only
@@ -335,11 +429,19 @@ impl Workspace {
     fn all_tabs_button(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         self.tabs_overflow.get().then(|| {
             let workspace = cx.entity();
+            let suffixes = self.title_suffixes();
             let entries: Vec<(SharedString, bool)> = self
                 .tabs
                 .iter()
+                .zip(suffixes)
                 .enumerate()
-                .map(|(ix, tab)| (tab.title.clone(), ix == self.active))
+                .map(|(ix, (tab, suffix))| {
+                    let title = match suffix {
+                        Some(suffix) => format!("{} · {suffix}", tab.title).into(),
+                        None => tab.title.clone(),
+                    };
+                    (title, ix == self.active)
+                })
                 .collect();
             Button::new("tab-all")
                 .ghost()
@@ -445,8 +547,26 @@ fn tab_menu(
             crate::ui::copy_to_clipboard(text.clone(), window, cx);
         })
     };
+    let pinned = super::tabs::is_pinned(&path, cx);
+    let any_failed = this
+        .tabs
+        .iter()
+        .any(|tab| matches!(tab.state, TabState::Failed(_)));
     let mut menu = menu;
     if !path.is_empty() {
+        let pin_workspace = workspace.clone();
+        menu = menu
+            .item(
+                PopupMenuItem::new(if pinned {
+                    fl!("tab-menu-unpin")
+                } else {
+                    fl!("tab-menu-pin")
+                })
+                .on_click(move |_, _, cx| {
+                    pin_workspace.update(cx, |this, cx| this.toggle_pin(key, cx))
+                }),
+            )
+            .separator();
         menu = menu.item(copy(fl!("tab-menu-copy-path"), path.clone()));
         if let Some(linux) = linux_path(&path) {
             menu = menu.item(copy(fl!("tab-menu-copy-linux-path"), linux));
@@ -461,6 +581,7 @@ fn tab_menu(
     }
     if let Some(view) = view {
         let console = view.clone();
+        let settings = view.clone();
         menu = menu
             .separator()
             .item(
@@ -476,6 +597,11 @@ fn tab_menu(
             .item(
                 PopupMenuItem::new(fl!("menu-open-console")).on_click(move |_, window, cx| {
                     console.update(cx, |view, cx| view.open_terminal(window, cx))
+                }),
+            )
+            .item(
+                PopupMenuItem::new(fl!("menu-repo-settings")).on_click(move |_, window, cx| {
+                    settings.update(cx, |view, cx| view.open_settings(window, cx))
                 }),
             );
         if let Some(url) = web_url {
@@ -508,6 +634,13 @@ fn tab_menu(
             has_right,
             |this, key, cx| this.close_others(key, true, cx),
         ))
+        .when(any_failed, |menu| {
+            menu.item(close(
+                fl!("tab-menu-close-unopened"),
+                true,
+                |this, _, cx| this.close_unopened(cx),
+            ))
+        })
 }
 
 /// Text that reads on `background`: near-black on light colors, white on dark ones.

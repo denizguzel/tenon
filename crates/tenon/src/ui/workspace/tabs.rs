@@ -23,16 +23,23 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Closes every tab but the one with `key` (`right_only`: only those to its right).
+    /// Closes every tab but the one with `key` (`right_only`: only those to its right),
+    /// except pinned ones.
     pub(super) fn close_others(&mut self, key: u64, right_only: bool, cx: &mut Context<Self>) {
         let Some(keep) = self.tabs.iter().position(|tab| tab.key == key) else {
             return;
         };
         let active_key = self.tabs.get(self.active).map(|tab| tab.key);
+        let pinned: Vec<bool> = self
+            .tabs
+            .iter()
+            .map(|tab| is_pinned(&tab.path, cx))
+            .collect();
         let mut ix = 0;
         let mut closed = Vec::new();
         self.tabs.retain(|tab| {
-            let stays = ix == keep || (right_only && ix < keep);
+            // Pinned tabs stay open.
+            let stays = ix == keep || (right_only && ix < keep) || pinned[ix];
             ix += 1;
             if !stays && !tab.path.is_empty() {
                 closed.push(tab.path.clone());
@@ -44,6 +51,41 @@ impl Workspace {
             .and_then(|active| self.tabs.iter().position(|tab| tab.key == active))
             .unwrap_or_else(|| self.tabs.iter().position(|tab| tab.key == key).unwrap_or(0));
         self.save(cx);
+        cx.notify();
+    }
+
+    /// Closes the tabs whose repository could not be opened (a folder that is gone or no
+    /// longer a repository).
+    pub(super) fn close_unopened(&mut self, cx: &mut Context<Self>) {
+        let active_key = self.tabs.get(self.active).map(|tab| tab.key);
+        let mut closed = Vec::new();
+        self.tabs.retain(|tab| {
+            let failed = matches!(tab.state, super::TabState::Failed(_));
+            if failed && !tab.path.is_empty() {
+                closed.push(tab.path.clone());
+            }
+            !failed
+        });
+        self.closed.extend(closed);
+        self.active = active_key
+            .and_then(|active| self.tabs.iter().position(|tab| tab.key == active))
+            .unwrap_or_else(|| self.active.min(self.tabs.len().saturating_sub(1)));
+        self.save(cx);
+        cx.notify();
+    }
+
+    /// Pins or unpins the tab `key`: a pinned tab moves to the start of the strip, after
+    /// the other pinned ones (see [`Self::arrange_groups`]).
+    pub(super) fn toggle_pin(&mut self, key: u64, cx: &mut Context<Self>) {
+        let Some(path) = self
+            .tabs
+            .iter()
+            .find(|tab| tab.key == key && !tab.path.is_empty())
+            .map(|tab| tab.path.clone())
+        else {
+            return;
+        };
+        crate::ui::update_repo_label(&path, cx, |label| label.pinned = !label.pinned);
         cx.notify();
     }
 
@@ -210,8 +252,9 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Keeps every group's tabs next to each other, gives groups new to the tab strip a
-    /// color of their own and forgets the state of groups that no longer exist.
+    /// Keeps every group's tabs next to each other and the pinned tabs first, gives groups
+    /// new to the tab strip a color of their own and forgets the state of groups that no
+    /// longer exist.
     pub(super) fn arrange_groups(&mut self, cx: &mut Context<Self>) {
         let groups: Vec<Option<String>> = self
             .tabs
@@ -238,7 +281,14 @@ impl Workspace {
             .zip(&groups)
             .map(|(tab, group)| (tab.key, group.clone()))
             .collect();
-        let order = crate::tab_groups::clustered(&groups, &newcomers);
+        let mut order = crate::tab_groups::clustered(&groups, &newcomers);
+        // Pinned tabs lead the strip, in their order.
+        let pinned: Vec<bool> = self
+            .tabs
+            .iter()
+            .map(|tab| is_pinned(&tab.path, cx))
+            .collect();
+        order.sort_by_key(|&ix| !pinned[ix]);
         if order.iter().enumerate().any(|(ix, &from)| ix != from) {
             self.apply_order(&order);
         }
@@ -382,10 +432,17 @@ impl Workspace {
     }
 }
 
-/// The group of the repository at `path` (none for the Start page).
+/// The group of the repository at `path` (none for the Start page, and none for a
+/// pinned tab, which stays out of the groups).
 fn tab_group(path: &str, cx: &gpui_kit::App) -> Option<String> {
     if path.is_empty() {
         return None;
     }
-    crate::ui::repo_label(path, cx).group
+    let label = crate::ui::repo_label(path, cx);
+    if label.pinned { None } else { label.group }
+}
+
+/// Whether the tab of the repository at `path` is pinned.
+pub(super) fn is_pinned(path: &str, cx: &gpui_kit::App) -> bool {
+    !path.is_empty() && crate::ui::repo_label(path, cx).pinned
 }

@@ -233,6 +233,7 @@ impl ReferencesView {
                 description: fl!("references-delete-merged-description", count = count),
                 list_label: fl!("references-delete-merged-list"),
                 items: names,
+                notes: Vec::new(),
                 commands: operations
                     .iter()
                     .flat_map(|operation| command_lines(operation).unwrap_or_default())
@@ -289,6 +290,7 @@ impl ReferencesView {
                 description: fl!("references-prune-description", count = count),
                 list_label: fl!("references-prune-list"),
                 items: paths,
+                notes: Vec::new(),
                 commands: command_lines(&Operation::PruneWorktrees).unwrap_or_default(),
                 ok: fl!("references-prune-ok"),
             },
@@ -299,19 +301,21 @@ impl ReferencesView {
     }
 }
 
-/// What the clean-up confirmation shows.
-struct Cleanup {
-    title: String,
-    description: String,
-    list_label: String,
+/// What the clean-up confirmation shows (also the sidebar's bulk Delete).
+pub(super) struct Cleanup {
+    pub(super) title: String,
+    pub(super) description: String,
+    pub(super) list_label: String,
     /// What would go, one per line.
-    items: Vec<String>,
+    pub(super) items: Vec<String>,
+    /// Warnings under the list (what stays, what may be lost).
+    pub(super) notes: Vec<String>,
     /// The git commands it runs.
-    commands: Vec<String>,
-    ok: String,
+    pub(super) commands: Vec<String>,
+    pub(super) ok: String,
 }
 
-fn cleanup_dialog(
+pub(super) fn cleanup_dialog(
     window: &mut Window,
     cx: &mut gpui_kit::App,
     cleanup: Cleanup,
@@ -337,6 +341,12 @@ fn cleanup_dialog(
                         None,
                         cx,
                     ))
+                    .children(cleanup.notes.iter().map(|note| {
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().warning)
+                            .child(note.clone())
+                    }))
                     .child(dialogs::will_run(cleanup.commands.clone(), cx)),
             )
             .footer(dialogs::footer(cleanup.ok.clone(), true, true))

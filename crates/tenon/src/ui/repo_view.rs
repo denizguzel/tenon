@@ -37,9 +37,11 @@ use crate::settings::BranchView;
 use crate::text;
 
 mod bisect;
+mod bulk;
 mod checkpoint;
 mod menus;
 mod palette_nav;
+mod rail;
 mod requested;
 mod sidebar;
 mod toolbar;
@@ -572,6 +574,7 @@ impl RepoView {
                     self.expanded_folders
                         .extend(crate::ref_tree::folder_keys("branch", name));
                 }
+                self.sidebar_keys.selection.retain_existing(&refs);
                 self.refs = Some(refs);
                 cx.notify();
             }
@@ -634,7 +637,7 @@ impl RepoView {
                 Some(operation) => self.start_remote(kind, operation, window, cx),
                 None => sync_dialogs::open_pull(view, &refs, window, cx),
             },
-            RunningKind::Push => sync_dialogs::open_push(view, &refs, None, None, window, cx),
+            RunningKind::Push => sync_dialogs::open_push(view, &refs, &[], None, window, cx),
         }
     }
 
@@ -754,10 +757,10 @@ impl RepoView {
         self.run_remote(RunningKind::Push, window, cx);
     }
 
-    /// Asks where to push local branch `branch`, checked out or not.
-    fn push_branch(
+    /// Asks where to push the local `branches`, checked out or not.
+    fn push_branches(
         &mut self,
-        branch: String,
+        branches: Vec<String>,
         remote: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -766,14 +769,7 @@ impl RepoView {
             return;
         }
         if let Some(refs) = self.refs.clone() {
-            sync_dialogs::open_push(
-                cx.entity(),
-                &refs,
-                Some(&branch),
-                remote.as_deref(),
-                window,
-                cx,
-            );
+            sync_dialogs::open_push(cx.entity(), &refs, &branches, remote.as_deref(), window, cx);
         }
     }
 
@@ -853,7 +849,7 @@ impl RepoView {
                 let label = fl!("menu-branch-push", remote = remote.as_str());
                 items.push(PopupMenuItem::new(label).on_click(move |_, window, cx| {
                     view.update(cx, |this, cx| {
-                        this.push_branch(branch.clone(), Some(remote.clone()), window, cx)
+                        this.push_branches(vec![branch.clone()], Some(remote.clone()), window, cx)
                     });
                 }));
             }
@@ -1284,25 +1280,6 @@ impl RepoView {
             upstream.and_then(|u| u.behind).unwrap_or(0),
         )
     }
-
-    /// Sync: pulls when the branch is behind, pushes when it is ahead, fetches otherwise.
-    /// While a fetch, pull or push runs, the click cancels it.
-    fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(running) = &self.running {
-            let kind = running.kind;
-            self.run_remote(kind, window, cx);
-            return;
-        }
-        let (_, ahead, behind) = self.head_sync();
-        let kind = if behind > 0 {
-            RunningKind::Pull
-        } else if ahead > 0 {
-            RunningKind::Push
-        } else {
-            RunningKind::Fetch
-        };
-        self.run_remote(kind, window, cx);
-    }
 }
 
 impl Drop for RepoView {
@@ -1363,6 +1340,7 @@ impl Render for RepoView {
             .into_any_element()
         };
         let worktree_band = self.render_worktree_band(cx);
+        let rail = self.render_rail(cx);
         v_flex()
             .size_full()
             .min_h_0()
@@ -1370,7 +1348,13 @@ impl Render for RepoView {
             .when(hidden && self.status.bisecting, |this| {
                 this.child(self.render_bisect_band(cx))
             })
-            .child(div().flex_1().min_h_0().child(body))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(rail)
+                    .child(div().flex_1().min_w_0().h_full().child(body)),
+            )
             .when_some(self.drop_menu.as_ref(), |this, (position, menu, _)| {
                 this.child(
                     gpui_kit::deferred(

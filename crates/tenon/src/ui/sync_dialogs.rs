@@ -277,17 +277,17 @@ impl PushForm {
     }
 }
 
-/// Opens the Push dialog for the repository shown by `view`, with local branch `branch`
-/// (the current one when `None`) checked.
+/// Opens the Push dialog for the repository shown by `view`, with the local `branches`
+/// (the current one when there are none) checked.
 pub(super) fn open_push(
     view: Entity<RepoView>,
     refs: &RefsSnapshot,
-    branch: Option<&str>,
+    branches: &[String],
     remote: Option<&str>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let default = match branch {
+    let default = match branches.first() {
         Some(branch) => sync::push_default_for(refs, branch),
         None => sync::push_default(refs),
     };
@@ -311,7 +311,11 @@ pub(super) fn open_push(
         .map(|local| {
             let name = sync::default_remote_branch(refs, &local, &remote);
             PushRow {
-                checked: local == default.local,
+                checked: if branches.is_empty() {
+                    local == default.local
+                } else {
+                    branches.contains(&local)
+                },
                 track: sync::default_track(refs, &local),
                 remote_branch: cx.new(|cx| InputState::new(window, cx).default_value(name)),
                 local,

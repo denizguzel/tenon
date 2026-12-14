@@ -247,9 +247,9 @@ menu-mac-minimize = Küçült
 menu-log-folder = Günlük klasörünü aç
 about-version = Sürüm { $version }
 about-development = { $version } (geliştirme sürümü)
-about-description = Windows'taki ve WSL'deki repolarda her değişikliği anında gösteren bir git istemcisi.
-about-description-macos = Her değişikliği anında gösteren bir git istemcisi.
-about-description-linux = Her değişikliği anında gösteren bir git istemcisi.
+about-description = Size yetişen git istemcisi: her değişiklik yapıldığı anda görünür, WSL'deki repolarda da.
+about-description-macos = Size yetişen git istemcisi: her değişiklik yapıldığı anda görünür.
+about-description-linux = Size yetişen git istemcisi: her değişiklik yapıldığı anda görünür.
 about-built-with = Rust ile, GPUI ve gpui-kit kullanılarak yazıldı.
 about-license = Apache Lisansı 2.0 ile lisanslanmıştır.
 about-licenses = Açık kaynak lisansları
@@ -266,9 +266,7 @@ toolbar-cancel-tooltip = İptal etmek için tıklayın
 header-fetch = Fetch
 header-pull = Pull
 header-push = Push
-header-sync-tooltip = Gerideyse pull, öndeyse push, değilse fetch yapar
-header-sync-menu = Fetch, pull, push ve stash
-branch-card-no-upstream = Upstream yok
+header-sync-menu = Seçenekli pull ve stash
 branch-card-switch = Branch değiştir
 head-detached-short = Ayrık HEAD: { $commit }
 progress-fetching = Fetch yapılıyor…
@@ -287,6 +285,67 @@ sidebar-remotes = Remote'lar
 sidebar-tags = Tag'ler
 sidebar-stashes = Stash'ler
 sidebar-tree-label = Branch'ler, remote'lar ve tag'ler
+
+## Several refs picked in the sidebar
+sidebar-picked = { $count ->
+    [one] 1 seçili
+   *[other] { $count } seçili
+}
+sidebar-picked-actions = Seçili ref'ler için eylemler
+sidebar-picked-clear = Seçimi temizle
+sidebar-none-merged = Mevcut branch'e merge edilmiş branch yok.
+sidebar-none-gone = Upstream'i silinmiş branch yok.
+menu-select-merged = Merge edilmiş branch'leri seç
+menu-select-gone = Upstream'i silinmiş branch'leri seç
+bulk-push-branches = { $count ->
+    [one] 1 branch'i push et…
+   *[other] { $count } branch'i push et…
+}
+bulk-fast-forward = { $count ->
+    [one] 1 branch'i upstream'ine fast-forward et
+   *[other] { $count } branch'i upstream'lerine fast-forward et
+}
+bulk-local-branches = { $count ->
+    [one] 1 local branch oluştur
+   *[other] { $count } local branch oluştur
+}
+bulk-push-tags = { $count ->
+    [one] 1 tag'i şuraya push et: { $remote }
+   *[other] { $count } tag'i şuraya push et: { $remote }
+}
+bulk-compare = Karşılaştır: { $from } → { $to }
+bulk-show-only = History'de yalnızca bunları göster
+bulk-hide = History'de gizle
+bulk-pin = { $count ->
+    [one] 1 branch'i sabitle
+   *[other] { $count } branch'i sabitle
+}
+bulk-unpin = { $count ->
+    [one] 1 branch'in sabitlemesini kaldır
+   *[other] { $count } branch'in sabitlemesini kaldır
+}
+bulk-copy-names = Adları kopyala
+bulk-delete = { $count ->
+    [one] 1 ref'i sil…
+   *[other] { $count } ref'i sil…
+}
+bulk-delete-tags-remote = Sil, tag'leri şurada da sil: { $remote }…
+bulk-delete-title = { $count ->
+    [one] 1 ref'i sil
+   *[other] { $count } ref'i sil
+}
+bulk-delete-description = Local branch'ler merge edilmemiş olsalar da silinir. Bir remote'ta silinen herkes için gider.
+bulk-delete-list = Silinecekler
+bulk-delete-unmerged = Mevcut branch'e merge edilmemiş, commit'leri kaybolabilir: { $names }
+bulk-delete-head = { $name } checkout edilmiş olduğu için kalıyor.
+bulk-delete-ok = Sil
+bulk-deleted = { $count ->
+    [one] 1 ref silindi
+   *[other] { $count } ref silindi
+}
+bulk-item-branch = Branch { $name }
+bulk-item-remote-branch = Remote branch { $name }
+bulk-item-tag = Tag { $name }
 state-merging = Bir merge sürüyor.
 state-rebasing = Bir rebase sürüyor.
 state-cherry-picking = Bir cherry-pick sürüyor.
@@ -1597,3 +1656,36 @@ start-back = Repolar
 start-show-details = Özet ve istatistikler
 start-open-named = { $name } reposunu aç
 start-no-matches = Filtreye uyan repo yok.
+
+## The rail at the left of a repository
+rail-label = Görünümler
+rail-changes = Değişiklik
+rail-changes-tooltip = Yerel Değişiklikler (Ctrl+1)
+rail-changes-tooltip-macos = Yerel Değişiklikler (⌘1)
+rail-history = Geçmiş
+rail-history-tooltip = Tüm Commit'ler (Ctrl+2)
+rail-history-tooltip-macos = Tüm Commit'ler (⌘2)
+rail-references = Ref'ler
+rail-worktrees = Worktree
+rail-worktrees-tooltip = Worktree'lere genel bakış
+rail-terminal = Terminal
+rail-preferences = Tercihler
+rail-preferences-tooltip = Tercihler (Ctrl+,)
+rail-preferences-tooltip-macos = Tercihler (⌘,)
+
+## The toolbar's branch picker and sync buttons
+header-branch-tooltip = Branch değiştir, yeni branch oluştur ya da git-flow branch'i başlat
+header-fetch-tooltip = Uzak repolardaki yeni commit'leri getir
+header-pull-tooltip = { $count ->
+        [0] Mevcut branch'e pull et
+       *[other] Mevcut branch'e { $count } commit pull et
+    }
+header-push-tooltip = { $count ->
+        [0] Branch'leri push et
+       *[other] { $count } commit'i ya da başka branch'leri push et
+    }
+
+## Pinned tabs and tabs that could not open
+tab-menu-pin = Sekmeyi sabitle
+tab-menu-unpin = Sabitlemeyi kaldır
+tab-menu-close-unopened = Açılamayan sekmeleri kapat

@@ -175,7 +175,7 @@ order, one at a time:
    30 s so the age moves. The watcher ignores `FETCH_HEAD`, so a fetch from outside
    Tenon that changes no ref shows its time only at the next refresh.
 5. **Counts on Pull and Push (done 2026-12-14):** small badges with the number of commits
-   to pull and to push on the sync button and in its menu.
+   to pull and to push on the Pull and Push buttons (first on the sync button; see 12).
 6. **Search filters (done 2026-12-14):** chips under History's search box
    (`ui/history/filters.rs`): Author (searchable, with counts from `Backend::log_authors`),
    Branch (replaces the sidebar's filter while set), Time (presets), File type, Path and
@@ -198,7 +198,7 @@ order, one at a time:
    in tabs with counts, a filter box, and clean-up buttons ("Delete merged branches
    (N)", "Prune stale worktrees (N)").
    Done (`ui/references.rs`, rows and sorting in `references.rs`, `Backend::ref_details`):
-   a third entry of the view switcher until the icon bar (item 12) replaces it. Branches
+   an entry of the rail (item 12). Branches
    and Worktrees have the clean-up buttons (confirmation lists the items and the git
    commands). Not done: keyboard cursor in the tables, resizable columns.
 10. **The Start page's repositories with their state (done 2026-12-14):** the page was
@@ -216,10 +216,27 @@ order, one at a time:
     on the real hunks). Not done: the side-by-side connector shapes that tie each change
     on the left to its place on the right, since the kit's diff does not tell where its
     rows are drawn.
-12. **A narrow icon bar on the left:** the views of a repository (Local Changes,
-    History, Search, References, and later others) as an icon column with labels and
-    badges (the number of changes on Local Changes), instead of the Local Changes |
-    All Commits switcher; the settings at its bottom.
+12. **A narrow icon bar on the left (done 2026-12-14):** the rail (`repo_view/rail.rs`)
+    at the left of a repository, under the toolbar: Changes (with the number of changes),
+    History and Refs switch the view; Worktrees opens the overview and Terminal a
+    terminal there; the gear at its bottom opens Preferences (the repository's own
+    settings are in the Repository menu, the tab menu and the branch picker). It
+    replaces the toolbar's view switcher and its settings button. With it the toolbar was redone: the current
+    branch is a picker at its left (switch, new branch, git-flow), where the sidebar's
+    branch card was, and Fetch, Pull and Push are buttons of their own on the right with
+    the commits waiting as badges, plus a menu for pull options and stash, instead of
+    one Sync split button. The tabs were made easier to read as well: a suffix with the
+    folder that tells same-named repositories apart (`tab_titles.rs`), widths that follow
+    the name, dimmed narrow tabs for repositories that could not open (with a menu entry
+    that closes them), more contrast, and pinned tabs that stay first as a badge.
+13. **Several refs at once (done 2026-12-14):** the sidebar picks branches, remote
+    branches and tags with Ctrl/Cmd and Shift clicks, Shift+Up/Down and Ctrl+A
+    (`ref_selection.rs` for the rules, `repo_view/bulk.rs` for the bar and the bulk
+    menu): delete in one confirmation (unmerged branches named, the checked-out one
+    kept, tags optionally on a remote too), push branches (the Push dialog with them
+    checked) or tags, fast-forward, create local branches, compare two, show only or
+    hide in History, pin, copy names. The Branches header selects merged branches or
+    those whose upstream is gone.
 
 ## Not done yet
 

@@ -1,6 +1,7 @@
 //! The window's chrome: the title bar with its theme menu, and the status bar.
 
 use crate::ui::icons::Ph;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, TitleBar,
     button::{Button, ButtonVariants as _},
@@ -10,15 +11,48 @@ use gpui_kit::component::{
     tooltip::Tooltip,
 };
 use gpui_kit::{
-    ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
-    prelude::FluentBuilder as _,
+    ClickEvent, Context, DispatchPhase, ElementId, InteractiveElement as _, IntoElement,
+    MouseButton, MouseDownEvent, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+    canvas, div, prelude::FluentBuilder as _, rems,
 };
 
 use crate::i18n::fl;
 use crate::settings::ThemePreference;
 
 use super::Workspace;
+
+/// The title bar's height (`render_title_bar`).
+const TITLE_BAR_HEIGHT: f32 = 2.25;
+
+/// While a dialog is open, a press on the title bar closes it, as one anywhere else
+/// around it does. The kit leaves presses there to the system so the window can still be
+/// moved, which also made a double click there maximize or restore the window behind the
+/// dialog. Listens to every press before the elements do (in the capture phase), since the
+/// dialog's backdrop covers the title bar.
+pub(super) fn title_bar_guard() -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        |_, _, window, _| {
+            window.on_mouse_event(|event: &MouseDownEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture
+                    || event.position.y >= rems(TITLE_BAR_HEIGHT).to_pixels(window.rem_size())
+                    || !window.has_active_dialog(cx)
+                {
+                    return;
+                }
+                // Handled here, the press never reaches the system's title bar.
+                cx.stop_propagation();
+                if event.button == MouseButton::Left && event.click_count == 1 {
+                    // What Escape does: the dialog may refuse to close (a running
+                    // operation) or ask first.
+                    window.dispatch_action(Box::new(gpui_kit::base::actions::Cancel), cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
+}
 
 impl Workspace {
     /// The first row: the menu bar, the app's name in the middle, then the
@@ -30,7 +64,7 @@ impl Workspace {
         } else {
             fl!("app-name-dev")
         };
-        TitleBar::new().h(gpui_kit::rems(2.25)).child(
+        TitleBar::new().h(rems(TITLE_BAR_HEIGHT)).child(
             h_flex()
                 .relative()
                 .size_full()

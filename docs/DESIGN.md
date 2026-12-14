@@ -252,19 +252,23 @@ hairline `border` between gutter and code.
 **Ref badges**: `h_4`+2px (about 17px) tall, pill-shaped (`rounded_full`, `px_2`), `text_xs` `font_semibold`,
 icon `size_3`, `gap_1`, 1px border. At most 3 per row, then a neutral `+N` badge.
 
-| Ref | Icon | Text | Background | Border |
+| Ref | Icon | Text and icon | Background | Border |
 | --- | --- | --- | --- | --- |
 | HEAD / current branch | `check` | `primary_foreground` | `head_badge` #0d665c (both modes) | none |
-| Local branch | `git-branch` | `foreground` | `badge_background` (L #e6e7eb, D #34373d) | `badge_border` (L #c9cad1, D #4a4d55) |
-| Remote branch | `cloud` | `foreground` | `badge_background` | `badge_border` |
-| Tag | `tag` in yellow (L #986c08, D #d9b15c) | `foreground` | `badge_background` | `badge_border` |
-| Stash | `archive` in magenta (L #7b56c2, D #a78bdb) | `foreground` | `badge_background` | `badge_border` |
+| Local branch | `git-branch` | `branch_badge` (L #1f55c2, D #8db1f7) | its color at 10% (L) / 16% (D) | its color at 38% |
+| Remote branch | `cloud` | `branch_badge` | as a local branch | as a local branch |
+| Tag | `tag` | `tag_badge` (L #7f5a05, D #dcb565) | its color at 10% / 16% | its color at 38% |
+| Stash | `archive` | `stash_badge` (L #6943b0, D #a78bdb) | its color at 10% / 16% | its color at 38% |
 
 Tags and stashes color only their icon (2026-12-09 review: the yellow frame read as a second accent and
 the yellow text on yellow was under 4.5:1 in Light). 2026-12-11: white on `primary` was 4.4:1 in Dark
 and muted remote text read poorly at `text_xs`, so HEAD got the darker `head_badge` (6.8:1) and remote
 badges full `foreground`. The `muted` fill was hardly distinguishable from the row (1.2:1 in Dark), so
 badges got their own lighter fill and border, and semibold text. Remote badges took the same fill: a transparent pill read as disabled.
+2026-12-15: the gray pills still melted into hovered and selected rows (in Light the fill was the
+row's own gray), so each kind now has its color: the label in it, on a translucent tint of it that
+reads the same on any row. The tag color is darker than before in Light to stay above 4.5:1 on its
+tint; HEAD stays the only filled badge.
 
 A local branch and its in-sync remote merge into one badge (branch icon + cloud icon), to keep
 labels compact. HEAD is the only filled badge on screen.
