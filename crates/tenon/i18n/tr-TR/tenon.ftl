@@ -349,6 +349,7 @@ preferences-folders-description = Komut paleti (Ctrl+K) bu klasörlerdeki repola
 preferences-folders-description-macos = Komut paleti (⌘K) bu klasörlerdeki repoları listeler.
 update-check = Güncellemeleri denetle
 update-none = Tenon güncel.
+update-package-managed = Tenon paket yöneticisiyle kurulmuş; güncellemeleri sistem güncellemeleriyle gelir.
 update-failed = Güncellemeler denetlenemedi. Ayrıntılar günlükte.
 update-badge = Güncelle
 update-badge-tooltip = Tenon { $version } çıktı

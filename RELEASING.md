@@ -49,9 +49,22 @@ by hand from the Actions tab. Without the cache a release still works, only slow
 | `tenon-<v>-macos-universal.zip` | The same `Tenon.app`, zipped with `ditto`; what the in-app updater downloads on macOS. |
 | `tenon-<v>-linux-x64.tar.gz` | Linux (x86_64): the program, a README and the licenses. `./tenon --install` copies it to `~/.local/bin`, adds a desktop entry and the icon under `~/.local/share`; no root. |
 | `tenon-<v>-linux-x64` | The same program alone; what the in-app updater downloads on Linux. |
+| `tenon_<v>_amd64.deb` | Debian, Ubuntu, Mint (`scripts/package-linux.sh`): installs under `/usr`, depends on the libraries the program needs and adds Tenon's apt repository. |
+| `tenon-<v>-1.x86_64.rpm` | Fedora, openSUSE: the same as an `.rpm`, signed, with the dnf and zypper repository. |
 | `SHA256SUMS` | Checksums; the updater checks the download against them. |
 
 ## How installed copies update
+
+Installed from the `.deb` or `.rpm`, Tenon never updates itself (`update::package_managed`:
+it runs from `/usr`); the system's updater gets new versions from Tenon's package
+repositories. After a release is published, `release.yml` starts `pages.yml`, which puts
+the release's packages into `https://denizguzel.github.io/tenon/apt` and `/rpm` with
+`scripts/ci/linux-repo.sh`, signed with the `LINUX_REPO_GPG_KEY` secret (the "Tenon
+package signing" key; its public half is `site/public/tenon.asc`, which the packages carry
+too). A new key would have to reach every installed copy by hand, so keep the backup of
+this one. The release also checks the Linux executable, the install script's library
+check and both packages on seven distributions in containers
+(`scripts/ci/check-linux-distro.sh`).
 
 Release builds ask the GitHub API for the latest release at start and every 12 hours.
 A newer, non-draft, non-pre-release version opens a dialog with its notes, once per

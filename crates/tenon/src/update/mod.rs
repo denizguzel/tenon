@@ -52,6 +52,17 @@ pub(crate) fn checks_automatically() -> bool {
     RELEASE_BUILD || std::env::var_os("TENON_PRETEND_VERSION").is_some()
 }
 
+/// Whether a package manager installed this executable (the .deb or .rpm put it under
+/// `/usr`): it is then updated with the system, from Tenon's package repository, and must
+/// not replace itself. `/usr/local` is where people copy programs by hand.
+pub(crate) fn package_managed() -> bool {
+    cfg!(target_os = "linux") && std::env::current_exe().is_ok_and(|exe| is_package_path(&exe))
+}
+
+fn is_package_path(exe: &Path) -> bool {
+    exe.starts_with("/usr") && !exe.starts_with("/usr/local")
+}
+
 /// Asks GitHub whether a release newer than the running one exists, with the notes of
 /// every release since. Blocks; call it off the UI thread.
 pub(crate) fn check() -> Result<Option<Available>, String> {
@@ -240,6 +251,15 @@ fn fetch(url: &str, dest: Option<&Path>, seconds: u32, max_bytes: u64) -> Result
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn only_executables_under_usr_belong_to_a_package() {
+        assert!(is_package_path(Path::new("/usr/bin/tenon")));
+        assert!(!is_package_path(Path::new("/usr/local/bin/tenon")));
+        assert!(!is_package_path(Path::new("/home/me/.local/bin/tenon")));
+        assert!(!is_package_path(Path::new("/usrx/bin/tenon")));
+    }
+
     use super::*;
 
     #[test]

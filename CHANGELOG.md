@@ -4,6 +4,16 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.11.0 — 2026-12-14
+
+### New
+
+- **Packages for Debian, Ubuntu, Mint, Fedora and openSUSE.** Each release now has a
+  `.deb` and an `.rpm`. They bring the libraries Tenon needs and add Tenon's signed
+  package repository, so later versions come with the system's updates; a Tenon
+  installed this way leaves updating to the system. Every release is checked on Ubuntu
+  22.04, 24.04 and 26.04, Debian 12, Fedora, openSUSE Tumbleweed and Arch.
+
 ## 0.10.1 — 2026-12-14
 
 ### Fixes

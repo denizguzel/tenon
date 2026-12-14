@@ -37,11 +37,24 @@
 curl -fsSL https://denizguzel.github.io/tenon/install.sh | sh
 ```
 
+**Debian, Ubuntu, Mint, Fedora, openSUSE:** download the `.deb` or the `.rpm` from the
+[latest release](https://github.com/denizguzel/tenon/releases/latest) and install it:
+
+```sh
+sudo apt install ./tenon_*_amd64.deb        # Debian, Ubuntu, Mint
+sudo dnf install ./tenon-*.x86_64.rpm       # Fedora
+sudo zypper install ./tenon-*.x86_64.rpm    # openSUSE
+```
+
+The package brings the libraries Tenon needs and adds Tenon's signed package
+repository, so later versions come with your system's updates.
+
 **Windows:** download `tenon-<version>-windows-x64-setup.exe` from the
 [latest release](https://github.com/denizguzel/tenon/releases/latest) and run it. If
 SmartScreen warns, choose **More info**, then **Run anyway**.
 
-You need Git 2.35 or newer. Nothing needs administrator rights, and Tenon updates itself.
+You need Git 2.35 or newer. Apart from the Linux packages nothing needs administrator
+rights, and Tenon updates itself.
 
 <details>
 <summary>Other downloads and details</summary>
@@ -51,9 +64,10 @@ You need Git 2.35 or newer. Nothing needs administrator rights, and Tenon update
 - **macOS:** the `.dmg` works too: drag Tenon to Applications. The app is not notarized
   yet, so the first start asks once: close the warning with **Done**, then choose
   **Open Anyway** in System Settings > Privacy & Security.
-- **Linux (x86_64):** unpack the `.tar.gz` and run `./tenon --install`, which adds Tenon
-  to `~/.local/bin` and your application menu; `tenon --uninstall` removes it. It needs
-  Wayland or X11 and a Vulkan driver.
+- **Linux (x86_64):** without root, unpack the `.tar.gz` and run `./tenon --install`,
+  which adds Tenon to `~/.local/bin` and your application menu; `tenon --uninstall`
+  removes it. It needs Wayland or X11, a Vulkan driver and the GNU C library 2.35 or
+  newer (Ubuntu 22.04, Debian 12, Fedora 36 and later).
 - The script ([`site/public/install.sh`](site/public/install.sh)) downloads the latest
   release and checks it against `SHA256SUMS` before installing.
 

@@ -224,6 +224,17 @@ jobs:
         env:
           TENON_RELEASE: "1"
         run: scripts/build-linux.sh --out dist
+      # Signed with the key of Tenon's package repositories, which pages.yml builds.
+      - name: Packages (.deb and .rpm)
+        env:
+          SIGNING_KEY: ${{ secrets.LINUX_REPO_GPG_KEY }}
+        run: |
+          sudo apt-get install -y -qq rpm
+          if [ -n "$SIGNING_KEY" ]; then
+            printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
+            export TENON_RPM_SIGN=1
+          fi
+          scripts/package-linux.sh "dist/tenon-${{ needs.check.outputs.version }}-linux-x64" --out dist
       - name: Check the files
         run: |
           version=${{ needs.check.outputs.version }}
@@ -254,7 +265,7 @@ jobs:
           path: dist/*
 
   distributions:
-    name: Linux on ${{ matrix.image }}
+    name: Linux on ${{ matrix.image }} (${{ matrix.how }})
     needs: linux
     runs-on: ubuntu-24.04
     container: ${{ matrix.image }}
@@ -264,19 +275,28 @@ jobs:
         image:
           - ubuntu:22.04
           - ubuntu:24.04
+          - ubuntu:26.04
           - debian:12
           - fedora:latest
           - archlinux:latest
           - opensuse/tumbleweed:latest
+        how: [script, package]
+        exclude:
+          # Arch has no package of ours; the AUR is a matter of its own.
+          - image: archlinux:latest
+            how: package
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: linux
           path: dist
-      # install.sh must name what the bare image lacks; installed, the executable must
-      # load and read a repository.
-      - run: scripts/ci/check-linux-distro.sh dist/tenon-*-linux-x64
+      # script: install.sh must name what the bare image lacks; installed, the executable
+      # must load and read a repository. package: the .deb or .rpm must bring all of it.
+      - if: matrix.how == 'script'
+        run: scripts/ci/check-linux-distro.sh dist/tenon-*-linux-x64
+      - if: matrix.how == 'package'
+        run: scripts/ci/check-linux-distro.sh --package dist
 
   publish:
     name: Package and publish
@@ -284,6 +304,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      # To start pages.yml, which puts the new packages in the apt and rpm repositories.
+      actions: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -320,3 +342,8 @@ jobs:
           flags="--notes-file $RUNNER_TEMP/notes.md --verify-tag"
           if [ "${{ needs.check.outputs.prerelease }}" = "true" ]; then flags="$flags --prerelease"; fi
           gh release create "$GITHUB_REF_NAME" dist/* --title "Tenon ${GITHUB_REF_NAME#v}" $flags
+      - name: Update the package repositories
+        if: github.ref_type == 'tag' && needs.check.outputs.prerelease == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref master

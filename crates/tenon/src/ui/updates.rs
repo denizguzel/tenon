@@ -51,7 +51,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<()> {
-        if !update::checks_automatically() {
+        // A package-installed Tenon is updated with the system.
+        if !update::checks_automatically() || update::package_managed() {
             return Task::ready(());
         }
         cx.spawn_in(window, async move |this, cx| {
@@ -71,6 +72,10 @@ impl Workspace {
 
     /// "Check for updates" from the command palette: also says when there is nothing new.
     pub(super) fn check_for_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if update::package_managed() {
+            window.push_notification(fl!("update-package-managed"), cx);
+            return;
+        }
         cx.spawn_in(window, async move |this, cx| {
             let result = cx.background_spawn(async { update::check() }).await;
             let _ = this.update_in(cx, |this, window, cx| {

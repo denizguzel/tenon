@@ -31,6 +31,24 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bun run build
+      # Tenon's apt and rpm repositories (scripts/ci/linux-repo.sh): the packages of the
+      # latest release, signed. release.yml starts this workflow after publishing.
+      - name: Linux package repositories
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.LINUX_REPO_GPG_KEY }}
+        run: |
+          packages="$RUNNER_TEMP/packages"
+          mkdir -p "$packages"
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern '*.deb' --pattern '*.rpm' --dir "$packages" || true
+          if ! ls "$packages"/*.deb "$packages"/*.rpm >/dev/null 2>&1; then
+            echo "The latest release has no .deb and .rpm yet; no repositories."
+            exit 0
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils createrepo-c
+          printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
+          scripts/ci/linux-repo.sh "$packages" site/dist
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

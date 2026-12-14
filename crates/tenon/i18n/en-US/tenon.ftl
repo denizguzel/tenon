@@ -357,6 +357,7 @@ preferences-folders-description = The command palette (Ctrl+K) lists the reposit
 preferences-folders-description-macos = The command palette (⌘K) lists the repositories in these folders.
 update-check = Check for updates
 update-none = Tenon is up to date.
+update-package-managed = Tenon was installed with your package manager, so its updates come with the system's updates.
 update-failed = Could not check for updates. Details are in the log.
 update-badge = Update
 update-badge-tooltip = Tenon { $version } is available
