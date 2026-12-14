@@ -161,9 +161,12 @@ order, one at a time:
    conflicts are unknown before git 2.38), a segmented choice of `MergeMode`
    (fast-forward when possible, merge commit, fast-forward only, squash) with a
    sentence on each, the message, "Commit now", `--log` and "Will run".
-3. **Push several branches at once:** the Push dialog lists the local branches as rows,
-   each with a checkbox, an editable remote branch name, what is pending ("↑ 1", "new
-   branch") and a Track checkbox; push all tags and force (with lease) stay below.
+3. **Push several branches at once (done 2026-12-14):** the Push dialog lists the local
+   branches as rows (checkbox, editable remote branch name, what is pending from
+   `sync::pending`, Track), with push all tags, force with lease and "Will run" below.
+   `Operation::Push` takes `branches: Vec<PushBranch>`: one `git push` with `-u` when
+   all track, otherwise `git branch --set-upstream-to` for the tracking ones after it
+   (which needs the remote's default fetch refspec).
 4. **A fuller status bar:** besides the place and the Live dot, the current branch,
    "↑ 1 to push", "↓ 114 to pull", the number of uncommitted changes and when the last
    fetch was ("last fetch 19 minutes ago").

@@ -1083,24 +1083,48 @@ fn plan_from_options(operation: &Operation) -> Option<Result<Vec<Invocation>>> {
             }
             Op::Push {
                 remote,
-                branch,
-                set_upstream,
+                branches,
                 force_with_lease,
                 tags,
             } => {
+                // `-u` sets every pushed branch's upstream; when only some should track,
+                // their upstreams are set one by one after the push.
+                let all_track = !branches.is_empty() && branches.iter().all(|b| b.track);
                 let mut cmd = inv(["push", "--progress"])
-                    .flag(*set_upstream, "-u")
+                    .flag(all_track, "-u")
                     .flag(*force_with_lease, "--force-with-lease")
                     .flag(*tags, "--tags");
-                match (remote, branch) {
-                    (Some(remote), Some(branch)) => {
-                        cmd = cmd.arg(plain(remote)?).arg(plain(branch)?);
-                    }
-                    (Some(remote), None) => cmd = cmd.arg(plain(remote)?),
-                    (None, Some(branch)) => cmd = cmd.arg("origin").arg(plain(branch)?),
-                    (None, None) => {}
+                let remote = match remote {
+                    Some(remote) => Some(plain(remote)?),
+                    None if branches.is_empty() => None,
+                    None => Some("origin"),
+                };
+                if let Some(remote) = remote {
+                    cmd = cmd.arg(remote);
                 }
-                vec![cmd]
+                for branch in branches {
+                    let local = plain(&branch.local)?;
+                    let remote_branch = plain(&branch.remote_branch)?;
+                    cmd = cmd.arg(if local == remote_branch {
+                        local.to_owned()
+                    } else {
+                        format!("{local}:{remote_branch}")
+                    });
+                }
+                let mut plan = vec![cmd];
+                if !all_track && let Some(remote) = remote {
+                    for branch in branches.iter().filter(|b| b.track) {
+                        plan.push(
+                            inv(["branch"])
+                                .arg(format!(
+                                    "--set-upstream-to={remote}/{}",
+                                    branch.remote_branch
+                                ))
+                                .arg(branch.local.clone()),
+                        );
+                    }
+                }
+                plan
             }
             Op::AddRemote { name, url } => {
                 vec![inv(["remote", "add", plain(name)?, plain(url)?])]
@@ -1127,20 +1151,53 @@ fn plan_from_options(operation: &Operation) -> Option<Result<Vec<Invocation>>> {
 #[cfg(test)]
 mod tests {
     use super::{command_lines, command_text, parse_progress};
-    use tenon_model::{CommitId, MergeMode, Operation, RebaseAction, RebaseStep};
+    use tenon_model::{CommitId, MergeMode, Operation, PushBranch, RebaseAction, RebaseStep};
 
     #[test]
     fn command_lines_show_what_runs() {
         let push = Operation::Push {
             remote: Some("origin".into()),
-            branch: Some("main:main".into()),
-            set_upstream: true,
+            branches: vec![PushBranch {
+                local: "main".into(),
+                remote_branch: "main".into(),
+                track: true,
+            }],
             force_with_lease: false,
             tags: false,
         };
         assert_eq!(
             command_lines(&push),
-            Some(vec!["git push --progress -u origin main:main".to_owned()])
+            Some(vec!["git push --progress -u origin main".to_owned()])
+        );
+        let mixed = Operation::Push {
+            remote: None,
+            branches: vec![
+                PushBranch {
+                    local: "a".into(),
+                    remote_branch: "a".into(),
+                    track: true,
+                },
+                PushBranch {
+                    local: "b".into(),
+                    remote_branch: "other".into(),
+                    track: false,
+                },
+                PushBranch {
+                    local: "c".into(),
+                    remote_branch: "topic".into(),
+                    track: true,
+                },
+            ],
+            force_with_lease: true,
+            tags: true,
+        };
+        assert_eq!(
+            command_lines(&mixed),
+            Some(vec![
+                "git push --progress --force-with-lease --tags origin a b:other c:topic".to_owned(),
+                "git branch --set-upstream-to=origin/a a".to_owned(),
+                "git branch --set-upstream-to=origin/topic c".to_owned(),
+            ])
         );
         let pull = Operation::Pull {
             remote: Some("origin".into()),

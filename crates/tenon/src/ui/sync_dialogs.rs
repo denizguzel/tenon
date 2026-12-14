@@ -2,13 +2,14 @@
 //! with progress (and cancel) on the toolbar button.
 
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, WindowExt as _,
+    ActiveTheme as _, Sizable as _, WindowExt as _,
     button::Button,
     checkbox::Checkbox,
     form::{Field, Form},
     h_flex,
     input::{Input, InputState},
     menu::{DropdownMenu as _, PopupMenuItem},
+    scroll::ScrollableElement as _,
     v_flex,
 };
 use gpui_kit::{
@@ -16,13 +17,13 @@ use gpui_kit::{
     MouseButton, ParentElement as _, Render, Styled as _, Window, div, prelude::FluentBuilder as _,
 };
 use tenon_backend::git_commands::command_lines;
-use tenon_model::{Operation, RefsSnapshot};
+use tenon_model::{Operation, PushBranch, RefsSnapshot};
 
 use super::icons::Ph;
 use super::repo_view::{RepoView, RunningKind};
 use crate::i18n::fl;
 use crate::settings::PullPreferences;
-use crate::sync::{self, RemoteRef};
+use crate::sync::{self, Pending, RemoteRef};
 
 /// The remembered Pull options; the workspace saves them when they change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,35 +196,89 @@ impl Render for PullForm {
     }
 }
 
-struct PushForm {
+/// One local branch in the Push dialog.
+struct PushRow {
     local: String,
+    checked: bool,
+    track: bool,
+    /// The branch name on the remote.
+    remote_branch: Entity<InputState>,
+}
+
+struct PushForm {
+    refs: RefsSnapshot,
     remotes: Vec<String>,
     remote: String,
-    branch: Entity<InputState>,
-    set_upstream: bool,
+    rows: Vec<PushRow>,
     tags: bool,
     force: bool,
 }
 
 impl PushForm {
-    /// The push the choices make, `None` without a usable remote branch name.
+    /// The remote branch name typed for the row.
+    fn target_of(&self, row: &PushRow, cx: &App) -> String {
+        row.remote_branch.read(cx).value().trim().to_owned()
+    }
+
+    /// Whether the row's push makes the remote branch its upstream: asked for, and not
+    /// already so.
+    fn tracks(&self, row: &PushRow, cx: &App) -> bool {
+        row.track
+            && !sync::is_upstream(
+                &self.refs,
+                &row.local,
+                &self.remote,
+                &self.target_of(row, cx),
+            )
+    }
+
+    /// Whether Push can run: something to send, and every checked row has a usable name.
+    fn can_push(&self, cx: &App) -> bool {
+        let checked: Vec<&PushRow> = self.rows.iter().filter(|row| row.checked).collect();
+        (!checked.is_empty() || self.tags)
+            && checked
+                .iter()
+                .all(|row| sync::valid_remote_branch(&self.target_of(row, cx)))
+    }
+
+    /// The push the choices make, `None` while it cannot run.
     fn operation(&self, cx: &App) -> Option<Operation> {
-        let remote_branch = self.branch.read(cx).value().trim().to_owned();
-        if remote_branch.is_empty() || remote_branch.starts_with('-') {
+        if !self.can_push(cx) {
             return None;
         }
+        let branches = self
+            .rows
+            .iter()
+            .filter(|row| row.checked)
+            .map(|row| PushBranch {
+                local: row.local.clone(),
+                remote_branch: self.target_of(row, cx),
+                track: self.tracks(row, cx),
+            })
+            .collect();
         Some(Operation::Push {
             remote: Some(self.remote.clone()),
-            branch: Some(sync::refspec(&self.local, &remote_branch)),
-            set_upstream: self.set_upstream,
+            branches,
             force_with_lease: self.force,
             tags: self.tags,
         })
     }
+
+    /// Picks another remote: every row goes back to that remote's defaults.
+    fn set_remote(&mut self, remote: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.remote = remote;
+        for row in &mut self.rows {
+            let name = sync::default_remote_branch(&self.refs, &row.local, &self.remote);
+            row.remote_branch
+                .update(cx, |input, cx| input.set_value(name, window, cx));
+            row.track = sync::default_track(&self.refs, &row.local);
+        }
+        cx.notify();
+    }
 }
 
-/// Opens the Push dialog for local branch `branch` (the current one when `None`) of the
-/// repository shown by `view`.
+/// Opens the Push dialog for the repository shown by `view`, with local branch `branch`
+/// (the current one when `None`) checked.
 pub(super) fn open_push(
     view: Entity<RepoView>,
     refs: &RefsSnapshot,
@@ -250,23 +305,45 @@ pub(super) fn open_push(
         .iter()
         .map(|remote| remote.name.clone())
         .collect();
-    let branch = cx.new(|cx| InputState::new(window, cx).default_value(default.target.branch));
+    let remote = remote.map_or(default.target.remote, str::to_owned);
+    let rows: Vec<PushRow> = sync::push_order(refs)
+        .into_iter()
+        .map(|local| {
+            let name = sync::default_remote_branch(refs, &local, &remote);
+            PushRow {
+                checked: local == default.local,
+                track: sync::default_track(refs, &local),
+                remote_branch: cx.new(|cx| InputState::new(window, cx).default_value(name)),
+                local,
+            }
+        })
+        .collect();
+    let inputs: Vec<Entity<InputState>> =
+        rows.iter().map(|row| row.remote_branch.clone()).collect();
     let form = cx.new(|cx| {
-        // The command shown follows the remote branch name as it is typed.
-        cx.observe(&branch, |_, _, cx| cx.notify()).detach();
+        // The command and the Push button follow the names as they are typed.
+        for input in &inputs {
+            cx.observe(input, |_, _, cx| cx.notify()).detach();
+        }
         PushForm {
-            local: default.local,
+            refs: refs.clone(),
             remotes,
-            remote: remote.map_or(default.target.remote, str::to_owned),
-            branch,
-            set_upstream: default.set_upstream,
+            remote,
+            rows,
             tags: false,
             force: false,
         }
     });
+    window
+        .observe(&form, cx, |_, window, _| window.refresh())
+        .detach();
     window.open_dialog(cx, move |dialog, _, cx| {
         let ok_form = form.clone();
         let view = view.clone();
+        let (enabled, force) = {
+            let form = form.read(cx);
+            (form.can_push(cx), form.force)
+        };
         dialog
             .title(super::dialogs::heading_with(
                 Ph::ArrowLineUp,
@@ -276,12 +353,8 @@ pub(super) fn open_push(
             ))
             .w(super::dialogs::width(cx))
             .child(form.clone())
-            // Overwriting the remote branch is a destructive push.
-            .footer(super::dialogs::footer(
-                fl!("push-ok"),
-                true,
-                form.read(cx).force,
-            ))
+            // Overwriting remote branches is a destructive push.
+            .footer(super::dialogs::footer(fl!("push-ok"), enabled, force))
             .on_ok(move |_, window, cx| {
                 let Some(operation) = ok_form.read(cx).operation(cx) else {
                     return false;
@@ -294,6 +367,20 @@ pub(super) fn open_push(
     });
 }
 
+/// What a row shows about its push, `None` when there is nothing to say.
+fn pending_text(pending: Pending) -> Option<String> {
+    match pending {
+        Pending::NewBranch => Some(fl!("push-pending-new")),
+        Pending::UpToDate => Some(fl!("push-pending-up-to-date")),
+        Pending::Ahead { ahead, behind: 0 } => Some(fl!("push-pending-ahead", ahead = ahead)),
+        Pending::Ahead { ahead: 0, behind } => Some(fl!("push-pending-behind", behind = behind)),
+        Pending::Ahead { ahead, behind } => {
+            Some(fl!("push-pending-diverged", ahead = ahead, behind = behind))
+        }
+        Pending::Unknown => None,
+    }
+}
+
 impl Render for PushForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
@@ -302,6 +389,7 @@ impl Render for PushForm {
         let remotes = self.remotes.clone();
         let remote_picker = Button::new("push-remote")
             .outline()
+            .w_full()
             .dropdown_caret(true)
             .label(current.clone())
             .dropdown_menu(move |menu, _, _| {
@@ -311,64 +399,98 @@ impl Render for PushForm {
                     menu.item(
                         PopupMenuItem::new(remote.clone())
                             .checked(*remote == current)
-                            .on_click(move |_, _, cx| {
+                            .on_click(move |_, window, cx| {
                                 entity.update(cx, |form, cx| {
-                                    form.remote = picked.clone();
-                                    cx.notify();
+                                    form.set_remote(picked.clone(), window, cx);
                                 });
                             }),
                     )
                 })
             });
         let command = self.operation(cx).as_ref().and_then(command_lines);
+        let rows: Vec<_> = self
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                let target = self.target_of(row, cx);
+                let is_upstream = sync::is_upstream(&self.refs, &row.local, &self.remote, &target);
+                let pending =
+                    pending_text(sync::pending(&self.refs, &row.local, &self.remote, &target));
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div().w_40().min_w_0().flex_none().child(
+                            Checkbox::new(("push-branch", index))
+                                .label(row.local.clone())
+                                .checked(row.checked)
+                                .on_click(cx.listener(move |form, checked: &bool, _, cx| {
+                                    form.rows[index].checked = *checked;
+                                    cx.notify();
+                                })),
+                        ),
+                    )
+                    .child(
+                        Input::new(&row.remote_branch)
+                            .small()
+                            .disabled(!row.checked)
+                            .flex_1(),
+                    )
+                    .child(
+                        div()
+                            .w_24()
+                            .flex_none()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .when(!row.checked, |label| label.opacity(0.5))
+                            .children(pending),
+                    )
+                    .child(
+                        div()
+                            .w_20()
+                            .flex_none()
+                            .when(row.checked && !is_upstream, |slot| {
+                                slot.child(
+                                    Checkbox::new(("push-track", index))
+                                        .label(fl!("push-track"))
+                                        .checked(row.track)
+                                        .on_click(cx.listener(
+                                            move |form, checked: &bool, _, cx| {
+                                                form.rows[index].track = *checked;
+                                                cx.notify();
+                                            },
+                                        )),
+                                )
+                            }),
+                    )
+            })
+            .collect();
         let checkbox = |id: &'static str, label: String, checked: bool| {
             Checkbox::new(id).label(label).checked(checked)
         };
         Form::new()
             .label_layout(Axis::Vertical)
             .child(
-                super::dialogs::labeled(fl!("push-branch")).child(
-                    // The branch as a pill, like the refs elsewhere.
-                    h_flex()
-                        .h_6()
-                        .px_2()
-                        .gap_1()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.muted)
-                        .text_sm()
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .child(
-                            Icon::new(Ph::GitBranch)
-                                .size_3p5()
-                                .text_color(theme.muted_foreground),
-                        )
-                        .child(self.local.clone()),
+                super::dialogs::labeled(fl!("push-to")).child(
+                    div()
+                        .w_full()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(remote_picker),
                 ),
             )
             .child(
-                super::dialogs::labeled(fl!("push-to")).child(
-                    h_flex()
+                super::dialogs::labeled(fl!("push-branches")).child(
+                    v_flex()
+                        .id("push-rows")
                         .w_full()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_none()
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .child(remote_picker),
-                        )
-                        .child(Input::new(&self.branch).flex_1()),
+                        .max_h(gpui_kit::rems(14.))
+                        .overflow_y_scrollbar()
+                        .gap_1()
+                        .children(rows),
                 ),
             )
-            .child(Field::new().child(
-                checkbox("push-upstream", fl!("push-set-upstream"), self.set_upstream).on_click(
-                    cx.listener(|form, checked: &bool, _, cx| {
-                        form.set_upstream = *checked;
-                        cx.notify();
-                    }),
-                ),
-            ))
             .child(
                 Field::new().child(checkbox("push-tags", fl!("push-tags"), self.tags).on_click(
                     cx.listener(|form, checked: &bool, _, cx| {

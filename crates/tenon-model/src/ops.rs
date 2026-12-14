@@ -152,10 +152,11 @@ pub enum Operation {
         /// Stash local changes first and reapply them afterwards.
         autostash: bool,
     },
+    /// Pushes `branches` to `remote` in one `git push`; without branches, what git's
+    /// `push.default` says (the current branch).
     Push {
         remote: Option<String>,
-        branch: Option<String>,
-        set_upstream: bool,
+        branches: Vec<PushBranch>,
         force_with_lease: bool,
         tags: bool,
     },
@@ -253,6 +254,17 @@ pub enum Operation {
     BisectRun {
         command: String,
     },
+}
+
+/// One branch of a [`Operation::Push`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PushBranch {
+    /// The local branch.
+    pub local: String,
+    /// The branch on the remote it goes to, without the remote's name.
+    pub remote_branch: String,
+    /// Makes the remote branch the local branch's upstream.
+    pub track: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

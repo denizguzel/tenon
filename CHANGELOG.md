@@ -19,6 +19,10 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
   (fast-forward when possible, always a merge commit, fast-forward only or squash),
   edit the message, add the merged commits' summaries (`--log`) or leave the result
   uncommitted.
+- **Push several branches at once.** The Push dialog lists every local branch with
+  what it has to push ("↑ 2", "new branch", "up to date"). Check the ones to send,
+  rename their remote branch if you like and choose which should track it; they go in
+  one push.
 
 ## 0.11.0 — 2026-12-14
 

@@ -82,8 +82,6 @@ pub(crate) fn pull_default(refs: &RefsSnapshot) -> Option<RemoteRef> {
 pub(crate) struct PushDefault {
     pub(crate) local: String,
     pub(crate) target: RemoteRef,
-    /// The branch has no upstream yet, so pushing should create the tracking reference.
-    pub(crate) set_upstream: bool,
 }
 
 /// Pushes the current branch to its upstream, or to a branch of the same name on the
@@ -97,29 +95,110 @@ pub(crate) fn push_default(refs: &RefsSnapshot) -> Option<PushDefault> {
 pub(crate) fn push_default_for(refs: &RefsSnapshot, local: &str) -> Option<PushDefault> {
     let local = local.to_owned();
     match upstream_of(refs, &local) {
-        Some(target) => Some(PushDefault {
-            local,
-            target,
-            set_upstream: false,
-        }),
+        Some(target) => Some(PushDefault { local, target }),
         None => Some(PushDefault {
             target: RemoteRef {
                 remote: default_remote(refs)?.to_owned(),
                 branch: local.clone(),
             },
             local,
-            set_upstream: true,
         }),
     }
 }
 
-/// The refspec pushing `local` to `remote_branch`: just the name when they match.
-pub(crate) fn refspec(local: &str, remote_branch: &str) -> String {
-    if local == remote_branch {
-        local.to_owned()
-    } else {
-        format!("{local}:{remote_branch}")
+/// What a push of one branch to a remote branch would do, for the Push dialog's rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Pending {
+    /// The remote has no branch of that name: the push creates it.
+    NewBranch,
+    /// The remote branch already is at the local branch's commit.
+    UpToDate,
+    /// The remote branch is the upstream, with these commits to send (and to fetch).
+    Ahead { ahead: u32, behind: u32 },
+    /// The remote branch exists elsewhere than at the local commit and is not the
+    /// upstream: nothing can be said without comparing histories.
+    Unknown,
+}
+
+/// The remote branch name local branch `local` goes to on `remote`: its upstream's name
+/// when that is on `remote`, else its own name.
+pub(crate) fn default_remote_branch(refs: &RefsSnapshot, local: &str, remote: &str) -> String {
+    match upstream_of(refs, local) {
+        Some(upstream) if upstream.remote == remote => upstream.branch,
+        _ => local.to_owned(),
     }
+}
+
+/// Whether `remote/remote_branch` is the upstream of `local`.
+pub(crate) fn is_upstream(
+    refs: &RefsSnapshot,
+    local: &str,
+    remote: &str,
+    remote_branch: &str,
+) -> bool {
+    upstream_of(refs, local)
+        .is_some_and(|upstream| upstream.remote == remote && upstream.branch == remote_branch)
+}
+
+/// Whether the Track box starts checked: the branch has no upstream yet.
+pub(crate) fn default_track(refs: &RefsSnapshot, local: &str) -> bool {
+    refs.branches
+        .iter()
+        .find(|branch| branch.name == local)
+        .is_some_and(|branch| branch.upstream.is_none())
+}
+
+/// What pushing `local` to `remote/remote_branch` would do.
+pub(crate) fn pending(
+    refs: &RefsSnapshot,
+    local: &str,
+    remote: &str,
+    remote_branch: &str,
+) -> Pending {
+    let Some(target) = refs
+        .remote_branches
+        .iter()
+        .find(|branch| branch.remote == remote && branch.name == remote_branch)
+    else {
+        return Pending::NewBranch;
+    };
+    let Some(branch) = refs.branches.iter().find(|branch| branch.name == local) else {
+        return Pending::Unknown;
+    };
+    if is_upstream(refs, local, remote, remote_branch) {
+        let upstream = branch.upstream.as_ref();
+        let ahead = upstream.and_then(|upstream| upstream.ahead).unwrap_or(0);
+        let behind = upstream.and_then(|upstream| upstream.behind).unwrap_or(0);
+        return if ahead == 0 && behind == 0 {
+            Pending::UpToDate
+        } else {
+            Pending::Ahead { ahead, behind }
+        };
+    }
+    if target.target == branch.target {
+        Pending::UpToDate
+    } else {
+        Pending::Unknown
+    }
+}
+
+/// Whether `name` can be pushed to: not empty and not taken for an option by git.
+pub(crate) fn valid_remote_branch(name: &str) -> bool {
+    let name = name.trim();
+    !name.is_empty() && !name.starts_with('-')
+}
+
+/// The local branches in the order the Push dialog lists them: the current one first,
+/// then the rest by name.
+pub(crate) fn push_order(refs: &RefsSnapshot) -> Vec<String> {
+    let current = current_branch(refs);
+    let mut names: Vec<String> = refs
+        .branches
+        .iter()
+        .map(|branch| branch.name.clone())
+        .collect();
+    names.sort_by_key(|name| (current != Some(name.as_str()), name.clone()));
+    names
 }
 
 #[cfg(test)]
@@ -213,12 +292,10 @@ mod tests {
     fn push_sets_up_tracking_for_new_branches() {
         let tracked = push_default(&refs("main", Some("origin/main"))).unwrap();
         assert_eq!(tracked.target, at("origin", "main"));
-        assert!(!tracked.set_upstream);
 
         let new = push_default(&refs("topic", None)).unwrap();
         assert_eq!(new.local, "topic");
         assert_eq!(new.target, at("origin", "topic"));
-        assert!(new.set_upstream);
 
         let mut detached = refs("main", None);
         detached.head = Head::Detached("a".into());
@@ -243,15 +320,60 @@ mod tests {
         });
         let topic = push_default_for(&r, "topic").unwrap();
         assert_eq!(topic.target, at("team/eu", "feature/x"));
-        assert!(!topic.set_upstream);
         let fresh = push_default_for(&r, "fresh").unwrap();
         assert_eq!(fresh.target, at("origin", "fresh"));
-        assert!(fresh.set_upstream);
     }
 
     #[test]
-    fn refspecs() {
-        assert_eq!(refspec("main", "main"), "main");
-        assert_eq!(refspec("topic", "feature/topic"), "topic:feature/topic");
+    fn push_rows() {
+        let mut r = refs("main", Some("origin/main"));
+        r.branches[0].upstream.as_mut().unwrap().ahead = Some(2);
+        r.branches.push(BranchInfo {
+            name: "alpha".into(),
+            target: CommitId("a".into()),
+            is_head: false,
+            upstream: Some(Upstream {
+                name: "team/eu/feature/x".into(),
+                ahead: Some(0),
+                behind: Some(0),
+            }),
+        });
+        r.branches.push(BranchInfo {
+            name: "fresh".into(),
+            target: CommitId("b".into()),
+            is_head: false,
+            upstream: None,
+        });
+        assert_eq!(push_order(&r), ["main", "alpha", "fresh"]);
+
+        assert_eq!(default_remote_branch(&r, "alpha", "team/eu"), "feature/x");
+        assert_eq!(default_remote_branch(&r, "alpha", "origin"), "alpha");
+        assert!(default_track(&r, "fresh"));
+        assert!(!default_track(&r, "main"));
+
+        assert_eq!(
+            pending(&r, "main", "origin", "main"),
+            Pending::Ahead {
+                ahead: 2,
+                behind: 0
+            }
+        );
+        assert_eq!(pending(&r, "fresh", "origin", "fresh"), Pending::NewBranch);
+        assert_eq!(
+            pending(&r, "alpha", "team/eu", "feature/x"),
+            Pending::UpToDate
+        );
+        // Not the upstream, but at the same commit / elsewhere.
+        assert_eq!(pending(&r, "alpha", "origin", "main"), Pending::UpToDate);
+        assert_eq!(pending(&r, "fresh", "origin", "main"), Pending::Unknown);
+        assert!(is_upstream(&r, "main", "origin", "main"));
+        assert!(!is_upstream(&r, "main", "origin", "other"));
+    }
+
+    #[test]
+    fn remote_branch_names() {
+        assert!(valid_remote_branch("feature/x"));
+        assert!(!valid_remote_branch("  "));
+        assert!(!valid_remote_branch("-f"));
     }
 }

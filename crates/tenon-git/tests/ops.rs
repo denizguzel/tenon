@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
-    BisectRunStop, CommitId, ErrorKind, GitFailure, MergeMode, Operation as Op, ResetMode, Result,
+    BisectRunStop, CommitId, ErrorKind, GitFailure, MergeMode, Operation as Op, PushBranch,
+    ResetMode, Result,
 };
 use tenon_test_support::*;
 
@@ -491,8 +492,7 @@ fn fetch_pull_push_against_a_local_remote() {
         dir,
         Op::Push {
             remote: None,
-            branch: None,
-            set_upstream: false,
+            branches: vec![],
             force_with_lease: false,
             tags: false,
         },
@@ -506,8 +506,11 @@ fn fetch_pull_push_against_a_local_remote() {
         dir,
         Op::Push {
             remote: Some("origin".into()),
-            branch: Some("master".into()),
-            set_upstream: true,
+            branches: vec![PushBranch {
+                local: "master".into(),
+                remote_branch: "master".into(),
+                track: true,
+            }],
             force_with_lease: true,
             tags: true,
         },
@@ -521,8 +524,7 @@ fn fetch_pull_push_against_a_local_remote() {
         dir,
         Op::Push {
             remote: None,
-            branch: None,
-            set_upstream: false,
+            branches: vec![],
             force_with_lease: false,
             tags: false,
         },
@@ -539,8 +541,7 @@ fn fetch_pull_push_against_a_local_remote() {
         dir,
         Op::Push {
             remote: None,
-            branch: None,
-            set_upstream: false,
+            branches: vec![],
             force_with_lease: true,
             tags: false,
         },
@@ -980,8 +981,7 @@ fn cancelling_kills_a_slow_push() {
         .run(
             &Op::Push {
                 remote: None,
-                branch: None,
-                set_upstream: false,
+                branches: vec![],
                 force_with_lease: false,
                 tags: false,
             },
@@ -1749,4 +1749,143 @@ fn cancelling_stops_a_slow_bisect_run() {
     );
     // The bisect is still on and can be stopped as usual.
     git(dir, &["bisect", "reset"]);
+}
+
+fn push_branch(local: &str, remote_branch: &str, track: bool) -> PushBranch {
+    PushBranch {
+        local: local.into(),
+        remote_branch: remote_branch.into(),
+        track,
+    }
+}
+
+/// A repository with a remote and branches `one` and `two`, each with its own commit.
+fn repo_with_two_branches() -> (tempfile::TempDir, tempfile::TempDir) {
+    let repo = repo_with_commit();
+    let remote = with_remote(repo.path());
+    for name in ["one", "two"] {
+        git(repo.path(), &["checkout", "-q", "-b", name, "master"]);
+        write(repo.path(), &format!("{name}.txt"), "x\n");
+        commit_all(repo.path(), name);
+    }
+    (repo, remote)
+}
+
+fn upstream(dir: &Path, branch: &str) -> Option<String> {
+    let out = command(
+        dir,
+        &[
+            "rev-parse",
+            "--abbrev-ref",
+            &format!("{branch}@{{upstream}}"),
+        ],
+    )
+    .output()
+    .unwrap();
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+#[test]
+fn push_several_branches_all_tracked() {
+    let (repo, remote) = repo_with_two_branches();
+    let dir = repo.path();
+    ok(
+        dir,
+        Op::Push {
+            remote: Some("origin".into()),
+            branches: vec![
+                push_branch("one", "one", true),
+                push_branch("two", "other", true),
+            ],
+            force_with_lease: false,
+            tags: false,
+        },
+    );
+    // New remote branches are created, one of them under a different name.
+    git(remote.path(), &["rev-parse", "--verify", "refs/heads/one"]);
+    git(
+        remote.path(),
+        &["rev-parse", "--verify", "refs/heads/other"],
+    );
+    assert_eq!(upstream(dir, "one").as_deref(), Some("origin/one"));
+    assert_eq!(upstream(dir, "two").as_deref(), Some("origin/other"));
+}
+
+#[test]
+fn push_several_branches_only_tracked_get_upstreams() {
+    let (repo, remote) = repo_with_two_branches();
+    let dir = repo.path();
+    ok(
+        dir,
+        Op::Push {
+            remote: None,
+            branches: vec![
+                push_branch("one", "one", false),
+                push_branch("two", "other", true),
+            ],
+            force_with_lease: false,
+            tags: false,
+        },
+    );
+    git(remote.path(), &["rev-parse", "--verify", "refs/heads/one"]);
+    git(
+        remote.path(),
+        &["rev-parse", "--verify", "refs/heads/other"],
+    );
+    assert_eq!(upstream(dir, "one"), None);
+    assert_eq!(upstream(dir, "two").as_deref(), Some("origin/other"));
+}
+
+#[test]
+fn push_several_branches_with_lease_and_tags() {
+    let (repo, remote) = repo_with_two_branches();
+    let dir = repo.path();
+    let branches = vec![
+        push_branch("one", "one", false),
+        push_branch("two", "two", false),
+    ];
+    ok(
+        dir,
+        Op::Push {
+            remote: Some("origin".into()),
+            branches: branches.clone(),
+            force_with_lease: false,
+            tags: false,
+        },
+    );
+    // Rewrite both branches, then force them with a lease.
+    for name in ["one", "two"] {
+        git(dir, &["checkout", "-q", name]);
+        git(dir, &["commit", "-q", "--amend", "-m", "rewritten"]);
+    }
+    git(dir, &["tag", "v1"]);
+    let err = run(
+        dir,
+        Op::Push {
+            remote: Some("origin".into()),
+            branches: branches.clone(),
+            force_with_lease: false,
+            tags: false,
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(err.kind, ErrorKind::GitFailed { .. }), "{err}");
+    ok(
+        dir,
+        Op::Push {
+            remote: Some("origin".into()),
+            branches,
+            force_with_lease: true,
+            tags: true,
+        },
+    );
+    for name in ["one", "two"] {
+        assert_eq!(
+            git_trimmed(remote.path(), &["rev-parse", name]),
+            git_trimmed(dir, &["rev-parse", name])
+        );
+    }
+    git(remote.path(), &["rev-parse", "--verify", "refs/tags/v1"]);
 }
