@@ -97,7 +97,7 @@ package_manager() {
 # Vulkan loader is opened at run time rather than linked, so ldd cannot see it.
 missing_packages() {
     command -v ldd >/dev/null 2>&1 || return 0
-    libs=$(ldd "$1" 2>/dev/null | awk '/not found/ { print $1 }')
+    libs=$(ldd "$1" 2>/dev/null | awk '/=> not found/ { print $1 }')
     if ! ldconfig -p 2>/dev/null | grep -q 'libvulkan\.so\.1 '; then
         command -v ldconfig >/dev/null 2>&1 && libs="$libs libvulkan.so.1"
     fi
@@ -124,6 +124,10 @@ install_linux() {
     say "downloading Tenon $version for Linux"
     fetch "$file"
     chmod +x "$tmp/$file"
+    # Built against glibc 2.35 (Ubuntu 22.04); older systems cannot load it at all.
+    if command -v ldd >/dev/null 2>&1 && ldd "$tmp/$file" 2>&1 | grep -q "GLIBC_.* not found"; then
+        fail "Tenon needs the GNU C library 2.35 or newer; this system has $(ldd --version 2>&1 | awk 'NR == 1 { print $NF }')"
+    fi
     pm=$(package_manager)
     packages=$(missing_packages "$tmp/$file" | tr '\n' ' ' | sed 's/ $//')
     if [ -n "$packages" ]; then
