@@ -4,6 +4,7 @@
 //! `crate::patch`.
 
 mod actions;
+mod ai;
 mod commit_box;
 mod conflicts;
 mod diff;
@@ -23,8 +24,8 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement,
-    ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription,
+    App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription,
     UniformListScrollHandle, Window, div,
 };
 use tenon_model::{CommitId, Operation, PatchTarget, RefsSnapshot, RepoStatus};
@@ -51,8 +52,13 @@ gpui_kit::actions!(
         DiscardLines,
         /// Discard the hunk under the diff's line cursor.
         DiscardHunk,
+        /// Write the commit message with AI, or stop writing it.
+        GenerateMessage,
     ]
 );
+
+/// The key context of the Local Changes screen.
+const KEY_CONTEXT: &str = "LocalChanges";
 
 /// The diff's staging keys, the file lists' Space and Enter for lines; with Shift for the
 /// whole hunk. They are heard while the diff has the focus.
@@ -67,6 +73,12 @@ pub(super) fn key_bindings() -> Vec<gpui_kit::KeyBinding> {
         KeyBinding::new("shift-space", StageHunk, context),
         KeyBinding::new("delete", DiscardLines, context),
         KeyBinding::new("shift-delete", DiscardHunk, context),
+        // Not Ctrl+Alt: that is AltGr on many keyboard layouts (Turkish Q among them).
+        KeyBinding::new(
+            crate::ui::primary!("shift-m"),
+            GenerateMessage,
+            Some(KEY_CONTEXT),
+        ),
     ]
 }
 
@@ -323,6 +335,10 @@ pub(super) struct LocalChangesView {
     committing: bool,
     /// Messages of the latest commits on HEAD, newest first, to reuse one.
     recent_messages: Vec<String>,
+    /// Writing the message with AI.
+    ai: ai::AiBox,
+    /// The URLs of the repository's remotes, for the "off for remotes" rules.
+    remote_urls: Vec<String>,
 
     columns: Entity<ResizableState>,
     /// The share of the file column the Unstaged list takes; the Staged list has the rest.
@@ -421,6 +437,8 @@ impl LocalChangesView {
             initialized: false,
             head_commit: None,
             recent_messages: Vec::new(),
+            ai: ai::AiBox::default(),
+            remote_urls: Vec::new(),
             diff: DiffPane::None,
             diff_state,
             diff_keys: diff_view::DiffKeys::default(),
@@ -521,6 +539,12 @@ impl LocalChangesView {
             self.head_commit = refs.head_commit.clone();
             self.load_recent_messages(cx);
         }
+        self.remote_urls = refs
+            .remotes
+            .iter()
+            .flat_map(|remote| [remote.fetch_url.clone(), remote.push_url.clone()])
+            .flatten()
+            .collect();
         cx.notify();
     }
 
@@ -573,16 +597,25 @@ impl Render for LocalChangesView {
             .child(header)
             .child(body)
             .child(commit);
-        div().size_full().bg(theme.background).child(
-            h_resizable("local-changes-columns")
-                .with_state(&self.columns)
-                .child(
-                    resizable_panel()
-                        .size(super::theme::zoomed(352., cx))
-                        .size_range(super::theme::zoomed(256., cx)..super::theme::zoomed(640., cx))
-                        .child(files),
-                )
-                .child(resizable_panel().child(right)),
-        )
+        div()
+            .size_full()
+            .key_context(KEY_CONTEXT)
+            .on_action(
+                cx.listener(|this, _: &GenerateMessage, window, cx| this.toggle_ai(window, cx)),
+            )
+            .bg(theme.background)
+            .child(
+                h_resizable("local-changes-columns")
+                    .with_state(&self.columns)
+                    .child(
+                        resizable_panel()
+                            .size(super::theme::zoomed(352., cx))
+                            .size_range(
+                                super::theme::zoomed(256., cx)..super::theme::zoomed(640., cx),
+                            )
+                            .child(files),
+                    )
+                    .child(resizable_panel().child(right)),
+            )
     }
 }

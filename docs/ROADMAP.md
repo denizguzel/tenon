@@ -265,6 +265,22 @@ submodule removal, SVG previews, screen reader names and F6 between panes). What
   diff's line cursor is not announced (the kit's diff body owns the focused node); a hunk's
   Stage/Discard buttons show only under the pointer (the keys cover them); scrolling the
   cursor into view estimates row heights, so wrapped lines can leave it at the edge.
+- **AI commit messages (phase 1, 2026-12-15):** Preferences > AI (off by default; detected
+  Claude Code, Codex and Gemini CLI first, then a Claude API key in the system keychain,
+  then an OpenAI-compatible or local server with its model picked from the server's list;
+  default models per provider, each overridable; consent once per provider; every privacy
+  rule listed: staged only, masking always on, the built-in and the user's never-send
+  patterns, files named without their diff, "off for remotes matching"; instructions
+  global and per repository plus the repository's own files; the optional `Assisted-by:`
+  trailer; a monthly soft limit with this month's estimated cost). The commit box has a
+  sparkle menu (Generate, Three options, Shorter, More detail, Rephrase mine, Restore my
+  text, What was sent, AI settings) and Ctrl/Cmd+Shift+M; text streams into the subject,
+  then the description, with Stop and Undo; Amend describes the amended commit; a footer
+  line (model, time, cost, files left out, values masked) opens "What was sent" (the
+  exact request and every rule that removed or masked something). Missing: Esc does not
+  stop a generation (the shortcut and the Stop button do); a "Test" button for CLIs and
+  keys; the offline secret warning before Commit; CLIs installed only inside WSL; a
+  large-change notice; the eval that should confirm the default models.
 - **Accounts:** File > Accounts opens Preferences > Integrations; signing in to hosting
   services (tokens for pull requests) is not there, as git's credential helpers cover pushes.
 

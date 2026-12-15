@@ -17,6 +17,7 @@ macos-bundle-id = "io.github.denizguzel.tenon"
 [dependencies]
 tenon-model.workspace = true
 tenon-backend.workspace = true
+tenon-ai.workspace = true
 flume.workspace = true
 tenon-watch.workspace = true
 i18n-embed.workspace = true

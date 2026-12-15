@@ -31,6 +31,7 @@ use crate::i18n::{self, fl};
 use crate::settings::{Settings, ThemePreference};
 use crate::ui::icons::Ph;
 
+mod ai;
 mod pages;
 
 const THEMES: [ThemePreference; 3] = [
@@ -129,20 +130,23 @@ struct Form {
     commands: Entity<TextareaState>,
     hosting: Entity<HostRows>,
     environments: Rc<Vec<Environment>>,
+    ai: ai::AiForm,
     router: Arc<Router>,
     workspace: WeakEntity<Workspace>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn open(
     workspace: WeakEntity<Workspace>,
     tab: usize,
     settings: &Settings,
     router: Arc<Router>,
     distros: Vec<String>,
+    repo: Option<String>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let form = Form::new(workspace, tab, settings, router, distros, window, cx);
+    let form = Form::new(workspace, tab, settings, router, distros, repo, window, cx);
     // The theme last saved; closing the dialog goes back to it from a preview.
     let saved_theme = Rc::new(Cell::new(settings.theme));
     // The settings last saved (or as the dialog opened), to tell whether Save has
@@ -297,12 +301,14 @@ fn environments(
 
 impl Form {
     /// Builds the controls with the values of `settings`; `tab` is the section shown first.
+    #[allow(clippy::too_many_arguments)]
     fn new(
         workspace: WeakEntity<Workspace>,
         tab: usize,
         settings: &Settings,
         router: Arc<Router>,
         distros: Vec<String>,
+        repo: Option<String>,
         window: &mut Window,
         cx: &mut App,
     ) -> Self {
@@ -404,6 +410,8 @@ impl Form {
             .collect();
         let hosting = cx.new(|_| HostRows(hosting_rows));
         let environments = environments(distros, &router, window, cx);
+        // The AI settings in use: generations since the start may have counted usage.
+        let ai = ai::AiForm::new(&super::ai::settings(cx), repo, window, cx);
         Self {
             draft,
             language,
@@ -420,6 +428,7 @@ impl Form {
             commands,
             hosting,
             environments,
+            ai,
             router,
             workspace,
         }
@@ -429,7 +438,7 @@ impl Form {
     fn body(&self, rail_focus: &FocusHandle, cx: &mut App) -> impl IntoElement + use<> {
         let tab = self.draft.read(cx).tab;
         let pages = self.pages(tab, cx);
-        let title = sections()[tab.min(3)].1.clone();
+        let title = sections()[tab.min(TAB_COUNT - 1)].1.clone();
         let content = v_flex()
             .id("pref-content")
             .flex_1()
@@ -484,7 +493,8 @@ impl Form {
                     cx,
                 )
             }
-            _ => pages::integrations_page(&self.commands, &self.hosting, cx),
+            3 => pages::integrations_page(&self.commands, &self.hosting, cx),
+            _ => ai::page(&self.ai, cx),
         }
     }
 
@@ -520,6 +530,7 @@ impl Form {
                 .filter(|program| !program.is_empty()),
             folders: self.folders.read(cx).0.clone(),
             commands: crate::custom::parse_lines(&self.commands.read(cx).value()),
+            ai: self.ai.values(cx),
             hosting: self
                 .hosting
                 .read(cx)
@@ -578,6 +589,7 @@ impl Form {
                 cx,
             );
         });
+        ai::AiForm::apply(&values.ai, cx);
         for environment in self.environments.iter() {
             save_identity(environment, &self.router, window, cx);
         }
@@ -606,6 +618,7 @@ struct Values {
     folders: Vec<String>,
     commands: Vec<crate::custom::CustomCommand>,
     hosting: Vec<HostService>,
+    ai: crate::ai::AiSettings,
 }
 
 /// Lets the user pick the git program with the system's file dialog.
@@ -662,18 +675,20 @@ fn selected(state: &Entity<Choice>, cx: &App) -> Option<usize> {
 }
 
 /// The sections in the navigation on the left: their icon and name.
-fn sections() -> [(Ph, String); 4] {
+fn sections() -> [(Ph, String); TAB_COUNT] {
     [
         (Ph::SlidersHorizontal, fl!("preferences-tab-general")),
         (Ph::TextAa, fl!("preferences-tab-appearance")),
         (Ph::GitBranch, fl!("preferences-tab-git")),
         (Ph::Package, fl!("preferences-tab-integrations")),
+        (Ph::Sparkle, fl!("preferences-tab-ai")),
     ]
 }
 
-/// The sections in the rail; Integrations is the last one.
-const TAB_COUNT: usize = 4;
-pub(super) const INTEGRATIONS_TAB: usize = TAB_COUNT - 1;
+/// The sections in the rail.
+const TAB_COUNT: usize = 5;
+pub(super) const INTEGRATIONS_TAB: usize = 3;
+pub(super) const AI_TAB: usize = 4;
 
 /// Reads an environment's global identity in the background and fills its inputs.
 fn load_identity(

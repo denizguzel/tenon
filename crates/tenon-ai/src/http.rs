@@ -9,7 +9,11 @@ use std::time::Duration;
 
 use tenon_model::{AiFailure, AiProvider, Error, Result};
 use ureq::Agent;
+use ureq::config::Config;
+use ureq::http::Uri;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
 use crate::provider::{Cancel, ai_error, cancelled};
 
@@ -32,17 +36,38 @@ fn build_agent(proxy_from_env: bool) -> Agent {
         .root_certs(RootCerts::PlatformVerifier)
         .unversioned_rustls_crypto_provider(crypto)
         .build();
-    let mut config = Agent::config_builder()
+    let config = Agent::config_builder()
         .tls_config(tls)
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(READ_TIMEOUT))
         .timeout_per_read(Some(READ_TIMEOUT))
         .user_agent(concat!("Tenon/", env!("CARGO_PKG_VERSION")));
-    if !proxy_from_env {
-        config = config.proxy(None);
+    if proxy_from_env {
+        return config.build().new_agent();
     }
-    config.build().new_agent()
+    let config = config.proxy(None).build();
+    Agent::with_parts(config, DefaultConnector::new(), Ipv4First::default())
+}
+
+/// The default resolver, with IPv4 addresses tried first. `localhost` resolves to `::1`
+/// before `127.0.0.1`, while local model servers mostly listen on IPv4 only; ureq tries
+/// the addresses one after the other, so a `::1` that never answers (as through WSL's
+/// localhost relay) or that Windows refuses only after retrying would delay every request.
+#[derive(Debug, Default)]
+struct Ipv4First(DefaultResolver);
+
+impl Resolver for Ipv4First {
+    fn resolve(
+        &self,
+        uri: &Uri,
+        config: &Config,
+        timeout: NextTimeout,
+    ) -> std::result::Result<ResolvedSocketAddrs, ureq::Error> {
+        let mut addrs = self.0.resolve(uri, config, timeout)?;
+        addrs.sort_by_key(std::net::SocketAddr::is_ipv6);
+        Ok(addrs)
+    }
 }
 
 /// The client for `url`: local servers are never reached through a proxy.

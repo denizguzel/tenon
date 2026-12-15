@@ -5,6 +5,7 @@
 //! through a `tenon_backend::Backend`. Colors come from the theme (`theme.rs`, and
 //! `docs/DESIGN.md` for the rules).
 
+mod ai;
 mod app_menu;
 mod avatars;
 mod branch_dialog;
@@ -224,6 +225,7 @@ pub(crate) fn run(
             cx.set_global(HostServices(settings.hosting.clone()));
             cx.set_global(ViewState(settings.view));
             cx.set_global(RepoLabels(settings.repo_labels.clone()));
+            cx.set_global(ai::AiState(settings.ai.clone()));
             cx.bind_keys(workspace::key_bindings());
             cx.bind_keys(app_menu::key_bindings());
             cx.bind_keys(history::key_bindings());

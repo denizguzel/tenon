@@ -127,12 +127,19 @@ impl Workspace {
             }
         }
         let router = Arc::clone(&self.router);
+        // The repository of the active tab, whose own AI settings show.
+        let repo = self
+            .tabs
+            .get(self.active)
+            .map(|tab| tab.path.clone())
+            .filter(|path| !path.is_empty());
         preferences::open(
             cx.weak_entity(),
             tab,
             &self.settings,
             router,
             distros,
+            repo,
             window,
             cx,
         );

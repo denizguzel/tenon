@@ -63,6 +63,8 @@ pub(crate) struct Settings {
     pub(crate) tab_groups: std::collections::BTreeMap<String, TabGroup>,
     /// The first start's welcome was shown (or there was no need for it).
     pub(crate) welcomed: bool,
+    /// AI commit messages: off until the user sets them up.
+    pub(crate) ai: crate::ai::AiSettings,
 }
 
 impl Default for Settings {
@@ -90,6 +92,7 @@ impl Default for Settings {
             repo_labels: std::collections::BTreeMap::new(),
             tab_groups: std::collections::BTreeMap::new(),
             welcomed: false,
+            ai: crate::ai::AiSettings::default(),
         }
     }
 }

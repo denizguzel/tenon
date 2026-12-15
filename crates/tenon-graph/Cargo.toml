@@ -1,0 +1,19 @@
+[package]
+name = "tenon-graph"
+description = "History's commit graph: the order and lane layout of every commit, kept up to date incrementally."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tenon-model.workspace = true
+gix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tenon-git.workspace = true
+tenon-test-support.workspace = true
+
+[lints]
+workspace = true

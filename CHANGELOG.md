@@ -86,6 +86,15 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 - **Faster history on large repositories without a commit-graph.** Tenon writes one in
   the background when a repository has none and lists it as a running task; History
   starts over once it is there.
+- **Commit messages written by AI (optional, off by default).** Turn it on under
+  Preferences > AI and pick a provider: Claude Code, Codex or Gemini CLI if they are
+  installed, a Claude API key (kept in the system keychain), or an OpenAI-compatible or
+  local server. The sparkle button in the commit box writes a subject and description
+  from the staged changes as they stream in; stop it, undo it or ask for three options.
+  Nothing is sent before you agree once per provider, secrets are masked, untracked
+  files are never sent, and you can see exactly what was sent. Add your own
+  instructions, leave out files or remotes, show the cost per request with an optional
+  monthly limit, and optionally add an `Assisted-by:` trailer.
 
 ### Fixes
 

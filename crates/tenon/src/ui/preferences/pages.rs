@@ -98,7 +98,8 @@ pub(super) fn section_hint(tab: usize) -> String {
         0 => fl!("preferences-general-hint"),
         1 => fl!("preferences-appearance-hint"),
         2 => fl!("preferences-git-hint"),
-        _ => fl!("preferences-integrations-hint"),
+        3 => fl!("preferences-integrations-hint"),
+        _ => fl!("preferences-ai-hint"),
     }
 }
 
@@ -164,7 +165,7 @@ pub(super) fn navigation(
 }
 
 /// A titled card of settings rows, separated by hairlines.
-fn group(title: Option<String>, rows: Vec<AnyElement>, cx: &App) -> AnyElement {
+pub(super) fn group(title: Option<String>, rows: Vec<AnyElement>, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let mut card = v_flex()
         .rounded(theme.radius_lg)
@@ -206,7 +207,7 @@ fn caption(label: String, description: Option<String>, cx: &App) -> gpui_kit::Di
 }
 
 /// A setting with its control on the right.
-fn row(
+pub(super) fn row(
     label: String,
     description: Option<String>,
     control: impl IntoElement,
@@ -223,7 +224,7 @@ fn row(
 }
 
 /// A setting whose control needs the whole width, under its name.
-fn wide_row(
+pub(super) fn wide_row(
     label: String,
     description: Option<String>,
     control: impl IntoElement,

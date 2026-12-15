@@ -8,6 +8,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod agent;
+// Only the window writes commit messages with AI.
+#[cfg_attr(not(gui), allow(dead_code, unused_imports))]
+mod ai;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod authors;
 #[cfg_attr(not(gui), allow(dead_code))]

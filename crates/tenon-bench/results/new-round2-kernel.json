@@ -1,0 +1,1329 @@
+{
+  "meta": {
+    "tool_version": "0.11.0",
+    "date": "2026-12-14T23:56:30Z",
+    "git_version": "git version 2.53.0",
+    "cpus": 32,
+    "mem_total_mb": 31650,
+    "repo": "linux",
+    "repo_path": "~/development/.ref/linux",
+    "repo_commits": 1510589,
+    "repo_refs": 962,
+    "engines": [
+      "new"
+    ],
+    "runs": 1,
+    "cold_runs": 0,
+    "first_screen": 100,
+    "order": "date",
+    "count_heap": true,
+    "commit_graph": true
+  },
+  "summaries": [
+    {
+      "repo": "linux",
+      "scenario": "branch-deleted",
+      "engine": "new",
+      "cache": "warm",
+      "runs": 1,
+      "metrics": {
+        "open.cpu_ms": {
+          "median": 550.0,
+          "min": 550.0,
+          "max": 550.0,
+          "samples": [
+            550.0
+          ]
+        },
+        "open.encode_ms": {
+          "median": 0.086662,
+          "min": 0.086662,
+          "max": 0.086662,
+          "samples": [
+            0.086662
+          ]
+        },
+        "open.engine_agent_mb": {
+          "median": 95.179914,
+          "min": 95.179914,
+          "max": 95.179914,
+          "samples": [
+            95.179914
+          ]
+        },
+        "open.engine_ui_mb": {
+          "median": 0.011279,
+          "min": 0.011279,
+          "max": 0.011279,
+          "samples": [
+            0.011279
+          ]
+        },
+        "open.first_screen_ms": {
+          "median": 10.981109,
+          "min": 10.981109,
+          "max": 10.981109,
+          "samples": [
+            10.981109
+          ]
+        },
+        "open.full_ms": {
+          "median": 142.02288199999998,
+          "min": 142.02288199999998,
+          "max": 142.02288199999998,
+          "samples": [
+            142.02288199999998
+          ]
+        },
+        "open.heap_mb": {
+          "median": 95.630076,
+          "min": 95.630076,
+          "max": 95.630076,
+          "samples": [
+            95.630076
+          ]
+        },
+        "open.peak_rss_mb": {
+          "median": 242.428,
+          "min": 242.428,
+          "max": 242.428,
+          "samples": [
+            242.428
+          ]
+        },
+        "open.pipe_frames": {
+          "median": 3.0,
+          "min": 3.0,
+          "max": 3.0,
+          "samples": [
+            3.0
+          ]
+        },
+        "open.pipe_mb": {
+          "median": 0.068385,
+          "min": 0.068385,
+          "max": 0.068385,
+          "samples": [
+            0.068385
+          ]
+        },
+        "open.pipe_sent_kb": {
+          "median": 0.06,
+          "min": 0.06,
+          "max": 0.06,
+          "samples": [
+            0.06
+          ]
+        },
+        "open.rss_anon_mb": {
+          "median": 70.38,
+          "min": 70.38,
+          "max": 70.38,
+          "samples": [
+            70.38
+          ]
+        },
+        "open.rss_mb": {
+          "median": 242.364,
+          "min": 242.364,
+          "max": 242.364,
+          "samples": [
+            242.364
+          ]
+        },
+        "open.show_end_ms": {
+          "median": 0.7102649999999999,
+          "min": 0.7102649999999999,
+          "max": 0.7102649999999999,
+          "samples": [
+            0.7102649999999999
+          ]
+        },
+        "open.show_middle_ms": {
+          "median": 1.551872,
+          "min": 1.551872,
+          "max": 1.551872,
+          "samples": [
+            1.551872
+          ]
+        },
+        "rows": {
+          "median": 1510609.0,
+          "min": 1510609.0,
+          "max": 1510609.0,
+          "samples": [
+            1510609.0
+          ]
+        },
+        "update.cpu_ms": {
+          "median": 70.0,
+          "min": 70.0,
+          "max": 70.0,
+          "samples": [
+            70.0
+          ]
+        },
+        "update.encode_ms": {
+          "median": 0.039261,
+          "min": 0.039261,
+          "max": 0.039261,
+          "samples": [
+            0.039261
+          ]
+        },
+        "update.engine_agent_mb": {
+          "median": 95.179834,
+          "min": 95.179834,
+          "max": 95.179834,
+          "samples": [
+            95.179834
+          ]
+        },
+        "update.engine_ui_mb": {
+          "median": 0.035067,
+          "min": 0.035067,
+          "max": 0.035067,
+          "samples": [
+            0.035067
+          ]
+        },
+        "update.first_screen_ms": {
+          "median": 8.050509000000002,
+          "min": 8.050509000000002,
+          "max": 8.050509000000002,
+          "samples": [
+            8.050509000000002
+          ]
+        },
+        "update.full_ms": {
+          "median": 84.754689,
+          "min": 84.754689,
+          "max": 84.754689,
+          "samples": [
+            84.754689
+          ]
+        },
+        "update.heap_mb": {
+          "median": 95.866443,
+          "min": 95.866443,
+          "max": 95.866443,
+          "samples": [
+            95.866443
+          ]
+        },
+        "update.peak_rss_mb": {
+          "median": 277.356,
+          "min": 277.356,
+          "max": 277.356,
+          "samples": [
+            277.356
+          ]
+        },
+        "update.pipe_frames": {
+          "median": 1.0,
+          "min": 1.0,
+          "max": 1.0,
+          "samples": [
+            1.0
+          ]
+        },
+        "update.pipe_mb": {
+          "median": 0.035071,
+          "min": 0.035071,
+          "max": 0.035071,
+          "samples": [
+            0.035071
+          ]
+        },
+        "update.pipe_sent_kb": {
+          "median": 0.02,
+          "min": 0.02,
+          "max": 0.02,
+          "samples": [
+            0.02
+          ]
+        },
+        "update.rows": {
+          "median": 1510589.0,
+          "min": 1510589.0,
+          "max": 1510589.0,
+          "samples": [
+            1510589.0
+          ]
+        },
+        "update.rss_anon_mb": {
+          "median": 87.132,
+          "min": 87.132,
+          "max": 87.132,
+          "samples": [
+            87.132
+          ]
+        },
+        "update.rss_mb": {
+          "median": 277.356,
+          "min": 277.356,
+          "max": 277.356,
+          "samples": [
+            277.356
+          ]
+        }
+      },
+      "checks": [
+        {
+          "name": "updated-equals-fresh",
+          "passed": true,
+          "detail": "identical (1510589 rows) [45.9 s]"
+        },
+        {
+          "name": "git-date-order",
+          "passed": true,
+          "detail": "vs git log --date-order: rows 1510589 vs 1510589, missing 0, extra 0, parents differ 0, parent before child 0, positions differing 134 (first at row 11056)\n    first difference at row 11056: engine has 215d7b662273 (committer 2026-10-12T17:29:35+01:00, author 2026-10-09T17:16:01+02:00) arm64/efi: Clear PTE_WRITE when applying EFI_MEMORY_RO, git has 0f6b042f9a13 (committer 2026-10-12T10:29:35-06:00, author 2026-10-09T12:50:17-04:00) block: remove dead metadata handling from the async direct I/O path"
+        }
+      ]
+    },
+    {
+      "repo": "linux",
+      "scenario": "force-push",
+      "engine": "new",
+      "cache": "warm",
+      "runs": 1,
+      "metrics": {
+        "open.cpu_ms": {
+          "median": 370.0,
+          "min": 370.0,
+          "max": 370.0,
+          "samples": [
+            370.0
+          ]
+        },
+        "open.encode_ms": {
+          "median": 0.088141,
+          "min": 0.088141,
+          "max": 0.088141,
+          "samples": [
+            0.088141
+          ]
+        },
+        "open.engine_agent_mb": {
+          "median": 62.967005,
+          "min": 62.967005,
+          "max": 62.967005,
+          "samples": [
+            62.967005
+          ]
+        },
+        "open.engine_ui_mb": {
+          "median": 0.011279,
+          "min": 0.011279,
+          "max": 0.011279,
+          "samples": [
+            0.011279
+          ]
+        },
+        "open.first_screen_ms": {
+          "median": 8.448986,
+          "min": 8.448986,
+          "max": 8.448986,
+          "samples": [
+            8.448986
+          ]
+        },
+        "open.full_ms": {
+          "median": 91.796001,
+          "min": 91.796001,
+          "max": 91.796001,
+          "samples": [
+            91.796001
+          ]
+        },
+        "open.heap_mb": {
+          "median": 63.401901,
+          "min": 63.401901,
+          "max": 63.401901,
+          "samples": [
+            63.401901
+          ]
+        },
+        "open.peak_rss_mb": {
+          "median": 238.228,
+          "min": 238.228,
+          "max": 238.228,
+          "samples": [
+            238.228
+          ]
+        },
+        "open.pipe_frames": {
+          "median": 3.0,
+          "min": 3.0,
+          "max": 3.0,
+          "samples": [
+            3.0
+          ]
+        },
+        "open.pipe_mb": {
+          "median": 0.0684,
+          "min": 0.0684,
+          "max": 0.0684,
+          "samples": [
+            0.0684
+          ]
+        },
+        "open.pipe_sent_kb": {
+          "median": 0.06,
+          "min": 0.06,
+          "max": 0.06,
+          "samples": [
+            0.06
+          ]
+        },
+        "open.rss_anon_mb": {
+          "median": 69.664,
+          "min": 69.664,
+          "max": 69.664,
+          "samples": [
+            69.664
+          ]
+        },
+        "open.rss_mb": {
+          "median": 238.228,
+          "min": 238.228,
+          "max": 238.228,
+          "samples": [
+            238.228
+          ]
+        },
+        "open.show_end_ms": {
+          "median": 0.862018,
+          "min": 0.862018,
+          "max": 0.862018,
+          "samples": [
+            0.862018
+          ]
+        },
+        "open.show_middle_ms": {
+          "median": 1.41646,
+          "min": 1.41646,
+          "max": 1.41646,
+          "samples": [
+            1.41646
+          ]
+        },
+        "rows": {
+          "median": 1510589.0,
+          "min": 1510589.0,
+          "max": 1510589.0,
+          "samples": [
+            1510589.0
+          ]
+        },
+        "update.cpu_ms": {
+          "median": 90.0,
+          "min": 90.0,
+          "max": 90.0,
+          "samples": [
+            90.0
+          ]
+        },
+        "update.encode_ms": {
+          "median": 0.043481,
+          "min": 0.043481,
+          "max": 0.043481,
+          "samples": [
+            0.043481
+          ]
+        },
+        "update.engine_agent_mb": {
+          "median": 101.180366,
+          "min": 101.180366,
+          "max": 101.180366,
+          "samples": [
+            101.180366
+          ]
+        },
+        "update.engine_ui_mb": {
+          "median": 0.032833,
+          "min": 0.032833,
+          "max": 0.032833,
+          "samples": [
+            0.032833
+          ]
+        },
+        "update.first_screen_ms": {
+          "median": 6.960662999999999,
+          "min": 6.960662999999999,
+          "max": 6.960662999999999,
+          "samples": [
+            6.960662999999999
+          ]
+        },
+        "update.full_ms": {
+          "median": 89.097653,
+          "min": 89.097653,
+          "max": 89.097653,
+          "samples": [
+            89.097653
+          ]
+        },
+        "update.heap_mb": {
+          "median": 101.840277,
+          "min": 101.840277,
+          "max": 101.840277,
+          "samples": [
+            101.840277
+          ]
+        },
+        "update.peak_rss_mb": {
+          "median": 279.532,
+          "min": 279.532,
+          "max": 279.532,
+          "samples": [
+            279.532
+          ]
+        },
+        "update.pipe_frames": {
+          "median": 1.0,
+          "min": 1.0,
+          "max": 1.0,
+          "samples": [
+            1.0
+          ]
+        },
+        "update.pipe_mb": {
+          "median": 0.032837,
+          "min": 0.032837,
+          "max": 0.032837,
+          "samples": [
+            0.032837
+          ]
+        },
+        "update.pipe_sent_kb": {
+          "median": 0.02,
+          "min": 0.02,
+          "max": 0.02,
+          "samples": [
+            0.02
+          ]
+        },
+        "update.rows": {
+          "median": 1510585.0,
+          "min": 1510585.0,
+          "max": 1510585.0,
+          "samples": [
+            1510585.0
+          ]
+        },
+        "update.rss_anon_mb": {
+          "median": 92.408,
+          "min": 92.408,
+          "max": 92.408,
+          "samples": [
+            92.408
+          ]
+        },
+        "update.rss_mb": {
+          "median": 279.532,
+          "min": 279.532,
+          "max": 279.532,
+          "samples": [
+            279.532
+          ]
+        }
+      },
+      "checks": [
+        {
+          "name": "updated-equals-fresh",
+          "passed": true,
+          "detail": "identical (1510585 rows) [37.3 s]"
+        },
+        {
+          "name": "git-date-order",
+          "passed": true,
+          "detail": "vs git log --date-order: rows 1510585 vs 1510585, missing 0, extra 0, parents differ 0, parent before child 0, positions differing 132 (first at row 26626)\n    first difference at row 26626: engine has 88aed0422f39 (committer 2026-09-18T12:19:43+02:00, author 2026-09-04T11:16:24-07:00) perf: Fix null pointer access in is_include_guest_event(), git has fe3c73d7bc76 (committer 2026-09-18T12:19:43+02:00, author 2026-09-15T20:41:01+02:00) sched/core: Avoid false migration warning for proxy donors"
+        }
+      ]
+    },
+    {
+      "repo": "linux",
+      "scenario": "old-tag",
+      "engine": "new",
+      "cache": "warm",
+      "runs": 1,
+      "metrics": {
+        "open.cpu_ms": {
+          "median": 380.0,
+          "min": 380.0,
+          "max": 380.0,
+          "samples": [
+            380.0
+          ]
+        },
+        "open.encode_ms": {
+          "median": 0.084812,
+          "min": 0.084812,
+          "max": 0.084812,
+          "samples": [
+            0.084812
+          ]
+        },
+        "open.engine_agent_mb": {
+          "median": 62.967005,
+          "min": 62.967005,
+          "max": 62.967005,
+          "samples": [
+            62.967005
+          ]
+        },
+        "open.engine_ui_mb": {
+          "median": 0.011279,
+          "min": 0.011279,
+          "max": 0.011279,
+          "samples": [
+            0.011279
+          ]
+        },
+        "open.first_screen_ms": {
+          "median": 7.977665999999999,
+          "min": 7.977665999999999,
+          "max": 7.977665999999999,
+          "samples": [
+            7.977665999999999
+          ]
+        },
+        "open.full_ms": {
+          "median": 85.866755,
+          "min": 85.866755,
+          "max": 85.866755,
+          "samples": [
+            85.866755
+          ]
+        },
+        "open.heap_mb": {
+          "median": 63.401901,
+          "min": 63.401901,
+          "max": 63.401901,
+          "samples": [
+            63.401901
+          ]
+        },
+        "open.peak_rss_mb": {
+          "median": 238.416,
+          "min": 238.416,
+          "max": 238.416,
+          "samples": [
+            238.416
+          ]
+        },
+        "open.pipe_frames": {
+          "median": 3.0,
+          "min": 3.0,
+          "max": 3.0,
+          "samples": [
+            3.0
+          ]
+        },
+        "open.pipe_mb": {
+          "median": 0.0684,
+          "min": 0.0684,
+          "max": 0.0684,
+          "samples": [
+            0.0684
+          ]
+        },
+        "open.pipe_sent_kb": {
+          "median": 0.06,
+          "min": 0.06,
+          "max": 0.06,
+          "samples": [
+            0.06
+          ]
+        },
+        "open.rss_anon_mb": {
+          "median": 69.62,
+          "min": 69.62,
+          "max": 69.62,
+          "samples": [
+            69.62
+          ]
+        },
+        "open.rss_mb": {
+          "median": 238.352,
+          "min": 238.352,
+          "max": 238.352,
+          "samples": [
+            238.352
+          ]
+        },
+        "open.show_end_ms": {
+          "median": 0.9675,
+          "min": 0.9675,
+          "max": 0.9675,
+          "samples": [
+            0.9675
+          ]
+        },
+        "open.show_middle_ms": {
+          "median": 1.45055,
+          "min": 1.45055,
+          "max": 1.45055,
+          "samples": [
+            1.45055
+          ]
+        },
+        "rows": {
+          "median": 1510589.0,
+          "min": 1510589.0,
+          "max": 1510589.0,
+          "samples": [
+            1510589.0
+          ]
+        },
+        "update.cpu_ms": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "samples": [
+            0.0
+          ]
+        },
+        "update.encode_ms": {
+          "median": 0.034491,
+          "min": 0.034491,
+          "max": 0.034491,
+          "samples": [
+            0.034491
+          ]
+        },
+        "update.engine_agent_mb": {
+          "median": 62.967005,
+          "min": 62.967005,
+          "max": 62.967005,
+          "samples": [
+            62.967005
+          ]
+        },
+        "update.engine_ui_mb": {
+          "median": 0.035067,
+          "min": 0.035067,
+          "max": 0.035067,
+          "samples": [
+            0.035067
+          ]
+        },
+        "update.first_screen_ms": {
+          "median": 3.0335330000000003,
+          "min": 3.0335330000000003,
+          "max": 3.0335330000000003,
+          "samples": [
+            3.0335330000000003
+          ]
+        },
+        "update.full_ms": {
+          "median": 3.037203,
+          "min": 3.037203,
+          "max": 3.037203,
+          "samples": [
+            3.037203
+          ]
+        },
+        "update.heap_mb": {
+          "median": 63.655,
+          "min": 63.655,
+          "max": 63.655,
+          "samples": [
+            63.655
+          ]
+        },
+        "update.peak_rss_mb": {
+          "median": 257.044,
+          "min": 257.044,
+          "max": 257.044,
+          "samples": [
+            257.044
+          ]
+        },
+        "update.pipe_frames": {
+          "median": 1.0,
+          "min": 1.0,
+          "max": 1.0,
+          "samples": [
+            1.0
+          ]
+        },
+        "update.pipe_mb": {
+          "median": 0.035071,
+          "min": 0.035071,
+          "max": 0.035071,
+          "samples": [
+            0.035071
+          ]
+        },
+        "update.pipe_sent_kb": {
+          "median": 0.02,
+          "min": 0.02,
+          "max": 0.02,
+          "samples": [
+            0.02
+          ]
+        },
+        "update.rows": {
+          "median": 1510589.0,
+          "min": 1510589.0,
+          "max": 1510589.0,
+          "samples": [
+            1510589.0
+          ]
+        },
+        "update.rss_anon_mb": {
+          "median": 69.688,
+          "min": 69.688,
+          "max": 69.688,
+          "samples": [
+            69.688
+          ]
+        },
+        "update.rss_mb": {
+          "median": 257.044,
+          "min": 257.044,
+          "max": 257.044,
+          "samples": [
+            257.044
+          ]
+        }
+      },
+      "checks": [
+        {
+          "name": "updated-equals-fresh",
+          "passed": true,
+          "detail": "identical (1510589 rows) [35.7 s]"
+        },
+        {
+          "name": "git-date-order",
+          "passed": true,
+          "detail": "vs git log --date-order: rows 1510589 vs 1510589, missing 0, extra 0, parents differ 0, parent before child 0, positions differing 134 (first at row 11056)\n    first difference at row 11056: engine has 215d7b662273 (committer 2026-10-12T17:29:35+01:00, author 2026-10-09T17:16:01+02:00) arm64/efi: Clear PTE_WRITE when applying EFI_MEMORY_RO, git has 0f6b042f9a13 (committer 2026-10-12T10:29:35-06:00, author 2026-10-09T12:50:17-04:00) block: remove dead metadata handling from the async direct I/O path"
+        }
+      ]
+    },
+    {
+      "repo": "linux",
+      "scenario": "clock-skew",
+      "engine": "new",
+      "cache": "warm",
+      "runs": 1,
+      "metrics": {
+        "open.cpu_ms": {
+          "median": 520.0,
+          "min": 520.0,
+          "max": 520.0,
+          "samples": [
+            520.0
+          ]
+        },
+        "open.encode_ms": {
+          "median": 0.114802,
+          "min": 0.114802,
+          "max": 0.114802,
+          "samples": [
+            0.114802
+          ]
+        },
+        "open.engine_agent_mb": {
+          "median": 62.967005,
+          "min": 62.967005,
+          "max": 62.967005,
+          "samples": [
+            62.967005
+          ]
+        },
+        "open.engine_ui_mb": {
+          "median": 0.011279,
+          "min": 0.011279,
+          "max": 0.011279,
+          "samples": [
+            0.011279
+          ]
+        },
+        "open.first_screen_ms": {
+          "median": 12.008111,
+          "min": 12.008111,
+          "max": 12.008111,
+          "samples": [
+            12.008111
+          ]
+        },
+        "open.full_ms": {
+          "median": 156.481427,
+          "min": 156.481427,
+          "max": 156.481427,
+          "samples": [
+            156.481427
+          ]
+        },
+        "open.heap_mb": {
+          "median": 63.401901,
+          "min": 63.401901,
+          "max": 63.401901,
+          "samples": [
+            63.401901
+          ]
+        },
+        "open.peak_rss_mb": {
+          "median": 238.36,
+          "min": 238.36,
+          "max": 238.36,
+          "samples": [
+            238.36
+          ]
+        },
+        "open.pipe_frames": {
+          "median": 3.0,
+          "min": 3.0,
+          "max": 3.0,
+          "samples": [
+            3.0
+          ]
+        },
+        "open.pipe_mb": {
+          "median": 0.0684,
+          "min": 0.0684,
+          "max": 0.0684,
+          "samples": [
+            0.0684
+          ]
+        },
+        "open.pipe_sent_kb": {
+          "median": 0.06,
+          "min": 0.06,
+          "max": 0.06,
+          "samples": [
+            0.06
+          ]
+        },
+        "open.rss_anon_mb": {
+          "median": 69.736,
+          "min": 69.736,
+          "max": 69.736,
+          "samples": [
+            69.736
+          ]
+        },
+        "open.rss_mb": {
+          "median": 238.36,
+          "min": 238.36,
+          "max": 238.36,
+          "samples": [
+            238.36
+          ]
+        },
+        "open.show_end_ms": {
+          "median": 1.523702,
+          "min": 1.523702,
+          "max": 1.523702,
+          "samples": [
+            1.523702
+          ]
+        },
+        "open.show_middle_ms": {
+          "median": 2.3540789999999996,
+          "min": 2.3540789999999996,
+          "max": 2.3540789999999996,
+          "samples": [
+            2.3540789999999996
+          ]
+        },
+        "rows": {
+          "median": 1510589.0,
+          "min": 1510589.0,
+          "max": 1510589.0,
+          "samples": [
+            1510589.0
+          ]
+        },
+        "update.cpu_ms": {
+          "median": 170.0,
+          "min": 170.0,
+          "max": 170.0,
+          "samples": [
+            170.0
+          ]
+        },
+        "update.encode_ms": {
+          "median": 0.062501,
+          "min": 0.062501,
+          "max": 0.062501,
+          "samples": [
+            0.062501
+          ]
+        },
+        "update.engine_agent_mb": {
+          "median": 101.302674,
+          "min": 101.302674,
+          "max": 101.302674,
+          "samples": [
+            101.302674
+          ]
+        },
+        "update.engine_ui_mb": {
+          "median": 0.034518,
+          "min": 0.034518,
+          "max": 0.034518,
+          "samples": [
+            0.034518
+          ]
+        },
+        "update.first_screen_ms": {
+          "median": 10.30522,
+          "min": 10.30522,
+          "max": 10.30522,
+          "samples": [
+            10.30522
+          ]
+        },
+        "update.full_ms": {
+          "median": 163.332195,
+          "min": 163.332195,
+          "max": 163.332195,
+          "samples": [
+            163.332195
+          ]
+        },
+        "update.heap_mb": {
+          "median": 101.977993,
+          "min": 101.977993,
+          "max": 101.977993,
+          "samples": [
+            101.977993
+          ]
+        },
+        "update.peak_rss_mb": {
+          "median": 278.972,
+          "min": 278.972,
+          "max": 278.972,
+          "samples": [
+            278.972
+          ]
+        },
+        "update.pipe_frames": {
+          "median": 1.0,
+          "min": 1.0,
+          "max": 1.0,
+          "samples": [
+            1.0
+          ]
+        },
+        "update.pipe_mb": {
+          "median": 0.034522,
+          "min": 0.034522,
+          "max": 0.034522,
+          "samples": [
+            0.034522
+          ]
+        },
+        "update.pipe_sent_kb": {
+          "median": 0.02,
+          "min": 0.02,
+          "max": 0.02,
+          "samples": [
+            0.02
+          ]
+        },
+        "update.rows": {
+          "median": 1510590.0,
+          "min": 1510590.0,
+          "max": 1510590.0,
+          "samples": [
+            1510590.0
+          ]
+        },
+        "update.rss_anon_mb": {
+          "median": 92.3,
+          "min": 92.3,
+          "max": 92.3,
+          "samples": [
+            92.3
+          ]
+        },
+        "update.rss_mb": {
+          "median": 278.972,
+          "min": 278.972,
+          "max": 278.972,
+          "samples": [
+            278.972
+          ]
+        }
+      },
+      "checks": [
+        {
+          "name": "updated-equals-fresh",
+          "passed": true,
+          "detail": "identical (1510590 rows) [43.5 s]"
+        },
+        {
+          "name": "git-date-order",
+          "passed": true,
+          "detail": "vs git log --date-order: rows 1510590 vs 1510590, missing 0, extra 0, parents differ 0, parent before child 0, positions differing 132 (first at row 26631)\n    first difference at row 26631: engine has 88aed0422f39 (committer 2026-09-18T12:19:43+02:00, author 2026-09-04T11:16:24-07:00) perf: Fix null pointer access in is_include_guest_event(), git has fe3c73d7bc76 (committer 2026-09-18T12:19:43+02:00, author 2026-09-15T20:41:01+02:00) sched/core: Avoid false migration warning for proxy donors"
+        }
+      ]
+    },
+    {
+      "repo": "linux",
+      "scenario": "merge",
+      "engine": "new",
+      "cache": "warm",
+      "runs": 1,
+      "metrics": {
+        "open.cpu_ms": {
+          "median": 590.0,
+          "min": 590.0,
+          "max": 590.0,
+          "samples": [
+            590.0
+          ]
+        },
+        "open.encode_ms": {
+          "median": 0.212264,
+          "min": 0.212264,
+          "max": 0.212264,
+          "samples": [
+            0.212264
+          ]
+        },
+        "open.engine_agent_mb": {
+          "median": 95.178418,
+          "min": 95.178418,
+          "max": 95.178418,
+          "samples": [
+            95.178418
+          ]
+        },
+        "open.engine_ui_mb": {
+          "median": 0.011279,
+          "min": 0.011279,
+          "max": 0.011279,
+          "samples": [
+            0.011279
+          ]
+        },
+        "open.first_screen_ms": {
+          "median": 10.508026,
+          "min": 10.508026,
+          "max": 10.508026,
+          "samples": [
+            10.508026
+          ]
+        },
+        "open.full_ms": {
+          "median": 140.447245,
+          "min": 140.447245,
+          "max": 140.447245,
+          "samples": [
+            140.447245
+          ]
+        },
+        "open.heap_mb": {
+          "median": 95.614742,
+          "min": 95.614742,
+          "max": 95.614742,
+          "samples": [
+            95.614742
+          ]
+        },
+        "open.peak_rss_mb": {
+          "median": 243.272,
+          "min": 243.272,
+          "max": 243.272,
+          "samples": [
+            243.272
+          ]
+        },
+        "open.pipe_frames": {
+          "median": 3.0,
+          "min": 3.0,
+          "max": 3.0,
+          "samples": [
+            3.0
+          ]
+        },
+        "open.pipe_mb": {
+          "median": 0.068402,
+          "min": 0.068402,
+          "max": 0.068402,
+          "samples": [
+            0.068402
+          ]
+        },
+        "open.pipe_sent_kb": {
+          "median": 0.06,
+          "min": 0.06,
+          "max": 0.06,
+          "samples": [
+            0.06
+          ]
+        },
+        "open.rss_anon_mb": {
+          "median": 74.076,
+          "min": 74.076,
+          "max": 74.076,
+          "samples": [
+            74.076
+          ]
+        },
+        "open.rss_mb": {
+          "median": 243.208,
+          "min": 243.208,
+          "max": 243.208,
+          "samples": [
+            243.208
+          ]
+        },
+        "open.show_end_ms": {
+          "median": 1.2629169999999998,
+          "min": 1.2629169999999998,
+          "max": 1.2629169999999998,
+          "samples": [
+            1.2629169999999998
+          ]
+        },
+        "open.show_middle_ms": {
+          "median": 1.88755,
+          "min": 1.88755,
+          "max": 1.88755,
+          "samples": [
+            1.88755
+          ]
+        },
+        "rows": {
+          "median": 1510592.0,
+          "min": 1510592.0,
+          "max": 1510592.0,
+          "samples": [
+            1510592.0
+          ]
+        },
+        "update.cpu_ms": {
+          "median": 110.0,
+          "min": 110.0,
+          "max": 110.0,
+          "samples": [
+            110.0
+          ]
+        },
+        "update.encode_ms": {
+          "median": 0.055141,
+          "min": 0.055141,
+          "max": 0.055141,
+          "samples": [
+            0.055141
+          ]
+        },
+        "update.engine_agent_mb": {
+          "median": 101.261878,
+          "min": 101.261878,
+          "max": 101.261878,
+          "samples": [
+            101.261878
+          ]
+        },
+        "update.engine_ui_mb": {
+          "median": 0.035134,
+          "min": 0.035134,
+          "max": 0.035134,
+          "samples": [
+            0.035134
+          ]
+        },
+        "update.first_screen_ms": {
+          "median": 8.693382,
+          "min": 8.693382,
+          "max": 8.693382,
+          "samples": [
+            8.693382
+          ]
+        },
+        "update.full_ms": {
+          "median": 101.462149,
+          "min": 101.462149,
+          "max": 101.462149,
+          "samples": [
+            101.462149
+          ]
+        },
+        "update.heap_mb": {
+          "median": 101.946654,
+          "min": 101.946654,
+          "max": 101.946654,
+          "samples": [
+            101.946654
+          ]
+        },
+        "update.peak_rss_mb": {
+          "median": 283.924,
+          "min": 283.924,
+          "max": 283.924,
+          "samples": [
+            283.924
+          ]
+        },
+        "update.pipe_frames": {
+          "median": 1.0,
+          "min": 1.0,
+          "max": 1.0,
+          "samples": [
+            1.0
+          ]
+        },
+        "update.pipe_mb": {
+          "median": 0.035138,
+          "min": 0.035138,
+          "max": 0.035138,
+          "samples": [
+            0.035138
+          ]
+        },
+        "update.pipe_sent_kb": {
+          "median": 0.02,
+          "min": 0.02,
+          "max": 0.02,
+          "samples": [
+            0.02
+          ]
+        },
+        "update.rows": {
+          "median": 1510593.0,
+          "min": 1510593.0,
+          "max": 1510593.0,
+          "samples": [
+            1510593.0
+          ]
+        },
+        "update.rss_anon_mb": {
+          "median": 96.744,
+          "min": 96.744,
+          "max": 96.744,
+          "samples": [
+            96.744
+          ]
+        },
+        "update.rss_mb": {
+          "median": 283.924,
+          "min": 283.924,
+          "max": 283.924,
+          "samples": [
+            283.924
+          ]
+        }
+      },
+      "checks": [
+        {
+          "name": "updated-equals-fresh",
+          "passed": true,
+          "detail": "identical (1510593 rows) [48.7 s]"
+        },
+        {
+          "name": "git-date-order",
+          "passed": true,
+          "detail": "vs git log --date-order: rows 1510593 vs 1510593, missing 0, extra 0, parents differ 0, parent before child 0, positions differing 132 (first at row 26634)\n    first difference at row 26634: engine has 88aed0422f39 (committer 2026-09-18T12:19:43+02:00, author 2026-09-04T11:16:24-07:00) perf: Fix null pointer access in is_include_guest_event(), git has fe3c73d7bc76 (committer 2026-09-18T12:19:43+02:00, author 2026-09-15T20:41:01+02:00) sched/core: Avoid false migration warning for proxy donors"
+        }
+      ]
+    }
+  ]
+}

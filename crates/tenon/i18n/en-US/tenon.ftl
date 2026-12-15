@@ -1826,3 +1826,185 @@ error-ai-cli-missing = { $program } was not found.
 error-ai-cli-not-signed-in = { $program } is not signed in. Sign in to it in a terminal, then try again.
 error-ai-cli-failed-code = { $program } failed (exit code { $code }): { $message }
 error-ai-cli-failed = { $program } failed: { $message }
+
+## AI commit messages: the footer and "What was sent"
+ai-footer-model = { $provider }: { $model }
+ai-footer-seconds = { $seconds } s
+ai-cost = ~${ $cost }
+ai-footer-left-out = { $count ->
+        [one] 1 file left out
+       *[other] { $count } files left out
+    }
+ai-footer-masked = { $count ->
+        [one] 1 value masked
+       *[other] { $count } values masked
+    }
+ai-left-out-never-send-built-in = Content not sent: matches { $pattern } in the built-in never-send list
+ai-left-out-never-send-user = Content not sent: matches your never-send pattern { $pattern }
+ai-left-out-binary = Binary file: diff not sent
+ai-left-out-lockfile = Lockfile: diff not sent
+ai-left-out-generated = Generated or minified file: diff not sent
+ai-left-out-truncated = Too large: only the first { $lines } lines of its diff sent
+ai-left-out-over-budget = Did not fit the size limit: only its name and line counts sent
+ai-masked-in-file = { $path }, line { $line }
+ai-masked-in-file-removed = { $path }, removed line { $line }
+ai-masked-in-amended = Message of the amended commit, line { $line }
+ai-masked-in-recent = Recent commit message { $number }, line { $line }
+ai-secret-private-key = Private key
+ai-secret-token = Token in a known format
+ai-secret-assignment = Password or secret value
+ai-secret-high-entropy = Random-looking value
+ai-sent-system = System prompt
+ai-sent-user = Request
+ai-sent-assistant = Earlier answer
+
+## AI commit messages: the commit box
+ai-button = AI commit message
+ai-button-tooltip = AI commit message ({ $shortcut })
+ai-shortcut = Ctrl+Shift+M
+ai-shortcut-macos = ⌘⇧M
+ai-stop = Stop
+ai-stop-tooltip = Stop writing ({ $shortcut })
+ai-menu-generate = Generate
+ai-menu-candidates = Three options
+ai-menu-shorter = Shorter
+ai-menu-more-detail = More detail
+ai-menu-rephrase = Rephrase mine
+ai-menu-undo = Restore my text
+ai-menu-sent = What was sent
+ai-menu-settings = AI settings…
+ai-writing = Writing the message with { $provider }…
+ai-writing-candidates = Writing three options with { $provider }…
+ai-stopped = Stopped before the message was finished.
+ai-undo = Undo
+ai-undo-tooltip = Put back what the box held before
+ai-footer-tooltip = Show what was sent
+ai-candidates-title = Pick a message
+ai-candidates-close = Close the options
+ai-failed-title = Could not write the commit message
+ai-nothing-staged-title = Nothing is staged
+ai-nothing-staged = Stage the changes the message should describe, then try again.
+ai-limit-title = Monthly AI limit
+ai-limit-warning = This month's estimated cost is { $spent } of your { $limit } limit.
+commit-disabled-ai-running = Wait until the message is written, or stop it.
+ai-blocked-setup-title = Set up AI commit messages
+ai-blocked-disabled = AI commit messages are off. Turn them on in Preferences > AI.
+ai-blocked-no-provider = Pick where messages are written in Preferences > AI.
+ai-blocked-no-model = Pick one of the server's models in Preferences > AI.
+ai-blocked-repo-title = AI is off for this repository
+ai-blocked-repo-off = It was turned off for this repository in Preferences > AI.
+ai-blocked-remote = Its remote { $url } matches the rule { $pattern } in Preferences > AI.
+
+## AI commit messages: consent and "What was sent"
+ai-consent-title = Send your changes to { $provider }?
+ai-destination-claude-api = They go to Anthropic's Claude API, with your API key.
+ai-destination-cli = They go to { $program } on this computer, which sends them to its service with your sign-in.
+ai-destination-local = They go to the server at { $host } on this computer.
+ai-destination-server = They go to the server at { $host }.
+ai-consent-what = To write a commit message, Tenon sends:
+ai-consent-diff = The staged changes, with values that look like secrets masked
+ai-consent-files = The names of the staged files, including those whose content is left out
+ai-consent-history = The branch name and the repository's recent commit messages
+ai-consent-instructions = Your instructions, and the repository's instruction files if you allow them
+ai-consent-never = Untracked and unstaged files are never sent. After each message, its footer shows exactly what was sent. Tenon asks once per provider.
+ai-consent-allow = Allow and continue
+ai-sent-title = What was sent
+ai-sent-hint = To { $provider }, exactly as below.
+ai-sent-hint-model = To { $provider } ({ $model }), exactly as below.
+ai-sent-rules = Rules applied
+ai-sent-rule-staged = Only staged changes
+ai-sent-rule-staged-why = Untracked and unstaged files are never sent.
+ai-sent-rule-masking = Secrets masked
+ai-sent-rule-masking-why = Always on: values that look like secrets are replaced with [masked: …] before sending.
+ai-sent-masked-why = Masked: { $kind }
+ai-sent-nothing-removed = No file was left out and no value was masked.
+ai-sent-copy = Copy the request
+
+## Preferences > AI
+preferences-tab-ai = AI
+preferences-ai-hint = Commit messages written by a model you choose. Off until you turn it on.
+preferences-ai-enabled = Write commit messages with AI
+preferences-ai-enabled-description = Nothing is sent until you pick a provider and agree to send your changes there.
+preferences-ai-show-button = Show the AI button in the commit box
+preferences-ai-show-button-description = Ctrl+Shift+M writes a message either way.
+preferences-ai-show-button-description-macos = ⌘⇧M writes a message either way.
+preferences-ai-provider = Provider
+preferences-ai-detecting = Looking for Claude Code, Codex and Gemini CLI on this computer…
+preferences-ai-cli-found = Found: { $path }
+preferences-ai-cli-found-version = Found: { $path }, version { $version }
+preferences-ai-cli-missing = Not found on this computer any more
+preferences-ai-cli-not-found = Not found on this computer: { $names }
+preferences-ai-claude-api = Claude API key
+preferences-ai-claude-api-detail = Your own key from the Claude Console, billed per request
+preferences-ai-openai = OpenAI-compatible or local server
+preferences-ai-openai-detail = OpenAI, OpenRouter, or a server on this computer such as Ollama, LM Studio or llama.cpp
+preferences-ai-cli-sign-in = Your own sign-in
+preferences-ai-cli-sign-in-description = Tenon runs { $program } as you installed and signed in to it, and never reads its credentials. It runs in an empty folder, without tools, and only sees what Tenon sends.
+preferences-ai-model = Model
+preferences-ai-model-cli = Leave empty for { $model }. Passed to { $program } as its model.
+preferences-ai-model-api = Leave empty for { $model }, about { $cost } per message.
+preferences-ai-model-default = Leave empty for { $model }.
+preferences-ai-model-openai = Load the models the server offers, then pick one.
+preferences-ai-models-loaded = { $count ->
+        [one] The server offers 1 model.
+       *[other] The server offers { $count } models.
+    }
+preferences-ai-load-models = Load models
+preferences-ai-pick-model = Pick a model
+preferences-ai-models-first = Load the server's models first
+preferences-ai-models-none = The server lists no models
+preferences-ai-server = Server
+preferences-ai-server-description = Its address, ending in /v1.
+preferences-ai-presets = Presets
+preferences-ai-key = API key
+preferences-ai-key-optional = API key (optional)
+preferences-ai-key-placeholder = Paste a key
+preferences-ai-key-save = Save key
+preferences-ai-key-remove = Remove key
+preferences-ai-key-checking = Checking the system keychain…
+preferences-ai-key-missing = No key is stored. It is kept in the system keychain, never in Tenon's settings.
+preferences-ai-key-stored = A key is stored in the system keychain.
+preferences-ai-key-environment = The key comes from the { $name } environment variable.
+preferences-ai-consent = Sending changes
+preferences-ai-consent-given = You agreed to send changes here.
+preferences-ai-consent-ask = Tenon asks before the first request.
+preferences-ai-consent-revoke = Revoke
+preferences-ai-privacy = Privacy
+preferences-ai-staged-only = Only staged changes are sent
+preferences-ai-staged-only-description = Untracked and unstaged files are never sent, not even their names.
+preferences-ai-masking = Secrets are always masked
+preferences-ai-masking-description = Private keys, tokens in known formats, password and secret values, and long random-looking strings are replaced with [masked: …] before anything is sent. This goes by patterns, so check what was sent when it matters.
+preferences-ai-never-send-built-in = Never sent: the built-in list
+preferences-ai-never-send-built-in-description = Files matching these are named, but their content is never sent. Except: { $exceptions }.
+preferences-ai-never-send = Never sent: your patterns
+preferences-ai-never-send-description = One pattern per line, written like .gitignore lines.
+preferences-ai-never-send-placeholder = secrets/**
+preferences-ai-names-only = Named without their diff
+preferences-ai-names-only-description = Lockfiles, generated or minified files and binary files: the model learns that they changed, not how.
+preferences-ai-off-remotes = Off for repositories with these remotes
+preferences-ai-off-remotes-description = One per line. A remote whose URL contains the text matches; * stands for any text.
+preferences-ai-off-remotes-placeholder = git.example.com
+preferences-ai-instructions = Instructions
+preferences-ai-instructions-global = For every repository
+preferences-ai-instructions-global-description = Sent with every request, and followed before the repository's own files.
+preferences-ai-instructions-placeholder = Write the message in English.
+preferences-ai-repo-files = Read the repository's instruction files
+preferences-ai-repo-files-description = { $files }
+preferences-ai-this-repo = This repository: { $name }
+preferences-ai-repo-on = Use AI in this repository
+preferences-ai-instructions-repo = Instructions for this repository
+preferences-ai-instructions-repo-description = Added after the ones for every repository.
+preferences-ai-disclosure = Disclosure
+preferences-ai-assisted-by = Add an Assisted-by trailer
+preferences-ai-assisted-by-description = When on, generated messages end with a line such as "Assisted-by: Claude Code:haiku", for projects that ask contributors to say when AI helped.
+preferences-ai-cost = Cost
+preferences-ai-limit = Monthly soft limit (USD)
+preferences-ai-limit-description = Tenon warns once this month's estimated cost reaches 80% of it. Requests are not blocked.
+preferences-ai-limit-placeholder = None
+preferences-ai-usage-title = This month
+preferences-ai-usage-none = No requests yet.
+preferences-ai-usage = { $requests ->
+        [one] { $cost } for 1 request ({ $unpriced } without a known price).
+       *[other] { $cost } for { $requests } requests ({ $unpriced } without a known price).
+    }
+preferences-ai-prices = Estimated from the Claude API's list prices of { $date }; CLI subscriptions and other servers show no cost.

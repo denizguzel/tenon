@@ -49,6 +49,8 @@ actions!(
         ShowHistory,
         CommandPalette,
         OpenPreferences,
+        /// Preferences, opened on AI.
+        OpenAiPreferences,
     ]
 );
 
@@ -310,6 +312,10 @@ impl Workspace {
                     cx.notify();
                 }),
                 cx.observe_global::<super::tasks::Tasks>(|this, cx| this.tasks_changed(cx)),
+                cx.observe_global::<super::ai::AiState>(|this, cx| {
+                    this.settings.ai = super::ai::settings(cx);
+                    this.save(cx);
+                }),
                 cx.observe_global::<super::repo_view::SidebarWidth>(|this, cx| {
                     this.settings.sidebar_width = super::repo_view::sidebar_width(cx);
                     this.save(cx);

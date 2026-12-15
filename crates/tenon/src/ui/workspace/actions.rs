@@ -233,6 +233,11 @@ fn bind_tools_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
         this.open_preferences_at(preferences::INTEGRATIONS_TAB, window, cx)
     }))
     .on_action(
+        cx.listener(|this, _: &super::OpenAiPreferences, window, cx| {
+            this.open_preferences_at(preferences::AI_TAB, window, cx)
+        }),
+    )
+    .on_action(
         cx.listener(|this, _: &app_menu::ConfigureSshKeys, window, cx| {
             this.configure_ssh_keys(window, cx)
         }),

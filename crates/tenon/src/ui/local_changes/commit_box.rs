@@ -38,6 +38,9 @@ impl LocalChangesView {
         if self.staged.rows.is_empty() && !self.amend {
             return Err(fl!("commit-disabled-nothing-staged"));
         }
+        if self.ai_running() {
+            return Err(fl!("commit-disabled-ai-running"));
+        }
         Ok(())
     }
 
@@ -57,6 +60,7 @@ impl LocalChangesView {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.committing = false;
                 if succeeded {
+                    this.clear_ai();
                     this.amend = false;
                     this.amend_prefill = None;
                     this.subject
@@ -184,48 +188,50 @@ impl LocalChangesView {
                 })
                 .child(subject_length.to_string())
         });
+        let ai_button = self.render_ai_button(cx);
+        let ai_footer = self.render_ai_footer(cx);
+        let ai_candidates = self.render_ai_candidates(cx);
         let content = v_flex()
             .w_full()
             .gap_2()
-            .child(
-                Input::new(&self.subject)
-                    .small()
-                    .suffix(h_flex().gap_1().children(length).when(
-                        !self.recent_messages.is_empty(),
-                        |input| {
-                            let view = cx.entity();
-                            let messages = self.recent_messages.clone();
-                            input.child(
-                                Button::new("recent-messages")
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(Ph::ClockCounterClockwise)
-                                    .accessibility_label(fl!("commit-recent-messages"))
-                                    .tooltip(fl!("commit-recent-messages"))
-                                    .dropdown_menu(move |menu, _, _| {
-                                        messages.iter().fold(menu, |menu, message| {
-                                            let subject =
-                                                message.lines().next().unwrap_or_default();
-                                            let label: String = if subject.chars().count() > 72 {
-                                                subject.chars().take(71).chain(['…']).collect()
-                                            } else {
-                                                subject.to_owned()
-                                            };
-                                            let (view, message) = (view.clone(), message.clone());
-                                            menu.item(PopupMenuItem::new(label).on_click(
-                                                move |_, window, cx| {
-                                                    view.update(cx, |this, cx| {
-                                                        this.use_message(&message, window, cx)
-                                                    });
-                                                },
-                                            ))
-                                        })
-                                    }),
-                            )
-                        },
-                    )),
-            )
+            .child(Input::new(&self.subject).small().suffix(
+                h_flex().gap_1().children(length).children(ai_button).when(
+                    !self.recent_messages.is_empty(),
+                    |input| {
+                        let view = cx.entity();
+                        let messages = self.recent_messages.clone();
+                        input.child(
+                            Button::new("recent-messages")
+                                .ghost()
+                                .xsmall()
+                                .icon(Ph::ClockCounterClockwise)
+                                .accessibility_label(fl!("commit-recent-messages"))
+                                .tooltip(fl!("commit-recent-messages"))
+                                .dropdown_menu(move |menu, _, _| {
+                                    messages.iter().fold(menu, |menu, message| {
+                                        let subject = message.lines().next().unwrap_or_default();
+                                        let label: String = if subject.chars().count() > 72 {
+                                            subject.chars().take(71).chain(['…']).collect()
+                                        } else {
+                                            subject.to_owned()
+                                        };
+                                        let (view, message) = (view.clone(), message.clone());
+                                        menu.item(PopupMenuItem::new(label).on_click(
+                                            move |_, window, cx| {
+                                                view.update(cx, |this, cx| {
+                                                    this.use_message(&message, window, cx)
+                                                });
+                                            },
+                                        ))
+                                    })
+                                }),
+                        )
+                    },
+                ),
+            ))
             .child(Textarea::new(&self.description).small())
+            .children(ai_candidates)
+            .children(ai_footer)
             .child(
                 h_flex()
                     .gap_3()
