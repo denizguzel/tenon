@@ -26,6 +26,7 @@ mod local_changes;
 mod merge_dialog;
 mod merge_view;
 mod palette;
+mod pane_sizes;
 mod patch;
 mod performance;
 mod preferences;
@@ -220,6 +221,7 @@ pub(crate) fn run(
             theme::set_zoom(crate::settings::clamp_zoom(settings.zoom), cx);
             sync_dialogs::init(settings.pull, cx);
             cx.set_global(repo_view::SidebarWidth(settings.sidebar_width));
+            cx.set_global(pane_sizes::Sizes(settings.pane_sizes));
             cx.set_global(repo_view::BranchViews(settings.branch_views.clone()));
             cx.set_global(avatars::AvatarSeeds(settings.avatar_seeds.clone()));
             cx.set_global(HostServices(settings.hosting.clone()));

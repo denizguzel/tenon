@@ -316,6 +316,10 @@ impl Workspace {
                     this.settings.ai = super::ai::settings(cx);
                     this.save(cx);
                 }),
+                cx.observe_global::<super::pane_sizes::Sizes>(|this, cx| {
+                    this.settings.pane_sizes = super::pane_sizes::sizes(cx);
+                    this.save(cx);
+                }),
                 cx.observe_global::<super::repo_view::SidebarWidth>(|this, cx| {
                     this.settings.sidebar_width = super::repo_view::sidebar_width(cx);
                     this.save(cx);

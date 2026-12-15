@@ -50,6 +50,8 @@ pub(crate) struct Settings {
     pub(crate) zoom: f32,
     /// The repository sidebar's width in rem, dragged at its right edge.
     pub(crate) sidebar_width: f32,
+    /// The splits between panes the user dragged, shared by every repository.
+    pub(crate) pane_sizes: PaneSizes,
     /// Pinned, filtered and hidden branches, by repository path as opened.
     pub(crate) branch_views: std::collections::BTreeMap<String, BranchView>,
     /// How many times another generated avatar was asked for, by email hash.
@@ -86,6 +88,7 @@ impl Default for Settings {
             window: None,
             zoom: 1.,
             sidebar_width: 16.,
+            pane_sizes: PaneSizes::default(),
             branch_views: std::collections::BTreeMap::new(),
             avatar_seeds: std::collections::BTreeMap::new(),
             view: ViewOptions::default(),
@@ -95,6 +98,19 @@ impl Default for Settings {
             ai: crate::ai::AiSettings::default(),
         }
     }
+}
+
+/// Where the user left the splits worth keeping, in pixels at 100% zoom; `None` until
+/// one is dragged, so the view's own default applies.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct PaneSizes {
+    /// History: the commit list's height above the commit details.
+    pub(crate) history_list: Option<f32>,
+    /// History: the commit's message and files beside its diff.
+    pub(crate) history_commit: Option<f32>,
+    /// Local Changes: the file lists beside the diff.
+    pub(crate) changes_files: Option<f32>,
 }
 
 /// How the Start page shows a repository: a name of its own instead of the folder's, a

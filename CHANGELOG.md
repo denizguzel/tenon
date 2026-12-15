@@ -4,6 +4,15 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.14.2 — 2026-12-15
+
+### Fixes
+
+- The splits you drag are kept: the commit list's height above the commit details in
+  History, the commit beside its diff, and the file lists beside the diff in Local
+  Changes. They no longer go back to their default when you switch views or tabs, and
+  they are the same after a restart.
+
 ## 0.14.1 — 2026-12-15
 
 ### Fixes

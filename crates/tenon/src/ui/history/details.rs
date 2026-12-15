@@ -546,9 +546,16 @@ impl HistoryView {
         .into_any_element();
         h_resizable("history-detail-columns")
             .with_state(&self.detail_columns)
+            .on_resize(crate::ui::pane_sizes::remember(
+                crate::ui::pane_sizes::Pane::HistoryCommit,
+            ))
             .child(
                 resizable_panel()
-                    .size(crate::ui::theme::zoomed(440., cx))
+                    .size(crate::ui::pane_sizes::size(
+                        crate::ui::pane_sizes::Pane::HistoryCommit,
+                        440.,
+                        cx,
+                    ))
                     .size_range(
                         crate::ui::theme::zoomed(240., cx)..crate::ui::theme::zoomed(900., cx),
                     )

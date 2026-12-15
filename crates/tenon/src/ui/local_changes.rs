@@ -607,9 +607,16 @@ impl Render for LocalChangesView {
             .child(
                 h_resizable("local-changes-columns")
                     .with_state(&self.columns)
+                    .on_resize(super::pane_sizes::remember(
+                        super::pane_sizes::Pane::ChangesFiles,
+                    ))
                     .child(
                         resizable_panel()
-                            .size(super::theme::zoomed(352., cx))
+                            .size(super::pane_sizes::size(
+                                super::pane_sizes::Pane::ChangesFiles,
+                                352.,
+                                cx,
+                            ))
                             .size_range(
                                 super::theme::zoomed(256., cx)..super::theme::zoomed(640., cx),
                             )
