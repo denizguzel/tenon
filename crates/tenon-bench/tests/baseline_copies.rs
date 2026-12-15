@@ -23,8 +23,14 @@ fn copied(copy: &str) -> &str {
 
 fn check(name: &str) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let app = std::fs::read_to_string(root.join("../tenon/src").join(name)).expect("app file");
-    let copy = std::fs::read_to_string(root.join("src/baseline").join(name)).expect("copy");
+    // A Windows checkout with `core.autocrlf` has CRLF line ends.
+    let read = |path: std::path::PathBuf| {
+        std::fs::read_to_string(path)
+            .expect("source file")
+            .replace("\r\n", "\n")
+    };
+    let app = read(root.join("../tenon/src").join(name));
+    let copy = read(root.join("src/baseline").join(name));
     assert!(
         expected(&app) == format!("{}\n", copied(&copy).trim_end()),
         "crates/tenon-bench/src/baseline/{name} differs from crates/tenon/src/{name}; copy it \
