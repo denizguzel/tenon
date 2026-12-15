@@ -83,7 +83,9 @@ error-git-not-found-macos = git was not found. Install git (the Xcode Command Li
 error-git-not-found-linux = git was not found. Install git with your distribution's package manager, or choose the git program in Preferences > Git.
 error-cancelled = Cancelled.
 error-not-found = Not found: { $what }
-error-internal = Something went wrong. The details below may help.
+error-internal = Something went wrong.
+status-problem-title = Problem with this repository
+status-problem-details = Show the details
 error-details = Details: { $detail }
 
 ## Window

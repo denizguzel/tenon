@@ -75,7 +75,9 @@ error-git-not-found-macos = git bulunamadı. git'i kurun (Xcode Command Line Too
 error-git-not-found-linux = git bulunamadı. git'i dağıtımınızın paket yöneticisiyle kurun ya da Tercihler > Git'ten git programını seçin.
 error-cancelled = İptal edildi.
 error-not-found = Bulunamadı: { $what }
-error-internal = Bir şeyler ters gitti. Aşağıdaki ayrıntılar yardımcı olabilir.
+error-internal = Bir şeyler ters gitti.
+status-problem-title = Bu repoda bir sorun var
+status-problem-details = Ayrıntıları göster
 error-details = Ayrıntılar: { $detail }
 
 ## Window

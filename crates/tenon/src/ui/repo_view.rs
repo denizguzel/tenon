@@ -136,6 +136,8 @@ pub(super) struct StatusLine {
     /// The branch, what to push and pull, the changes and the last fetch.
     pub(super) summary: crate::sync::SyncSummary,
     pub(super) watch_problem: Option<SharedString>,
+    /// The error behind `watch_problem`, whose details a click on it shows.
+    pub(super) problem: Option<Error>,
     /// While the repository is watched: how many changes have arrived, so the live dot
     /// blinks once for each.
     pub(super) live: Option<u64>,
@@ -554,12 +556,9 @@ impl RepoView {
                 )
             }
         };
-        let watch_problem = self
-            .info
-            .watch_error
-            .as_ref()
-            .or(self.problem.as_ref())
-            .map(|error| text::error(error).into());
+        let problem = self.info.watch_error.as_ref().or(self.problem.as_ref());
+        let watch_problem = problem.map(|error| text::error(error).into());
+        let problem = problem.cloned();
         let progress = self.running.as_ref().map(|running| {
             let action = match running.kind {
                 RunningKind::Fetch => fl!("progress-fetching"),
@@ -592,13 +591,31 @@ impl RepoView {
             summary,
             live: watch_problem.is_none().then_some(self.changes_seen),
             watch_problem,
+            problem,
             progress,
+        }
+    }
+
+    /// A status read that went through ends a problem that only concerned one refresh
+    /// (a failed status or refs read). What the watcher reports and a lost agent stay.
+    fn clear_passing_problem(&mut self) {
+        let lasting = self.problem.as_ref().is_some_and(|error| {
+            matches!(
+                error.kind,
+                ErrorKind::WatchLimitReached { .. }
+                    | ErrorKind::WatchUnavailable
+                    | ErrorKind::AgentDisconnected
+            )
+        });
+        if !lasting {
+            self.problem = None;
         }
     }
 
     fn apply(&mut self, event: RepoEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             RepoEvent::StatusChanged { repo, status, .. } if repo == self.info.id => {
+                self.clear_passing_problem();
                 self.changes_seen += 1;
                 self.local_changes
                     .update(cx, |view, cx| view.set_status(&status, cx));
@@ -609,6 +626,7 @@ impl RepoView {
                 cx.notify();
             }
             RepoEvent::FilesChanged { repo } if repo == self.info.id => {
+                self.clear_passing_problem();
                 self.local_changes
                     .update(cx, |view, cx| view.files_changed(cx));
                 self.changes_seen += 1;

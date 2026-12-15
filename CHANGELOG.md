@@ -4,6 +4,15 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.14.1 — 2026-12-15
+
+### Fixes
+
+- A repository refresh that failed once no longer leaves a warning in the status bar for
+  good (and hides the Live mark): it goes away with the next refresh that works. A click
+  on the warning shows what went wrong, and its text no longer points to details that
+  were not there.
+
 ## 0.14.0 — 2026-12-15
 
 ### New

@@ -191,14 +191,35 @@ impl Workspace {
                         .child(line.location),
                 )
                 .when_some(line.live, |this, pulse| this.child(live_badge(pulse, cx)))
-                .when_some(line.watch_problem, |this, problem| {
+                .when_some(line.watch_problem, |this, text| {
+                    let error = line.problem.clone();
                     this.child(
                         h_flex()
+                            .id("status-problem")
                             .min_w_0()
                             .gap_1()
                             .text_color(theme.warning)
+                            .cursor_pointer()
+                            .hover(|this| this.underline())
+                            .tooltip(|window, cx| {
+                                Tooltip::new(fl!("status-problem-details")).build(window, cx)
+                            })
                             .child(Icon::new(Ph::Warning).size_3())
-                            .child(div().truncate().child(problem)),
+                            .child(div().truncate().child(text.clone()))
+                            .on_click(move |_, window, cx| {
+                                // What went wrong, then git's or the system's own words.
+                                let detail = error
+                                    .as_ref()
+                                    .map(|error| error.detail.clone())
+                                    .unwrap_or_default();
+                                crate::ui::dialogs::output(
+                                    window,
+                                    cx,
+                                    fl!("status-problem-title"),
+                                    text.to_string(),
+                                    detail,
+                                );
+                            }),
                     )
                 })
                 .children(
