@@ -185,14 +185,15 @@ and status badges (ref badges are pills), 10 (`radius_lg`) for dialogs, popovers
 
 ## 4. Surface and color rules
 
-Three tones only, darkest/greyest at the edge, brightest where the work is:
+Three tones only, set far enough apart (as in Fork) that each region reads at a glance: the chrome
+darkest, the sidebar lifted off the content in Dark (in Light, greyer than the white content):
 
 | Surface | Token | Light | Dark |
 | --- | --- | --- | --- |
-| Chrome: title bar, tab strip, status bar | `title_bar`, `tab_bar`, `status_bar` | #f2f2f4 | #151619 |
-| Sidebar, list heads, group boxes | `sidebar`, `list_head`, `group_box` | #f8f8f9 | #18191c |
+| Chrome: title bar, tab strip, status bar | `title_bar`, `tab_bar`, `status_bar` | #e9eaee | #111215 |
+| Sidebar, list heads, group boxes | `sidebar`, `list_head`, `group_box` | #f3f4f6 | #222428 |
 | Content: lists, diff, details, toolbar | `background`, `list`, `table`, editor bg | #ffffff | #1c1d21 |
-| Floating: menus, popovers, dialogs | `popover` | #ffffff | #222429 |
+| Floating: menus, popovers, dialogs | `popover` | #ffffff | #27292e |
 
 - **Borders:** `border` for every structural hairline, drawn once by the region that owns the edge
   (sidebar: right; toolbar/pane header: bottom; commit box, status bar: top). `input` only on inputs.
