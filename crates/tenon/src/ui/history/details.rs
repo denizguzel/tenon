@@ -962,10 +962,12 @@ impl HistoryView {
                                 })
                                 .child(icon_slot(Ph::File))
                                 .child(div().w_1p5())
+                                // The name takes what it needs; the folder after it gets
+                                // what is left (`flex_1` grows from nothing), so the name is
+                                // cut only when the row itself is too narrow.
                                 .child(
                                     div()
-                                        .flex_none()
-                                        .max_w(rems(10.))
+                                        .min_w_0()
                                         .truncate()
                                         .when(deleted, |this| {
                                             this.text_color(theme.muted_foreground).line_through()

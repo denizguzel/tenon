@@ -16,6 +16,7 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
 - Tabs show their whole name instead of cutting it short; when they do not all fit, the
   tab strip scrolls.
+- A commit's file list no longer cuts file names short while there is room for them.
 
 ## 0.13.0 — 2026-12-15
 
