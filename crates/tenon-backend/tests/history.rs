@@ -69,6 +69,7 @@ fn scenario(backend: &dyn Backend) {
     }
     assert!(dir.path().join(".git/objects/info/commit-graph").exists());
 
+    step("commit-graph written");
     let refs = backend.refs(info.id).unwrap();
     assert_eq!(refs.head, Head::Branch("master".into()));
     let names: Vec<_> = refs.branches.iter().map(|b| b.name.as_str()).collect();
@@ -79,6 +80,7 @@ fn scenario(backend: &dyn Backend) {
     let head = git(dir.path(), &["rev-parse", "HEAD"]);
     assert_eq!(refs.head_commit, Some(CommitId(head.clone())));
 
+    step("refs");
     let page = backend
         .log(
             info.id,
@@ -105,6 +107,7 @@ fn scenario(backend: &dyn Backend) {
     assert!(summaries.contains(&"add b") && summaries.contains(&"first"));
     assert!(!all.has_more);
 
+    step("log pages");
     // A log session hands over the same commits chunk by chunk, then says it is done.
     let session = backend.log_start(info.id, LogQuery::default()).unwrap();
     let first = backend.log_next(info.id, session, 2).unwrap();
@@ -129,6 +132,7 @@ fn scenario(backend: &dyn Backend) {
     let after = backend.log_next(info.id, stopped, 100).unwrap();
     assert!(after.done && after.commits.is_empty());
 
+    step("log sessions");
     let by_path = backend
         .log(
             info.id,
@@ -142,6 +146,7 @@ fn scenario(backend: &dyn Backend) {
     assert_eq!(by_path.commits.len(), 1);
     assert_eq!(by_path.commits[0].summary, "add b");
 
+    step("path filter");
     // The new filters and the authors list cross the wire too.
     let diff_hit = backend
         .log(
@@ -157,6 +162,7 @@ fn scenario(backend: &dyn Backend) {
         )
         .unwrap();
     assert_eq!(diff_hit.commits.len(), 2); // adds "two", then rewrites it
+    step("diff search");
     let authors = backend.log_authors(info.id).unwrap();
     assert_eq!(authors.len(), 1);
     assert_eq!(
@@ -164,6 +170,7 @@ fn scenario(backend: &dyn Backend) {
         ("test@example.com", 3)
     );
 
+    step("authors");
     let details = backend
         .commit_details(info.id, CommitId(head.clone()))
         .unwrap();
@@ -181,19 +188,30 @@ fn scenario(backend: &dyn Backend) {
         .unwrap_err();
     assert!(matches!(err.kind, ErrorKind::NotFound { .. }), "{err}");
 
+    step("commit details");
     // The Start page's calls work by path, without opening.
     let path = dir.path().to_str().unwrap().to_owned();
     let overview = backend.overview(path.clone()).unwrap();
     assert!(overview.commits >= 2);
     assert_eq!(overview.tags[0].name, "v1");
+    step("overview");
     let stats = backend.statistics(path, None, None).unwrap();
     assert_eq!(stats.authors[0].name, "Test");
     assert!(backend.overview("/no/such/repository".into()).is_err());
+    step("statistics");
+}
+
+/// Marks how far a scenario got; a run that hangs shows its last step.
+fn step(name: &str) {
+    eprintln!("[{:?}] done: {name}", std::time::SystemTime::now());
 }
 
 #[test]
 fn local_backend_history() {
-    scenario(&LocalBackend::new(WatchConfig::default()));
+    let backend = LocalBackend::new(WatchConfig::default());
+    scenario(&backend);
+    drop(backend);
+    step("backend dropped");
 }
 
 #[test]
