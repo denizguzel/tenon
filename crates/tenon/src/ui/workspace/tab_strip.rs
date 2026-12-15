@@ -163,8 +163,8 @@ impl Workspace {
     }
 
     /// The strip's cell of tab `ix`: the tab, its group's underline and its context menu.
-    /// Tabs are as wide as their title within limits; the active one is never cut short,
-    /// a pinned one is only its badge and one that could not open is kept narrow.
+    /// Tabs are as wide as their whole title and never shrink: when they do not fit, the
+    /// strip scrolls. A pinned tab is only its badge.
     fn render_tab_cell(
         &self,
         ix: usize,
@@ -178,25 +178,14 @@ impl Workspace {
         let (workspace, key) = (cx.entity(), tab.key);
         let active = ix == self.active;
         let pinned = label.pinned && !tab.path.is_empty();
-        let failed = matches!(tab.state, TabState::Failed(_));
         let tab_color = label
             .color
             .map(|color| crate::ui::start::label_color(color, cx));
         div()
             .relative()
-            .map(|this| {
-                if pinned {
-                    this.flex_none()
-                } else if active {
-                    this.flex_none().min_w(rems(4.5)).max_w(rems(22.))
-                } else if failed {
-                    this.min_w(rems(3.5)).max_w(rems(11.))
-                } else {
-                    this.min_w(rems(4.5)).max_w(rems(15.))
-                }
-            })
+            .flex_none()
+            .when(!pinned, |this| this.min_w(rems(4.5)))
             .h_full()
-            .overflow_hidden()
             .border_r_1()
             .border_color(theme.border.opacity(0.6))
             .child(self.render_tab(ix, tab_color, suffix, pinned, cx))
@@ -266,9 +255,6 @@ impl Workspace {
             .group("tab")
             .relative()
             .h_full()
-            .w_full()
-            .min_w_0()
-            .overflow_hidden()
             .when(pinned, |this| this.px_2())
             .when(!pinned, |this| this.pl_3().pr_1())
             .gap_1p5()
@@ -385,16 +371,12 @@ impl Workspace {
                 this.child(
                     h_flex()
                         .flex_1()
-                        .min_w_0()
                         .gap_1()
-                        // Title and folder are both cut with an ellipsis when the tab is
-                        // narrower than they are, never drawn over the next tab.
-                        .child(div().min_w_0().max_w(rems(11.)).truncate().child(title))
+                        .whitespace_nowrap()
+                        .child(div().flex_none().child(title))
                         .children(suffix.map(|suffix| {
                             div()
-                                .min_w_0()
-                                .max_w(rems(8.))
-                                .truncate()
+                                .flex_none()
                                 .text_xs()
                                 .font_normal()
                                 .text_color(theme.muted_foreground)
