@@ -102,6 +102,18 @@ impl GitRepo {
             }
         }
         tags.sort_by(|a, b| a.name.cmp(&b.name));
+        // Only remotes that still exist count.
+        let remote_tags: Vec<_> = self
+            .remote_tags()
+            .into_iter()
+            .filter(|(remote, _)| remote_names.contains(remote))
+            .map(|(_, names)| names)
+            .collect();
+        if !remote_tags.is_empty() {
+            for tag in &mut tags {
+                tag.on_remote = Some(remote_tags.iter().any(|names| names.contains(&tag.name)));
+            }
+        }
 
         Ok(RefsSnapshot {
             head,
@@ -261,6 +273,7 @@ impl GitRepo {
             name,
             target: CommitId(object.id.to_string()),
             message,
+            on_remote: None,
         })
     }
 

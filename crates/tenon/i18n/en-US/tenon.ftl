@@ -319,6 +319,7 @@ sidebar-all-commits = All Commits
 sidebar-branches = Branches
 sidebar-remotes = Remotes
 sidebar-tags = Tags
+sidebar-local-only = On no remote: not pushed yet, or deleted there
 sidebar-stashes = Stashes
 sidebar-tree-label = Branches, remotes and tags
 

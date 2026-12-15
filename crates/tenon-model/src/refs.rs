@@ -70,6 +70,9 @@ pub struct TagInfo {
     pub target: CommitId,
     /// The message of an annotated tag.
     pub message: Option<String>,
+    /// Whether a remote has a tag of this name, as last seen after a fetch or push;
+    /// `None` when no remote has been asked yet.
+    pub on_remote: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

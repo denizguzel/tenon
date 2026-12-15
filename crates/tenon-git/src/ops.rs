@@ -452,6 +452,7 @@ impl GitRepo {
         {
             tracing::warn!("cannot remove {}: {error}", dir.display());
         }
+        self.refresh_remote_tags_after(operation, env, cancel);
         Ok(())
     }
 

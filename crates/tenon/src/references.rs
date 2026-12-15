@@ -407,6 +407,7 @@ mod tests {
                 name: "v1".into(),
                 target: id(1),
                 message: None,
+                on_remote: None,
             }],
             stashes: vec![StashInfo {
                 index: 0,

@@ -365,6 +365,7 @@ mod tests {
                 name: "v1".into(),
                 target: id(3),
                 message: None,
+                on_remote: None,
             }],
             remotes: Vec::new(),
             stashes: Vec::new(),

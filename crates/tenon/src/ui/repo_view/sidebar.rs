@@ -879,6 +879,10 @@ impl RepoView {
                     1,
                     cx,
                 )
+                .when(crate::commits::tag_local_only(tag), |row| {
+                    row.text_color(local_only_text(cx))
+                        .child(local_only_mark(format!("{id}-local"), cx))
+                })
                 .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                     if !this.pick_clicked(&click_kind, &click_id, event, cx) {
                         this.reveal(commit.clone(), cx);
@@ -1290,8 +1294,16 @@ impl RepoView {
         };
         let (click_kind, click_id) = (kind.clone(), id.clone());
         let picked = PickedRef::Branch(name.clone());
+        let local_only = self
+            .refs
+            .as_ref()
+            .is_some_and(|refs| !crate::commits::branch_on_remote(branch, refs));
         let row = self
             .ref_row(id.clone(), icon, label, String::new(), is_head, depth, cx)
+            .when(local_only, |row| {
+                row.text_color(local_only_text(cx))
+                    .child(local_only_mark(format!("{id}-local"), cx))
+            })
             .children(counts)
             .children(shown.into_iter().map(|icon| {
                 Icon::new(icon)
@@ -1528,4 +1540,26 @@ fn toggle(set: &mut std::collections::HashSet<String>, item: &str) {
 /// while it is empty.
 fn matches_filter(filter: &str, name: &str) -> bool {
     filter.is_empty() || name.to_lowercase().contains(filter)
+}
+
+/// The faded color of the name of a branch or tag that no remote has.
+fn local_only_text(cx: &gpui_kit::App) -> gpui_kit::Hsla {
+    cx.theme()
+        .foreground
+        .opacity(crate::ui::style::LOCAL_ONLY_OPACITY)
+}
+
+/// The crossed-out cloud after the name of a branch or tag that no remote has.
+fn local_only_mark(id: String, cx: &gpui_kit::App) -> impl IntoElement {
+    let theme = cx.theme();
+    div()
+        .id(ElementId::Name(id.into()))
+        .flex_none()
+        .opacity(crate::ui::style::LOCAL_ONLY_OPACITY)
+        .child(
+            Icon::new(Ph::CloudSlash)
+                .size_3()
+                .text_color(theme.muted_foreground),
+        )
+        .tooltip(|window, cx| Tooltip::new(fl!("sidebar-local-only")).build(window, cx))
 }

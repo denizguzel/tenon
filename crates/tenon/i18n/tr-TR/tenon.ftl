@@ -311,6 +311,7 @@ sidebar-all-commits = Tüm Commit'ler
 sidebar-branches = Branch'ler
 sidebar-remotes = Remote'lar
 sidebar-tags = Tag'ler
+sidebar-local-only = Hiçbir remote'ta yok: henüz push edilmemiş ya da orada silinmiş
 sidebar-stashes = Stash'ler
 sidebar-tree-label = Branch'ler, remote'lar ve tag'ler
 

@@ -100,8 +100,10 @@ the git history (`git log --grep "M8 step"` for the feedback round); in short:
   needs a status read per repository), a filter in the branch card's menu.
 - **Branches and remotes:** checkout, branch (New branch dialog), tag, rename, delete, merge,
   rebase, cherry-pick, revert, reset; fetch, pull and push dialogs with progress, cancel and
-  credential prompts; automatic fetch; upstreams, fast-forward without checkout; pin, filter
-  and hide branches; drag a branch onto another to merge or rebase, onto a remote to push;
+  credential prompts; automatic fetch; upstreams, fast-forward without checkout (the
+  checked-out branch with `merge --ff-only`); branches and tags no remote has are faded
+  with a crossed-out cloud (tags from `git ls-remote --tags` after each fetch, pull or push,
+  kept in `.git/tenon-remote-tags`); pin, filter and hide branches; drag a branch onto another to merge or rebase, onto a remote to push;
   pull request and web links, also for hosting services on custom servers.
 - **Working with coding agents:** the Worktrees overview (View menu, the sidebar's
   Worktrees header, Ctrl+Shift+W: every worktree with its branch, changed files, lines

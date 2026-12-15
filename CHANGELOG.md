@@ -4,6 +4,19 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.14.0 — 2026-12-15
+
+### New
+
+- **See what is only local.** Branches and tags that no remote has are faded in the
+  sidebar and in History, with a crossed-out cloud. For tags Tenon asks the remote which
+  ones it has after each fetch, pull and push.
+
+### Changes
+
+- Tabs show their whole name instead of cutting it short; when they do not all fit, the
+  tab strip scrolls.
+
 ## 0.13.0 — 2026-12-15
 
 ### Changes

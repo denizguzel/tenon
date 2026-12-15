@@ -13,6 +13,7 @@ use gpui_kit::{
 use crate::commits::{RefKind, RefLabel};
 use crate::graph::{Anchor, GraphRow};
 use crate::i18n::fl;
+use crate::ui::style::LOCAL_ONLY_OPACITY;
 use crate::ui::theme::TenonColors;
 
 /// Stroke width of the lanes.
@@ -300,6 +301,12 @@ fn ref_badge(
     let mut frame = frame.child(Icon::new(icon).size_3());
     if label.in_sync_remote.is_some() {
         frame = frame.child(Icon::new(Ph::Cloud).size_3());
+    }
+    // A branch or tag no remote has: crossed-out cloud, and faded.
+    if label.local_only {
+        frame = frame
+            .opacity(LOCAL_ONLY_OPACITY)
+            .child(Icon::new(Ph::CloudSlash).size_3());
     }
     frame.child(
         div()

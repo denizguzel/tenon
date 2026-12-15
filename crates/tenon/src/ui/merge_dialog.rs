@@ -781,11 +781,13 @@ mod tests {
                     name: "v1".into(),
                     target: id.clone(),
                     message: None,
+                    on_remote: None,
                 },
                 TagInfo {
                     name: "feature".into(),
                     target: id,
                     message: None,
+                    on_remote: None,
                 },
             ],
             stashes: Vec::new(),

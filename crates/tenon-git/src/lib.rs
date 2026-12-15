@@ -23,6 +23,7 @@ mod process;
 mod program;
 mod ref_details;
 mod refs;
+mod remote_tags;
 mod repo;
 mod secrets;
 mod status;
@@ -37,4 +38,5 @@ pub use ops::{
 };
 pub use overview::month_index;
 pub use program::{Detection, GitVersion, MIN_VERSION, detect, set_program, version_of};
+pub use remote_tags::REMOTE_TAGS_FILE;
 pub use repo::GitRepo;

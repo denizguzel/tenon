@@ -58,6 +58,10 @@ fn classify_git_path(rel: &Path) -> PathClass {
         | "BISECT_LOG" => PathClass::GitState {
             is_ignore_file: false,
         },
+        // The remotes' tags, kept by tenon-git after fetches and pushes.
+        name if name == tenon_git::REMOTE_TAGS_FILE => PathClass::GitState {
+            is_ignore_file: false,
+        },
         "info" if components.next().is_some_and(|c| c == "exclude") => PathClass::GitState {
             is_ignore_file: true,
         },
@@ -116,6 +120,7 @@ mod tests {
             "refs/heads/main",
             "MERGE_HEAD",
             "BISECT_LOG",
+            "tenon-remote-tags",
         ] {
             assert_eq!(
                 l.classify(&Path::new("/r/.git").join(path)),
@@ -128,6 +133,7 @@ mod tests {
             "refs/heads/main.lock",
             "objects/ab/cdef",
             "logs/HEAD",
+            "tenon-remote-tags.tmp",
             "",
         ] {
             assert_eq!(

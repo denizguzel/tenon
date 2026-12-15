@@ -7,6 +7,10 @@ use gpui_kit::{
     div, px, rems,
 };
 
+/// How faded a branch or tag that no remote has is drawn, next to its crossed-out cloud
+/// (the sidebar's rows and History's badges).
+pub(crate) const LOCAL_ONLY_OPACITY: f32 = 0.6;
+
 /// The track of a segmented switch (Light/Dark/System, Local Changes/All Commits).
 pub(super) fn segmented(cx: &App) -> Div {
     let theme = cx.theme();

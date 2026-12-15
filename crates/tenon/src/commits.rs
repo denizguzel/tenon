@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use tenon_model::{CommitId, Head, RefsSnapshot, Signature};
+use tenon_model::{BranchInfo, CommitId, Head, RefsSnapshot, Signature, TagInfo};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum RefKind {
@@ -25,6 +25,23 @@ pub(crate) struct RefLabel {
     /// The remote-tracking branch pointing at the same commit as this local branch, merged
     /// into the same badge (`origin/main`).
     pub(crate) in_sync_remote: Option<String>,
+    /// A branch or tag no remote has ([`branch_on_remote`], [`tenon_model::TagInfo::on_remote`]).
+    pub(crate) local_only: bool,
+}
+
+/// Whether a remote has local branch `branch`: its upstream still exists, or some remote
+/// has a branch of its name.
+pub(crate) fn branch_on_remote(branch: &BranchInfo, refs: &RefsSnapshot) -> bool {
+    branch
+        .upstream
+        .as_ref()
+        .is_some_and(|upstream| upstream.ahead.is_some())
+        || refs.remote_branches.iter().any(|r| r.name == branch.name)
+}
+
+/// Whether tag `tag` is known to be on no remote; unknown (never asked) is not.
+pub(crate) fn tag_local_only(tag: &TagInfo) -> bool {
+    tag.on_remote == Some(false)
 }
 
 /// Commit id to its labels, in display order (HEAD, branches, remotes, tags, stashes).
@@ -45,6 +62,7 @@ pub(crate) fn ref_labels(refs: &RefsSnapshot) -> CommitRefs {
             kind: RefKind::Head,
             name: "HEAD".to_owned(),
             in_sync_remote: None,
+            local_only: false,
         });
     }
     for branch in &refs.branches {
@@ -72,6 +90,7 @@ pub(crate) fn ref_labels(refs: &RefsSnapshot) -> CommitRefs {
                 },
                 name: branch.name.clone(),
                 in_sync_remote,
+                local_only: !branch_on_remote(branch, refs),
             });
     }
     for remote in &refs.remote_branches {
@@ -85,6 +104,7 @@ pub(crate) fn ref_labels(refs: &RefsSnapshot) -> CommitRefs {
                 kind: RefKind::Remote,
                 name: full,
                 in_sync_remote: None,
+                local_only: false,
             });
     }
     for tag in &refs.tags {
@@ -92,6 +112,7 @@ pub(crate) fn ref_labels(refs: &RefsSnapshot) -> CommitRefs {
             kind: RefKind::Tag,
             name: tag.name.clone(),
             in_sync_remote: None,
+            local_only: tag_local_only(tag),
         });
     }
     for stash in &refs.stashes {
@@ -99,6 +120,7 @@ pub(crate) fn ref_labels(refs: &RefsSnapshot) -> CommitRefs {
             kind: RefKind::Stash,
             name: format!("stash@{{{}}}", stash.index),
             in_sync_remote: None,
+            local_only: false,
         });
     }
     for labels in map.values_mut() {
@@ -446,7 +468,7 @@ mod tests {
         assert_eq!(find_matches("Çiçek ÇİÇEK", "çi"), vec![0..3]);
         assert_eq!(find_matches("ağaç Ağaç", "ĞA"), vec![1..4, 8..11]);
     }
-    use tenon_model::{BranchInfo, RemoteBranchInfo, RepoState, StashInfo, TagInfo, Upstream};
+    use tenon_model::{RemoteBranchInfo, RepoState, StashInfo, Upstream};
 
     fn id(name: &str) -> CommitId {
         CommitId(name.into())
@@ -491,6 +513,7 @@ mod tests {
                 name: "v1".into(),
                 target: id("a"),
                 message: None,
+                on_remote: None,
             }],
             stashes: vec![StashInfo {
                 index: 0,
@@ -503,6 +526,34 @@ mod tests {
             state: RepoState::Clean,
             last_fetch: None,
         }
+    }
+
+    #[test]
+    fn marks_branches_and_tags_no_remote_has() {
+        let mut refs = snapshot();
+        let local = |refs: &RefsSnapshot| {
+            ref_labels(refs)
+                .into_values()
+                .flatten()
+                .filter(|label| label.local_only)
+                .map(|label| label.name)
+                .collect::<Vec<_>>()
+        };
+        // `feature` has no upstream but origin has a branch of its name; tag unknown.
+        assert!(local(&refs).is_empty());
+        refs.remote_branches.retain(|r| r.name != "feature");
+        refs.tags[0].on_remote = Some(false);
+        let mut names = local(&refs);
+        names.sort();
+        assert_eq!(names, ["feature", "v1"]);
+        // An upstream that is gone does not count.
+        refs.branches[1].upstream = Some(Upstream {
+            name: "origin/main".into(),
+            ahead: None,
+            behind: None,
+        });
+        refs.remote_branches.clear();
+        assert!(local(&refs).contains(&"main".to_owned()));
     }
 
     #[test]
@@ -638,6 +689,7 @@ mod tests {
             kind,
             name: name.to_owned(),
             in_sync_remote: None,
+            local_only: false,
         };
         let no_local = |_: &str| false;
         assert_eq!(

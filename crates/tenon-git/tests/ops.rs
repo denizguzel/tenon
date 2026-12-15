@@ -425,6 +425,49 @@ fn checkout_remote_branch_and_remote_operations() {
 }
 
 #[test]
+fn tags_know_whether_a_remote_has_them() {
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    let _remote = with_remote(dir);
+    let on_remote = |name: &str| {
+        GitRepo::discover(dir)
+            .unwrap()
+            .refs()
+            .unwrap()
+            .tags
+            .into_iter()
+            .find(|tag| tag.name == name)
+            .unwrap()
+            .on_remote
+    };
+    git(dir, &["tag", "v1"]);
+    // No remote has been asked yet.
+    assert_eq!(on_remote("v1"), None);
+    ok(
+        dir,
+        Op::Fetch {
+            remote: None,
+            prune: false,
+        },
+    );
+    assert_eq!(on_remote("v1"), Some(false));
+    ok(
+        dir,
+        Op::PushTag {
+            remote: "origin".into(),
+            name: "v1".into(),
+        },
+    );
+    assert_eq!(on_remote("v1"), Some(true));
+    // A tag made after the last check is only local.
+    git(dir, &["tag", "v2"]);
+    assert_eq!(on_remote("v2"), Some(false));
+    // A removed remote no longer counts.
+    git(dir, &["remote", "remove", "origin"]);
+    assert_eq!(on_remote("v1"), None);
+}
+
+#[test]
 fn fetch_pull_push_against_a_local_remote() {
     let repo = repo_with_commit();
     let dir = repo.path();
