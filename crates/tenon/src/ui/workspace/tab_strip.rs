@@ -196,6 +196,7 @@ impl Workspace {
                 }
             })
             .h_full()
+            .overflow_hidden()
             .border_r_1()
             .border_color(theme.border.opacity(0.6))
             .child(self.render_tab(ix, tab_color, suffix, pinned, cx))
@@ -265,6 +266,9 @@ impl Workspace {
             .group("tab")
             .relative()
             .h_full()
+            .w_full()
+            .min_w_0()
+            .overflow_hidden()
             .when(pinned, |this| this.px_2())
             .when(!pinned, |this| this.pl_3().pr_1())
             .gap_1p5()
@@ -383,14 +387,9 @@ impl Workspace {
                         .flex_1()
                         .min_w_0()
                         .gap_1()
-                        // The title gives way last: the folder after it is cut first.
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .max_w(rems(11.))
-                                .truncate()
-                                .child(title),
-                        )
+                        // Title and folder are both cut with an ellipsis when the tab is
+                        // narrower than they are, never drawn over the next tab.
+                        .child(div().min_w_0().max_w(rems(11.)).truncate().child(title))
                         .children(suffix.map(|suffix| {
                             div()
                                 .min_w_0()

@@ -17,6 +17,8 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
 - The menu of the picked refs' bar at the bottom of the sidebar opens above its button
   instead of covering it.
+- Tab titles no longer run into the next tab when the tabs are narrow; they end with an
+  ellipsis.
 
 ## 0.12.0 — 2026-12-15
 
