@@ -115,8 +115,11 @@ mod tests {
 
     #[test]
     fn reads_its_own_process() {
-        assert!(status_kb("VmHWM").is_some_and(|kb| kb > 0));
-        assert!(cpu_time().is_some());
+        // Both read `/proc`.
+        if cfg!(target_os = "linux") {
+            assert!(status_kb("VmHWM").is_some_and(|kb| kb > 0));
+            assert!(cpu_time().is_some());
+        }
         assert_eq!(median(&[3.0, 1.0, 2.0]), Some(2.0));
         assert_eq!(median(&[4.0, 1.0, 2.0, 3.0]), Some(2.5));
         assert_eq!(median(&[]), None);
