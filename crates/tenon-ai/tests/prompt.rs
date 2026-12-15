@@ -137,6 +137,8 @@ fn check(name: &str, request: &Request) {
             path.display()
         )
     });
+    // A Windows checkout with `core.autocrlf` turns the snapshots' line ends into CRLF.
+    let expected = expected.replace("\r\n", "\n");
     assert_eq!(actual, expected, "snapshot {name} differs");
 }
 

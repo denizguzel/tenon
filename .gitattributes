@@ -1,2 +1,4 @@
 # Batch files need CRLF line endings for cmd.
 *.cmd text eol=crlf
+# Test snapshots compare byte for byte.
+crates/tenon-ai/tests/snapshots/*.txt text eol=lf
