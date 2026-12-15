@@ -19,6 +19,12 @@ pub fn command(dir: &Path, args: &[&str]) -> Command {
             "commit.gpgsign=false",
             "-c",
             "protocol.file.allow=always",
+            // No background `git maintenance` after commits: it writes into the repository
+            // while a test looks at it and keeps files open (on Windows, the temp dir).
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
         ])
         .args(args)
         .current_dir(dir);

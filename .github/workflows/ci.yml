@@ -37,6 +37,9 @@ jobs:
           git config --global user.name "Tenon CI"
           git config --global user.email "ci@tenon.invalid"
           git config --global init.defaultBranch master
+          # No background maintenance after the tests' commits.
+          git config --global maintenance.auto false
+          git config --global gc.auto 0
       - name: Libraries the window builds against
         run: scripts/linux-deps.sh
       - run: cargo fmt --all --check
@@ -64,6 +67,9 @@ jobs:
           git config --global user.name "Tenon CI"
           git config --global user.email "ci@tenon.invalid"
           git config --global init.defaultBranch master
+          # No background maintenance after the tests' commits.
+          git config --global maintenance.auto false
+          git config --global gc.auto 0
           # The runner's system config turns on CRLF conversion; the tests compare bytes.
           git config --global core.autocrlf false
       - uses: taiki-e/install-action@nextest

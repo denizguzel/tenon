@@ -17,7 +17,8 @@ fn commit(dir: &Path, args: &[&str], time: u32) {
     let date = format!("@{time} +0000");
     let out = Command::new("git")
         .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
-        .args(["-c", "commit.gpgsign=false", "commit", "-q"])
+        .args(["-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"])
+        .args(["-c", "gc.auto=0", "commit", "-q"])
         .args(args)
         .env("GIT_COMMITTER_DATE", &date)
         .env("GIT_AUTHOR_DATE", &date)
