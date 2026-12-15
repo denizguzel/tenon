@@ -10,8 +10,8 @@ use gpui_kit::component::{
     menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
 };
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, Entity, IntoElement, ParentElement as _, Styled as _,
-    Window, div,
+    Anchor, AnyElement, App, ClipboardItem, Context, Entity, IntoElement, ParentElement as _,
+    Styled as _, Window, div,
 };
 use tenon_backend::git_commands::command_lines;
 use tenon_model::Operation;
@@ -75,7 +75,8 @@ impl RepoView {
                         .icon(Icon::new(Ph::DotsThree))
                         .accessibility_label(fl!("sidebar-picked-actions"))
                         .tooltip(fl!("sidebar-picked-actions"))
-                        .dropdown_menu(move |menu, window, cx| {
+                        // The bar sits at the bottom of the sidebar: open upwards.
+                        .dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, window, cx| {
                             bulk_menu(menu, &menu_view, window, cx)
                         }),
                 )

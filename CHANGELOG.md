@@ -4,6 +4,20 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.13.0 — 2026-12-15
+
+### Changes
+
+- **Fast-forward includes the checked-out branch.** When several branches are picked
+  in the sidebar, Fast-forward now also brings the checked-out branch up to its
+  upstream (as `git merge --ff-only`, which updates the files too); the other branches
+  still move without a checkout.
+
+### Fixes
+
+- The menu of the picked refs' bar at the bottom of the sidebar opens above its button
+  instead of covering it.
+
 ## 0.12.0 — 2026-12-15
 
 ### New

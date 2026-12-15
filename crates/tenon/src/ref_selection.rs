@@ -1,7 +1,7 @@
 //! The refs picked in the sidebar (local branches, remote branches and tags, mixed) and
 //! what its bulk actions do with them. GPUI-free, so the rules are tested.
 
-use tenon_model::{CommitId, Operation, RefsSnapshot};
+use tenon_model::{CommitId, MergeMode, Operation, RefsSnapshot};
 
 /// A ref the sidebar can pick.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -240,23 +240,40 @@ pub(crate) fn push_tags(selection: &Selection, remote: &str) -> Vec<Operation> {
         .collect()
 }
 
-/// Moves the picked local branches forward to their upstreams, without a checkout: only
-/// those behind and not ahead, and not the checked-out one (Pull does that).
+/// Moves the picked local branches forward to their upstreams: only those behind and not
+/// ahead. Other branches move without a checkout; the checked-out one goes last, through
+/// `merge --ff-only`, which also updates the worktree (git refuses it when local changes
+/// are in the way).
 pub(crate) fn fast_forwards(selection: &Selection, refs: &RefsSnapshot) -> Vec<Operation> {
     let picked = selection.branches();
-    refs.branches
+    let mut head = None;
+    let mut operations: Vec<Operation> = refs
+        .branches
         .iter()
-        .filter(|b| picked.contains(&b.name.as_str()) && !b.is_head)
+        .filter(|b| picked.contains(&b.name.as_str()))
         .filter_map(|b| {
             let upstream = b.upstream.as_ref()?;
-            (upstream.ahead == Some(0) && upstream.behind.is_some_and(|n| n > 0)).then(|| {
-                Operation::FastForward {
-                    branch: b.name.clone(),
-                    upstream: upstream.name.clone(),
-                }
+            if upstream.ahead != Some(0) || !upstream.behind.is_some_and(|n| n > 0) {
+                return None;
+            }
+            if b.is_head {
+                head = Some(Operation::Merge {
+                    rev: format!("refs/remotes/{}", upstream.name),
+                    mode: MergeMode::FastForwardOnly,
+                    message: None,
+                    log: false,
+                    commit: true,
+                });
+                return None;
+            }
+            Some(Operation::FastForward {
+                branch: b.name.clone(),
+                upstream: upstream.name.clone(),
             })
         })
-        .collect()
+        .collect();
+    operations.extend(head);
+    operations
 }
 
 /// Creates a local branch for each picked remote branch that has none of its name yet;
@@ -440,6 +457,30 @@ mod tests {
                 branch: "behind".into(),
                 upstream: "origin/behind".into()
             }]
+        );
+    }
+
+    #[test]
+    fn fast_forward_the_checked_out_branch_last() {
+        let mut refs = refs();
+        refs.branches[0] = branch("main", true, Some((Some(0), Some(2))));
+        let mut selection = Selection::default();
+        selection.set(vec![b("main"), b("behind")]);
+        assert_eq!(
+            fast_forwards(&selection, &refs),
+            vec![
+                Operation::FastForward {
+                    branch: "behind".into(),
+                    upstream: "origin/behind".into()
+                },
+                Operation::Merge {
+                    rev: "refs/remotes/origin/main".into(),
+                    mode: MergeMode::FastForwardOnly,
+                    message: None,
+                    log: false,
+                    commit: true,
+                },
+            ]
         );
     }
 
