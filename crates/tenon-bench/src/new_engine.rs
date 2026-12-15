@@ -26,7 +26,10 @@ const DRAWN: u32 = 32;
 /// Rows streamed before the whole graph is ready (the benchmark's default first screen).
 const STREAMED: usize = 100;
 
-#[allow(clippy::large_enum_variant, reason = "one per engine; boxing buys nothing")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one per engine; boxing buys nothing"
+)]
 enum State {
     Ready(Graph),
     Pending {

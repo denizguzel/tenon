@@ -4,6 +4,7 @@
 mod card;
 mod details;
 mod filters;
+mod graph_walk;
 mod menus;
 mod paint;
 mod walk;
@@ -43,8 +44,8 @@ use super::repo::RepoHandle;
 use super::theme::TenonColors;
 use crate::commits::{self, CommitRefs};
 use crate::graph::GraphRow;
+use crate::graph_rows::{ListRows, RowRef};
 use crate::i18n::fl;
-use crate::log_rows::LogRows;
 use crate::text;
 use paint::{DotStyle, GraphMetrics};
 
@@ -122,8 +123,15 @@ pub(super) struct HistoryView {
     tree_scroll: UniformListScrollHandle,
     content_scroll: UniformListScrollHandle,
 
-    /// The commits listed, in compact form; see [`crate::log_rows`].
-    rows: LogRows,
+    /// The commits listed: the rows around the ones in view of a graph the backend keeps
+    /// ([`crate::graph_rows`]), or every row of a filtered log in compact form
+    /// ([`crate::log_rows`]).
+    rows: ListRows,
+    /// The repository has a commit-graph file, so queries without filters use a graph the
+    /// backend keeps ([`graph_walk`]) instead of a walk.
+    commit_graph: bool,
+    /// The state of a graph session's list besides its rows.
+    graph_list: graph_walk::GraphList,
     /// The walk filling `rows` has more to read.
     has_more: bool,
     state: ListState,
@@ -131,8 +139,11 @@ pub(super) struct HistoryView {
     revision: u64,
     /// The walk of the log that fills the list; see [`walk`].
     walk: walk::Walk,
-    /// The end of the list rows last drawn, so a reload knows how many are on screen.
-    visible_end: usize,
+    /// The list rows last drawn, so a reload knows how many are on screen and a graph
+    /// which rows to fetch.
+    visible: Range<usize>,
+    /// The list's rows (with the uncommitted and footer rows) when it was last drawn.
+    list_items: usize,
     /// A commit to scroll to once the log is read far enough to contain it (a click on an
     /// old branch or tag in the sidebar).
     pending_reveal: Option<CommitId>,
@@ -227,7 +238,14 @@ impl HistoryView {
 }
 
 impl HistoryView {
-    pub(super) fn new(repo: RepoHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `commit_graph`: the repository has a commit-graph file (otherwise
+    /// [`Self::commit_graph_written`] says when it has).
+    pub(super) fn new(
+        repo: RepoHandle,
+        commit_graph: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder(fl!("history-search-placeholder")));
         let search_events = cx.subscribe_in(
@@ -271,12 +289,15 @@ impl HistoryView {
             files_scroll: UniformListScrollHandle::new(),
             tree_scroll: UniformListScrollHandle::new(),
             content_scroll: UniformListScrollHandle::new(),
-            rows: LogRows::new(false),
+            rows: ListRows::default(),
+            commit_graph,
+            graph_list: Default::default(),
             has_more: false,
             state: ListState::Loading,
             revision: 0,
             walk: Default::default(),
-            visible_end: 0,
+            visible: 0..0,
+            list_items: 0,
             pending_reveal: None,
             show_skeleton: false,
             load_task: None,
@@ -381,7 +402,9 @@ impl HistoryView {
         self.labels = Rc::new(shown_labels(refs, &self.view));
         self.head_commit = refs.head_commit.clone();
         self.refs = Some(refs.clone());
-        if tips_changed || self.branch_tips(cx) != self.tips {
+        // A graph the backend keeps follows the refs by itself.
+        let follows = self.walk.graph;
+        if (tips_changed && !follows) || self.branch_tips(cx) != self.tips {
             self.reload(cx);
         }
         cx.notify();
@@ -568,6 +591,9 @@ impl HistoryView {
             return;
         }
         self.previous = self.selected.replace(selected.clone());
+        if let (Selected::Commit(id), Some(rows)) = (&selected, self.rows.graph_mut()) {
+            rows.pin(id);
+        }
         match selected {
             Selected::Uncommitted => self.details = None,
             Selected::Commit(id) => self.show_commit(id, cx),
@@ -593,6 +619,12 @@ impl HistoryView {
             self.scroll
                 .scroll_to_item(index, gpui_kit::ScrollStrategy::Nearest);
             self.select(selected, cx);
+        } else if self.rows.graph().is_some() {
+            // Not fetched yet: selected once it is.
+            let offset = usize::from(self.has_uncommitted_row());
+            if let Some(row) = index.checked_sub(offset) {
+                self.select_row(row, cx);
+            }
         }
     }
 
@@ -606,7 +638,9 @@ impl HistoryView {
             return;
         }
         self.select(Selected::Commit(id.clone()), cx);
-        if self.walking() {
+        if self.walk.graph {
+            self.reveal_in_graph(id, cx);
+        } else if self.walking() {
             self.pending_reveal = Some(id);
         }
     }
@@ -699,16 +733,18 @@ impl HistoryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        self.visible_end = range.end;
+        self.visible = range.clone();
+        // A graph's rows in view that are not fetched yet.
+        self.fetch_rows(cx);
         let theme = cx.theme().clone();
         let metrics = GraphMetrics::new(window);
         let offset = usize::from(self.has_uncommitted_row());
-        // The graph cells of the commits in view, laid out again from the copy of the
-        // layout before them.
+        // The graph cells of the commits in view: for a log read here laid out again from
+        // the copy of the layout before them.
         let first = range.start.saturating_sub(offset);
         let graph = self
             .rows
-            .graph(first..range.end.saturating_sub(offset).max(first));
+            .cells(first..range.end.saturating_sub(offset).max(first));
         let paint = RowPaint {
             colors: TenonColors::get(cx),
             checkout: self.checkout_ref(cx),
@@ -732,7 +768,8 @@ impl HistoryView {
                 let cell = ix
                     .checked_sub(offset)
                     .and_then(|row| graph.get(row.checked_sub(first)?))
-                    .cloned();
+                    .cloned()
+                    .flatten();
                 self.render_row(ix, cell, &paint, &view, cx)
             })
             .collect()
@@ -780,7 +817,18 @@ impl HistoryView {
         }
         let row_ix = ix - usize::from(paint.uncommitted);
         let (Some(row), Some(cell)) = (self.rows.get(row_ix), cell) else {
-            return base.into_any_element();
+            // A graph's row being fetched.
+            return if self.walk.graph {
+                base.px_2()
+                    .gap_3()
+                    .child(Skeleton::new().w_4().h_3())
+                    .child(Skeleton::new().w(rems(14. + (ix % 3) as f32 * 8.)).h_3())
+                    .child(div().flex_1())
+                    .child(Skeleton::new().w(rems(6.)).h_3())
+                    .into_any_element()
+            } else {
+                base.into_any_element()
+            };
         };
         let id = row.id();
         let summary = row.summary();
@@ -892,7 +940,7 @@ impl HistoryView {
             .head_commit
             .as_ref()
             .and_then(|id| self.rows.position(id))
-            .and_then(|ix| self.rows.graph(ix..ix + 1).pop())
+            .and_then(|ix| self.rows.cells(ix..ix + 1).pop().flatten())
             .map_or((0, 0), |row| (row.column, row.color));
         let cell = GraphRow {
             column,
@@ -1054,11 +1102,12 @@ impl HistoryView {
             }
             ListState::Ready => {
                 let _ = window;
+                // The footer row comes last.
+                self.list_items = self.row_count() + usize::from(!self.rows.is_empty());
                 super::scroll::with_scrollbar(
                     uniform_list(
                         "history-commits",
-                        // The footer row comes last.
-                        self.row_count() + usize::from(!self.rows.is_empty()),
+                        self.list_items,
                         cx.processor(|this, range, window, cx| this.render_rows(range, window, cx)),
                     )
                     .track_scroll(&self.scroll)
@@ -1209,12 +1258,8 @@ struct RowPaint<'a> {
 }
 
 /// The author's avatar and name.
-fn author_cell(
-    row: &crate::log_rows::Row<'_>,
-    paint: &RowPaint<'_>,
-    cx: &mut App,
-) -> gpui_kit::Div {
-    let author = row.author();
+fn author_cell(row: &RowRef<'_>, paint: &RowPaint<'_>, cx: &mut App) -> gpui_kit::Div {
+    let (name, email) = (row.author_name(), row.author_email());
     h_flex()
         .w(rems(10.))
         .flex_none()
@@ -1222,8 +1267,8 @@ fn author_cell(
         .gap_1p5()
         // Toned down, so the faces do not outshine the messages.
         .child(div().flex_none().opacity(0.8).child(super::avatars::avatar(
-            &author.name,
-            &author.email,
+            name,
+            email,
             super::theme::zoomed(18., cx),
             cx,
         )))
@@ -1232,12 +1277,12 @@ fn author_cell(
                 .min_w_0()
                 .truncate()
                 .text_color(paint.theme.muted_foreground)
-                .child(marked(&author.name, paint.query, paint.mark)),
+                .child(marked(name, paint.query, paint.mark)),
         )
 }
 
 /// The short id.
-fn sha_cell(row: &crate::log_rows::Row<'_>, paint: &RowPaint<'_>) -> gpui_kit::Div {
+fn sha_cell(row: &RowRef<'_>, paint: &RowPaint<'_>) -> gpui_kit::Div {
     let sha = row.short_id(7);
     // The search matches ids by their start only.
     let query = paint
@@ -1254,7 +1299,7 @@ fn sha_cell(row: &crate::log_rows::Row<'_>, paint: &RowPaint<'_>) -> gpui_kit::D
 }
 
 /// The relative date, with the full date as a tooltip.
-fn date_cell(id: &CommitId, row: &crate::log_rows::Row<'_>, theme: &Theme) -> impl IntoElement {
+fn date_cell(id: &CommitId, row: &RowRef<'_>, theme: &Theme) -> impl IntoElement {
     let signature = row.signature();
     let short = commits::short_date(&signature, now());
     div()

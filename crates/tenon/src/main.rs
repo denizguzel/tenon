@@ -30,6 +30,8 @@ mod editors;
 // Only the window draws the graph.
 #[cfg_attr(not(gui), allow(dead_code))]
 mod graph;
+#[cfg_attr(not(gui), allow(dead_code))]
+mod graph_rows;
 #[cfg(gui)]
 mod handoff;
 #[cfg_attr(not(gui), allow(dead_code))]
@@ -175,8 +177,19 @@ fn install_command(arg: Option<&str>) -> Option<ExitCode> {
 }
 
 fn local_backend() -> LocalBackend {
-    match askpass::current_executable() {
+    let backend = match askpass::current_executable() {
         Some(exe) => LocalBackend::with_askpass(WatchConfig::default(), exe),
         None => LocalBackend::new(WatchConfig::default()),
+    };
+    backend.set_graph_cache(graph_cache_dir());
+    backend
+}
+
+/// Where the in-process backend saves History's graphs: `tenon/graph` in the system's
+/// cache folder; with `TENON_CONFIG_DIR` (development builds), `graph` inside it.
+fn graph_cache_dir() -> Option<std::path::PathBuf> {
+    if let Some(dir) = std::env::var_os("TENON_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
+        return Some(std::path::PathBuf::from(dir).join("graph"));
     }
+    os::cache_base().map(|base| base.join("tenon").join("graph"))
 }

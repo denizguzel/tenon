@@ -12,6 +12,7 @@
 
 pub mod askpass;
 mod broadcast;
+mod graph_session;
 mod local;
 mod location;
 mod log_session;
@@ -20,6 +21,7 @@ mod router;
 mod server;
 mod wsl;
 
+pub use graph_session::graph_handles;
 pub use local::LocalBackend;
 pub use location::{Location, locate};
 pub use remote::{AgentCommand, RemoteBackend};
@@ -49,9 +51,10 @@ pub mod git_program {
 use tenon_model::{
     AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitContext, CommitContextRequest,
     CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget,
-    FileContent, FileDiff, LogChunk, LogPage, LogQuery, LogSessionId, MergePreview, OpId,
-    Operation, RefDetails, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview,
-    RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
+    FileContent, FileDiff, GraphOpened, GraphPosition, GraphRows, GraphSessionId, LogChunk,
+    LogPage, LogQuery, LogSessionId, MergePreview, OpId, Operation, RefDetails, RefsSnapshot,
+    RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result,
+    TreeEntry, WorktreeStatus,
 };
 
 /// Access to git repositories, wherever they live.
@@ -89,6 +92,40 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
 
     /// How many commits the walk of `query` goes through, filters aside.
     fn log_count(&self, repo: RepoId, query: LogQuery) -> Result<u64>;
+
+    /// Opens History's graph of `query`, which must not filter ([`graph_handles`]): every
+    /// commit the log lists with its lane layout, built and kept up to date where the
+    /// repository is, so the window asks only for the rows it shows. Returns the first
+    /// `first_rows` rows as soon as they are known (milliseconds even on the Linux
+    /// kernel); the whole graph follows on a thread, then [`RepoEvent::GraphChanged`] says
+    /// so, and again whenever the refs change it. Cells hold the lines that touch the
+    /// first `drawn` columns. End it with [`Backend::graph_close`].
+    fn graph_open(
+        &self,
+        repo: RepoId,
+        query: LogQuery,
+        first_rows: u32,
+        drawn: u32,
+    ) -> Result<GraphOpened>;
+
+    /// Rows `rows` of a graph (clamped to its rows), waiting for it to be built.
+    fn graph_rows(
+        &self,
+        repo: RepoId,
+        session: GraphSessionId,
+        rows: std::ops::Range<u64>,
+    ) -> Result<GraphRows>;
+
+    /// The row of commit `id` in a graph, waiting for it to be built.
+    fn graph_find(
+        &self,
+        repo: RepoId,
+        session: GraphSessionId,
+        id: CommitId,
+    ) -> Result<GraphPosition>;
+
+    /// Ends a graph session. Succeeds if it is no longer open.
+    fn graph_close(&self, repo: RepoId, session: GraphSessionId) -> Result<()>;
 
     fn commit_details(&self, repo: RepoId, id: CommitId) -> Result<CommitDetails>;
 

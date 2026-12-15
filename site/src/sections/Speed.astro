@@ -62,6 +62,20 @@ const timings = [
   { icon: "magnifying-glass", value: "6 ms", label: "searching all commits", note: "ripgrep, 2,400 commits" },
   { icon: "git-diff", value: "3.5 ms", label: "a commit's diff", note: "ripgrep, 2,400 commits" },
 ];
+
+// History on the Linux kernel (1,510,586 commits): tenon-bench (crates/tenon-bench), release
+// builds, median of 3 warm runs, Tenon 0.11's pipeline vs. the commit graph engine of 0.12,
+// both in one process on Linux (WSL 2, ext4), on 2026-12-15. Through the WSL companion in the
+// Windows window: first rows 4 ms, the whole graph 68 ms, a new commit on screen in about
+// 180 ms.
+const kernel = [
+  { icon: "rocket-launch", title: "First rows on screen", before: 1610, after: 8, beforeText: "1.6 s", afterText: "8 ms" },
+  { icon: "tree-structure", title: "The whole graph, 1.5 million rows", before: 11600, after: 90, beforeText: "11.6 s", afterText: "90 ms" },
+  { icon: "git-commit", title: "A new commit is in the graph", before: 10700, after: 51, beforeText: "10.7 s", afterText: "51 ms" },
+  { icon: "download-simple", title: "A fetch brings 2,000 commits", before: 11300, after: 95, beforeText: "11.3 s", afterText: "95 ms" },
+  { icon: "memory", title: "Memory for the graph", before: 297, after: 63, beforeText: "297 MB", afterText: "63 MB" },
+  { icon: "arrows-left-right", title: "Sent from WSL to the window", before: 281, after: 0.07, beforeText: "281 MB", afterText: "70 KB" },
+];
 ---
 
 <Section
@@ -82,6 +96,47 @@ const timings = [
       ))
     }
   </dl>
+  <div class="mt-20">
+    <span class="label text-link">Huge histories</span>
+    <h3 class="mt-4 text-3xl font-semibold tracking-tight">The Linux kernel's 1.5 million commits, at once</h3>
+    <p class="mt-4 max-w-2xl text-muted-foreground">
+      History keeps the commit graph next to the repository and the window asks only for the rows
+      you look at. New commits, branches and tags update the graph in place instead of reading the
+      history again.
+    </p>
+  </div>
+  <div class="mt-10 grid border-l border-t border-border md:grid-cols-2 lg:grid-cols-3">
+    {
+      kernel.map((row) => (
+        <div class="border-b border-r border-border p-6 lg:p-8">
+          <div class="flex items-center gap-2.5 font-medium">
+            <Icon name={row.icon} class="text-xl text-link" />
+            {row.title}
+          </div>
+          <div class="mt-7 grid gap-5">
+            <div>
+              <div class="flex items-baseline justify-between gap-4">
+                <span class="label">Tenon 0.12</span>
+                <span class="font-mono text-2xl font-medium tracking-tight whitespace-nowrap">{row.afterText}</span>
+              </div>
+              <div class="mt-2 h-3 bg-link" style={`width: max(0.75rem, ${(row.after / row.before) * 100}%)`} />
+            </div>
+            <div class="text-muted-foreground">
+              <div class="flex items-baseline justify-between gap-4">
+                <span class="label">Tenon 0.11</span>
+                <span class="font-mono text-sm whitespace-nowrap">{row.beforeText}</span>
+              </div>
+              <div class="mt-2 h-3 dither-50" />
+            </div>
+          </div>
+        </div>
+      ))
+    }
+  </div>
+  <p class="label mt-6 text-muted-foreground">
+    Linux kernel, 1,510,586 commits · release builds, median of 3 · Linux on WSL 2 ·
+    through WSL in the Windows window: first rows 4 ms, a new commit on screen in about 180 ms
+  </p>
   <div class="mt-20">
     <span class="label text-link">Compared</span>
     <h3 class="mt-4 text-3xl font-semibold tracking-tight">Next to GitHub Desktop, on a repository in WSL</h3>

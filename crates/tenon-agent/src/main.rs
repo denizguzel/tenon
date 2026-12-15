@@ -5,6 +5,7 @@
 //! (e.g. `TENON_LOG=debug`) to change the level.
 
 use std::io::IsTerminal;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use tenon_backend::{LocalBackend, askpass, serve};
@@ -51,6 +52,7 @@ fn main() -> ExitCode {
         Some(exe) => LocalBackend::with_askpass(WatchConfig::default(), exe),
         None => LocalBackend::new(WatchConfig::default()),
     };
+    backend.set_graph_cache(graph_cache());
     match serve(&backend, std::io::stdin().lock(), std::io::stdout()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
@@ -58,4 +60,18 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Where History's graphs are saved: `$XDG_CACHE_HOME/tenon/graph`, or
+/// `~/.cache/tenon/graph`.
+fn graph_cache() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|dir| !dir.is_empty())
+                .map(|home| PathBuf::from(home).join(".cache"))
+        })?;
+    Some(base.join("tenon").join("graph"))
 }

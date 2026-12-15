@@ -762,6 +762,12 @@ impl Graph {
         (row != NONE).then_some(row as usize)
     }
 
+    /// The row of the commit with the full hex id `id`, if the graph shows it.
+    pub fn row_of_commit(&self, id: &CommitId) -> Option<usize> {
+        let id = ObjectId::from_hex(id.0.as_bytes()).ok()?;
+        self.row_of(&id)
+    }
+
     /// The graph cells of rows `range` (clamped to the rows), with the lines that touch
     /// the first `drawn` columns (`u32::MAX` for every line).
     pub fn rows(&self, range: Range<usize>, drawn: u32) -> Vec<GraphRow> {

@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{CredentialRequest, Error, OpProgress, RefsSnapshot, RepoId, RepoStatus};
+use crate::{
+    CredentialRequest, Error, GraphChange, GraphFailure, OpProgress, RefsSnapshot, RepoId,
+    RepoStatus,
+};
 
 /// Something that happened in an open repository without being asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +28,10 @@ pub enum RepoEvent {
     CommitGraphDone { repo: RepoId, written: bool },
     /// A problem that does not close the repository, such as hitting the watch limit.
     Problem { repo: RepoId, error: Error },
+    /// A graph opened with `Backend::graph_open` was built, or changed with the refs.
+    GraphChanged(GraphChange),
+    /// A graph opened with `Backend::graph_open` could not be built or updated.
+    GraphFailed(GraphFailure),
 }
 
 /// How long a refresh took, for diagnostics and latency measurements.

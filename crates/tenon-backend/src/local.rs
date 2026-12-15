@@ -9,14 +9,15 @@ use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
     AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitContext, CommitContextRequest,
     CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget, Error,
-    ErrorKind, FileContent, FileDiff, LogChunk, LogPage, LogQuery, LogSessionId, MergePreview,
-    OpId, OpProgress, Operation, RefDetails, RefreshTiming, RefsSnapshot, RepoEvent, RepoId,
-    RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry,
-    WorktreeStatus,
+    ErrorKind, FileContent, FileDiff, GraphOpened, GraphPosition, GraphRows, GraphSessionId,
+    LogChunk, LogPage, LogQuery, LogSessionId, MergePreview, OpId, OpProgress, Operation,
+    RefDetails, RefreshTiming, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics,
+    RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 use tenon_watch::{RepoWatcher, WatchConfig, WatchSignal};
 
 use crate::broadcast::Broadcast;
+use crate::graph_session::{self, Graphs};
 use crate::log_session;
 use crate::{Backend, askpass};
 
@@ -33,6 +34,9 @@ struct Shared {
     config: WatchConfig,
     next_id: AtomicU32,
     next_log: AtomicU64,
+    next_graph: AtomicU64,
+    /// Where History's graphs are saved between sessions; see [`LocalBackend::set_graph_cache`].
+    graph_cache: Mutex<Option<PathBuf>>,
     repos: Mutex<HashMap<RepoId, OpenRepo>>,
     /// Running operations, for [`Backend::cancel`] and to place credential requests.
     ops: Arc<Mutex<HashMap<OpId, (RepoId, CancelToken)>>>,
@@ -53,10 +57,13 @@ struct OpenRepo {
     poke: Option<flume::Sender<WatchSignal>>,
     /// Log walks kept open for [`Backend::log_next`]; dropping one ends its walk.
     log_sessions: HashMap<LogSessionId, flume::Sender<log_session::NextChunk>>,
+    /// History's graphs ([`Backend::graph_open`]), brought up to date by the refresher.
+    graphs: Arc<Graphs>,
 }
 
 impl Drop for OpenRepo {
     fn drop(&mut self) {
+        self.graphs.close_all();
         // Dropping the watcher and the poke sender closes the signal channel, which ends
         // the refresher.
         drop(self.poke.take());
@@ -74,6 +81,8 @@ impl LocalBackend {
                 config,
                 next_id: AtomicU32::new(1),
                 next_log: AtomicU64::new(1),
+                next_graph: AtomicU64::new(1),
+                graph_cache: Mutex::new(None),
                 repos: Mutex::new(HashMap::new()),
                 ops: Arc::new(Mutex::new(HashMap::new())),
                 askpass: None,
@@ -111,12 +120,21 @@ impl LocalBackend {
                 config,
                 next_id: AtomicU32::new(1),
                 next_log: AtomicU64::new(1),
+                next_graph: AtomicU64::new(1),
+                graph_cache: Mutex::new(None),
                 repos: Mutex::new(HashMap::new()),
                 ops,
                 askpass,
                 events,
             }),
         }
+    }
+
+    /// Where History's graphs are saved so the next open reads one file instead of
+    /// building everything (an application cache folder, never inside a repository);
+    /// `None` keeps them in memory only.
+    pub fn set_graph_cache(&self, dir: Option<PathBuf>) {
+        *lock(&self.shared.graph_cache) = dir;
     }
 
     /// `GIT_ASKPASS` and friends for operation `op`, if prompts are relayed.
@@ -206,6 +224,13 @@ impl LocalBackend {
         }
     }
 
+    fn graphs(&self, repo: RepoId) -> Result<Arc<Graphs>> {
+        self.repos()
+            .get(&repo)
+            .map(|open| Arc::clone(&open.graphs))
+            .ok_or_else(|| Error::new(ErrorKind::UnknownRepo, format!("{repo} is not open")))
+    }
+
     /// A handle for this thread; computing a status must not hold the lock.
     fn git(&self, repo: RepoId) -> Result<GitRepo> {
         self.repos()
@@ -228,11 +253,13 @@ impl Backend for LocalBackend {
         });
         let initial = git.status()?;
         let initial_refs = git.refs().ok();
+        let graphs = Arc::new(Graphs::default());
 
         let (watcher, refresher, poke, watch_error) = match watcher {
             Ok(watcher) => {
                 let git = git.clone();
                 let events = Arc::clone(&self.shared.events);
+                let graphs = Arc::clone(&graphs);
                 let refresher = std::thread::Builder::new()
                     .name(format!("tenon-refresh {id}"))
                     .spawn(move || {
@@ -240,7 +267,7 @@ impl Backend for LocalBackend {
                             status: initial,
                             refs: initial_refs,
                         };
-                        refresh_loop(id, &git, last, &signals_rx, &events);
+                        refresh_loop(id, &git, last, &signals_rx, &events, &graphs);
                     })
                     .map_err(Error::internal)?;
                 (Some(watcher), Some(refresher), Some(poke), None)
@@ -272,12 +299,14 @@ impl Backend for LocalBackend {
                 refresher,
                 poke,
                 log_sessions: HashMap::new(),
+                graphs: Arc::clone(&graphs),
             },
         );
         tracing::info!("opened {id} at {}", info.workdir);
         if writing_commit_graph {
             let graph_repo = self.git(id)?;
             let events = Arc::clone(&self.shared.events);
+            let graphs = Arc::downgrade(&graphs);
             let spawned = std::thread::Builder::new()
                 .name(format!("tenon-commit-graph {id}"))
                 .spawn(move || {
@@ -292,6 +321,10 @@ impl Backend for LocalBackend {
                             false
                         }
                     };
+                    // A graph built without the file is built again with it.
+                    if written && let Some(graphs) = graphs.upgrade() {
+                        graphs.refresh();
+                    }
                     events.send(&RepoEvent::CommitGraphDone { repo: id, written });
                 });
             if let Err(err) = spawned {
@@ -368,6 +401,53 @@ impl Backend for LocalBackend {
 
     fn log_count(&self, repo: RepoId, query: LogQuery) -> Result<u64> {
         self.git(repo)?.log_count(&query)
+    }
+
+    fn graph_open(
+        &self,
+        repo: RepoId,
+        query: LogQuery,
+        first_rows: u32,
+        drawn: u32,
+    ) -> Result<GraphOpened> {
+        let git = self.git(repo)?;
+        let graphs = self.graphs(repo)?;
+        let session = GraphSessionId(self.shared.next_graph.fetch_add(1, Ordering::Relaxed));
+        graphs.open(graph_session::Open {
+            repo,
+            session,
+            path: git.git_dir().to_path_buf(),
+            query,
+            first_rows,
+            drawn,
+            cache: lock(&self.shared.graph_cache).clone(),
+            events: Arc::clone(&self.shared.events),
+        })
+    }
+
+    fn graph_rows(
+        &self,
+        repo: RepoId,
+        session: GraphSessionId,
+        rows: std::ops::Range<u64>,
+    ) -> Result<GraphRows> {
+        self.graphs(repo)?.rows(session, rows)
+    }
+
+    fn graph_find(
+        &self,
+        repo: RepoId,
+        session: GraphSessionId,
+        id: CommitId,
+    ) -> Result<GraphPosition> {
+        self.graphs(repo)?.find(session, &id)
+    }
+
+    fn graph_close(&self, repo: RepoId, session: GraphSessionId) -> Result<()> {
+        if let Ok(graphs) = self.graphs(repo) {
+            graphs.close(session);
+        }
+        Ok(())
     }
 
     fn rebase_commits(&self, repo: RepoId, onto: Option<CommitId>) -> Result<Vec<CommitSummary>> {
@@ -573,6 +653,7 @@ fn refresh_loop(
     mut last: Last,
     signals: &flume::Receiver<WatchSignal>,
     events: &Broadcast<RepoEvent>,
+    graphs: &Graphs,
 ) {
     while let Ok(signal) = signals.recv() {
         let mut first_event_at = match signal {
@@ -619,6 +700,7 @@ fn refresh_loop(
         match git.refs() {
             Ok(refs) if last.refs.as_ref() != Some(&refs) => {
                 last.refs = Some(refs.clone());
+                graphs.refresh();
                 events.send(&RepoEvent::RefsChanged { repo: id, refs });
             }
             Ok(_) => {}

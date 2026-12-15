@@ -8549,6 +8549,7 @@ dependencies = [
  "flume",
  "tempfile",
  "tenon-git",
+ "tenon-graph",
  "tenon-model",
  "tenon-proto",
  "tenon-test-support",

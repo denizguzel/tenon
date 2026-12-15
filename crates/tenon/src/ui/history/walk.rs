@@ -6,6 +6,10 @@
 //!
 //! Chunks are turned into compact rows ([`crate::log_rows`]) on a background thread, so
 //! the window's thread only appends them.
+//!
+//! Queries without filters do not walk here: the backend keeps their whole graph and the
+//! list fetches the rows it shows ([`super::graph_walk`]), once the repository has a
+//! commit-graph file (without one, the walk shows the newest commits sooner).
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -19,9 +23,10 @@ use gpui_kit::{
     SharedString, Styled as _, Task, div,
 };
 use tenon_backend::Backend;
-use tenon_model::{Error, LogSessionId, RepoId};
+use tenon_model::{Error, GraphSessionId, LogSessionId, RepoId};
 
 use super::{HistoryView, ListState, Selected, filters, log_order};
+use crate::graph_rows::ListRows;
 use crate::i18n::fl;
 use crate::log_rows::{Chunk, Ingest, LogRows};
 use crate::ui::icons::Ph;
@@ -65,15 +70,17 @@ pub(in crate::ui) struct WalkChanged;
 /// session that starts after its walk was replaced (or the view closed) is stopped there,
 /// so none is left open.
 #[derive(Debug, Default)]
-struct Session {
+pub(super) struct Session {
     /// The revision of the current walk; `u64::MAX` once the view is gone.
-    revision: u64,
+    pub(super) revision: u64,
     id: Option<LogSessionId>,
+    /// The graph session behind the list, for queries without filters.
+    pub(super) graph: Option<GraphSessionId>,
 }
 
-type SharedSession = Arc<Mutex<Session>>;
+pub(super) type SharedSession = Arc<Mutex<Session>>;
 
-fn lock(session: &SharedSession) -> std::sync::MutexGuard<'_, Session> {
+pub(super) fn lock(session: &SharedSession) -> std::sync::MutexGuard<'_, Session> {
     session.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -81,10 +88,12 @@ fn lock(session: &SharedSession) -> std::sync::MutexGuard<'_, Session> {
 #[derive(Default)]
 pub(super) struct Walk {
     /// The backend's session while the walk runs.
-    session: SharedSession,
+    pub(super) session: SharedSession,
+    /// The list shows a graph the backend keeps ([`super::graph_walk`]), not a walk.
+    pub(super) graph: bool,
     walked: u64,
     total: Option<u64>,
-    done: bool,
+    pub(super) done: bool,
     /// The rows are matches of a search or filter.
     filtered: bool,
     /// The banner shows (the walk has run for [`BANNER_DELAY`]).
@@ -95,10 +104,28 @@ pub(super) struct Walk {
     /// How many rows `next_rows` needs before it replaces the shown ones.
     keep_until: usize,
     /// What the walk reads, applied to the view once its rows show.
-    search: Option<String>,
-    filters: filters::Filters,
+    pub(super) search: Option<String>,
+    pub(super) filters: filters::Filters,
     count_task: Option<Task<()>>,
     banner_task: Option<Task<()>>,
+}
+
+impl Walk {
+    /// The state of a list that shows a graph the backend keeps: no walk, done once the
+    /// whole graph is known.
+    pub(super) fn for_graph(
+        session: SharedSession,
+        search: Option<String>,
+        filters: filters::Filters,
+    ) -> Self {
+        Self {
+            session,
+            graph: true,
+            search,
+            filters,
+            ..Self::default()
+        }
+    }
 }
 
 impl HistoryView {
@@ -116,7 +143,7 @@ impl HistoryView {
         let filters = self.filters.clone();
         let same = filters == self.applied && search == self.query && !self.rows.is_empty();
         let keep_until = if same {
-            (self.visible_end + super::PREFETCH)
+            (self.visible.end + super::PREFETCH)
                 .max(FIRST)
                 .min(self.rows.len())
         } else {
@@ -127,6 +154,10 @@ impl HistoryView {
         self.load_started = Some(Instant::now());
         let query = self.make_query(&filters, search.clone(), self.tips.clone(), cx);
         let flat = search.is_some() || filters.skips_commits();
+        if !flat && self.commit_graph && tenon_backend::graph_handles(&query) {
+            self.open_graph(revision, query, search, filters, cx);
+            return;
+        }
         self.walk = Walk {
             session: Arc::clone(&session),
             filtered: flat,
@@ -137,17 +168,7 @@ impl HistoryView {
             ..Walk::default()
         };
         self.has_more = true;
-        if self.rows.is_empty() && !self.show_skeleton {
-            self.skeleton_task = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(SKELETON_DELAY).await;
-                let _ = this.update(cx, |this, cx| {
-                    if this.revision == revision && matches!(this.state, ListState::Loading) {
-                        this.show_skeleton = true;
-                        cx.notify();
-                    }
-                });
-            }));
-        }
+        self.start_skeleton(revision, cx);
         self.walk.banner_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(BANNER_DELAY).await;
             let _ = this.update(cx, |this, cx| {
@@ -176,9 +197,10 @@ impl HistoryView {
                         this.walk.total = Some(total);
                         if !this.walk.filtered {
                             let rows = usize::try_from(total).unwrap_or(usize::MAX);
-                            match this.walk.next_rows.as_mut() {
-                                Some(next) => next.reserve_total(rows),
-                                None => this.rows.reserve_total(rows),
+                            match (this.walk.next_rows.as_mut(), &mut this.rows) {
+                                (Some(next), _) => next.reserve_total(rows),
+                                (None, ListRows::Log(shown)) => shown.reserve_total(rows),
+                                (None, ListRows::Graph(_)) => {}
                             }
                         }
                         cx.emit(WalkChanged);
@@ -262,10 +284,33 @@ impl HistoryView {
         cx.emit(WalkChanged);
     }
 
-    /// Ends the running walk's session, if any.
+    /// Shows the skeleton rows if the list is empty and walk `revision` has nothing to show
+    /// after [`SKELETON_DELAY`].
+    pub(super) fn start_skeleton(&mut self, revision: u64, cx: &mut Context<Self>) {
+        if self.rows.is_empty() && !self.show_skeleton {
+            self.skeleton_task = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SKELETON_DELAY).await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.revision == revision && matches!(this.state, ListState::Loading) {
+                        this.show_skeleton = true;
+                        cx.notify();
+                    }
+                });
+            }));
+        }
+    }
+
+    /// Ends the running walk's session and the graph session, if any.
     fn stop_walk(&mut self) {
-        if let Some(id) = lock(&self.walk.session).id.take() {
+        let (walk, graph) = {
+            let mut shared = lock(&self.walk.session);
+            (shared.id.take(), shared.graph.take())
+        };
+        if let Some(id) = walk {
             stop_session(Arc::clone(&self.repo.backend), self.repo.id, id);
+        }
+        if let Some(id) = graph {
+            super::graph_walk::close_graph(Arc::clone(&self.repo.backend), self.repo.id, id);
         }
     }
 
@@ -307,7 +352,9 @@ impl HistoryView {
             }
             None => {
                 let start = self.rows.len();
-                self.rows.extend(chunk);
+                if let ListRows::Log(rows) = &mut self.rows {
+                    rows.extend(chunk);
+                }
                 self.on_chunk(start..self.rows.len(), cx);
                 // A search whose first chunk found nothing selects its first match.
                 if start == 0
@@ -321,13 +368,13 @@ impl HistoryView {
         if self.walk.next_rows.is_none() {
             self.continue_reveal(cx);
         }
-        if done {
+        if done && let ListRows::Log(rows) = &self.rows {
             tracing::info!(
                 "read the history of {}: {} commits in {:?}, rows take about {} MB",
                 self.repo_name(),
-                self.rows.len(),
+                rows.len(),
                 self.took.unwrap_or_default(),
-                self.rows.heap_size() / 1_000_000,
+                rows.heap_size() / 1_000_000,
             );
         }
         cx.emit(WalkChanged);
@@ -343,19 +390,20 @@ impl HistoryView {
         self.skeleton_task = None;
         self.show_skeleton = false;
         // Where the selected commit was, in case a rewrite (rebase, amend) replaced it.
-        let listed = |rows: &LogRows, selected: &Option<Selected>| match selected {
+        let listed = |rows: &ListRows, selected: &Option<Selected>| match selected {
             Some(Selected::Commit(id)) => rows.position(id),
             _ => None,
         };
         let old_index = listed(&self.rows, &self.selected);
         let previous_listed = listed(&self.rows, &self.previous).is_some();
-        self.rows = rows;
+        self.rows = ListRows::Log(rows);
         self.query = self.walk.search.clone();
         self.applied = self.walk.filters.clone();
         self.state = ListState::Ready;
-        if let Some(total) = self.walk.total.filter(|_| !self.walk.filtered) {
-            self.rows
-                .reserve_total(usize::try_from(total).unwrap_or(usize::MAX));
+        if let Some(total) = self.walk.total.filter(|_| !self.walk.filtered)
+            && let ListRows::Log(rows) = &mut self.rows
+        {
+            rows.reserve_total(usize::try_from(total).unwrap_or(usize::MAX));
         }
         self.on_chunk(0..self.rows.len(), cx);
         if previous_listed && listed(&self.rows, &self.previous).is_none() {
@@ -388,7 +436,7 @@ impl HistoryView {
         let _ = (range, cx);
     }
 
-    fn walk_failed(&mut self, revision: u64, error: Error, cx: &mut Context<Self>) {
+    pub(super) fn walk_failed(&mut self, revision: u64, error: Error, cx: &mut Context<Self>) {
         if self.revision != revision {
             return;
         }
@@ -398,7 +446,10 @@ impl HistoryView {
         self.has_more = false;
         self.skeleton_task = None;
         self.show_skeleton = false;
-        if self.walk.next_rows.is_some() {
+        if self.walk.graph {
+            tracing::warn!("reading the history's graph failed: {error}");
+            self.state = ListState::Failed(error);
+        } else if self.walk.next_rows.is_some() {
             tracing::warn!("reading the history failed: {error}");
             self.walk.next_rows = None;
             self.state = ListState::Failed(error);
@@ -417,7 +468,11 @@ impl HistoryView {
         (self.walk.banner && !self.walk.done).then(|| WalkProgress {
             walked: self.walk.walked,
             total: self.walk.total,
-            loaded: self.walk.next_rows.as_ref().unwrap_or(&self.rows).len(),
+            loaded: self
+                .walk
+                .next_rows
+                .as_ref()
+                .map_or(self.rows.len(), LogRows::len),
             filtered: self.walk.filtered,
         })
     }
@@ -427,10 +482,15 @@ impl HistoryView {
         crate::ui::repo_view::repo_title(&self.repo.path).into()
     }
 
-    /// Starts a walk that is still running over: the backend wrote a commit-graph, which
-    /// makes reading the rest much faster than the walk that started without one.
-    pub(in crate::ui) fn restart_walk(&mut self, cx: &mut Context<Self>) {
-        if !self.walk.done {
+    /// The backend's commit-graph write ended (`written`: with a file). History without
+    /// filters moves to the graph the backend keeps; a walk that is still running starts
+    /// over, much faster than the one that started without the file.
+    pub(in crate::ui) fn commit_graph_written(&mut self, written: bool, cx: &mut Context<Self>) {
+        if !written {
+            return;
+        }
+        self.commit_graph = true;
+        if !self.walk.done || (!self.walk.graph && !self.walk.filtered) {
             self.reload(cx);
         }
     }

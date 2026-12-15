@@ -136,6 +136,28 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
         } => backend.log_next(repo, session, limit).map(Reply::LogChunk),
         Call::LogStop { repo, session } => backend.log_stop(repo, session).map(|()| Reply::Done),
         Call::LogCount { repo, query } => backend.log_count(repo, query).map(Reply::Count),
+        Call::GraphOpen {
+            repo,
+            query,
+            first_rows,
+            drawn,
+        } => backend
+            .graph_open(repo, query, first_rows, drawn)
+            .map(Reply::GraphOpened),
+        Call::GraphRows {
+            repo,
+            session,
+            start,
+            end,
+        } => backend
+            .graph_rows(repo, session, start..end)
+            .map(Reply::GraphRows),
+        Call::GraphFind { repo, session, id } => backend
+            .graph_find(repo, session, id)
+            .map(Reply::GraphPosition),
+        Call::GraphClose { repo, session } => {
+            backend.graph_close(repo, session).map(|()| Reply::Done)
+        }
         Call::Statistics { path, since, until } => backend
             .statistics(path, since, until)
             .map(Reply::Statistics),

@@ -12,9 +12,10 @@ use serde::{Deserialize, Serialize};
 use tenon_model::{
     AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitContext, CommitContextRequest,
     CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget, Error,
-    FileContent, FileDiff, LogChunk, LogPage, LogQuery, LogSessionId, MergePreview, OpId,
-    Operation, RefDetails, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview,
-    RepoStatistics, RepoStatus, TreeEntry, WorktreeStatus,
+    FileContent, FileDiff, GraphOpened, GraphPosition, GraphRows, GraphSessionId, LogChunk,
+    LogPage, LogQuery, LogSessionId, MergePreview, OpId, Operation, RefDetails, RefsSnapshot,
+    RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, TreeEntry,
+    WorktreeStatus,
 };
 
 /// Stays at 1 until the first release; from then on, bump it on every incompatible change
@@ -204,6 +205,28 @@ pub enum Call {
         repo: RepoId,
         request: CommitContextRequest,
     },
+    /// History's graph of an unfiltered query, kept by the agent.
+    GraphOpen {
+        repo: RepoId,
+        query: LogQuery,
+        first_rows: u32,
+        drawn: u32,
+    },
+    GraphRows {
+        repo: RepoId,
+        session: GraphSessionId,
+        start: u64,
+        end: u64,
+    },
+    GraphFind {
+        repo: RepoId,
+        session: GraphSessionId,
+        id: CommitId,
+    },
+    GraphClose {
+        repo: RepoId,
+        session: GraphSessionId,
+    },
 }
 
 /// Calls that exist for tooling such as `tenon-probe`, not for the UI.
@@ -251,4 +274,7 @@ pub enum Reply {
     Count(u64),
     RefDetails(RefDetails),
     CommitContext(CommitContext),
+    GraphOpened(GraphOpened),
+    GraphRows(GraphRows),
+    GraphPosition(GraphPosition),
 }

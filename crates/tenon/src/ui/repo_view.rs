@@ -337,7 +337,7 @@ impl RepoView {
         });
         let repo_view = cx.weak_entity();
         let history = cx.new(|cx| {
-            let mut view = HistoryView::new(handle.clone(), window, cx);
+            let mut view = HistoryView::new(handle.clone(), !info.writing_commit_graph, window, cx);
             view.repo_view = repo_view.clone();
             view.set_status(&status, cx);
             if let Some(refs) = &refs {
@@ -668,10 +668,17 @@ impl RepoView {
                 if let Some(task) = self.commit_graph_task.take() {
                     task.finish(cx);
                 }
-                if written {
-                    self.history
-                        .update(cx, |history, cx| history.restart_walk(cx));
-                }
+                self.history.update(cx, |history, cx| {
+                    history.commit_graph_written(written, cx);
+                });
+            }
+            RepoEvent::GraphChanged(change) if change.repo == self.info.id => {
+                self.history
+                    .update(cx, |history, cx| history.graph_changed(change, cx));
+            }
+            RepoEvent::GraphFailed(failure) if failure.repo == self.info.id => {
+                self.history
+                    .update(cx, |history, cx| history.graph_failed(failure, cx));
             }
             _ => {}
         }

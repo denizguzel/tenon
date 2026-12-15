@@ -247,9 +247,21 @@ order, one at a time:
     actions). An author strip (`authors.rs`, `log_authors` now walks with gix and reads
     authors in parallel) sits over the list. The backend says when it writes a
     commit-graph (`RepoInfo::writing_commit_graph`, `RepoEvent::CommitGraphDone`) and
-    History restarts its walk afterwards. Still slow on the kernel: every refs change
-    reads the whole log again (~10 s); a new graph engine is being built beside it
-    with its own benchmark.
+    History restarts its walk afterwards.
+15. **The graph engine in History (done 2026-12-15):** queries without filters no longer
+    walk the log in the window. The backend keeps the whole graph (`tenon-graph`, through
+    `tenon-backend/src/graph_session.rs`: `graph_open`, `graph_rows`, `graph_find`,
+    `graph_close`, `RepoEvent::GraphChanged`), in the agent for WSL repositories, and
+    the list holds only the blocks of rows around the view (`graph_rows.rs`,
+    `ui/history/graph_walk.rs`). Refs changes run `Graph::update` there and the list
+    fetches only what changed in view; a change is taken over once those rows are back,
+    keeping the commit on top of the view where it is. Graphs are saved in the cache
+    folder and read back on the next open. Filtered queries keep the log session, and so
+    does a repository until its commit-graph file is written. Measured through the
+    agent's protocol on the Linux kernel (1.5M commits): first rows 11 ms cold and 2 ms
+    from the cache, whole graph 89 ms cold and 48 ms from the cache (was 1.6 s and
+    11.6 s), a commit on top shows 125 ms after the ref moved (the graph update itself
+    55 ms; was a full re-read of ~10 s), 128 rows per fetch in 2 to 18 ms.
 
 ## Not done yet
 
@@ -338,7 +350,8 @@ submodule removal, SVG previews, screen reader names and F6 between panes). What
   Tree file content, blame) goes through one component, `ui/code_view.rs` (`CodeView`:
   a `uniform_list` with line numbers, an optional per-line margin such as blame's
   column, the diff's code font metrics and scrolling both ways). File lists, File Tree
-  and file history are `uniform_list`s. Not virtualized: the sidebar
+  and file history are `uniform_list`s; History without filters fetches only the rows
+  around the view from the backend's graph (`graph_rows.rs`). Not virtualized: the sidebar
   and the commit header, which stay short. Very large files are not diffed at all
   (`DiffContent::TooLarge` in `tenon-git/src/diff.rs`).
 - **Phosphor names** for later steps (checked to exist): git-pull-request,
@@ -365,6 +378,13 @@ submodule removal, SVG previews, screen reader names and F6 between panes). What
 
 ## Decisions
 
+- 2026-12-15: History's graph lives where the repository is: the agent (or the window's
+  in-process backend for local repositories) builds and updates it with `tenon-graph`,
+  and the window asks only for the rows it shows, in blocks of 128, and holds at most
+  64 blocks. The window never holds all rows of an unfiltered history; filtered queries
+  read every commit anyway and keep the log session. A repository without a commit-graph
+  file keeps the log walk until the background write is done, since the engine would
+  read every commit before its first rows.
 - 2026-12-09: no MVP cut; the whole everyday workflow is in scope. Themes: Light, Dark, System.
 - 2026-12-09: diffs come from the git CLI (`git diff`), not gix: identical output to what
   users know, rename detection and `--no-index` for untracked files for free; gix only

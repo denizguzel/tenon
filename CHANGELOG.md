@@ -4,7 +4,7 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
-## 0.12.0 — 2026-12-14
+## 0.12.0 — 2026-12-15
 
 ### New
 
@@ -69,13 +69,15 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
   ones, compares two of them, shows only them in History or hides them, pins them and
   copies their names. The Branches header picks the branches already merged, or those
   whose upstream was deleted.
-- **History keeps up with huge repositories.** All Commits shows the newest commits at
-  once and reads the rest in the background while you scroll: a banner says how far it
-  is ("The newest 521,000 of 1,509,847 commits are in"), the end of the list says how
-  many are loaded, and searches report how much of the history they went through. On
-  the Linux kernel (1.5 million commits) the list starts in about a second and the
-  whole history is in within seconds, in a fraction of the memory the rows took
-  before.
+- **History opens instantly, even on huge repositories.** All Commits no longer reads
+  the whole history into the window: the repository's side keeps the commit graph and
+  the list fetches only the rows you look at, so the newest commits show at once and
+  jumping to the oldest one is just as quick. New commits, branches and tags appear on
+  top without reading the history again, and the rows you are looking at stay where
+  they are. On the Linux kernel (1.5 million commits) the list shows in about 10
+  milliseconds and a new commit within a fraction of a second, through WSL too.
+  Searches and filters read the history in the background while you scroll: a banner
+  says how far they are, and the end of the list how many commits they found.
 - **Running tasks in the title bar.** Fetches, pulls, pushes, clones, a bisect run,
   actions on several refs and reading a long history show as a small indicator with
   their progress ("2 tasks · 34%"); click it to see each one, go to its repository or

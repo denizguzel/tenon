@@ -9,6 +9,7 @@ mod diff;
 mod error;
 mod event;
 mod flow;
+mod graph;
 mod history;
 mod merge;
 mod metrics;
@@ -27,6 +28,10 @@ pub use diff::{DiffContent, DiffOptions, DiffSides, DiffTarget, FileDiff};
 pub use error::{BisectRunStop, Error, ErrorKind, GitFailure};
 pub use event::{RefreshTiming, RepoEvent};
 pub use flow::{FlowConfig, FlowKind};
+pub use graph::{
+    GraphAnchor, GraphCell, GraphChange, GraphFailure, GraphListRow, GraphOpened, GraphPosition,
+    GraphRows, GraphSegment, GraphSessionId, GraphShape,
+};
 pub use history::{
     Blame, BlameHunk, ChangedFile, CommitDetails, CommitId, CommitSummary, FileContent, LogChunk,
     LogOrder, LogPage, LogQuery, LogSearchIn, LogSessionId, Signature, TreeEntry, TreeEntryKind,

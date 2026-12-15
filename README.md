@@ -88,6 +88,26 @@ nobody touches Tenon while it runs:
 </tr>
 </table>
 
+## Huge histories, at once
+
+History keeps the commit graph next to the repository (inside WSL for a WSL repository)
+and the window asks only for the rows you look at. New commits, branches and tags update
+the graph in place instead of reading the history again. On the Linux kernel, 1,510,586
+commits:
+
+| | Tenon 0.11 | Tenon 0.12 |
+| --- | --- | --- |
+| First rows on screen | 1.6 s | 8 ms |
+| The whole graph | 11.6 s | 90 ms |
+| A new commit is in the graph | 10.7 s | 51 ms |
+| A fetch brings 2,000 commits | 11.3 s | 95 ms |
+| Memory for the graph | 297 MB | 63 MB |
+| Sent from WSL to the window | 281 MB | 70 KB |
+
+Measured with `tenon-bench` (release builds, median of 3 warm runs, Linux on WSL 2). In
+the Windows window, through WSL, the first rows show in 4 ms and a new commit is on screen
+in about 180 ms.
+
 ## Why Tenon
 
 Most Windows git clients treat WSL as an afterthought. They read your Linux files over a

@@ -9,9 +9,10 @@ use std::thread::JoinHandle;
 use tenon_model::{
     AuthorCommits, Blame, Checkpoint, CheckpointAction, CommitContext, CommitContextRequest,
     CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget, Error,
-    ErrorKind, FileContent, FileDiff, LogChunk, LogPage, LogQuery, LogSessionId, MergePreview,
-    OpId, Operation, RefDetails, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics,
-    RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
+    ErrorKind, FileContent, FileDiff, GraphOpened, GraphPosition, GraphRows, GraphSessionId,
+    LogChunk, LogPage, LogQuery, LogSessionId, MergePreview, OpId, Operation, RefDetails,
+    RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics, RepoOverview, RepoStatistics,
+    RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 use tenon_proto::{
     Call, CallId, ClientMessage, DebugCall, FrameReader, FrameWriter, PROTOCOL_VERSION, Reply,
@@ -254,6 +255,60 @@ impl Backend for RemoteBackend {
     fn log(&self, repo: RepoId, query: LogQuery) -> Result<LogPage> {
         match self.call(Call::Log { repo, query })? {
             Reply::Log(page) => Ok(page),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn graph_open(
+        &self,
+        repo: RepoId,
+        query: LogQuery,
+        first_rows: u32,
+        drawn: u32,
+    ) -> Result<GraphOpened> {
+        match self.call(Call::GraphOpen {
+            repo,
+            query,
+            first_rows,
+            drawn,
+        })? {
+            Reply::GraphOpened(opened) => Ok(opened),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn graph_rows(
+        &self,
+        repo: RepoId,
+        session: GraphSessionId,
+        rows: std::ops::Range<u64>,
+    ) -> Result<GraphRows> {
+        match self.call(Call::GraphRows {
+            repo,
+            session,
+            start: rows.start,
+            end: rows.end,
+        })? {
+            Reply::GraphRows(rows) => Ok(rows),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn graph_find(
+        &self,
+        repo: RepoId,
+        session: GraphSessionId,
+        id: CommitId,
+    ) -> Result<GraphPosition> {
+        match self.call(Call::GraphFind { repo, session, id })? {
+            Reply::GraphPosition(position) => Ok(position),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn graph_close(&self, repo: RepoId, session: GraphSessionId) -> Result<()> {
+        match self.call(Call::GraphClose { repo, session })? {
+            Reply::Done => Ok(()),
             other => Err(unexpected(&other)),
         }
     }
