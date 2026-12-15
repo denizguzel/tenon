@@ -262,6 +262,18 @@ order, one at a time:
     from the cache, whole graph 89 ms cold and 48 ms from the cache (was 1.6 s and
     11.6 s), a commit on top shows 125 ms after the ref moved (the graph update itself
     55 ms; was a full re-read of ~10 s), 128 rows per fetch in 2 to 18 ms.
+16. **Preferences, redesigned from scratch:** the dialog grew page by page (General,
+    Appearance, Git, Integrations, AI) and needs one design again: navigation,
+    grouping, search across settings, how a setting explains itself, and the same
+    controls and spacing on every page.
+17. **The AI panels, redesigned:** Preferences > AI, the consent and "What was sent"
+    dialogs and above all the place where a commit message is generated (the commit
+    box's sparkle menu, streaming, Stop, Undo and the candidates), so writing a message
+    with AI feels part of the commit box rather than added to it.
+18. **The site and media after the redesigns:** once 16 and 17 land, record the demo
+    videos again (`scripts/video/`), retake the screenshots in `docs/images/` and on the
+    site, and update the site's sections (AI commit messages, History on huge
+    repositories) to match.
 
 ## Not done yet
 
