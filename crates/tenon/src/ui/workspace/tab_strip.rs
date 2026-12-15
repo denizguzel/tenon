@@ -176,7 +176,6 @@ impl Workspace {
         let theme = cx.theme().clone();
         let tab = &self.tabs[ix];
         let (workspace, key) = (cx.entity(), tab.key);
-        let active = ix == self.active;
         let pinned = label.pinned && !tab.path.is_empty();
         let tab_color = label
             .color
