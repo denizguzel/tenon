@@ -201,13 +201,31 @@ fn scenario(backend: &dyn Backend) {
     step("statistics");
 }
 
+/// The last step a scenario finished.
+static LAST_STEP: std::sync::Mutex<&str> = std::sync::Mutex::new("start");
+
 /// Marks how far a scenario got; a run that hangs shows its last step.
-fn step(name: &str) {
+fn step(name: &'static str) {
     eprintln!("[{:?}] done: {name}", std::time::SystemTime::now());
+    *LAST_STEP.lock().unwrap() = name;
+}
+
+/// Ends the process with the last step if the test is still running after `limit`, so a
+/// hang fails with its output instead of being killed by the test runner.
+fn watchdog(limit: std::time::Duration) {
+    std::thread::spawn(move || {
+        std::thread::sleep(limit);
+        eprintln!(
+            "still running after {limit:?}; last step done: {}",
+            LAST_STEP.lock().unwrap()
+        );
+        std::process::exit(101);
+    });
 }
 
 #[test]
 fn local_backend_history() {
+    watchdog(std::time::Duration::from_secs(120));
     let backend = LocalBackend::new(WatchConfig::default());
     scenario(&backend);
     drop(backend);
