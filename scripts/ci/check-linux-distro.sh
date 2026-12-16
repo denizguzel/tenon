@@ -6,6 +6,7 @@
 # bring every library itself and set up Tenon's package repository.
 # Usage: scripts/ci/check-linux-distro.sh EXECUTABLE | --package DIR
 set -eu
+export DEBIAN_FRONTEND=noninteractive
 
 if [ "$1" = --package ]; then
     package_dir=$(realpath "$2")
@@ -18,15 +19,25 @@ else
 fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
 
+# Distribution mirrors time out now and then (zypper then finds no package at all), so
+# package manager calls get a few tries before the check fails.
+retry() {
+    for attempt in 1 2 3; do
+        if "$@"; then return 0; fi
+        [ "$attempt" = 3 ] || { echo "attempt $attempt failed, retrying: $*" >&2; sleep 15; }
+    done
+    return 1
+}
+
 # git (the tests' repository) and what install.sh itself uses, but not the libraries.
 if command -v apt-get >/dev/null 2>&1; then
-    apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git >/dev/null
+    retry apt-get update -qq && retry apt-get install -y -qq git >/dev/null
 elif command -v dnf >/dev/null 2>&1; then
-    dnf install -y -q git-core gawk findutils >/dev/null
+    retry dnf install -y -q git-core gawk findutils >/dev/null
 elif command -v pacman >/dev/null 2>&1; then
-    pacman -Sy --noconfirm --needed git >/dev/null
+    retry pacman -Sy --noconfirm --needed git >/dev/null
 elif command -v zypper >/dev/null 2>&1; then
-    zypper -q -n install git-core gawk >/dev/null
+    retry zypper -q -n install git-core gawk >/dev/null
 fi
 
 console() {
@@ -41,13 +52,13 @@ console() {
 
 if [ -n "$package_dir" ]; then
     if command -v apt-get >/dev/null 2>&1; then
-        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$package_dir"/tenon_*.deb >/dev/null
+        retry apt-get install -y -qq "$package_dir"/tenon_*.deb >/dev/null
         repo_file=/etc/apt/sources.list.d/tenon.sources
     elif command -v dnf >/dev/null 2>&1; then
-        dnf install -y -q "$package_dir"/tenon-*.rpm >/dev/null
+        retry dnf install -y -q "$package_dir"/tenon-*.rpm >/dev/null
         repo_file=/etc/yum.repos.d/tenon.repo
     elif command -v zypper >/dev/null 2>&1; then
-        zypper -q -n --no-gpg-checks install --allow-unsigned-rpm "$package_dir"/tenon-*.rpm >/dev/null
+        retry zypper -q -n --no-gpg-checks install --allow-unsigned-rpm "$package_dir"/tenon-*.rpm >/dev/null
         repo_file=/etc/zypp/repos.d/tenon.repo
     else
         echo "no package for this distribution" >&2; exit 1
@@ -69,10 +80,10 @@ packages=$(missing_packages "$exe" | tr '\n' ' ')
 echo "package manager: $pm; missing: ${packages:-nothing}"
 if [ -n "$packages" ]; then
     case "$pm" in
-        apt) DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $packages >/dev/null ;;
-        dnf) dnf install -y -q $packages >/dev/null ;;
-        pacman) pacman -S --noconfirm --needed $packages >/dev/null ;;
-        zypper) zypper -q -n install $packages >/dev/null ;;
+        apt) retry apt-get install -y -qq $packages >/dev/null ;;
+        dnf) retry dnf install -y -q $packages >/dev/null ;;
+        pacman) retry pacman -S --noconfirm --needed $packages >/dev/null ;;
+        zypper) retry zypper -q -n install $packages >/dev/null ;;
         *) echo "no package manager to install: $packages" >&2; exit 1 ;;
     esac
 fi
