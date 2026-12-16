@@ -1,14 +1,14 @@
 #!/bin/sh
-# Writes Phosphor icons (regular weight) to crates/tenon/assets/icons/<name>.svg from the
-# pinned @iconify-json/ph package. build.rs turns every SVG there into a `Ph` variant,
-# including the few that are not Phosphor's (fa-*.svg, vendored by hand).
+# Writes Phosphor icons (regular weight) to crates/tenon-kit/assets/icons/<name>.svg from the
+# pinned @iconify-json/ph package. crates/tenon-kit/build.rs turns every SVG there into a `Ph`
+# variant, including the few that are not Phosphor's (fa-*.svg, vendored by hand).
 # Usage: scripts/fetch-icons.sh [NAME...]   (no names: refresh the existing icons)
 #   NAME is a Phosphor name such as git-branch or magnifying-glass.
 set -eu
 version=1.2.2
 url="https://registry.npmjs.org/@iconify-json/ph/-/ph-$version.tgz"
 root=$(cd "$(dirname "$0")/.." && pwd)
-dest="$root/crates/tenon/assets/icons"
+dest="$root/crates/tenon-kit/assets/icons"
 mkdir -p "$dest"
 
 if [ $# -eq 0 ]; then

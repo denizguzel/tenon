@@ -9,19 +9,20 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
     Anchor, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    Point, Styled as _, Task, Window, anchored, deferred, div, point, prelude::FluentBuilder as _,
-    px,
+    Point, Styled as _, Task, Window, anchored, deferred, div, point, px,
 };
 use tenon_model::CommitId;
+
+use tenon_kit::git::CommitCard;
 
 use super::{HistoryView, paint};
 use crate::commits::{self, Age};
 use crate::i18n::fl;
 use crate::ui::avatars;
-use crate::ui::theme::{TenonColors, zoomed};
+use crate::ui::theme::zoomed;
 
 /// How long the pointer rests on a row before its card shows.
 const SHOW_DELAY: Duration = Duration::from_millis(500);
@@ -84,7 +85,8 @@ fn signed(count: u64) -> i64 {
     i64::try_from(count).unwrap_or(i64::MAX)
 }
 
-fn age_text(age: Age) -> String {
+/// An age in words: "3 days ago".
+pub(super) fn age_text(age: Age) -> String {
     match age {
         Age::JustNow => fl!("age-just-now"),
         Age::Minutes(count) => fl!("age-minutes", count = signed(count)),
@@ -237,7 +239,6 @@ impl HistoryView {
         let (id, at) = self.card.shown.clone()?;
         let summary = self.rows.summary(&id)?;
         let theme = cx.theme().clone();
-        let colors = TenonColors::get(cx);
         let width = zoomed(WIDTH, cx);
         // Below the pointer, or above it near the window's bottom.
         let above = at.y + zoomed(HEIGHT, cx) > window.viewport_size().height;
@@ -246,7 +247,7 @@ impl HistoryView {
         } else {
             (Anchor::TopLeft, point(at.x, at.y + px(22.)))
         };
-        let content = self.card_content(&summary, colors, cx);
+        let content = self.card_content(&summary, cx);
         Some(
             deferred(
                 anchored()
@@ -273,13 +274,12 @@ impl HistoryView {
         )
     }
 
+    /// The card's content: the kit's commit card, with the app's avatar picture.
     fn card_content(
         &self,
         summary: &tenon_model::CommitSummary,
-        colors: TenonColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme().clone();
         let author = &summary.author;
         let full = self.card.messages.get(&summary.id).map(String::as_str);
         let message = card_message(&summary.summary, full);
@@ -295,58 +295,16 @@ impl HistoryView {
             .get(&summary.id)
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let badges = paint::ref_badges(labels, colors, &theme, 6, "card", None);
-        v_flex()
-            .gap_2()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(avatars::avatar(
-                        &author.name,
-                        &author.email,
-                        zoomed(32., cx),
-                        cx,
-                    ))
-                    .child(
-                        v_flex()
-                            .min_w_0()
-                            .child(div().truncate().font_semibold().child(author.name.clone()))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(author.email.clone()),
-                            ),
-                    ),
+        CommitCard::new("history-card", summary.id.0.clone(), subject.to_owned())
+            .author(
+                author.name.clone(),
+                author.email.clone(),
+                avatars::image(&author.email, cx),
             )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(
-                        div()
-                            .flex_none()
-                            .font_family(theme.mono_font_family.clone())
-                            .child(summary.id.short(7).to_owned()),
-                    )
-                    .child(div().min_w_0().truncate().child(when)),
-            )
-            .when(!badges.is_empty(), |this| {
-                this.child(h_flex().flex_wrap().gap_1().children(badges))
-            })
-            .child(div().font_semibold().child(subject.to_owned()))
-            .when(!body.is_empty(), |this| {
-                this.child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(body.to_owned()),
-                )
-            })
+            .when(when)
+            .refs(paint::ref_labels(labels))
+            .more_refs(|count| fl!("history-more-refs", count = count).into())
+            .body(body.to_owned())
             .into_any_element()
     }
 }

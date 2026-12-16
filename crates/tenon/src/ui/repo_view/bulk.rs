@@ -3,17 +3,14 @@
 //! `crate::ref_selection`.
 
 use crate::ui::icons::Ph;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
-};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex};
 use gpui_kit::{
     Anchor, AnyElement, App, ClipboardItem, Context, Entity, IntoElement, ParentElement as _,
     Styled as _, Window, div,
 };
 use tenon_backend::git_commands::command_lines;
+use tenon_kit::controls::{ButtonKind, IconButton};
+use tenon_kit::menu::{DropdownButton, Menu, MenuItem};
 use tenon_model::Operation;
 
 use super::{RepoView, update_branch_view};
@@ -36,11 +33,11 @@ impl RepoView {
         if !selection.is_multiple() {
             return None;
         }
-        let theme = cx.theme().clone();
+        let border = cx.theme().border;
         let count = selection.len();
         let view = cx.entity();
         let delete_view = view.clone();
-        let menu_view = view.clone();
+        let menu = bulk_menu(self, &view, cx);
         Some(
             h_flex()
                 .flex_none()
@@ -48,7 +45,7 @@ impl RepoView {
                 .py_1()
                 .gap_1()
                 .border_t_1()
-                .border_color(theme.border)
+                .border_color(border)
                 .child(
                     div()
                         .flex_1()
@@ -58,35 +55,28 @@ impl RepoView {
                         .child(fl!("sidebar-picked", count = count)),
                 )
                 .child(
-                    Button::new("picked-delete")
-                        .ghost()
-                        .small()
-                        .icon(Icon::new(Ph::Trash))
-                        .accessibility_label(fl!("bulk-delete", count = count))
-                        .tooltip(fl!("bulk-delete", count = count))
-                        .on_click(move |_, window, cx| {
-                            delete_picked(&delete_view, None, window, cx);
-                        }),
+                    IconButton::new(
+                        "picked-delete",
+                        Ph::Trash,
+                        fl!("bulk-delete", count = count),
+                    )
+                    .small()
+                    .on_click(move |_, window, cx| {
+                        delete_picked(&delete_view, None, window, cx);
+                    }),
                 )
                 .child(
-                    Button::new("picked-actions")
-                        .ghost()
-                        .small()
-                        .icon(Icon::new(Ph::DotsThree))
-                        .accessibility_label(fl!("sidebar-picked-actions"))
+                    DropdownButton::new("picked-actions", menu)
+                        .icon(Ph::DotsThree)
                         .tooltip(fl!("sidebar-picked-actions"))
+                        .kind(ButtonKind::Ghost)
+                        .small()
                         // The bar sits at the bottom of the sidebar: open upwards.
-                        .dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, window, cx| {
-                            bulk_menu(menu, &menu_view, window, cx)
-                        }),
+                        .anchor(Anchor::BottomRight),
                 )
                 .child(
-                    Button::new("picked-clear")
-                        .ghost()
+                    IconButton::new("picked-clear", Ph::X, fl!("sidebar-picked-clear"))
                         .small()
-                        .icon(Icon::new(Ph::X))
-                        .accessibility_label(fl!("sidebar-picked-clear"))
-                        .tooltip(fl!("sidebar-picked-clear"))
                         .on_click(move |_, _, cx| {
                             view.update(cx, |this, cx| {
                                 this.sidebar_keys.selection.clear();
@@ -99,17 +89,12 @@ impl RepoView {
     }
 }
 
-/// The bulk menu: what can be done with all the picked refs at once.
-pub(super) fn bulk_menu(
-    menu: PopupMenu,
-    view: &Entity<RepoView>,
-    _: &mut Window,
-    cx: &mut App,
-) -> PopupMenu {
-    let this = view.read(cx);
+/// The bulk menu: what can be done with all the picked refs at once. `this` is `view`'s
+/// state, passed in since the pick bar builds the menu while `view` is being drawn.
+pub(super) fn bulk_menu(this: &RepoView, view: &Entity<RepoView>, cx: &App) -> Menu {
     let selection = this.sidebar_keys.selection.clone();
     let Some(refs) = this.refs.clone() else {
-        return menu;
+        return Menu::new();
     };
     let count = selection.len();
     let branches: Vec<String> = selection
@@ -128,13 +113,13 @@ pub(super) fn bulk_menu(
             .iter()
             .all(|name| marks.has(BranchMark::Pinned, &super::local_ref(name)));
 
-    let mut menu = menu.label(fl!("sidebar-picked", count = count));
+    let mut menu = Menu::new().section(fl!("sidebar-picked", count = count));
     // Sync.
     if !branches.is_empty() {
         let view = view.clone();
         let branches = branches.clone();
         menu = menu.item(
-            PopupMenuItem::new(fl!("bulk-push-branches", count = branches.len())).on_click(
+            MenuItem::new(fl!("bulk-push-branches", count = branches.len())).on_click(
                 move |_, window, cx| {
                     view.update(cx, |this, cx| {
                         this.push_branches(branches.clone(), None, window, cx)
@@ -172,8 +157,8 @@ pub(super) fn bulk_menu(
         if let (Some(from_target), Some(to_target)) = (from_target, to_target) {
             let repo = this.handle.clone();
             menu = menu.separator().item(
-                PopupMenuItem::new(fl!("bulk-compare", from = from.label(), to = to.label()))
-                    .on_click(move |_, window, cx| {
+                MenuItem::new(fl!("bulk-compare", from = from.label(), to = to.label())).on_click(
+                    move |_, window, cx| {
                         compare::open(
                             repo.clone(),
                             from_target.clone(),
@@ -181,7 +166,8 @@ pub(super) fn bulk_menu(
                             window,
                             cx,
                         );
-                    }),
+                    },
+                ),
             );
         }
     }
@@ -206,8 +192,8 @@ pub(super) fn bulk_menu(
         };
         menu = menu
             .separator()
-            .item(PopupMenuItem::new(fl!("bulk-show-only")).on_click(show_only))
-            .item(PopupMenuItem::new(fl!("bulk-hide")).on_click(hide));
+            .item(MenuItem::new(fl!("bulk-show-only")).on_click(show_only))
+            .item(MenuItem::new(fl!("bulk-hide")).on_click(hide));
         if !branches.is_empty() {
             let local: Vec<String> = branches.iter().map(|b| super::local_ref(b)).collect();
             let label = if all_pinned {
@@ -215,7 +201,7 @@ pub(super) fn bulk_menu(
             } else {
                 fl!("bulk-pin", count = branches.len())
             };
-            menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            menu = menu.item(MenuItem::new(label).on_click(move |_, window, cx| {
                 update_branch_view(&path, cx, |view| {
                     view.set_marks(BranchMark::Pinned, &local, !all_pinned)
                 });
@@ -224,26 +210,23 @@ pub(super) fn bulk_menu(
         }
     }
     let names = selection.names_text();
-    menu = menu
-        .separator()
-        .item(
-            PopupMenuItem::new(fl!("bulk-copy-names")).on_click(move |_, _, cx| {
+    menu =
+        menu.separator().item(
+            MenuItem::new(fl!("bulk-copy-names")).on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(names.clone()));
             }),
         );
     // Delete, last.
     let delete_view = view.clone();
     menu = menu.separator().item(
-        PopupMenuItem::new(fl!("bulk-delete", count = count))
-            .danger()
+        MenuItem::danger(fl!("bulk-delete", count = count))
             .on_click(move |_, window, cx| delete_picked(&delete_view, None, window, cx)),
     );
     if tags > 0 {
         for remote in remotes {
             let view = view.clone();
             menu = menu.item(
-                PopupMenuItem::new(fl!("bulk-delete-tags-remote", remote = remote.as_str()))
-                    .danger()
+                MenuItem::danger(fl!("bulk-delete-tags-remote", remote = remote.as_str()))
                     .on_click(move |_, window, cx| {
                         delete_picked(&view, Some(remote.clone()), window, cx)
                     }),
@@ -254,13 +237,9 @@ pub(super) fn bulk_menu(
 }
 
 /// A menu item that runs `operations` one after another.
-fn run_all_item(
-    view: &Entity<RepoView>,
-    label: String,
-    operations: Vec<Operation>,
-) -> PopupMenuItem {
+fn run_all_item(view: &Entity<RepoView>, label: String, operations: Vec<Operation>) -> MenuItem {
     let view = view.clone();
-    PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
+    MenuItem::new(label.clone()).on_click(move |_, window, cx| {
         let handle = view.read(cx).handle.clone();
         run_all(
             handle,

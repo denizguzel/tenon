@@ -278,7 +278,9 @@ fn bind_tools_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
     )
     .on_action(
         cx.listener(|this, _: &app_menu::RepositorySettings, window, cx| {
-            this.with_repo(cx, |repo, cx| repo.open_settings(window, cx));
+            if this.active_repo().is_some() {
+                this.open_preferences_at(super::super::preferences::REPO_TAB, window, cx);
+            }
         }),
     )
 }

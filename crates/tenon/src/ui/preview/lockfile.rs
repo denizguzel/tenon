@@ -2,11 +2,8 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::{ActiveTheme as _, v_flex};
-use gpui_kit::{
-    AnyElement, App, IntoElement, ParentElement as _, SharedString, Styled as _,
-    UniformListScrollHandle, div,
-};
+use gpui_kit::{AnyElement, App, IntoElement, SharedString, UniformListScrollHandle};
+use tenon_kit::feedback::EmptyState;
 use tenon_model::{DiffSides, FileDiff};
 
 use super::data::{Kind as LineKind, Line, change_list};
@@ -146,7 +143,7 @@ pub(super) fn with_diff(view: &LockfileView, diff: AnyElement, cx: &App) -> AnyE
     let mode = super::mode(false, cx);
     let body = match mode {
         PreviewMode::Changes => diff,
-        _ => packages(view, cx),
+        _ => packages(view),
     };
     super::pane(
         mode,
@@ -155,12 +152,10 @@ pub(super) fn with_diff(view: &LockfileView, diff: AnyElement, cx: &App) -> AnyE
             (PreviewMode::Preview, fl!("preview-packages")),
         ],
         body,
-        cx,
     )
 }
 
-fn packages(view: &LockfileView, cx: &App) -> AnyElement {
-    let theme = cx.theme();
+fn packages(view: &LockfileView) -> AnyElement {
     match &view.preview.outcome {
         Outcome::Unreadable { old, detail } => {
             let message = if *old {
@@ -168,25 +163,12 @@ fn packages(view: &LockfileView, cx: &App) -> AnyElement {
             } else {
                 fl!("preview-unreadable-lockfile-new")
             };
-            v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .p_6()
-                .text_sm()
-                .child(div().text_color(theme.foreground).child(message))
-                .child(
-                    div()
-                        .font_family(theme.mono_font_family.clone())
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(detail.clone()),
-                )
+            EmptyState::new("lockfile-unreadable", message)
+                .description(detail.clone())
                 .into_any_element()
         }
         Outcome::Changes { lines, .. } if lines.is_empty() => {
-            super::super::style::centered_text(fl!("preview-same-packages"), theme)
+            EmptyState::line("lockfile-same", fl!("preview-same-packages")).into_any_element()
         }
         Outcome::Changes {
             lines,
@@ -198,7 +180,7 @@ fn packages(view: &LockfileView, cx: &App) -> AnyElement {
                 updated = updated,
                 removed = removed
             );
-            change_list("lockfile-changes", lines, &view.scroll, summary, None, cx)
+            change_list("lockfile-changes", lines, &view.scroll, summary, None)
         }
     }
 }

@@ -1,22 +1,16 @@
 //! The Pull and Push dialogs: pick the remote branch and the options, then run
 //! with progress (and cancel) on the toolbar button.
 
-use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, WindowExt as _,
-    button::Button,
-    checkbox::Checkbox,
-    form::{Field, Form},
-    h_flex,
-    input::{Input, InputState},
-    menu::{DropdownMenu as _, PopupMenuItem},
-    scroll::ScrollableElement as _,
-    v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, input::InputState, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Axis, Context, Entity, Global, InteractiveElement as _, IntoElement,
+    App, AppContext as _, Context, Entity, Global, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Render, Styled as _, Window, div, prelude::FluentBuilder as _,
 };
 use tenon_backend::git_commands::command_lines;
+use tenon_kit::form::{CheckRow, FormGrid, FormRow, TextInput, ValidationMessage};
+use tenon_kit::foundations::Tint;
+use tenon_kit::layout::ScrollArea;
+use tenon_kit::menu::{DropdownButton, Menu, MenuItem};
 use tenon_model::{Operation, PushBranch, RefsSnapshot};
 
 use super::icons::Ph;
@@ -136,62 +130,56 @@ impl Render for PullForm {
             .as_ref()
             .map(RemoteRef::display)
             .unwrap_or_else(|| fl!("pull-choose-branch"));
-        let picker = Button::new("pull-target")
-            .outline()
-            .w_full()
-            .dropdown_caret(true)
+        let menu = choices.iter().fold(Menu::new(), |menu, choice| {
+            let entity = entity.clone();
+            let picked = choice.clone();
+            menu.item(
+                MenuItem::new(choice.display())
+                    .checked(current.as_ref() == Some(choice))
+                    .on_click(move |_, _, cx| {
+                        entity.update(cx, |form, cx| {
+                            form.target = Some(picked.clone());
+                            cx.notify();
+                        });
+                    }),
+            )
+        });
+        let picker = DropdownButton::new("pull-target", menu)
             .label(label)
-            .dropdown_menu(move |menu, _, _| {
-                choices.iter().fold(menu, |menu, choice| {
-                    let entity = entity.clone();
-                    let picked = choice.clone();
-                    menu.item(
-                        PopupMenuItem::new(choice.display())
-                            .checked(current.as_ref() == Some(choice))
-                            .on_click(move |_, _, cx| {
-                                entity.update(cx, |form, cx| {
-                                    form.target = Some(picked.clone());
-                                    cx.notify();
-                                });
-                            }),
-                    )
-                })
-            });
+            .full_width();
         let command = self.operation().as_ref().and_then(command_lines);
-        Form::new()
-            .label_layout(Axis::Vertical)
-            .child(
-                super::dialogs::labeled(fl!("pull-remote-branch")).child(
+        let (rebase_entity, autostash_entity) = (cx.entity(), cx.entity());
+        FormGrid::new()
+            .cell(
+                FormRow::new(fl!("pull-remote-branch")).child(
                     div()
                         .w_full()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(picker),
                 ),
             )
-            .child(
-                Field::new().child(
-                    Checkbox::new("pull-rebase")
-                        .label(fl!("pull-rebase"))
-                        .checked(self.rebase)
-                        .on_click(cx.listener(|form, checked: &bool, _, cx| {
-                            form.rebase = *checked;
+            .cell(
+                CheckRow::new("pull-rebase", fl!("pull-rebase"))
+                    .checked(self.rebase)
+                    .on_change(move |checked, _, cx| {
+                        rebase_entity.update(cx, |form, cx| {
+                            form.rebase = checked;
                             cx.notify();
-                        })),
-                ),
+                        });
+                    }),
             )
-            .child(
-                Field::new().child(
-                    Checkbox::new("pull-autostash")
-                        .label(fl!("pull-autostash"))
-                        .checked(self.autostash)
-                        .on_click(cx.listener(|form, checked: &bool, _, cx| {
-                            form.autostash = *checked;
+            .cell(
+                CheckRow::new("pull-autostash", fl!("pull-autostash"))
+                    .checked(self.autostash)
+                    .on_change(move |checked, _, cx| {
+                        autostash_entity.update(cx, |form, cx| {
+                            form.autostash = checked;
                             cx.notify();
-                        })),
-                ),
+                        });
+                    }),
             )
-            .when_some(command, |form, lines| {
-                form.child(Field::new().child(super::dialogs::will_run(lines, cx)))
+            .when_some(command, |grid, lines| {
+                grid.cell(super::dialogs::will_run(lines, cx))
             })
     }
 }
@@ -391,26 +379,22 @@ impl Render for PushForm {
         let entity = cx.entity();
         let current = self.remote.clone();
         let remotes = self.remotes.clone();
-        let remote_picker = Button::new("push-remote")
-            .outline()
-            .w_full()
-            .dropdown_caret(true)
+        let menu = remotes.iter().fold(Menu::new(), |menu, remote| {
+            let entity = entity.clone();
+            let picked = remote.clone();
+            menu.item(
+                MenuItem::new(remote.clone())
+                    .checked(*remote == current)
+                    .on_click(move |_, window, cx| {
+                        entity.update(cx, |form, cx| {
+                            form.set_remote(picked.clone(), window, cx);
+                        });
+                    }),
+            )
+        });
+        let remote_picker = DropdownButton::new("push-remote", menu)
             .label(current.clone())
-            .dropdown_menu(move |menu, _, _| {
-                remotes.iter().fold(menu, |menu, remote| {
-                    let entity = entity.clone();
-                    let picked = remote.clone();
-                    menu.item(
-                        PopupMenuItem::new(remote.clone())
-                            .checked(*remote == current)
-                            .on_click(move |_, window, cx| {
-                                entity.update(cx, |form, cx| {
-                                    form.set_remote(picked.clone(), window, cx);
-                                });
-                            }),
-                    )
-                })
-            });
+            .full_width();
         let command = self.operation(cx).as_ref().and_then(command_lines);
         let rows: Vec<_> = self
             .rows
@@ -425,22 +409,30 @@ impl Render for PushForm {
                     .w_full()
                     .gap_2()
                     .items_center()
-                    .child(
+                    .child({
+                        let entity = entity.clone();
                         div().w_40().min_w_0().flex_none().child(
-                            Checkbox::new(("push-branch", index))
-                                .label(row.local.clone())
+                            CheckRow::new(("push-branch", index), row.local.clone())
                                 .checked(row.checked)
-                                .on_click(cx.listener(move |form, checked: &bool, _, cx| {
-                                    form.rows[index].checked = *checked;
-                                    cx.notify();
-                                })),
-                        ),
-                    )
+                                .on_change(move |checked, _, cx| {
+                                    entity.update(cx, |form, cx| {
+                                        form.rows[index].checked = checked;
+                                        cx.notify();
+                                    });
+                                }),
+                        )
+                    })
                     .child(
-                        Input::new(&row.remote_branch)
+                        div().flex_1().min_w_0().child(
+                            TextInput::new(
+                                ("push-remote-branch", index),
+                                &row.remote_branch,
+                                row.local.clone(),
+                            )
                             .small()
-                            .disabled(!row.checked)
-                            .flex_1(),
+                            .mono(true)
+                            .disabled(!row.checked),
+                        ),
                     )
                     .child(
                         div()
@@ -448,7 +440,7 @@ impl Render for PushForm {
                             .flex_none()
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .when(!row.checked, |label| label.opacity(0.5))
+                            .when(!row.checked, |label| label.opacity(Tint::Disabled.alpha()))
                             .children(pending),
                     )
                     .child(
@@ -456,80 +448,73 @@ impl Render for PushForm {
                             .w_20()
                             .flex_none()
                             .when(row.checked && !is_upstream, |slot| {
+                                let entity = entity.clone();
                                 slot.child(
-                                    Checkbox::new(("push-track", index))
-                                        .label(fl!("push-track"))
+                                    CheckRow::new(("push-track", index), fl!("push-track"))
                                         .checked(row.track)
-                                        .on_click(cx.listener(
-                                            move |form, checked: &bool, _, cx| {
-                                                form.rows[index].track = *checked;
+                                        .on_change(move |checked, _, cx| {
+                                            entity.update(cx, |form, cx| {
+                                                form.rows[index].track = checked;
                                                 cx.notify();
-                                            },
-                                        )),
+                                            });
+                                        }),
                                 )
                             }),
                     )
             })
             .collect();
-        let checkbox = |id: &'static str, label: String, checked: bool| {
-            Checkbox::new(id).label(label).checked(checked)
+        let (tags_entity, force_entity) = (cx.entity(), cx.entity());
+        let force_note = if self.force {
+            ValidationMessage::error(fl!("push-force-description"))
+        } else {
+            ValidationMessage::hint(fl!("push-force-description"))
         };
-        Form::new()
-            .label_layout(Axis::Vertical)
-            .child(
-                super::dialogs::labeled(fl!("push-to")).child(
+        FormGrid::new()
+            .cell(
+                FormRow::new(fl!("push-to")).child(
                     div()
                         .w_full()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(remote_picker),
                 ),
             )
-            .child(
-                super::dialogs::labeled(fl!("push-branches")).child(
-                    v_flex()
-                        .id("push-rows")
+            .cell(
+                FormRow::new(fl!("push-branches")).child(
+                    ScrollArea::new("push-rows")
+                        .fit()
                         .w_full()
                         .max_h(gpui_kit::rems(14.))
-                        .overflow_y_scrollbar()
-                        .gap_1()
+                        .gap(gpui_kit::rems(0.25))
                         .children(rows),
                 ),
             )
-            .child(
-                Field::new().child(checkbox("push-tags", fl!("push-tags"), self.tags).on_click(
-                    cx.listener(|form, checked: &bool, _, cx| {
-                        form.tags = *checked;
-                        cx.notify();
+            .cell(
+                CheckRow::new("push-tags", fl!("push-tags"))
+                    .checked(self.tags)
+                    .on_change(move |checked, _, cx| {
+                        tags_entity.update(cx, |form, cx| {
+                            form.tags = checked;
+                            cx.notify();
+                        });
                     }),
-                )),
             )
-            .child(
-                Field::new().child(
-                    v_flex()
-                        .gap_1()
-                        .child(
-                            checkbox("push-force", fl!("push-force"), self.force).on_click(
-                                cx.listener(|form, checked: &bool, _, cx| {
-                                    form.force = *checked;
+            .cell(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        CheckRow::new("push-force", fl!("push-force"))
+                            .checked(self.force)
+                            .on_change(move |checked, _, cx| {
+                                force_entity.update(cx, |form, cx| {
+                                    form.force = checked;
                                     cx.notify();
-                                }),
-                            ),
-                        )
-                        .child(
-                            div()
-                                .pl_6()
-                                .text_xs()
-                                .text_color(if self.force {
-                                    theme.danger
-                                } else {
-                                    theme.muted_foreground
-                                })
-                                .child(fl!("push-force-description")),
-                        ),
-                ),
+                                });
+                            }),
+                    )
+                    .child(div().pl_6().child(force_note)),
             )
-            .when_some(command, |form, lines| {
-                form.child(Field::new().child(super::dialogs::will_run(lines, cx)))
+            .when_some(command, |grid, lines| {
+                grid.cell(super::dialogs::will_run(lines, cx))
             })
     }
 }

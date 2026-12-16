@@ -6,26 +6,30 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::{ActiveTheme as _, h_flex, scroll::Scrollbar, v_flex};
+use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ListHorizontalSizingBehavior,
-    ParentElement as _, Rems, SharedString, StatefulInteractiveElement as _, Styled as _,
-    UniformListScrollHandle, div, prelude::FluentBuilder as _, rems, uniform_list,
+    AnyElement, App, Hsla, IntoElement, ParentElement as _, Rems, SharedString, Styled as _,
+    UniformListScrollHandle, div, prelude::FluentBuilder as _, rems,
 };
+use tenon_kit::controls::{Segment, Segmented};
+use tenon_kit::foundations::tokens::height;
+use tenon_kit::preview::SummaryBar;
+use tenon_kit::table::{Align, Column, DataTable, RowTint, TableRow};
 use tenon_model::{DiffSides, FileDiff};
 
 use crate::i18n::fl;
 use crate::preview::table::{self, MAX_READ_BYTES, Row, RowChange, Table};
 use crate::settings::PreviewMode;
-use crate::ui::theme::TenonColors;
 
 /// Both versions of a table, lined up on the background thread.
 pub(crate) struct TablePreview {
     path: String,
     table: Table,
-    /// The header and the rows, shared with the list (built once, not on every frame).
+    /// The first row, the table's header.
+    header: Option<Row>,
+    /// The rows under the header, shared with the list (built once, not on every frame).
     rows: Arc<Vec<Row>>,
-    /// Where in `rows` the header and the added, removed and changed rows are.
+    /// Where in `rows` the added, removed and changed rows are.
     changed_rows: Arc<Vec<usize>>,
 }
 
@@ -88,24 +92,19 @@ pub(super) fn load(diff: &FileDiff, delimiter: char, sides: DiffSides) -> Option
     let (old, new) = (read(&sides.old), read(&sides.new));
     let mut table = table::compare(old.as_deref(), new.as_deref());
     table.cut = cut;
-    let rows: Arc<Vec<Row>> = Arc::new(
-        table
-            .header
-            .take()
-            .into_iter()
-            .chain(std::mem::take(&mut table.rows))
-            .collect(),
-    );
+    let header = table.header.take();
+    let rows: Arc<Vec<Row>> = Arc::new(std::mem::take(&mut table.rows));
     let changed_rows = Arc::new(
         rows.iter()
             .enumerate()
-            .filter(|(index, row)| *index == 0 || row.change != RowChange::Same)
+            .filter(|(_, row)| row.change != RowChange::Same)
             .map(|(index, _)| index)
             .collect(),
     );
     Some(TablePreview {
         path: diff.path.clone(),
         table,
+        header,
         rows,
         changed_rows,
     })
@@ -125,7 +124,6 @@ pub(super) fn with_diff(view: &TableView, diff: AnyElement, cx: &App) -> AnyElem
             (PreviewMode::Preview, fl!("preview-table")),
         ],
         body,
-        cx,
     )
 }
 
@@ -138,7 +136,6 @@ fn column_width(chars: usize) -> Rems {
 const NUMBER_WIDTH: f32 = 3.5;
 
 fn render(view: &TableView, cx: &App) -> AnyElement {
-    let theme = cx.theme();
     let table = &view.preview.table;
     let summary = fl!(
         "preview-change-counts",
@@ -146,176 +143,99 @@ fn render(view: &TableView, cx: &App) -> AnyElement {
         changed = table.changed,
         removed = table.removed
     );
-    let colors = TenonColors::get(cx);
-    let widths: Rc<Vec<Rems>> = Rc::new(table.widths.iter().copied().map(column_width).collect());
+    let header = view.preview.header.as_ref();
+    let columns = std::iter::once(Column::new("#").width(rems(NUMBER_WIDTH)).align(Align::End))
+        .chain(table.widths.iter().enumerate().map(|(column, chars)| {
+            // A changed header cell shows both its versions.
+            let label = header.map_or_else(String::new, |row| {
+                let text = row.cells.get(column).map_or("", String::as_str);
+                match row.changed_cell(column) {
+                    Some(old) => format!("{old} \u{2192} {text}"),
+                    None => text.to_owned(),
+                }
+            });
+            Column::new(one_line(&label)).width(column_width(*chars))
+        }))
+        .collect();
+    let columns_count = table.widths.len();
+    let muted = cx.theme().muted_foreground;
     let rows = Arc::clone(&view.preview.rows);
     let only_changed = view.only_changed();
     let shown = only_changed.then(|| Arc::clone(&view.preview.changed_rows));
     let count = shown.as_ref().map_or(rows.len(), |shown| shown.len());
-    let mono = theme.mono_font_family.clone();
-    let (foreground, muted, border, header_background) = (
-        theme.foreground,
-        theme.muted_foreground,
-        theme.border,
-        theme.muted,
-    );
-    let list = uniform_list(
-        if only_changed {
-            "table-changed-rows"
-        } else {
-            "table-rows"
-        },
-        count,
-        move |range, _, _| {
+    let list = DataTable::new("preview-table", columns)
+        .rows(count, move |range, _, _| {
             range
                 .filter_map(|index| {
                     let index = shown
                         .as_ref()
                         .map_or(Some(index), |shown| shown.get(index).copied())?;
-                    let row = rows.get(index)?;
-                    let header = index == 0;
-                    let tint = match row.change {
-                        RowChange::Same if header => Some(header_background),
-                        RowChange::Same => None,
-                        RowChange::Added => Some(colors.added.opacity(0.12)),
-                        RowChange::Removed => Some(colors.deleted.opacity(0.12)),
-                        RowChange::Changed(_) => Some(colors.modified.opacity(0.06)),
-                    };
-                    let removed = row.change == RowChange::Removed;
-                    // The row's number in the new version; a removed row has none.
-                    let number = row.new_number.map(|number| number.to_string());
-                    let cell = |column: usize, width: Rems| {
-                        let text = row.cells.get(column).map_or("", String::as_str);
-                        let old = row.changed_cell(column);
-                        div()
-                            .flex_none()
-                            .w(width)
-                            .h_full()
-                            .px_2()
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .overflow_hidden()
-                            .border_r_1()
-                            .border_color(border.opacity(0.6))
-                            .when(old.is_some(), |cell| cell.bg(colors.modified.opacity(0.22)))
-                            .when_some(old, |cell, old| {
-                                cell.child(
-                                    div()
-                                        .flex_none()
-                                        .line_through()
-                                        .text_color(colors.deleted)
-                                        .child(one_line(old)),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .when(header, |text| {
-                                        text.font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                    })
-                                    .when(removed, |text| text.line_through().text_color(muted))
-                                    .child(one_line(text)),
-                            )
-                    };
-                    Some(
-                        h_flex()
-                            .h(rems(1.75))
-                            .border_b_1()
-                            .border_color(border.opacity(0.6))
-                            .font_family(mono.clone())
-                            .text_xs()
-                            .text_color(foreground)
-                            .when_some(tint, |row, tint| row.bg(tint))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .w(rems(NUMBER_WIDTH))
-                                    .h_full()
-                                    .px_2()
-                                    .flex()
-                                    .items_center()
-                                    .justify_end()
-                                    .border_r_1()
-                                    .border_color(border)
-                                    .text_color(muted)
-                                    .children(number),
-                            )
-                            .children(
-                                widths
-                                    .iter()
-                                    .enumerate()
-                                    .map(|(column, width)| cell(column, *width)),
-                            ),
-                    )
+                    Some(table_row(rows.get(index)?, columns_count, muted))
                 })
                 .collect()
-        },
-    )
-    .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
-    .track_scroll(&view.scroll)
-    .size_full();
+        })
+        .row_height(height::COMMIT_ROW)
+        .mono(true)
+        .horizontal_scroll(true)
+        .focused(false)
+        .scroll(&view.scroll)
+        .aria_label(fl!("preview-table"));
 
+    let mut bar = SummaryBar::new(summary);
+    if table.cut {
+        bar = bar.note(fl!("preview-rows-cut", rows = table::MAX_ROWS));
+    }
     v_flex()
         .size_full()
         .min_h_0()
-        .child(
-            h_flex()
-                .flex_none()
-                .px_4()
-                .py_1p5()
-                .gap_2()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .border_b_1()
-                .border_color(theme.border)
-                .child(summary)
-                .when(table.cut, |bar| {
-                    bar.child("·")
-                        .child(fl!("preview-rows-cut", rows = table::MAX_ROWS))
-                })
-                .child(div().flex_1())
-                .child(row_switch(view, only_changed, cx)),
-        )
-        .child(
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .child(list)
-                .child(Scrollbar::new(&view.scroll)),
-        )
+        .child(bar.trailing(row_switch(view, only_changed)))
+        .child(div().flex_1().min_h_0().child(list))
         .into_any_element()
 }
 
+/// One row of the table: its number in the new version (a removed row has none), then a
+/// cell per column, changed cells with their old value.
+fn table_row(row: &Row, columns: usize, muted: Hsla) -> TableRow {
+    let removed = row.change == RowChange::Removed;
+    let number = row.new_number.map(|number| number.to_string());
+    let mut line = TableRow::new()
+        .tint(match row.change {
+            RowChange::Same => None,
+            RowChange::Added => Some(RowTint::Added),
+            RowChange::Removed => Some(RowTint::Removed),
+            RowChange::Changed(_) => Some(RowTint::Changed),
+        })
+        .cell(div().truncate().text_color(muted).children(number));
+    for column in 0..columns {
+        let text = div()
+            .min_w_0()
+            .truncate()
+            .when(removed, |text| text.line_through().text_color(muted))
+            .child(one_line(row.cells.get(column).map_or("", String::as_str)));
+        line = match row.changed_cell(column) {
+            Some(old) => line.changed_cell(text, one_line(old)),
+            None => line.cell(text),
+        };
+    }
+    line
+}
+
 /// The switch between all rows and only the changed ones.
-fn row_switch(view: &TableView, only_changed: bool, cx: &App) -> AnyElement {
-    let options = [
-        (false, "table-all-rows", fl!("preview-all-rows")),
-        (true, "table-changed-rows", fl!("preview-changed-rows")),
-    ];
-    crate::ui::style::segmented(cx)
-        .h(rems(1.5))
-        .children(options.into_iter().map(|(value, id, label)| {
-            let choice = Rc::clone(&view.only_changed);
-            crate::ui::style::segment(
-                div()
-                    .id(id)
-                    .flex()
-                    .items_center()
-                    .on_click(move |_, window, _| {
-                        choice.set(Some(value));
-                        window.refresh();
-                    }),
-                value == only_changed,
-                cx,
-            )
-            .text_xs()
-            .px_2()
-            .child(label)
-        }))
-        .into_any_element()
+fn row_switch(view: &TableView, only_changed: bool) -> Segmented {
+    let choice = Rc::clone(&view.only_changed);
+    Segmented::new(
+        "table-rows-switch",
+        [
+            Segment::new(fl!("preview-all-rows")),
+            Segment::new(fl!("preview-changed-rows")),
+        ],
+    )
+    .small()
+    .selected(usize::from(only_changed))
+    .on_change(move |index, window, _| {
+        choice.set(Some(index == 1));
+        window.refresh();
+    })
 }
 
 /// A cell's text on one line: line breaks shown as `⏎`.

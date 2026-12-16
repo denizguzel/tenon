@@ -9,10 +9,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
-use gpui_kit::{
-    AnyElement, App, Global, IntoElement, ParentElement as _, Pixels, Styled as _, div, hsla, img,
-    prelude::*,
-};
+use gpui_kit::{AnyElement, App, Global, IntoElement, Pixels};
+use tenon_kit::git::{Avatar, AvatarSize};
 
 use crate::avatar::{self, AvatarStyle, Cached};
 
@@ -95,8 +93,24 @@ pub(super) fn generated(email: &str, cx: &App) -> bool {
 pub(super) fn avatar(name: &str, email: &str, size: Pixels, cx: &mut App) -> AnyElement {
     let preferences = super::diff_settings::get(cx);
     let gravatar = preferences.gravatar;
-    let (hash, entry) = lookup(email, gravatar, preferences.avatar_style, cx);
-    picture(name, email, &hash, entry, size)
+    let (_, entry) = lookup(email, gravatar, preferences.avatar_style, cx);
+    picture(name, email, entry, size, cx)
+}
+
+/// The picture file of `email`'s avatar when there is one (shown, or kept while another
+/// downloads), for the kit's rows and cards, which draw the initials themselves.
+pub(super) fn image(email: &str, cx: &mut App) -> Option<PathBuf> {
+    let preferences = super::diff_settings::get(cx);
+    let (_, entry) = lookup(email, preferences.gravatar, preferences.avatar_style, cx);
+    entry_path(entry)
+}
+
+/// The picture an entry shows, if any.
+fn entry_path(entry: Entry) -> Option<PathBuf> {
+    match entry {
+        Entry::Ready(path) | Entry::Loading(Some(path)) => Some(path),
+        _ => None,
+    }
 }
 
 /// Avatars for preferences not saved yet (the Preferences preview), by email, Gravatar
@@ -174,37 +188,29 @@ pub(super) fn preview(
             Entry::Loading(_) => true,
             Entry::Failed => false,
         };
-    (picture(name, email, &hash, entry, size), generated)
+    (picture(name, email, entry, size, cx), generated)
 }
 
-/// The picture of `entry`, or the initials on the hash's color while there is none.
-fn picture(name: &str, email: &str, hash: &str, entry: Entry, size: Pixels) -> AnyElement {
-    let initials = avatar::initials(name, email);
-    let hue = avatar::hue(hash);
-    let fallback = move || -> AnyElement {
-        div()
-            .flex_none()
-            .size(size)
-            .rounded(size * 0.3)
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(hsla(hue / 360., 0.45, 0.42, 1.))
-            .text_color(hsla(0., 0., 1., 1.))
-            .text_size(size * 0.42)
-            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-            .child(initials.clone())
-            .into_any_element()
-    };
-    match entry {
-        Entry::Ready(path) | Entry::Loading(Some(path)) => img(path)
-            .flex_none()
-            .size(size)
-            .rounded(size * 0.3)
-            .with_fallback(fallback)
-            .into_any_element(),
-        _ => fallback(),
-    }
+/// The kit's [`Avatar`] for `entry`: its picture, or the initials on the email's color
+/// while there is none.
+fn picture(name: &str, email: &str, entry: Entry, size: Pixels, cx: &App) -> AnyElement {
+    let path = entry_path(entry);
+    Avatar::new(name.to_owned())
+        .email(email.to_owned())
+        .initials(avatar::initials(name, email))
+        .image_opt(path)
+        .size(avatar_size(size, cx))
+        .into_any_element()
+}
+
+/// The kit's avatar size closest to `size`, which callers give zoomed.
+fn avatar_size(size: Pixels, cx: &App) -> AvatarSize {
+    let wanted = size.as_f32() / crate::ui::theme::zoom(cx);
+    let off = |side: AvatarSize| (side.side().0 * tenon_kit::theme::UI_FONT_SIZE - wanted).abs();
+    AvatarSize::ALL
+        .into_iter()
+        .min_by(|a, b| off(*a).total_cmp(&off(*b)))
+        .unwrap_or_default()
 }
 
 /// The hash and state for `email`, starting a download the first time it is asked for.

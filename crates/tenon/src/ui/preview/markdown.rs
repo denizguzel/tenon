@@ -6,7 +6,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::text::{MarkdownNode, TextView, markdown_ast};
+use gpui_kit::component::text::{MarkdownNode, markdown_ast};
 use gpui_kit::component::{ActiveTheme as _, h_flex, scroll::Scrollbar, v_flex};
 use gpui_kit::{
     AnyElement, App, Asset, DefiniteLength, FontWeight, ImageAssetLoader, ImageCacheError,
@@ -14,6 +14,8 @@ use gpui_kit::{
     Resource, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, canvas, div, img, point, prelude::FluentBuilder as _, px, relative, rems,
 };
+use tenon_kit::code::BeforeAfter;
+use tenon_kit::preview::MarkdownBody;
 use tenon_model::{DiffSides, FileDiff};
 
 use crate::i18n::fl;
@@ -102,58 +104,30 @@ pub(super) fn with_diff(view: &MarkdownView, diff: AnyElement, cx: &App) -> AnyE
                 .into_any_element()
         }
         PreviewMode::BeforeAfter => {
-            let theme = cx.theme();
-            let column = |label: String,
-                          id: &'static str,
-                          text: &Option<SharedString>,
-                          scroll: &ScrollHandle| {
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
+            let column = |id: &'static str, text: &Option<SharedString>, scroll: &ScrollHandle| {
+                div()
+                    .relative()
+                    .size_full()
                     .child(
                         div()
-                            .flex_none()
-                            .px_6()
-                            .pt_3()
-                            .text_xs()
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.muted_foreground)
-                            .child(label),
+                            .id(id)
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(scroll)
+                            .child(document(preview, id, text.clone().unwrap_or_default())),
                     )
-                    .child(
-                        div()
-                            .relative()
-                            .flex_1()
-                            .min_h_0()
-                            .child(
-                                div()
-                                    .id(id)
-                                    .size_full()
-                                    .overflow_y_scroll()
-                                    .track_scroll(scroll)
-                                    .child(document(preview, id, text.clone().unwrap_or_default())),
-                            )
-                            .child(Scrollbar::vertical(scroll)),
-                    )
+                    .child(Scrollbar::vertical(scroll))
             };
-            h_flex()
-                .size_full()
-                .relative()
-                .child(column(
+            BeforeAfter::new("markdown-before-after")
+                .column(
                     fl!("image-before"),
-                    "markdown-old",
-                    &preview.old,
-                    &view.old_scroll,
-                ))
-                .child(div().w(px(1.)).h_full().bg(theme.border))
-                .child(column(
+                    column("markdown-old", &preview.old, &view.old_scroll)
+                        .child(scroll_together(view)),
+                )
+                .column(
                     fl!("image-after"),
-                    "markdown-new",
-                    &preview.new,
-                    &view.new_scroll,
-                ))
-                .child(scroll_together(view))
+                    column("markdown-new", &preview.new, &view.new_scroll),
+                )
                 .into_any_element()
         }
     };
@@ -164,7 +138,7 @@ pub(super) fn with_diff(view: &MarkdownView, diff: AnyElement, cx: &App) -> AnyE
     if both {
         modes.push((PreviewMode::BeforeAfter, fl!("preview-before-after")));
     }
-    super::pane(mode, &modes, body, cx)
+    super::pane(mode, &modes, body)
 }
 
 /// Keeps before and after at the same place: when one side has scrolled since the last
@@ -210,14 +184,13 @@ const HTML_BLOCK: &str = "tenon-html";
 
 /// One version of the document, rendered, with its pictures from the working tree or
 /// the web.
-fn document(preview: &MarkdownPreview, id: &'static str, text: SharedString) -> TextView {
+fn document(preview: &MarkdownPreview, id: &'static str, text: SharedString) -> MarkdownBody {
     let pictures = Pictures {
         root: preview.root.as_str().into(),
         file: preview.path.as_str().into(),
     };
-    TextView::markdown(id, text)
-        .selectable(true)
-        .image_source({
+    MarkdownBody::new(id, text).configure(move |view| {
+        view.image_source({
             let pictures = pictures.clone();
             move |uri| pictures.source(uri.as_ref())
         })
@@ -233,9 +206,7 @@ fn document(preview: &MarkdownPreview, id: &'static str, text: SharedString) -> 
             let blocks = node.data::<Vec<Block>>().map_or(&[][..], Vec::as_slice);
             html_blocks(blocks, &pictures, cx)
         })
-        .w_full()
-        .px_6()
-        .py_4()
+    })
 }
 
 /// Where the pictures of a document are looked up.

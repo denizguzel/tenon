@@ -1,9 +1,9 @@
 #![cfg_attr(not(gui), allow(dead_code))]
 
-//! What the Pull and Push dialogs start with: which remote branch to pull from and where
-//! to push the current branch. GPUI-free.
+//! What Pull and Push do at once and what their dialogs start with: which remote branch
+//! to pull from and where to push the current branch. GPUI-free.
 
-use tenon_model::{Head, RefsSnapshot};
+use tenon_model::{Head, Operation, PushBranch, RefsSnapshot};
 
 /// A branch on a remote.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,6 +104,45 @@ pub(crate) fn push_default_for(refs: &RefsSnapshot, local: &str) -> Option<PushD
             local,
         }),
     }
+}
+
+/// The push that Push runs at once: the current branch to its upstream, or to a branch of
+/// its name on the default remote, which then becomes its upstream (`git push -u`). `None`
+/// when detached or without remotes, where the Push dialog says why.
+pub(crate) fn direct_push(refs: &RefsSnapshot) -> Option<Operation> {
+    push_branches(refs, &[current_branch(refs)?.to_owned()], None)
+}
+
+/// The push of local `branches` (checked out or not) in one `git push`: to `remote`, else
+/// the first branch's upstream remote or the default one; each to its upstream's name
+/// there, else its own, tracked when it has no upstream yet. `None` without branches or
+/// remotes.
+pub(crate) fn push_branches(
+    refs: &RefsSnapshot,
+    branches: &[String],
+    remote: Option<&str>,
+) -> Option<Operation> {
+    let remote = match remote {
+        Some(remote) => remote.to_owned(),
+        None => push_default_for(refs, branches.first()?)?.target.remote,
+    };
+    let branches = branches
+        .iter()
+        .map(|local| PushBranch {
+            local: local.clone(),
+            remote_branch: default_remote_branch(refs, local, &remote),
+            track: default_track(refs, local),
+        })
+        .collect::<Vec<_>>();
+    if branches.is_empty() {
+        return None;
+    }
+    Some(Operation::Push {
+        remote: Some(remote),
+        branches,
+        force_with_lease: false,
+        tags: false,
+    })
 }
 
 /// What a push of one branch to a remote branch would do, for the Push dialog's rows.
@@ -340,6 +379,48 @@ mod tests {
         let mut lonely = refs("main", None);
         lonely.remotes.clear();
         assert_eq!(push_default(&lonely), None);
+    }
+
+    #[test]
+    fn push_runs_at_once_and_tracks_new_branches() {
+        let push = |local: &str, remote_branch: &str, track: bool| {
+            Some(Operation::Push {
+                remote: Some("origin".into()),
+                branches: vec![PushBranch {
+                    local: local.into(),
+                    remote_branch: remote_branch.into(),
+                    track,
+                }],
+                force_with_lease: false,
+                tags: false,
+            })
+        };
+        assert_eq!(
+            direct_push(&refs("main", Some("origin/main"))),
+            push("main", "main", false)
+        );
+        assert_eq!(
+            direct_push(&refs("topic", None)),
+            push("topic", "topic", true)
+        );
+        let mut detached = refs("main", None);
+        detached.head = Head::Detached("a".into());
+        assert_eq!(direct_push(&detached), None);
+
+        // A branch dropped on a remote goes there; no branches, no push.
+        let Some(Operation::Push {
+            remote, branches, ..
+        }) = push_branches(
+            &refs("main", Some("origin/main")),
+            &["main".into()],
+            Some("fork"),
+        )
+        else {
+            panic!("expected a push");
+        };
+        assert_eq!(remote.as_deref(), Some("fork"));
+        assert_eq!(branches[0].remote_branch, "main");
+        assert_eq!(push_branches(&refs("main", None), &[], None), None);
     }
 
     #[test]

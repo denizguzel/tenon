@@ -5,11 +5,17 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::{ActiveTheme as _, h_flex, scroll::Scrollbar, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle, div,
-    prelude::FluentBuilder as _, rems, uniform_list,
+    AnyElement, App, IntoElement, ParentElement as _, SharedString, Styled as _,
+    UniformListScrollHandle, div, uniform_list,
+};
+use tenon_kit::controls::{Segment, Segmented};
+use tenon_kit::feedback::EmptyState;
+use tenon_kit::foundations::{Badge, Tone};
+use tenon_kit::layout::with_scrollbar;
+use tenon_kit::preview::{
+    CollapsedRow, DiffLine, LineTag, NotebookCellHeader, OutputLabel, SummaryBar,
 };
 use tenon_model::{DiffSides, FileDiff};
 
@@ -18,7 +24,6 @@ use crate::preview::notebook::{
     self, CellChange, CellDiff, CellKind, MAX_READ_BYTES, OutputLine, Tag,
 };
 use crate::settings::PreviewMode;
-use crate::ui::theme::TenonColors;
 
 /// A notebook's cell changes, worked out on the background thread.
 pub(crate) struct NotebookPreview {
@@ -178,7 +183,7 @@ pub(super) fn with_diff(view: &NotebookView, diff: AnyElement, cx: &App) -> AnyE
     let mode = super::mode(false, cx);
     let body = match mode {
         PreviewMode::Changes => diff,
-        _ => cells(view, cx),
+        _ => cells(view),
     };
     super::pane(
         mode,
@@ -187,12 +192,10 @@ pub(super) fn with_diff(view: &NotebookView, diff: AnyElement, cx: &App) -> AnyE
             (PreviewMode::Preview, fl!("preview-cells")),
         ],
         body,
-        cx,
     )
 }
 
-fn cells(view: &NotebookView, cx: &App) -> AnyElement {
-    let theme = cx.theme();
+fn cells(view: &NotebookView) -> AnyElement {
     let (cells, rows, counts) = match &view.preview.outcome {
         Outcome::Unreadable { old, detail } => {
             let message = if *old {
@@ -200,21 +203,8 @@ fn cells(view: &NotebookView, cx: &App) -> AnyElement {
             } else {
                 fl!("notebook-unreadable-new")
             };
-            return v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .p_6()
-                .text_sm()
-                .child(div().text_color(theme.foreground).child(message))
-                .child(
-                    div()
-                        .font_family(theme.mono_font_family.clone())
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(detail.clone()),
-                )
+            return EmptyState::new("notebook-unreadable", message)
+                .description(detail.clone())
                 .into_any_element();
         }
         Outcome::Cells {
@@ -242,116 +232,48 @@ fn cells(view: &NotebookView, cx: &App) -> AnyElement {
     } else {
         fl!("notebook-same")
     };
-    let bar = h_flex()
-        .flex_none()
-        .px_4()
-        .py_1p5()
-        .gap_2()
-        .text_xs()
-        .text_color(theme.muted_foreground)
-        .border_b_1()
-        .border_color(theme.border)
-        .child(summary)
-        .child(div().flex_1())
-        .child(switch(
-            &view.outputs,
-            outputs,
+    let mut bar = SummaryBar::new(summary).trailing(switch(
+        "notebook-outputs-switch",
+        &view.outputs,
+        outputs,
+        [
+            (true, fl!("notebook-with-outputs")),
+            (false, fl!("notebook-without-outputs")),
+        ],
+    ));
+    if any_change {
+        bar = bar.trailing(switch(
+            "notebook-cells-switch",
+            &view.only_changed,
+            only_changed,
             [
-                (true, "notebook-with-outputs", fl!("notebook-with-outputs")),
-                (
-                    false,
-                    "notebook-without-outputs",
-                    fl!("notebook-without-outputs"),
-                ),
+                (false, fl!("notebook-all-cells")),
+                (true, fl!("notebook-changed-cells")),
             ],
-            cx,
-        ))
-        .when(any_change, |bar| {
-            bar.child(switch(
-                &view.only_changed,
-                only_changed,
-                [
-                    (false, "notebook-all-cells", fl!("notebook-all-cells")),
-                    (
-                        true,
-                        "notebook-changed-cells",
-                        fl!("notebook-changed-cells"),
-                    ),
-                ],
-                cx,
-            ))
-        });
+        ));
+    }
 
-    let colors = TenonColors::get(cx);
     let cells = Arc::clone(cells);
-    let mono = theme.mono_font_family.clone();
-    let (foreground, muted, border) = (theme.foreground, theme.muted_foreground, theme.border);
-    let (added_color, removed_color, edited_color) =
-        (colors.added, colors.deleted, colors.modified);
     let list = uniform_list("notebook-cells", rows.len(), move |range, _, _| {
         range
             .filter_map(|index| {
-                let row = h_flex()
-                    .h(rems(1.5))
-                    .w_full()
-                    .px_4()
-                    .gap_2()
-                    .font_family(mono.clone())
-                    .text_xs()
-                    .whitespace_nowrap();
-                let line = |row: gpui_kit::Div, tag: Tag| {
-                    let (sign, color) = match tag {
-                        Tag::Same => (" ", None),
-                        Tag::Added => ("+", Some(added_color)),
-                        Tag::Removed => ("−", Some(removed_color)),
-                    };
-                    row.when_some(color, |row, color| row.bg(color.opacity(0.12)))
-                        .child(
-                            div()
-                                .flex_none()
-                                .w(rems(2.5))
-                                .text_color(color.unwrap_or(muted))
-                                .child(sign),
-                        )
-                };
                 Some(match rows.get(index)? {
-                    Row::Header(cell) => {
-                        let cell = cells.get(*cell)?;
-                        header(
-                            row,
-                            cell,
-                            outputs,
-                            (added_color, removed_color, edited_color),
-                        )
-                        .border_t_1()
-                        .border_color(border)
-                        .text_color(foreground)
-                        .into_any_element()
+                    Row::Header(cell) => header(cells.get(*cell)?, outputs).into_any_element(),
+                    Row::Source(tag, text) => {
+                        DiffLine::new(line_tag(*tag), text.clone()).into_any_element()
                     }
-                    Row::Source(tag, text) => line(row, *tag)
-                        .text_color(foreground)
-                        .child(text.clone())
-                        .into_any_element(),
-                    Row::OutputLabel => row
-                        .child(div().flex_none().w(rems(2.5)))
-                        .text_color(muted)
-                        .italic()
-                        .child(fl!("notebook-output"))
-                        .into_any_element(),
+                    Row::OutputLabel => OutputLabel::new(fl!("notebook-output")).into_any_element(),
                     Row::Output(tag, output) => {
-                        let (text, color) = output_text(output, removed_color, muted);
-                        line(row, *tag)
-                            .text_color(color.unwrap_or(foreground))
-                            .child(text)
+                        let (text, shown) = output_text(output);
+                        DiffLine::new(line_tag(*tag), text)
+                            .error(shown == Shown::Error)
+                            .muted(shown == Shown::Muted)
                             .into_any_element()
                     }
-                    Row::Hidden(count) => row
-                        .border_t_1()
-                        .border_color(border)
-                        .text_color(muted)
-                        .italic()
-                        .child(fl!("notebook-unchanged-cells", count = count))
-                        .into_any_element(),
+                    Row::Hidden(count) => {
+                        CollapsedRow::new(fl!("notebook-unchanged-cells", count = count))
+                            .into_any_element()
+                    }
                 })
             })
             .collect()
@@ -364,24 +286,24 @@ fn cells(view: &NotebookView, cx: &App) -> AnyElement {
         .size_full()
         .min_h_0()
         .child(bar)
-        .child(
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .child(list)
-                .child(Scrollbar::new(&view.scroll)),
-        )
+        .child(div().flex_1().min_h_0().child(with_scrollbar(
+            "notebook-scroll",
+            list,
+            &view.scroll,
+        )))
         .into_any_element()
 }
 
+fn line_tag(tag: Tag) -> LineTag {
+    match tag {
+        Tag::Same => LineTag::Same,
+        Tag::Added => LineTag::Added,
+        Tag::Removed => LineTag::Removed,
+    }
+}
+
 /// A cell's title row: what changed, its kind and number, and its execution counts.
-fn header(
-    row: gpui_kit::Div,
-    cell: &CellDiff,
-    outputs: bool,
-    (added, removed, edited): (Hsla, Hsla, Hsla),
-) -> gpui_kit::Div {
+fn header(cell: &CellDiff, outputs: bool) -> NotebookCellHeader {
     // A removed cell has no place in the new notebook: it is named by its old one. A
     // cell that moved says where it was.
     let title = match (cell.new, cell.kind) {
@@ -397,10 +319,12 @@ fn header(
         .filter(|old| cell.new != Some(*old))
         .map(|old| fl!("notebook-was", number = old));
     let badge = match cell.change {
-        CellChange::Added => Some((added, fl!("notebook-added"))),
-        CellChange::Removed => Some((removed, fl!("notebook-removed"))),
-        CellChange::Edited => Some((edited, fl!("notebook-edited"))),
-        CellChange::OutputsChanged if outputs => Some((edited, fl!("notebook-outputs-changed"))),
+        CellChange::Added => Some((Tone::Success, fl!("notebook-added"))),
+        CellChange::Removed => Some((Tone::Danger, fl!("notebook-removed"))),
+        CellChange::Edited => Some((Tone::Warning, fl!("notebook-edited"))),
+        CellChange::OutputsChanged if outputs => {
+            Some((Tone::Warning, fl!("notebook-outputs-changed")))
+        }
         CellChange::OutputsChanged | CellChange::Same => None,
     };
     let count = |count: Option<u64>| count.map(|count| format!("[{count}]"));
@@ -408,43 +332,38 @@ fn header(
         (Some(old), Some(new)) if old != new => Some(format!("[{old}] → [{new}]")),
         (old, new) => count(new).or(count(old)),
     };
-    row.font_weight(gpui_kit::FontWeight::SEMIBOLD)
-        .child(title)
-        .when_some(badge, |row, (color, text)| {
-            row.child(
-                crate::ui::style::status_badge(color, 0.16)
-                    .font_weight(gpui_kit::FontWeight::NORMAL)
-                    .child(text),
-            )
-        })
-        .when_some(was, |row, was| {
-            row.child(
-                div()
-                    .font_weight(gpui_kit::FontWeight::NORMAL)
-                    .opacity(0.6)
-                    .child(was),
-            )
-        })
-        .when_some(execution, |row, execution| {
-            row.child(
-                div()
-                    .font_weight(gpui_kit::FontWeight::NORMAL)
-                    .opacity(0.6)
-                    .child(execution),
-            )
-        })
+    let mut header = NotebookCellHeader::new(title);
+    if let Some((tone, text)) = badge {
+        header = header.badge(Badge::new(text).tone(tone).small());
+    }
+    if let Some(was) = was {
+        header = header.was(was);
+    }
+    if let Some(execution) = execution {
+        header = header.execution(execution);
+    }
+    header
 }
 
-/// How an output line reads, and its color.
-fn output_text(output: &OutputLine, error: Hsla, muted: Hsla) -> (SharedString, Option<Hsla>) {
+/// How an output line is drawn.
+#[derive(PartialEq, Eq)]
+enum Shown {
+    Plain,
+    Error,
+    /// Stands for something not shown (an image, a MIME type).
+    Muted,
+}
+
+/// How an output line reads, and how it is drawn.
+fn output_text(output: &OutputLine) -> (SharedString, Shown) {
     match output {
-        OutputLine::Text(text) => (SharedString::from(text.clone()), None),
+        OutputLine::Text(text) => (SharedString::from(text.clone()), Shown::Plain),
         OutputLine::Error { name, value } => (
             SharedString::from(match value.is_empty() {
                 true => name.clone(),
                 false => format!("{name}: {value}"),
             }),
-            Some(error),
+            Shown::Error,
         ),
         OutputLine::Image { mime, size } => (
             fl!(
@@ -456,41 +375,34 @@ fn output_text(output: &OutputLine, error: Hsla, muted: Hsla) -> (SharedString, 
                 size = crate::text::file_size(*size as u64)
             )
             .into(),
-            Some(muted),
+            Shown::Muted,
         ),
         OutputLine::Other { mime } => (
             fl!("notebook-other-output", mime = mime.clone()).into(),
-            Some(muted),
+            Shown::Muted,
         ),
     }
 }
 
 /// A two-way switch over the choice in `cell`.
 fn switch(
+    id: &'static str,
     cell: &Rc<Cell<Option<bool>>>,
     current: bool,
-    options: [(bool, &'static str, String); 2],
-    cx: &App,
-) -> AnyElement {
-    crate::ui::style::segmented(cx)
-        .h(rems(1.5))
-        .children(options.into_iter().map(|(value, id, label)| {
-            let choice = Rc::clone(cell);
-            crate::ui::style::segment(
-                div()
-                    .id(id)
-                    .flex()
-                    .items_center()
-                    .on_click(move |_, window, _| {
-                        choice.set(Some(value));
-                        window.refresh();
-                    }),
-                value == current,
-                cx,
-            )
-            .text_xs()
-            .px_2()
-            .child(label)
-        }))
-        .into_any_element()
+    options: [(bool, String); 2],
+) -> Segmented {
+    let values = options.each_ref().map(|(value, _)| *value);
+    let choice = Rc::clone(cell);
+    Segmented::new(
+        id,
+        options.into_iter().map(|(_, label)| Segment::new(label)),
+    )
+    .small()
+    .selected(values.iter().position(|value| *value == current))
+    .on_change(move |index, window, _| {
+        if let Some(value) = values.get(index) {
+            choice.set(Some(*value));
+            window.refresh();
+        }
+    })
 }

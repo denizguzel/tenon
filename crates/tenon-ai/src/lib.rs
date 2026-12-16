@@ -36,7 +36,8 @@ pub use cli::{
 };
 pub use commit::{
     BodyChoice, COMMIT_SYSTEM_PROMPT, CommitAsk, CommitPrompt, CommitStyle, ConventionChoice,
-    FollowUp, candidates_schema, commit_request, estimate_tokens, follow_up_request,
+    FollowUp, RequestSection, candidates_schema, commit_request, estimate_tokens,
+    follow_up_request, request_sections,
 };
 pub use cost::{
     LimitStatus, LongPromptPrice, ModelPrice, MonthUsage, PRICES, PRICES_CHECKED, UsageLedger,
@@ -52,7 +53,7 @@ pub use output::{
     wrap_body,
 };
 pub use provider::{
-    AssistantTurn, Cancel, Completion, Effort, ModelInfo, Provider, Request, StopReason,
-    StreamEvent, Turn, Usage, UserBlock,
+    AssistantTurn, BlockPart, Cancel, Completion, Effort, ModelInfo, Provider, Request,
+    SectionKind, StopReason, StreamEvent, Turn, Usage, UserBlock,
 };
 pub use trailer::{ASSISTED_BY, add_assisted_by, assisted_by_value};

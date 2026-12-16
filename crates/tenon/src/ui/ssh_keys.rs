@@ -3,19 +3,17 @@
 //! with the distribution's keys, so the place of the active repository is shown first.
 
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    dialog::{DialogClose, DialogFooter},
-    h_flex,
-    input::{Input, InputState},
-    spinner::Spinner,
-    tab::{Tab, TabBar},
-    v_flex,
+    ActiveTheme as _, Icon, WindowExt as _, h_flex, input::InputState, v_flex,
 };
 use gpui_kit::{
     App, AppContext as _, ClickEvent, Context, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Task, Window, div, prelude::FluentBuilder as _,
 };
+use tenon_kit::controls::{ActionButton, Link, Segment, Segmented};
+use tenon_kit::dialog::DialogFooter;
+use tenon_kit::feedback::{Callout, Kind, Spinner};
+use tenon_kit::form::{FormRow, TextInput};
+use tenon_kit::foundations::text;
 
 use super::icons::Ph;
 use crate::i18n::fl;
@@ -77,14 +75,9 @@ pub(super) fn open(
                 Some(crate::i18n::fl_os!("ssh-hint", "ssh-hint-macos", "ssh-hint-linux").into()),
                 cx,
             ))
-            .w(super::theme::zoomed(620., cx))
+            .w(super::dialogs::wide_width(cx))
             .child(view.clone())
-            .footer(super::dialogs::bar(
-                DialogFooter::new()
-                    .child(super::dialogs::slot(DialogClose::new().child(
-                        Button::new("close").label(fl!("dialog-close")).primary(),
-                    ))),
-            ))
+            .footer(DialogFooter::close(fl!("dialog-close")).primary(true))
     });
 }
 
@@ -167,33 +160,31 @@ impl SshKeys {
 impl Render for SshKeys {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let tabs = TabBar::new("ssh-places")
-            .segmented()
-            .small()
-            .selected_index(self.selected)
-            .on_click(cx.listener(|this, ix: &usize, _, cx| this.select(*ix, cx)))
-            .children(
-                self.places
-                    .iter()
-                    .map(|place| Tab::new().label(place_name(place))),
-            );
+        let entity = cx.entity();
+        let tabs = Segmented::new(
+            "ssh-places",
+            self.places
+                .iter()
+                .map(|place| Segment::new(place_name(place))),
+        )
+        .small()
+        .selected(self.selected)
+        .on_change(move |ix, _, cx| entity.update(cx, |this, cx| this.select(ix, cx)));
         let list: gpui_kit::AnyElement = match &self.keys {
             Keys::Loading => h_flex()
                 .h_16()
                 .justify_center()
                 .child(Spinner::new())
                 .into_any_element(),
-            Keys::Failed(error) => div()
-                .p_3()
-                .text_sm()
-                .text_color(theme.danger)
-                .child(fl!("ssh-list-failed", error = error.as_str()))
-                .into_any_element(),
+            Keys::Failed(error) => Callout::new(
+                "ssh-list-failed",
+                Kind::Danger,
+                fl!("ssh-list-failed", error = error.as_str()),
+            )
+            .into_any_element(),
             Keys::Ready(keys) if keys.is_empty() => div()
                 .p_3()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(fl!("ssh-no-keys"))
+                .child(text::muted(fl!("ssh-no-keys"), cx))
                 .into_any_element(),
             Keys::Ready(keys) => v_flex()
                 .rounded(theme.radius_lg)
@@ -205,6 +196,7 @@ impl Render for SshKeys {
                         .px_3()
                         .py_2()
                         .gap_3()
+                        .items_center()
                         .when(ix > 0, |this| this.border_t_1().border_color(theme.border))
                         .child(
                             Icon::new(Ph::Key)
@@ -218,33 +210,25 @@ impl Render for SshKeys {
                                 .child(
                                     h_flex()
                                         .gap_2()
-                                        .text_sm()
-                                        .child(div().font_medium().child(key.file.clone()))
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(theme.muted_foreground)
-                                                .child(key.kind.clone()),
-                                        ),
+                                        .child(text::label(key.file.clone()))
+                                        .child(text::caption(key.kind.clone(), cx)),
                                 )
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .truncate()
-                                        .child(if key.comment.is_empty() {
+                                    text::caption(
+                                        if key.comment.is_empty() {
                                             SharedString::from(fl!("ssh-no-comment"))
                                         } else {
                                             key.comment.clone().into()
-                                        }),
+                                        },
+                                        cx,
+                                    )
+                                    .truncate(),
                                 ),
                         )
                         .child(
-                            Button::new(("ssh-copy", ix))
+                            ActionButton::outline(("ssh-copy", ix), fl!("ssh-copy"))
                                 .small()
-                                .outline()
-                                .icon(Icon::new(Ph::Copy))
-                                .label(fl!("ssh-copy"))
+                                .icon(Ph::Copy)
                                 .on_click(move |_, window, cx| {
                                     super::copy_to_clipboard(public.clone(), window, cx)
                                 }),
@@ -260,26 +244,30 @@ impl Render for SshKeys {
                 v_flex()
                     .gap_2()
                     .child(
-                        div()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(theme.muted_foreground)
-                            .child(fl!("ssh-new-key")),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(div().flex_1().child(Input::new(&self.comment).small()))
-                            .child(
-                                Button::new("ssh-generate")
-                                    .small()
-                                    .primary()
-                                    .loading(self.generating)
-                                    .label(fl!("ssh-generate"))
-                                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                        this.generate(window, cx)
-                                    })),
-                            ),
+                        FormRow::new(fl!("ssh-new-key")).child(
+                            h_flex()
+                                .gap_2()
+                                .child(
+                                    div().flex_1().child(
+                                        TextInput::new(
+                                            "ssh-comment",
+                                            &self.comment,
+                                            fl!("ssh-comment-placeholder"),
+                                        )
+                                        .small(),
+                                    ),
+                                )
+                                .child(
+                                    ActionButton::primary("ssh-generate", fl!("ssh-generate"))
+                                        .small()
+                                        .loading(self.generating)
+                                        .on_click(cx.listener(
+                                            |this, _: &ClickEvent, window, cx| {
+                                                this.generate(window, cx)
+                                            },
+                                        )),
+                                ),
+                        ),
                     )
                     .child(
                         h_flex()
@@ -288,10 +276,7 @@ impl Render for SshKeys {
                             .text_color(theme.muted_foreground)
                             .child(fl!("ssh-add-hint"))
                             .child(
-                                Button::new("ssh-github")
-                                    .link()
-                                    .xsmall()
-                                    .label(fl!("ssh-open-github"))
+                                Link::new("ssh-github", fl!("ssh-open-github"))
                                     .on_click(|_, _, cx| cx.open_url(GITHUB_NEW_KEY)),
                             ),
                     ),

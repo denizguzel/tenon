@@ -34,13 +34,13 @@ LICENSE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE|UNLICENSE)", re.IGNORECA
 OTHERS = [
     (
         "Phosphor Icons",
-        "the icons, vendored under crates/tenon/assets/icons",
+        "the icons, vendored under crates/tenon-kit/assets/icons",
         "MIT",
-        (ROOT / "crates/tenon/assets/icons/LICENSE").read_text(encoding="utf-8"),
+        (ROOT / "crates/tenon-kit/assets/icons/LICENSE").read_text(encoding="utf-8"),
     ),
     (
         "Font Awesome Free",
-        "the Linux logo, vendored as crates/tenon/assets/icons/fa-linux.svg "
+        "the Linux logo, vendored as crates/tenon-kit/assets/icons/fa-linux.svg "
         "(https://fontawesome.com)",
         "CC-BY-4.0",
         None,

@@ -1,2 +1,4 @@
 /target
 __pycache__/
+/design/demos/
+/design/node_modules/

@@ -1,18 +1,17 @@
 //! The window's content: repository tabs in the title bar, the active repository, and the
 //! status bar. Owns the settings and saves them when tabs or preferences change.
 
-use std::cell::Cell;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::{ActiveTheme as _, h_flex, menu::AppMenuBar, v_flex};
+use gpui_kit::component::{ActiveTheme as _, menu::AppMenuBar, v_flex};
 use gpui_kit::{
     AppContext as _, Context, Entity, ExternalPaths, FocusHandle, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, ScrollHandle, SharedString, Styled as _, Subscription,
-    Task, Window, WindowBounds, actions, div, prelude::FluentBuilder as _, px, rems,
+    Task, Window, WindowBounds, actions, div, prelude::FluentBuilder as _,
 };
 use tenon_backend::{Backend, Router};
+use tenon_kit::chrome::DevStripe;
 use tenon_model::{Error, OpId, OpProgress};
 
 use super::diff_settings;
@@ -126,8 +125,6 @@ pub(super) struct Workspace {
     tab_scroll: ScrollHandle,
     /// The key of the tab last scrolled into view, so a newly active tab is revealed once.
     revealed_tab: Option<u64>,
-    /// Whether the tab strip overflowed when it was last laid out; shows the "All tabs" menu.
-    tabs_overflow: Rc<Cell<bool>>,
     focus_handle: FocusHandle,
     /// Source folders and the repositories found in them, refreshed whenever Command palette
     /// or the Start page opens.
@@ -158,30 +155,6 @@ struct DraggedGroup {
     name: String,
     /// The index of its first tab when the drag started.
     ix: usize,
-}
-
-/// The dragged tab's (or group's) ghost: its name on a translucent accent pill, as wide
-/// as the name (up to a tab's widest).
-struct TabGhost {
-    title: SharedString,
-}
-
-impl Render for TabGhost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        h_flex()
-            .h_8()
-            .px_4()
-            .max_w(rems(15.))
-            .rounded(theme.radius)
-            .bg(theme.primary.opacity(0.7))
-            .border_1()
-            .border_color(theme.primary)
-            .shadow_md()
-            .text_sm()
-            .text_color(theme.primary_foreground)
-            .child(div().min_w_0().truncate().child(self.title.clone()))
-    }
 }
 
 /// What the Preferences dialog saves into the settings.
@@ -261,7 +234,6 @@ impl Workspace {
             next_key: 0,
             tab_scroll: ScrollHandle::new(),
             revealed_tab: None,
-            tabs_overflow: Rc::default(),
             focus_handle,
             found: Vec::new(),
             updates: Updates::default(),
@@ -438,6 +410,14 @@ impl Workspace {
         }
     }
 
+    /// The handle of the repository in the active tab, if one is open there.
+    pub(in crate::ui) fn active_repo_handle(
+        &self,
+        cx: &gpui_kit::App,
+    ) -> Option<super::repo::RepoHandle> {
+        self.active_repo().map(|view| view.read(cx).handle())
+    }
+
     /// Writes the settings with the current tabs. Failures are logged, not shown: losing
     /// the tab list is not worth interrupting the user.
     fn save(&mut self, cx: &mut Context<Self>) {
@@ -478,7 +458,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
+        let theme = cx.theme();
         let (background, foreground) = (theme.background, theme.foreground);
         let root = v_flex()
             .key_context("Workspace")
@@ -489,18 +469,7 @@ impl Render for Workspace {
             .text_color(foreground)
             // A development build's window is marked along its top edge, so it is not
             // mistaken for the installed Tenon.
-            .when(!crate::update::RELEASE_BUILD, |this| {
-                // Drawn last, over the title bar.
-                this.child(gpui_kit::deferred(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right_0()
-                        .h(px(2.))
-                        .bg(theme.warning),
-                ))
-            });
+            .when(!crate::update::RELEASE_BUILD, |this| this.child(DevStripe));
         let root = root.child(chrome::title_bar_guard());
         // Folders dropped onto the window open as repositories.
         let root = root.on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| {

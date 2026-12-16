@@ -2,8 +2,7 @@
 //! commit beside its diff, Local Changes' files beside the diff): a drag sets the size
 //! for every repository tab and the workspace saves it. Other splits keep their default.
 
-use gpui_kit::component::resizable::ResizableState;
-use gpui_kit::{App, Entity, Pixels, Window};
+use gpui_kit::{App, Pixels, Window};
 
 use crate::settings::PaneSizes;
 
@@ -41,19 +40,25 @@ pub(super) fn size(pane: Pane, default: f32, cx: &App) -> Pixels {
     super::theme::zoomed(saved.unwrap_or(default), cx)
 }
 
-/// For `on_resize`: keeps the size the first panel of `pane`'s split was dragged to.
-pub(super) fn remember(pane: Pane) -> impl Fn(&Entity<ResizableState>, &mut Window, &mut App) {
-    move |state, _, cx| {
-        let Some(first) = state.read(cx).sizes().first().copied() else {
-            return;
-        };
-        let size = first.as_f32() / super::theme::zoom(cx);
-        let mut sizes = sizes(cx);
-        let kept = slot(&mut sizes, pane);
-        if kept.is_some_and(|kept| (kept - size).abs() < 0.5) {
-            return;
+/// For the kit's `Split::on_resize` with `SplitSize::Pixels`: keeps the first panel's size.
+pub(super) fn remember_split(
+    pane: Pane,
+) -> impl Fn(tenon_kit::layout::SplitSize, &mut Window, &mut App) {
+    move |size, _, cx| {
+        if let tenon_kit::layout::SplitSize::Pixels(px) = size {
+            keep(pane, gpui_kit::px(px), cx);
         }
-        *kept = Some(size.round());
-        cx.set_global(Sizes(sizes));
     }
+}
+
+/// Keeps `first` (window pixels) as `pane`'s size, unzoomed.
+fn keep(pane: Pane, first: Pixels, cx: &mut App) {
+    let size = first.as_f32() / super::theme::zoom(cx);
+    let mut sizes = sizes(cx);
+    let kept = slot(&mut sizes, pane);
+    if kept.is_some_and(|kept| (kept - size).abs() < 0.5) {
+        return;
+    }
+    *kept = Some(size.round());
+    cx.set_global(Sizes(sizes));
 }

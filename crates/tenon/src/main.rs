@@ -12,7 +12,6 @@ mod agent;
 #[cfg_attr(not(gui), allow(dead_code, unused_imports))]
 mod ai;
 #[cfg_attr(not(gui), allow(dead_code))]
-mod authors;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod avatar;
 #[cfg_attr(not(gui), allow(dead_code))]
@@ -25,6 +24,7 @@ mod console;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod custom;
 mod diff_cursor;
+mod diff_toolbar;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod editors;
 // Only the window draws the graph.

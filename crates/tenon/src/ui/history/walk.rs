@@ -14,22 +14,21 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, button::Button, h_flex,
-    progress::Progress, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Task, div,
 };
 use tenon_backend::Backend;
+use tenon_kit::controls::ActionButton;
+use tenon_kit::feedback::{Banner, InlineLoading, Kind, LoadingSize, ProgressBar};
+use tenon_kit::foundations::tokens::height;
 use tenon_model::{Error, GraphSessionId, LogSessionId, RepoId};
 
 use super::{HistoryView, ListState, Selected, filters, log_order};
 use crate::graph_rows::ListRows;
 use crate::i18n::fl;
 use crate::log_rows::{Chunk, Ingest, LogRows};
-use crate::ui::icons::Ph;
 
 /// Commits in the first chunk of a new query.
 const FIRST: usize = 300;
@@ -540,69 +539,48 @@ impl HistoryView {
             fl!("history-walk-title")
         };
         let percent = progress.percent();
-        Some(
-            h_flex()
-                .id("history-walk-banner")
-                .flex_none()
-                .px_3()
-                .py_2()
-                .gap_3()
-                .items_center()
-                .border_b_1()
-                .border_color(theme.border)
-                .bg(theme.muted.opacity(0.45))
-                .child(
-                    Icon::new(Ph::ClockCounterClockwise)
-                        .size_4()
-                        .text_color(theme.muted_foreground),
-                )
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_1()
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .child(div().flex_none().text_sm().font_medium().child(title))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(line),
-                                ),
-                        )
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .child(
-                                    div().flex_1().child(
-                                        Progress::new("history-walk-progress")
-                                            .xsmall()
-                                            .loading(percent.is_none())
-                                            .value(f32::from(percent.unwrap_or(0))),
-                                    ),
-                                )
-                                .children(percent.map(|percent| {
-                                    div()
-                                        .flex_none()
-                                        .w(gpui_kit::rems(2.5))
-                                        .text_right()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(fl!("history-walk-percent", percent = percent))
-                                })),
+        let message = v_flex()
+            .min_w_0()
+            .gap_1()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().flex_none().font_medium().child(title.clone()))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(line),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div().flex_1().child(
+                            ProgressBar::new("history-walk-progress")
+                                .maybe_fraction(percent.map(|percent| f32::from(percent) / 100.))
+                                .label(title),
                         ),
-                )
-                .child(
-                    Button::new("history-walk-tasks")
-                        .outline()
+                    )
+                    .children(percent.map(|percent| {
+                        div()
+                            .flex_none()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(fl!("history-walk-percent", percent = percent))
+                    })),
+            );
+        Some(
+            Banner::new("history-walk-banner", Kind::Info, message)
+                .busy(true)
+                .action(
+                    ActionButton::outline("history-walk-tasks", fl!("history-walk-view-tasks"))
                         .xsmall()
-                        .label(fl!("history-walk-view-tasks"))
                         .on_click(|_, window, cx| crate::ui::tasks::show(window, cx)),
                 )
                 .into_any_element(),
@@ -614,21 +592,28 @@ impl HistoryView {
         let theme = cx.theme();
         let count = self.rows.len();
         let shown = number(count as u64);
-        let text = match (self.walking(), self.walk.filtered) {
+        let walking = self.walking();
+        let text = match (walking, self.walk.filtered) {
             (true, false) => fl!("history-footer-walking", count = count, shown = shown),
             (true, true) => fl!("history-footer-searching", count = count, shown = shown),
             (false, false) => fl!("history-footer-done", count = count, shown = shown),
             (false, true) => fl!("history-footer-matches", count = count, shown = shown),
         };
+        let id = ElementId::from(("history-footer", ix));
         h_flex()
-            .id(ElementId::from(("history-footer", ix)))
             .w_full()
-            .h_7()
+            .h(height::COMMIT_ROW)
             .justify_center()
             .items_center()
             .text_xs()
             .text_color(theme.muted_foreground)
-            .child(text)
+            .child(if walking {
+                InlineLoading::new(id, text)
+                    .size(LoadingSize::XSmall)
+                    .into_any_element()
+            } else {
+                div().id(id).child(text).into_any_element()
+            })
             .into_any_element()
     }
 }

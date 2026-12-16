@@ -9,29 +9,27 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
-    button::{Button, ButtonVariants as _},
+    ActiveTheme as _,
     diff::{
         Diff, DiffEvent, DiffFile, DiffFileStatus, DiffLinePosition, DiffLineRange, DiffMode,
         DiffSide, DiffState,
     },
     h_flex,
-    menu::{DropdownMenu as _, PopupMenuItem},
-    tooltip::Tooltip,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, Focusable as _, Hsla,
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, Focusable as _,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Pixels, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, prelude::FluentBuilder as _,
-    px,
+    Styled as _, Window, canvas, div, prelude::FluentBuilder as _, px,
 };
+use tenon_kit::chrome::ToolbarSeparator;
+use tenon_kit::code::{CodeMetrics, FileHeader};
+use tenon_kit::foundations::tokens::height;
 use tenon_model::DiffOptions;
 
 use super::diff_settings;
 use crate::diff_cursor::{DiffLines, LineCursor};
 use crate::i18n::fl;
 use crate::patch::Side;
-use crate::ui::icons::Ph;
 
 gpui_kit::actions!(
     tenon_diff,
@@ -97,58 +95,44 @@ pub(super) fn diff(state: &Entity<DiffState>, cx: &App) -> Diff {
         .size_full()
 }
 
-fn file_header(file: &DiffFile, state: &Entity<DiffState>, cx: &App) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    let name: String = match (file.original_path(), file.modified_path()) {
-        (Some(old), Some(new)) if old != new => format!("{old} \u{2192} {new}"),
-        _ => file.path().to_string(),
-    };
-    let status = match file.status() {
-        DiffFileStatus::Added => Some(fl!("change-added")),
-        DiffFileStatus::Deleted => Some(fl!("change-deleted")),
-        _ => None,
-    };
-    let path = file.path().clone();
+/// The content of a file's header in the kit's diff, which keeps the shell (height,
+/// hairline, caret): the path with its folder muted and its name strong (a rename shows
+/// `old → new`), the line counts and a note. The whole row opens and folds its file.
+fn file_header(file: &DiffFile, state: &Entity<DiffState>, _: &App) -> AnyElement {
+    let key = file.path().clone();
     let state = state.clone();
-    h_flex()
-        .id(ElementId::Name(format!("file-header:{path}").into()))
-        .w_full()
-        .min_w_0()
-        .gap_2()
-        .cursor_pointer()
-        .on_click(move |_, _, cx| {
-            // The pinned copy of an open file's header lies over the header itself; only
-            // the top one may toggle, or the two clicks cancel out.
-            cx.stop_propagation();
+    let mut header = FileHeader::new(
+        ElementId::Name(format!("file-header:{key}").into()),
+        file.path().to_string(),
+    )
+    .bare(true)
+    .on_toggle({
+        let key = key.clone();
+        move |_, _, cx| {
             state.update(cx, |state, cx| {
-                let collapsed = state.is_file_collapsed(&path);
-                state.set_file_collapsed(&path, !collapsed, cx);
+                let collapsed = state.is_file_collapsed(&key);
+                state.set_file_collapsed(&key, !collapsed, cx);
             });
-        })
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .font_medium()
-                .child(name),
-        )
-        .when(
-            // A whole file shown for reference or with conflict markers has no counts.
-            !matches!(
-                file.status(),
-                DiffFileStatus::Unchanged | DiffFileStatus::Conflicted
-            ),
-            |this| {
-                this.child(div().flex_none().text_xs().text_color(muted).child(format!(
-                    "+{} \u{2212}{}",
-                    file.additions(),
-                    file.deletions()
-                )))
-            },
-        )
-        .children(status.map(|status| div().flex_none().text_xs().text_color(muted).child(status)))
-        .into_any_element()
+        }
+    });
+    if let (Some(old), Some(new)) = (file.original_path(), file.modified_path())
+        && old != new
+    {
+        header = header.old_path(old.to_string());
+    }
+    // A whole file shown for reference or with conflict markers has no counts.
+    if !matches!(
+        file.status(),
+        DiffFileStatus::Unchanged | DiffFileStatus::Conflicted
+    ) {
+        header = header.stats(file.additions(), file.deletions());
+    }
+    match file.status() {
+        DiffFileStatus::Added => header = header.note(fl!("change-added")),
+        DiffFileStatus::Deleted => header = header.note(fl!("change-deleted")),
+        _ => {}
+    }
+    header.into_any_element()
 }
 
 /// The display mode the preferences ask for.
@@ -202,169 +186,36 @@ pub(super) fn sync_mode(state: &Entity<DiffState>, cx: &mut App) {
     }
 }
 
-/// The header row above a diff: `title` on the left, then `actions` (e.g. staging
-/// selected lines) and the [`toolbar`] on the right, each group set apart by a divider.
+/// The header row above a diff: `title` on the left, then the groups of `toolbar`, each set
+/// apart by a divider.
 pub(super) fn header<V: 'static>(
     title: impl IntoElement,
-    actions: Option<AnyElement>,
-    state: &Entity<DiffState>,
+    toolbar: super::diff_toolbar::DiffToolbar,
+    keys: &DiffKeys,
     cx: &mut Context<V>,
 ) -> impl IntoElement {
     let theme = cx.theme();
     let border = theme.border;
-    h_flex()
-        .flex_none()
-        .h_9()
-        .px_2()
-        .gap_2()
-        .border_b_1()
-        .border_color(border)
-        .bg(theme.background)
-        .child(h_flex().flex_1().min_w_0().gap_1p5().child(title))
-        .when_some(actions, |this, actions| {
-            this.child(actions).child(divider(border))
-        })
-        .child(toolbar(state, cx))
-}
-
-/// The thin line between groups of toolbar buttons.
-fn divider(color: Hsla) -> impl IntoElement {
-    div().flex_none().w_px().h_4().mx_1().bg(color)
-}
-
-/// The diff options in three groups: moving between changes, a View menu with what the
-/// diff shows, and unified or side by side as a segment. They change the shared
-/// preferences; the views follow through [`follow_settings`].
-pub(super) fn toolbar<V: 'static>(state: &Entity<DiffState>, cx: &mut Context<V>) -> AnyElement {
-    let theme = cx.theme().clone();
-    let preferences = diff_settings::get(cx);
-    let button = |id: &'static str, icon: Ph, tooltip: String| {
-        Button::new(id).ghost().small().icon(icon).tooltip(tooltip)
-    };
-    let previous = state.clone();
-    let next = state.clone();
-    let view = Button::new("diff-view")
-        .ghost()
-        .small()
-        .icon(Ph::Eye)
-        .label(fl!("diff-view"))
-        .dropdown_menu(move |menu, _, cx| {
-            let preferences = diff_settings::get(cx);
-            let context = i64::from(preferences.context_lines);
-            let toggle =
-                |label: String,
-                 checked: bool,
-                 change: fn(&mut crate::settings::DiffPreferences)| {
-                    PopupMenuItem::new(label)
-                        .checked(checked)
-                        .on_click(move |_, _, cx| diff_settings::update(cx, change))
-                };
-            menu.min_w(gpui_kit::px(220.))
-                .item(toggle(
-                    fl!("diff-ignore-whitespace"),
-                    preferences.ignore_whitespace,
-                    |diff| diff.ignore_whitespace = !diff.ignore_whitespace,
-                ))
-                .item(toggle(
-                    fl!("diff-entire-file"),
-                    preferences.entire_file,
-                    |diff| diff.entire_file = !diff.entire_file,
-                ))
-                .item(toggle(
-                    fl!("diff-wrap-lines"),
-                    preferences.wrap_lines,
-                    |diff| diff.wrap_lines = !diff.wrap_lines,
-                ))
-                .separator()
-                .label(fl!("diff-context-lines", count = context))
-                .item(
-                    PopupMenuItem::new(fl!("diff-more-context"))
-                        .icon(Ph::ArrowsOutLineVertical)
-                        .disabled(preferences.entire_file)
-                        .on_click(|_, _, cx| {
-                            diff_settings::update(cx, |diff| diff.context_lines += 1)
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(fl!("diff-less-context"))
-                        .icon(Ph::ArrowsInLineVertical)
-                        .disabled(preferences.entire_file || preferences.context_lines == 0)
-                        .on_click(|_, _, cx| {
-                            diff_settings::update(cx, |diff| {
-                                diff.context_lines = diff.context_lines.saturating_sub(1);
-                            })
-                        }),
-                )
-        });
-    let segment = |id: &'static str, icon: Ph, tooltip: String, split: bool| {
-        let selected = preferences.side_by_side == split;
+    let mut groups = h_flex().flex_none().gap_1();
+    for (ix, group) in toolbar.groups(cx).into_iter().enumerate() {
+        if ix > 0 {
+            groups = groups.child(ToolbarSeparator);
+        }
+        groups = groups.child(h_flex().gap_0p5().child(group));
+    }
+    super::diff_toolbar::measured(
+        keys,
         h_flex()
-            .id(id)
-            .h_full()
-            .px_1p5()
-            .items_center()
-            .rounded(theme.radius)
-            .cursor_pointer()
-            .text_color(if selected {
-                theme.foreground
-            } else {
-                theme.muted_foreground
-            })
-            .when(selected, |this| this.bg(theme.background).shadow_xs())
-            .when(!selected, |this| {
-                this.hover(|this| this.text_color(theme.foreground))
-            })
-            .child(Icon::new(icon).size_4())
-            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-            .on_click(move |_, _, cx| {
-                diff_settings::update(cx, |diff| diff.side_by_side = split);
-            })
-    };
-    let layout = h_flex()
-        .flex_none()
-        .h_7()
-        .p_0p5()
-        .gap_0p5()
-        .rounded(theme.radius)
-        .bg(theme.muted)
-        .child(segment(
-            "diff-unified",
-            Ph::Rows,
-            fl!("diff-unified"),
-            false,
-        ))
-        .child(segment(
-            "diff-split",
-            Ph::Columns,
-            fl!("diff-side-by-side"),
-            true,
-        ));
-    h_flex()
-        .flex_none()
-        .gap_1()
-        .child(
-            button("previous-change", Ph::ArrowUp, fl!("diff-previous-change"))
-                .accessibility_label(fl!("diff-previous-change"))
-                .tooltip_with_action(
-                    fl!("diff-previous-change"),
-                    &PreviousChange,
-                    Some(KEY_CONTEXT),
-                )
-                .on_click(move |_, _, cx| {
-                    previous.update(cx, |state, cx| state.previous_change(cx))
-                }),
-        )
-        .child(
-            button("next-change", Ph::ArrowDown, fl!("diff-next-change"))
-                .accessibility_label(fl!("diff-next-change"))
-                .tooltip_with_action(fl!("diff-next-change"), &NextChange, Some(KEY_CONTEXT))
-                .on_click(move |_, _, cx| next.update(cx, |state, cx| state.next_change(cx))),
-        )
-        .child(divider(theme.border))
-        .child(view)
-        .child(divider(theme.border))
-        .child(layout)
-        .into_any_element()
+            .flex_none()
+            .h(height::TOOLBAR)
+            .px_2()
+            .gap_2()
+            .border_b_1()
+            .border_color(border)
+            .bg(cx.theme().background)
+            .child(h_flex().flex_1().min_w_0().gap_1p5().child(title))
+            .child(groups),
+    )
 }
 
 /// The keyboard's line cursor over a diff, shared by the view that shows it and the
@@ -375,7 +226,7 @@ pub(super) fn toolbar<V: 'static>(state: &Entity<DiffState>, cx: &mut Context<V>
 pub(super) struct DiffKeys(Rc<RefCell<KeysState>>);
 
 #[derive(Default)]
-struct KeysState {
+pub(super) struct KeysState {
     /// The patch as the view handed it over, with the whole file as context.
     patch: String,
     /// The context `lines` were cut to; the lines are cut again when the preference moves.
@@ -392,6 +243,11 @@ struct KeysState {
     row_height: Pixels,
     /// The diff's size as last painted, to notice when it changes.
     size: gpui_kit::Size<Pixels>,
+    /// The width of the header above the diff as last painted, which decides how much of
+    /// the toolbar fits.
+    header_width: Pixels,
+    /// The change position's view, made when the toolbar is first drawn.
+    nav: Option<Entity<super::diff_toolbar::DiffNav>>,
 }
 
 /// Where a key moves the cursor.
@@ -401,7 +257,7 @@ enum Move {
     Page(isize),
     First,
     Last,
-    Hunk { forward: bool },
+    Change { forward: bool },
 }
 
 fn to_side(side: DiffSide) -> Side {
@@ -419,6 +275,77 @@ fn to_diff_side(side: Side) -> DiffSide {
 }
 
 impl DiffKeys {
+    /// A handle that does not keep the keys alive (the change position's view holds the
+    /// keys it reads, which in turn hold the view).
+    pub(super) fn downgrade(&self) -> std::rc::Weak<RefCell<KeysState>> {
+        Rc::downgrade(&self.0)
+    }
+
+    pub(super) fn upgrade(weak: &std::rc::Weak<RefCell<KeysState>>) -> Option<Self> {
+        weak.upgrade().map(Self)
+    }
+
+    /// The width of the header above the diff in pixels, 0 before it was painted.
+    pub(super) fn header_width(&self) -> f32 {
+        self.0.borrow().header_width.as_f32()
+    }
+
+    /// Records the header's width; a change that crosses a breakpoint of the toolbar draws
+    /// the window again.
+    pub(super) fn set_header_width(&self, width: Pixels, window: &mut Window) {
+        let before = crate::diff_toolbar::Density::of(self.header_width());
+        self.0.borrow_mut().header_width = width;
+        if crate::diff_toolbar::Density::of(width.as_f32()) != before {
+            window.on_next_frame(|window, _| window.refresh());
+        }
+    }
+
+    /// The change position's view, made once.
+    pub(super) fn nav(
+        &self,
+        state: &Entity<DiffState>,
+        cx: &mut App,
+    ) -> Entity<super::diff_toolbar::DiffNav> {
+        if let Some(nav) = self.0.borrow().nav.clone() {
+            return nav;
+        }
+        let nav = cx.new(|cx| super::diff_toolbar::DiffNav::new(state, self, cx));
+        self.0.borrow_mut().nav = Some(nav.clone());
+        nav
+    }
+
+    /// Which change the cursor (or the top of the view) is at, and how many there are.
+    pub(super) fn position(&self, state: &DiffState) -> Option<(usize, usize)> {
+        if !self.usable(state) {
+            return None;
+        }
+        self.sync(state);
+        let keys = self.0.borrow();
+        let at = keys
+            .cursor
+            .map(|cursor| cursor.cursor)
+            .or_else(|| keys.top(state))
+            .unwrap_or(0);
+        keys.lines.change_position(at)
+    }
+
+    /// Moves the cursor to the next or previous change, as F7 and Shift+F7 do.
+    pub(super) fn step_change(
+        &self,
+        forward: bool,
+        state: &Entity<DiffState>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if !self.usable(state.read(cx)) {
+            return;
+        }
+        gpui_kit::base::TextSelection::clear(window, cx);
+        state.update(cx, |state, cx| {
+            self.act(Move::Change { forward }, false, state, cx)
+        });
+    }
+
     /// The diff now shows `patch` (the text the kit's files were parsed from). With `keep`
     /// (the same file again, e.g. after staging a hunk of it) a cursor placed with the keys
     /// stays at its place; [`DiffKeys::restore`] shows it again once the files are set.
@@ -545,14 +472,14 @@ impl DiffKeys {
                 Move::Page(pages) => Some(lines.step(start, pages * page)),
                 Move::First => Some(0),
                 Move::Last => Some(lines.len() - 1),
-                Move::Hunk { forward } => {
+                Move::Change { forward } => {
                     // Without a cursor, the hunks from the top of the view on.
                     let from = match (current, top) {
                         (Some(current), _) => Some(current),
                         (None, Some(top)) if top > 0 => Some(if forward { top - 1 } else { top }),
                         _ => None,
                     };
-                    lines.next_hunk(from, forward)
+                    lines.next_change(from, forward)
                 }
             };
             let Some(target) = target else {
@@ -751,8 +678,8 @@ pub(super) fn keyboard<V: 'static>(
         on(Move::Last, false),
     );
     let (next, previous) = (
-        on(Move::Hunk { forward: true }, false),
-        on(Move::Hunk { forward: false }, false),
+        on(Move::Change { forward: true }, false),
+        on(Move::Change { forward: false }, false),
     );
     div()
         .id("diff-keyboard")
@@ -762,12 +689,11 @@ pub(super) fn keyboard<V: 'static>(
         .child(
             canvas(
                 move |bounds, window, cx| {
-                    let font_size =
-                        window.rem_size() * (f32::from(cx.theme().mono_font_size) / 16.);
+                    let metrics = CodeMetrics::new(window, cx);
                     let mut keys = measured.0.borrow_mut();
                     keys.viewport = bounds.size.height;
                     // The kit's line height.
-                    keys.row_height = font_size * 1.6;
+                    keys.row_height = metrics.line_height;
                     // The kit learns its new size while it paints and asks for a new layout
                     // then, which GPUI drops in the middle of a frame: its rows would keep
                     // their old width until something else redraws the window. One more

@@ -21,12 +21,10 @@ pub(crate) use image::ImageView;
 
 use std::rc::Rc;
 
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::{
-    AnyElement, App, Entity, ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div,
-};
+use gpui_kit::{AnyElement, App, Entity, ImageFormat, IntoElement, div};
 use tenon_backend::Backend;
+use tenon_kit::controls::Segment;
+use tenon_kit::preview::PreviewFrame;
 use tenon_model::{DiffContent, DiffOptions, DiffTarget, FileDiff, RepoId};
 
 use super::diff_settings;
@@ -254,50 +252,18 @@ fn mode(both: bool, cx: &App) -> PreviewMode {
 
 /// A text preview's pane: the switch between `modes` (the changes and the previews, with
 /// their labels) over `body`.
-fn pane(
-    mode: PreviewMode,
-    modes: &[(PreviewMode, String)],
-    body: AnyElement,
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    let switch = super::style::segmented(cx)
-        .h(gpui_kit::rems(1.625))
-        .children(modes.iter().map(|(each, label)| {
-            let each = *each;
-            super::style::segment(
-                div()
-                    .id(match each {
-                        PreviewMode::Changes => "preview-mode-changes",
-                        PreviewMode::Preview => "preview-mode-preview",
-                        PreviewMode::BeforeAfter => "preview-mode-before-after",
-                    })
-                    .flex()
-                    .items_center()
-                    .on_click(move |_, _, cx| {
-                        diff_settings::update(cx, |preferences| {
-                            preferences.preview_mode = each;
-                        });
-                    }),
-                each == mode,
-                cx,
-            )
-            .text_xs()
-            .px_2()
-            .child(label.clone())
-        }));
-    v_flex()
-        .size_full()
-        .min_h_0()
-        .child(
-            h_flex()
-                .flex_none()
-                .px_3()
-                .py_1()
-                .border_b_1()
-                .border_color(theme.border)
-                .child(switch),
-        )
-        .child(v_flex().flex_1().min_h_0().size_full().child(body))
+fn pane(mode: PreviewMode, modes: &[(PreviewMode, String)], body: AnyElement) -> AnyElement {
+    let order: Vec<PreviewMode> = modes.iter().map(|(each, _)| *each).collect();
+    PreviewFrame::new("preview-pane")
+        .modes(modes.iter().map(|(_, label)| Segment::new(label.clone())))
+        .mode(order.iter().position(|each| *each == mode))
+        .on_change(move |index, _, cx| {
+            if let Some(each) = order.get(index).copied() {
+                diff_settings::update(cx, |preferences| {
+                    preferences.preview_mode = each;
+                });
+            }
+        })
+        .body(body)
         .into_any_element()
 }

@@ -120,35 +120,27 @@ impl DiffLines {
         start..end
     }
 
-    /// Where each hunk's first change is (its first line if it has none), in order.
-    fn hunk_starts(&self) -> Vec<usize> {
-        let mut starts: Vec<usize> = Vec::new();
-        let mut group = None;
+    /// Where each change starts: the first line of every run of added or removed lines, in
+    /// order. A run does not continue over a file's end.
+    fn change_starts(&self) -> Vec<usize> {
+        let mut starts = Vec::new();
+        let mut previous: Option<&CursorLine> = None;
         for (ix, line) in self.lines.iter().enumerate() {
-            let key = (line.file, line.hunk);
-            if group != Some(key) {
-                group = Some(key);
+            let continues =
+                previous.is_some_and(|before| before.file == line.file && before.changed);
+            if line.changed && !continues {
                 starts.push(ix);
             }
+            previous = Some(line);
         }
         starts
-            .into_iter()
-            .map(|start| {
-                let key = (self.lines[start].file, self.lines[start].hunk);
-                self.lines[start..]
-                    .iter()
-                    .take_while(|line| (line.file, line.hunk) == key)
-                    .position(|line| line.changed)
-                    .map_or(start, |offset| start + offset)
-            })
-            .collect()
     }
 
-    /// The first change of the next hunk after `from` (forward) or of the hunk before it,
-    /// across files; past the last hunk it wraps to the first, and the other way round.
-    /// Without a cursor, the first hunk (or the last, backward).
-    pub(crate) fn next_hunk(&self, from: Option<usize>, forward: bool) -> Option<usize> {
-        let starts = self.hunk_starts();
+    /// The first line of the next change after `from` (forward) or of the change before it,
+    /// across files; past the last change it wraps to the first, and the other way round.
+    /// Without a cursor, the first change (or the last, backward).
+    pub(crate) fn next_change(&self, from: Option<usize>, forward: bool) -> Option<usize> {
+        let starts = self.change_starts();
         let (first, last) = (starts.first().copied()?, starts.last().copied()?);
         let Some(from) = from else {
             return Some(if forward { first } else { last });
@@ -168,9 +160,19 @@ impl DiffLines {
                 .unwrap_or(last)
         })
     }
+
+    /// Which change line `at` is in or after, counted from 1, and how many there are, for a
+    /// "2 / 5". A line before the first change counts as the first; `None` without changes.
+    pub(crate) fn change_position(&self, at: usize) -> Option<(usize, usize)> {
+        let starts = self.change_starts();
+        if starts.is_empty() {
+            return None;
+        }
+        let passed = starts.partition_point(|start| *start <= at);
+        Some((passed.max(1), starts.len()))
+    }
 }
 
-/// The `diff --git` sections of `text`; the whole text when it has none.
 pub(crate) fn split_files(text: &str) -> Vec<&str> {
     let mut starts = Vec::new();
     let mut offset = 0;
@@ -332,19 +334,45 @@ diff --git a/c.txt b/c.txt
     }
 
     #[test]
-    fn hunks_forward_and_back_with_wrapping() {
+    fn changes_forward_and_back_with_wrapping() {
         let lines = DiffLines::parse(TWO_FILES);
-        // Each hunk's first change: 1 (a.txt), 5 (a.txt, second hunk), 7 (c.txt).
-        assert_eq!(lines.next_hunk(None, true), Some(1));
-        assert_eq!(lines.next_hunk(None, false), Some(7));
-        assert_eq!(lines.next_hunk(Some(0), true), Some(1));
-        assert_eq!(lines.next_hunk(Some(1), true), Some(5));
-        assert_eq!(lines.next_hunk(Some(5), true), Some(7));
-        assert_eq!(lines.next_hunk(Some(8), true), Some(1));
-        assert_eq!(lines.next_hunk(Some(6), false), Some(5));
-        assert_eq!(lines.next_hunk(Some(5), false), Some(1));
-        assert_eq!(lines.next_hunk(Some(1), false), Some(7));
-        assert_eq!(DiffLines::default().next_hunk(None, true), None);
+        // Each change's first line: 1 (a.txt), 5 (a.txt, second hunk), 7 (c.txt).
+        assert_eq!(lines.next_change(None, true), Some(1));
+        assert_eq!(lines.next_change(None, false), Some(7));
+        assert_eq!(lines.next_change(Some(0), true), Some(1));
+        assert_eq!(lines.next_change(Some(1), true), Some(5));
+        assert_eq!(lines.next_change(Some(5), true), Some(7));
+        assert_eq!(lines.next_change(Some(8), true), Some(1));
+        assert_eq!(lines.next_change(Some(6), false), Some(5));
+        assert_eq!(lines.next_change(Some(5), false), Some(1));
+        assert_eq!(lines.next_change(Some(1), false), Some(7));
+        assert_eq!(DiffLines::default().next_change(None, true), None);
+    }
+
+    #[test]
+    fn a_run_of_changed_lines_is_one_change() {
+        // Lines 1 and 2 (a removed and an added line) are one change.
+        let lines = DiffLines::parse(TWO_FILES);
+        assert_eq!(lines.next_change(Some(1), true), Some(5));
+        assert_eq!(lines.next_change(Some(2), true), Some(5));
+        assert_eq!(lines.next_change(Some(2), false), Some(1));
+    }
+
+    #[test]
+    fn counts_the_change_a_line_is_in_or_after() {
+        let lines = DiffLines::parse(TWO_FILES);
+        // Changes start at 1, 5 and 7.
+        assert_eq!(lines.change_position(0), Some((1, 3)));
+        assert_eq!(lines.change_position(1), Some((1, 3)));
+        assert_eq!(lines.change_position(3), Some((1, 3)));
+        assert_eq!(lines.change_position(5), Some((2, 3)));
+        assert_eq!(lines.change_position(6), Some((2, 3)));
+        assert_eq!(lines.change_position(7), Some((3, 3)));
+        assert_eq!(lines.change_position(8), Some((3, 3)));
+        assert_eq!(DiffLines::default().change_position(0), None);
+        // Only context lines: no changes to count.
+        let same = DiffLines::parse("--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n b\n");
+        assert_eq!(same.change_position(0), None);
     }
 
     #[test]

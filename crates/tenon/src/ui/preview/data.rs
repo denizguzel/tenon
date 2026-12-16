@@ -3,17 +3,20 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::{ActiveTheme as _, h_flex, scroll::Scrollbar, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::{
-    AnyElement, App, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _,
-    UniformListScrollHandle, div, prelude::FluentBuilder as _, rems, uniform_list,
+    AnyElement, App, IntoElement, ParentElement as _, SharedString, Styled as _,
+    UniformListScrollHandle, div, uniform_list,
 };
+use tenon_kit::feedback::EmptyState;
+use tenon_kit::foundations::{Badge, Tone};
+use tenon_kit::layout::with_scrollbar;
+use tenon_kit::preview::{ChangeKind, ChangeRow, SummaryBar};
 use tenon_model::{DiffSides, FileDiff};
 
 use crate::i18n::fl;
 use crate::preview::data::{self, Change, Format, MAX_PARSED_BYTES, Value};
 use crate::settings::PreviewMode;
-use crate::ui::theme::TenonColors;
 
 /// The longest value shown, in characters.
 const VALUE_CHARS: usize = 160;
@@ -112,7 +115,7 @@ pub(super) fn with_diff(view: &DataView, diff: AnyElement, cx: &App) -> AnyEleme
     let mode = super::mode(false, cx);
     let body = match mode {
         PreviewMode::Changes => diff,
-        _ => changes(view, cx),
+        _ => changes(view),
     };
     super::pane(
         mode,
@@ -121,12 +124,10 @@ pub(super) fn with_diff(view: &DataView, diff: AnyElement, cx: &App) -> AnyEleme
             (PreviewMode::Preview, fl!("preview-keys")),
         ],
         body,
-        cx,
     )
 }
 
-fn changes(view: &DataView, cx: &App) -> AnyElement {
-    let theme = cx.theme();
+fn changes(view: &DataView) -> AnyElement {
     let format = match view.preview.format {
         Format::Json => "JSON",
         Format::Yaml => "YAML",
@@ -139,25 +140,12 @@ fn changes(view: &DataView, cx: &App) -> AnyElement {
             } else {
                 fl!("preview-unreadable-new", format = format)
             };
-            return v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .p_6()
-                .text_sm()
-                .child(div().text_color(theme.foreground).child(message))
-                .child(
-                    div()
-                        .font_family(theme.mono_font_family.clone())
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(detail.clone()),
-                )
+            return EmptyState::new("data-unreadable", message)
+                .description(detail.clone())
                 .into_any_element();
         }
         Outcome::Changes { lines, .. } if lines.is_empty() => {
-            return super::super::style::centered_text(fl!("preview-same-data"), theme);
+            return EmptyState::line("data-same", fl!("preview-same-data")).into_any_element();
         }
         Outcome::Changes { lines, counts } => (lines, counts),
     };
@@ -170,7 +158,7 @@ fn changes(view: &DataView, cx: &App) -> AnyElement {
     );
     let cut =
         (rows.len() >= data::MAX_CHANGES).then(|| fl!("preview-cut", count = data::MAX_CHANGES));
-    change_list("data-changes", rows, &view.scroll, summary, cut, cx)
+    change_list("data-changes", rows, &view.scroll, summary, cut)
 }
 
 /// A list of changes under a summary line (with an optional note after it).
@@ -180,115 +168,57 @@ pub(super) fn change_list(
     scroll: &UniformListScrollHandle,
     summary: String,
     note: Option<String>,
-    cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let colors = TenonColors::get(cx);
     let rows = Arc::clone(rows);
-    let mono = theme.mono_font_family.clone();
-    let (foreground, muted, border) = (theme.foreground, theme.muted_foreground, theme.border);
-    let (warning, primary) = (theme.warning, theme.primary);
     let list = uniform_list(id, rows.len(), move |range, _, _| {
         range
             .filter_map(|index| {
                 let line = rows.get(index)?;
-                let (letter, color) = match line.kind {
-                    Kind::Added => ("+", colors.added),
-                    Kind::Removed => ("−", colors.deleted),
-                    Kind::Changed => ("~", colors.modified),
-                    Kind::Upgraded { .. } => ("↑", colors.added),
-                    Kind::Downgraded => ("↓", colors.modified),
-                };
-                let value = |text: &SharedString, color: Hsla, struck: bool| {
-                    let element = div()
-                        .flex_none()
-                        .max_w(rems(40.))
-                        .truncate()
-                        .text_color(color)
-                        .child(text.clone());
-                    if struck {
-                        element.line_through()
-                    } else {
-                        element
-                    }
-                };
-                let values = match (&line.old, &line.new) {
-                    (Some(old), Some(new)) => h_flex()
-                        .gap_2()
-                        .child(value(old, colors.deleted, true))
-                        .child(div().flex_none().text_color(muted).child("→"))
-                        .child(value(new, colors.added, false)),
-                    (Some(old), None) => h_flex().child(value(old, colors.deleted, true)),
-                    (None, Some(new)) => h_flex().child(value(new, colors.added, false)),
-                    (None, None) => h_flex(),
+                let kind = match line.kind {
+                    Kind::Added => ChangeKind::Added,
+                    Kind::Removed => ChangeKind::Removed,
+                    Kind::Changed => ChangeKind::Changed,
+                    Kind::Upgraded { .. } => ChangeKind::Upgraded,
+                    Kind::Downgraded => ChangeKind::Downgraded,
                 };
                 let major = matches!(line.kind, Kind::Upgraded { major: true });
-                Some(
-                    h_flex()
-                        .w_full()
-                        .h(rems(1.75))
-                        .px_4()
-                        .gap_3()
-                        .border_b_1()
-                        .border_color(border.opacity(0.5))
-                        .font_family(mono.clone())
-                        .text_xs()
-                        .child(super::super::style::status_badge(color, 0.16).child(letter))
-                        .child(
-                            div()
-                                .flex_none()
-                                .max_w(rems(28.))
-                                .truncate()
-                                .text_color(foreground)
-                                .child(
-                                    line.label
-                                        .clone()
-                                        .unwrap_or_else(|| fl!("preview-data-root").into()),
-                                ),
-                        )
-                        .child(values.min_w_0())
-                        .when(line.direct, |row| {
-                            row.child(
-                                super::super::style::status_badge(primary, 0.16)
-                                    .child(fl!("preview-direct")),
-                            )
-                        })
-                        .when(major, |row| {
-                            row.child(
-                                super::super::style::status_badge(warning, 0.16)
-                                    .child(fl!("preview-major")),
-                            )
-                        }),
-                )
+                let label = line
+                    .label
+                    .clone()
+                    .unwrap_or_else(|| fl!("preview-data-root").into());
+                let mut row = ChangeRow::new((id, index), kind).label(label);
+                if let Some(old) = &line.old {
+                    row = row.old(old.clone());
+                }
+                if let Some(new) = &line.new {
+                    row = row.new_value(new.clone());
+                }
+                if line.direct {
+                    row = row.badge(Badge::new(fl!("preview-direct")).tone(Tone::Accent).small());
+                }
+                if major {
+                    row = row.badge(Badge::new(fl!("preview-major")).tone(Tone::Warning).small());
+                }
+                Some(row)
             })
             .collect()
     })
     .track_scroll(scroll)
     .size_full();
 
+    let mut bar = SummaryBar::new(summary);
+    if let Some(note) = note {
+        bar = bar.note(note);
+    }
     v_flex()
         .size_full()
         .min_h_0()
-        .child(
-            h_flex()
-                .flex_none()
-                .px_4()
-                .py_1p5()
-                .gap_2()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .border_b_1()
-                .border_color(theme.border)
-                .child(summary)
-                .when_some(note, |bar, note| bar.child("·").child(note)),
-        )
+        .child(bar)
         .child(
             div()
-                .relative()
                 .flex_1()
                 .min_h_0()
-                .child(list)
-                .child(Scrollbar::new(scroll)),
+                .child(with_scrollbar("change-list-scroll", list, scroll)),
         )
         .into_any_element()
 }

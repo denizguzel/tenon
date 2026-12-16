@@ -16,38 +16,39 @@ pub(super) use walk::WalkChanged;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
+use tenon_kit::menu::ContextMenuExt as _;
 
 use crate::ui::icons::Ph;
-use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, Theme,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    input::{Input, InputEvent, InputState},
-    menu::ContextMenuExt as _,
-    resizable::{resizable_panel, v_resizable},
-    skeleton::Skeleton,
-    tooltip::Tooltip,
+    ActiveTheme as _, h_flex,
+    input::{InputEvent, InputState},
     v_flex,
 };
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, Entity, EventEmitter,
-    FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyBinding, MouseButton,
-    MouseMoveEvent, ParentElement as _, Render, Role, ScrollEvent, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, UniformListScrollHandle, Window, actions, div,
-    prelude::FluentBuilder as _, rems, uniform_list,
+    FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyBinding, MouseDownEvent,
+    MouseMoveEvent, ParentElement as _, Render, ScrollEvent, Styled as _, Subscription, Task,
+    UniformListScrollHandle, Window, actions, div,
 };
+use tenon_kit::controls::{ActionButton, SearchField};
+use tenon_kit::feedback::EmptyState;
+use tenon_kit::foundations::tokens::height;
+use tenon_kit::git::{
+    CommitRow, CommitRowSkeleton, DateFormatter, DateText, RowAuthor, RowMatches, SHORT_SHA,
+    UncommittedRow,
+};
+use tenon_kit::layout::{Split, SplitSize};
+use tenon_kit::table::VirtualList;
 use tenon_model::{CommitId, Error, LogOrder, LogQuery, Operation, RefsSnapshot, RepoStatus};
 
+use super::avatars;
 use super::dialogs;
 use super::repo::RepoHandle;
-use super::theme::TenonColors;
 use crate::commits::{self, CommitRefs};
 use crate::graph::GraphRow;
-use crate::graph_rows::{ListRows, RowRef};
+use crate::graph_rows::ListRows;
 use crate::i18n::fl;
 use crate::text;
-use paint::{DotStyle, GraphMetrics};
 
 actions!(
     history,
@@ -78,6 +79,9 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(crate::ui::primary!("shift-c"), CopyCommitInfo, context),
     ]
 }
+
+/// The least the commit list and the details keep of History's height, in rems.
+const PANE_MIN_REMS: f32 = 7.5;
 
 /// Rows past the last visible one a reload of the same query reads before it replaces
 /// the list, so the rows on screen stay where they are.
@@ -196,8 +200,6 @@ pub(super) struct HistoryView {
     diff: Entity<gpui_kit::component::diff::DiffState>,
     /// The keyboard's line cursor in the diff.
     diff_keys: super::diff_view::DiffKeys,
-    /// The width of the commit details column beside the diff; kept across commits.
-    detail_columns: Entity<gpui_kit::component::resizable::ResizableState>,
     /// The commit message's share of the details column once its divider was dragged.
     header_split: Option<f32>,
     /// The options the shown diff was made with.
@@ -283,7 +285,6 @@ impl HistoryView {
             repo,
             repo_view: gpui_kit::WeakEntity::new_invalid(),
             focus: cx.focus_handle(),
-            detail_columns: cx.new(|_| gpui_kit::component::resizable::ResizableState::default()),
             header_split: None,
             scroll: UniformListScrollHandle::new(),
             files_scroll: UniformListScrollHandle::new(),
@@ -418,6 +419,9 @@ impl HistoryView {
             return;
         }
         self.view = new;
+        if !new.filters_shown {
+            self.chip_open = None;
+        }
         if let Some(refs) = &self.refs {
             self.labels = Rc::new(shown_labels(refs, &new));
         }
@@ -706,24 +710,6 @@ fn log_order(cx: &App) -> LogOrder {
     }
 }
 
-/// `text` with the matches of the search `query` marked by a `mark` background.
-fn marked(text: &str, query: Option<&str>, mark: gpui_kit::Hsla) -> gpui_kit::StyledText {
-    let ranges = query.map_or_else(Vec::new, |query| commits::find_matches(text, query));
-    let styled = gpui_kit::StyledText::new(text.to_owned());
-    if ranges.is_empty() {
-        return styled;
-    }
-    styled.with_highlights(ranges.into_iter().map(|range| {
-        (
-            range,
-            gpui_kit::HighlightStyle {
-                background_color: Some(mark),
-                ..Default::default()
-            },
-        )
-    }))
-}
-
 impl HistoryView {
     // Rendering
 
@@ -736,8 +722,6 @@ impl HistoryView {
         self.visible = range.clone();
         // A graph's rows in view that are not fetched yet.
         self.fetch_rows(cx);
-        let theme = cx.theme().clone();
-        let metrics = GraphMetrics::new(window);
         let offset = usize::from(self.has_uncommitted_row());
         // The graph cells of the commits in view: for a log read here laid out again from
         // the copy of the layout before them.
@@ -746,17 +730,15 @@ impl HistoryView {
             .rows
             .cells(first..range.end.saturating_sub(offset).max(first));
         let paint = RowPaint {
-            colors: TenonColors::get(cx),
             checkout: self.checkout_ref(cx),
-            metrics,
-            graph_width: metrics.width(self.rows.max_lanes(), window),
+            columns: self.rows.max_lanes(),
             focused: self.focus.contains_focused(window, cx) || self.search_focused(window, cx),
             selected_ix: self.selected_index(),
             uncommitted: self.has_uncommitted_row(),
             // Rows found by a search show where the text matched.
             query: self.query.as_deref(),
-            mark: theme.warning.opacity(0.35),
-            theme,
+            dates: paint::date_formatter(),
+            now: now(),
         };
         let view = cx.entity();
         let count = self.row_count();
@@ -775,8 +757,8 @@ impl HistoryView {
             .collect()
     }
 
-    /// The row at list position `ix`: the uncommitted changes row, a commit, or an empty
-    /// row for a commit that is not loaded yet.
+    /// The row at list position `ix`: the uncommitted changes row, a commit, or a
+    /// placeholder for a commit that is not loaded yet.
     fn render_row(
         &self,
         ix: usize,
@@ -785,85 +767,89 @@ impl HistoryView {
         view: &Entity<Self>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = &paint.theme;
         let is_selected = paint.selected_ix == Some(ix);
-        let fill = if is_selected {
-            if paint.focused {
-                theme.list_active
-            } else {
-                theme.sidebar_accent
-            }
-        } else {
-            gpui_kit::transparent_black()
-        };
-        // What the ring dots are filled with: the row's visible background.
-        let behind = theme.background.blend(fill);
-        let base = h_flex()
-            .id(ElementId::from(("commit-row", ix)))
-            .role(Role::ListItem)
-            .aria_selected(is_selected)
-            .w_full()
-            .h_7()
-            .pr_2()
-            .items_center()
-            .bg(fill)
-            .when(!is_selected, |this| {
-                this.hover(|this| this.bg(theme.list_hover))
-            })
-            .text_sm();
-
         if paint.uncommitted && ix == 0 {
-            return self.render_uncommitted_row(base, behind, is_selected, paint, cx);
+            return self.render_uncommitted_row(is_selected, paint, cx);
         }
         let row_ix = ix - usize::from(paint.uncommitted);
         let (Some(row), Some(cell)) = (self.rows.get(row_ix), cell) else {
             // A graph's row being fetched.
             return if self.walk.graph {
-                base.px_2()
-                    .gap_3()
-                    .child(Skeleton::new().w_4().h_3())
-                    .child(Skeleton::new().w(rems(14. + (ix % 3) as f32 * 8.)).h_3())
-                    .child(div().flex_1())
-                    .child(Skeleton::new().w(rems(6.)).h_3())
-                    .into_any_element()
+                CommitRowSkeleton::new(ix).into_any_element()
             } else {
-                base.into_any_element()
+                // A log row not read yet: empty, as tall as the others.
+                div()
+                    .id(ElementId::from(("commit-row", ix)))
+                    .w_full()
+                    .h(height::COMMIT_ROW)
+                    .into_any_element()
             };
         };
         let id = row.id();
         let summary = row.summary();
+        let (name, email) = (row.author_name(), row.author_email());
         let is_head = self.head_commit.as_ref() == Some(&id);
-        let dot = if is_head {
-            DotStyle::Head
-        } else if cell.is_merge {
-            DotStyle::Merge
-        } else {
-            DotStyle::Normal
-        };
         let labels = self.labels.get(&id).map(Vec::as_slice).unwrap_or_default();
+        let matches = |text: &str| {
+            paint
+                .query
+                .map_or_else(Vec::new, |query| commits::find_matches(text, query))
+        };
+        // The search matches ids by their start only.
+        let sha_matched = paint
+            .query
+            .map(|query| query.trim().to_lowercase())
+            .filter(|query| row.short_id(SHORT_SHA).starts_with(query.as_str()))
+            .map_or(0, |query| query.chars().count());
         let click_id = id.clone();
         let menu_id = id.clone();
         let menu_view = view.clone();
         let right_click_id = id.clone();
         let move_id = id.clone();
         let leave_id = id.clone();
-        let element = base
-            .test_support()
+        let hover_view = view.clone();
+        let checkout = paint.checkout.clone();
+        let element = CommitRow::new(ElementId::from(("commit-row", ix)), paint::lanes(cell))
+            .graph_columns(paint.columns)
+            .head(is_head)
+            .subject(summary.to_owned())
+            .refs(paint::ref_labels(labels))
+            .more_refs(|count| fl!("history-more-refs", count = count).into())
+            // The second click checks out this ref instead of the row's default; the first
+            // still selects the row.
+            .on_ref_double_click(move |label, window, cx| {
+                checkout(label.name.to_string(), window, cx);
+            })
+            .author(
+                RowAuthor::new(name.to_owned(), email.to_owned()).image(avatars::image(email, cx)),
+            )
+            .sha(id.0.clone())
+            .date(DateText::with_formatter(
+                ElementId::Name(format!("commit-date-{}", id.0).into()),
+                paint::moment(&row.signature()),
+                paint.now,
+                paint.dates.clone(),
+            ))
+            .matches(RowMatches {
+                subject: matches(summary),
+                author: matches(name),
+                sha: sha_matched,
+            })
+            .selected(is_selected)
+            .focused(paint.focused)
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 if event.pressed_button.is_none() {
                     this.card_pointer(&move_id, event.position, cx);
                 }
             }))
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                if !*hovered {
-                    this.card_left(&leave_id, cx);
+            .on_hover(move |hovered, _, cx| {
+                if !hovered {
+                    hover_view.update(cx, |this, cx| this.card_left(&leave_id, cx));
                 }
+            })
+            .on_primary_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                this.card_dismiss(cx);
             }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.card_dismiss(cx)),
-            )
-            .aria_label(summary.to_owned())
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.focus.focus(window, cx);
                 this.select(Selected::Commit(click_id.clone()), cx);
@@ -871,48 +857,11 @@ impl HistoryView {
                     this.check_out(&click_id, window, cx);
                 }
             }))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, _, window, cx| {
-                    this.card_dismiss(cx);
-                    this.focus.focus(window, cx);
-                    this.select(Selected::Commit(right_click_id.clone()), cx);
-                }),
-            )
-            .child(paint::graph_cell(
-                cell,
-                dot,
-                paint.metrics,
-                paint.graph_width,
-                paint.colors,
-                behind,
-                theme.muted_foreground,
-            ))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1p5()
-                    .overflow_hidden()
-                    .children(paint::ref_badges(
-                        labels,
-                        paint.colors,
-                        theme,
-                        3,
-                        &format!("row-{}", id.0),
-                        Some(&paint.checkout),
-                    ))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .when(is_head, |this| this.font_medium())
-                            .child(marked(summary, paint.query, paint.mark)),
-                    ),
-            )
-            .child(author_cell(&row, paint, cx))
-            .child(sha_cell(&row, paint))
-            .child(date_cell(&id, &row, theme));
+            .on_secondary_mouse_down(cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.card_dismiss(cx);
+                this.focus.focus(window, cx);
+                this.select(Selected::Commit(right_click_id.clone()), cx);
+            }));
         div()
             .id(ElementId::from(("commit-menu", ix)))
             .w_full()
@@ -929,74 +878,41 @@ impl HistoryView {
     /// Changes, and the button says so.
     fn render_uncommitted_row(
         &self,
-        base: gpui_kit::Stateful<gpui_kit::Div>,
-        behind: gpui_kit::Hsla,
         is_selected: bool,
         paint: &RowPaint<'_>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = &paint.theme;
         let (column, color) = self
             .head_commit
             .as_ref()
             .and_then(|id| self.rows.position(id))
             .and_then(|ix| self.rows.cells(ix..ix + 1).pop().flatten())
             .map_or((0, 0), |row| (row.column, row.color));
-        let cell = GraphRow {
+        UncommittedRow::new(
+            ElementId::from(("commit-row", 0usize)),
+            fl!("history-uncommitted", count = self.uncommitted),
             column,
             color,
-            segments: vec![crate::graph::Segment {
-                from: (column, crate::graph::Anchor::Center),
-                to: (column, crate::graph::Anchor::Bottom),
-                color,
-            }],
-            is_merge: false,
-        };
-        base.test_support()
-            .aria_label(fl!("history-uncommitted", count = self.uncommitted))
-            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                this.focus.focus(window, cx);
-                this.select(Selected::Uncommitted, cx);
-                if event.click_count() >= 2 {
+        )
+        .graph_columns(paint.columns)
+        .selected(is_selected)
+        .focused(paint.focused)
+        .action(
+            ActionButton::ghost("show-local-changes", fl!("history-show-local-changes"))
+                .xsmall()
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
                     cx.emit(ShowLocalChanges);
-                }
-            }))
-            .child(paint::graph_cell(
-                cell,
-                DotStyle::Hollow,
-                paint.metrics,
-                paint.graph_width,
-                paint.colors,
-                behind,
-                theme.muted_foreground,
-            ))
-            .group("uncommitted-row")
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(theme.muted_foreground)
-                    .child(fl!("history-uncommitted", count = self.uncommitted)),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .invisible()
-                    .group_hover("uncommitted-row", |this| this.visible())
-                    .when(is_selected, |this| this.visible())
-                    .child(
-                        Button::new("show-local-changes")
-                            .ghost()
-                            .xsmall()
-                            .label(fl!("history-show-local-changes"))
-                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                cx.emit(ShowLocalChanges);
-                            })),
-                    ),
-            )
-            .into_any_element()
+                })),
+        )
+        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+            this.focus.focus(window, cx);
+            this.select(Selected::Uncommitted, cx);
+            if event.click_count() >= 2 {
+                cx.emit(ShowLocalChanges);
+            }
+        }))
+        .into_any_element()
     }
 
     fn search_focused(&self, window: &Window, cx: &App) -> bool {
@@ -1006,50 +922,11 @@ impl HistoryView {
     fn render_skeleton(&self) -> AnyElement {
         v_flex()
             .size_full()
-            .children((0..6).map(|ix| {
-                h_flex()
-                    .h_7()
-                    .px_2()
-                    .gap_3()
-                    .items_center()
-                    .child(Skeleton::new().w_4().h_3())
-                    .child(Skeleton::new().w(rems(14. + (ix % 3) as f32 * 8.)).h_3())
-                    .child(div().flex_1())
-                    .child(Skeleton::new().w(rems(6.)).h_3())
-            }))
+            .children((0..6).map(CommitRowSkeleton::new))
             .into_any_element()
     }
 
-    fn render_message(
-        &self,
-        icon: Ph,
-        icon_color: gpui_kit::Hsla,
-        title: String,
-        description: Option<String>,
-        action: Option<AnyElement>,
-        cx: &App,
-    ) -> AnyElement {
-        let theme = cx.theme();
-        v_flex()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .child(Icon::new(icon).size_8().text_color(icon_color))
-            .child(div().text_sm().child(title))
-            .children(description.map(|text| {
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(text)
-            }))
-            .children(action)
-            .into_any_element()
-    }
-
-    fn render_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let muted = theme.muted_foreground.opacity(0.6);
+    fn render_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
         match &self.state {
             ListState::Loading => {
                 if self.show_skeleton {
@@ -1059,61 +936,46 @@ impl HistoryView {
                 }
             }
             ListState::Failed(error) => {
-                let retry = Button::new("history-retry")
-                    .small()
-                    .label(fl!("history-retry"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.state = ListState::Loading;
-                        this.reload(cx);
-                        cx.notify();
-                    }))
-                    .into_any_element();
-                self.render_message(
-                    Ph::Warning,
-                    theme.danger,
-                    fl!("history-failed-title"),
-                    Some(text::error(error)),
-                    Some(retry),
-                    cx,
-                )
+                EmptyState::new("history-failed", fl!("history-failed-title"))
+                    .icon(Ph::Warning)
+                    .description(text::error(error))
+                    .action(
+                        ActionButton::new("history-retry", fl!("history-retry"))
+                            .small()
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.state = ListState::Loading;
+                                this.reload(cx);
+                                cx.notify();
+                            })),
+                    )
+                    .into_any_element()
             }
             // A search that has not found anything yet: the banner says how far it is.
             ListState::Ready if self.row_count() == 0 && self.walking() => div().into_any_element(),
             ListState::Ready if self.row_count() == 0 => {
                 if self.query.is_some() || self.applied.narrows() {
-                    self.render_message(
-                        Ph::MagnifyingGlass,
-                        muted,
-                        fl!("history-no-results-title"),
-                        Some(fl!("history-no-results-description")),
-                        None,
-                        cx,
-                    )
+                    EmptyState::new("history-no-results", fl!("history-no-results-title"))
+                        .icon(Ph::MagnifyingGlass)
+                        .description(fl!("history-no-results-description"))
+                        .into_any_element()
                 } else {
-                    self.render_message(
-                        Ph::GitCommit,
-                        muted,
-                        fl!("history-empty-title"),
-                        Some(fl!("history-empty-description")),
-                        None,
-                        cx,
-                    )
+                    EmptyState::new("history-empty", fl!("history-empty-title"))
+                        .icon(Ph::GitCommit)
+                        .description(fl!("history-empty-description"))
+                        .into_any_element()
                 }
             }
             ListState::Ready => {
-                let _ = window;
                 // The footer row comes last.
                 self.list_items = self.row_count() + usize::from(!self.rows.is_empty());
-                super::scroll::with_scrollbar(
-                    uniform_list(
-                        "history-commits",
-                        self.list_items,
-                        cx.processor(|this, range, window, cx| this.render_rows(range, window, cx)),
-                    )
-                    .track_scroll(&self.scroll)
-                    .size_full(),
-                    &self.scroll,
+                VirtualList::new(
+                    "history-commits",
+                    self.list_items,
+                    cx.processor(|this, range, window, cx| this.render_rows(range, window, cx)),
                 )
+                .row_height(height::COMMIT_ROW)
+                .scroll(&self.scroll)
+                .into_any_element()
             }
         }
     }
@@ -1122,8 +984,8 @@ impl HistoryView {
 impl Render for HistoryView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let list = self.render_list(window, cx);
-        let chips = self.render_chips(cx);
+        let list = self.render_list(cx);
+        let chips = self.view.filters_shown.then(|| self.render_chips(cx));
         let author_strip = self.render_author_strip(cx);
         let chip_panel = self.render_open_panel(window, cx);
         let commit_card = self.render_card(window, cx);
@@ -1135,25 +997,22 @@ impl Render for HistoryView {
             .child(
                 h_flex()
                     .flex_none()
-                    .h_8()
+                    .h(height::CONTROL)
                     .px_2()
+                    .gap_1()
                     .items_center()
                     .border_b_1()
                     .border_color(theme.border)
+                    // Borderless: the bar's hairline already frames it.
                     .child(
-                        // Borderless: the bar's hairline already frames it.
-                        Input::new(&self.search)
-                            .small()
-                            .appearance(false)
-                            .cleanable(true)
-                            .prefix(
-                                Icon::new(Ph::MagnifyingGlass)
-                                    .size_3p5()
-                                    .text_color(theme.muted_foreground),
-                            ),
-                    ),
+                        div().flex_1().min_w_0().child(
+                            SearchField::new(&self.search, fl!("history-search-placeholder"))
+                                .borderless(),
+                        ),
+                    )
+                    .child(self.render_filters_toggle()),
             )
-            .child(chips)
+            .children(chips)
             .children(author_strip)
             .children(result_line)
             .children(banner)
@@ -1170,25 +1029,14 @@ impl Render for HistoryView {
             top.into_any_element()
         } else {
             let bottom = self.render_details(window, cx);
-            v_resizable("history-split")
-                .on_resize(super::pane_sizes::remember(
+            let list_size = super::pane_sizes::size(super::pane_sizes::Pane::HistoryList, 290., cx);
+            Split::vertical("history-split", top, bottom)
+                .size(SplitSize::Pixels(list_size.as_f32()))
+                .min_first(PANE_MIN_REMS)
+                .min_second(PANE_MIN_REMS)
+                .on_resize(super::pane_sizes::remember_split(
                     super::pane_sizes::Pane::HistoryList,
                 ))
-                .child(
-                    resizable_panel()
-                        .size(super::pane_sizes::size(
-                            super::pane_sizes::Pane::HistoryList,
-                            290.,
-                            cx,
-                        ))
-                        .size_range(super::theme::zoomed(120., cx)..gpui_kit::Pixels::MAX)
-                        .child(top),
-                )
-                .child(
-                    resizable_panel()
-                        .size_range(super::theme::zoomed(120., cx)..gpui_kit::Pixels::MAX)
-                        .child(bottom),
-                )
                 .into_any_element()
         };
 
@@ -1250,71 +1098,15 @@ fn now() -> i64 {
 
 /// What every row of one render pass shares.
 struct RowPaint<'a> {
-    theme: Theme,
-    colors: TenonColors,
     checkout: paint::CheckoutRef,
-    metrics: GraphMetrics,
-    graph_width: gpui_kit::Pixels,
+    /// The graph column's width in lanes: the most any row of the list has.
+    columns: usize,
     /// The list (or the search box) has the keyboard focus.
     focused: bool,
     selected_ix: Option<usize>,
     uncommitted: bool,
     /// The search text, to mark where it matched.
     query: Option<&'a str>,
-    mark: gpui_kit::Hsla,
-}
-
-/// The author's avatar and name.
-fn author_cell(row: &RowRef<'_>, paint: &RowPaint<'_>, cx: &mut App) -> gpui_kit::Div {
-    let (name, email) = (row.author_name(), row.author_email());
-    h_flex()
-        .w(rems(10.))
-        .flex_none()
-        .pl_2()
-        .gap_1p5()
-        // Toned down, so the faces do not outshine the messages.
-        .child(div().flex_none().opacity(0.8).child(super::avatars::avatar(
-            name,
-            email,
-            super::theme::zoomed(18., cx),
-            cx,
-        )))
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_color(paint.theme.muted_foreground)
-                .child(marked(name, paint.query, paint.mark)),
-        )
-}
-
-/// The short id.
-fn sha_cell(row: &RowRef<'_>, paint: &RowPaint<'_>) -> gpui_kit::Div {
-    let sha = row.short_id(7);
-    // The search matches ids by their start only.
-    let query = paint
-        .query
-        .filter(|query| sha.starts_with(&query.trim().to_lowercase()));
-    div()
-        .w(rems(4.5))
-        .flex_none()
-        .pl_2()
-        .font_family(paint.theme.mono_font_family.clone())
-        .text_xs()
-        .text_color(paint.theme.muted_foreground)
-        .child(marked(&sha, query, paint.mark))
-}
-
-/// The relative date, with the full date as a tooltip.
-fn date_cell(id: &CommitId, row: &RowRef<'_>, theme: &Theme) -> impl IntoElement {
-    let signature = row.signature();
-    let short = commits::short_date(&signature, now());
-    div()
-        .id(ElementId::Name(format!("commit-date-{}", id.0).into()))
-        .w(rems(8.5))
-        .flex_none()
-        .text_right()
-        .text_color(theme.muted_foreground)
-        .tooltip(move |window, cx| Tooltip::new(commits::format_date(&signature)).build(window, cx))
-        .child(short)
+    dates: DateFormatter,
+    now: i64,
 }

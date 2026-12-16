@@ -8,12 +8,13 @@ use std::rc::Rc;
 
 use gpui_kit::component::Rope;
 use gpui_kit::component::highlighter::{HighlightTheme, SyntaxHighlighter};
-use gpui_kit::component::{ActiveTheme as _, h_flex, scroll::Scrollbar};
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::{
     AnyElement, Context, ElementId, HighlightStyle, Hsla, IntoElement,
     ListHorizontalSizingBehavior, ParentElement as _, Pixels, SharedString, Styled as _,
-    StyledText, UniformListScrollHandle, Window, div, prelude::FluentBuilder as _, uniform_list,
+    UniformListScrollHandle, Window, div, uniform_list,
 };
+use tenon_kit::code::{CodeLine, CodeMetrics, LineGutter, digits};
 
 /// Lines past this are not shown; the view says so in its last line.
 const MAX_LINES: usize = 200_000;
@@ -163,17 +164,12 @@ impl<V: 'static> CodeView<V> {
     }
 
     pub(super) fn render(self, window: &mut Window, cx: &mut Context<V>) -> AnyElement {
-        let theme = cx.theme();
-        let rem = window.rem_size();
-        // The same metrics as the kit's diff, so code reads alike everywhere.
-        let font_size = rem * (f32::from(theme.mono_font_size) / 16.);
-        let row_height = font_size * 1.6;
-        let digits = self.text.len().max(1).to_string().len();
-        let number_width = font_size * 0.7 * digits as f32 + rem;
-        let font = theme.mono_font_family.clone();
-        let muted = theme.muted_foreground;
+        // The same metrics as the diff and the merge editor, so code reads alike everywhere.
+        let metrics = CodeMetrics::new(window, cx);
+        let digits = digits(self.text.len());
         let text = self.text.clone();
         let margin = self.margin;
+        let id = self.id.clone();
         let list = uniform_list(
             self.id,
             text.len(),
@@ -187,43 +183,25 @@ impl<V: 'static> CodeView<V> {
                             .and_then(|styles| styles.get(ix))
                             .filter(|styles| !styles.is_empty())
                             .cloned();
-                        let line = match styles {
-                            Some(styles) => StyledText::new(line).with_highlights(styles),
-                            None => StyledText::new(line),
-                        };
-                        let mut background = None;
-                        let margin_cell = margin.as_ref().map(|(width, draw)| {
+                        let mut row = CodeLine::new((id.clone(), format!("line-{ix}")), line)
+                            .metrics(metrics)
+                            .syntax(styles.unwrap_or_default())
+                            .gutter(
+                                LineGutter::single(
+                                    (id.clone(), format!("gutter-{ix}")),
+                                    Some(ix + 1),
+                                )
+                                .digits(digits)
+                                .metrics(metrics),
+                            );
+                        if let Some((width, draw)) = margin.as_ref() {
                             let drawn = draw(view, ix, window, cx);
-                            background = drawn.background;
-                            div().flex_none().w(*width).h_full().children(drawn.element)
-                        });
-                        Some(
-                            h_flex()
-                                .h(row_height)
-                                .min_w_full()
-                                .font_family(font.clone())
-                                .text_size(font_size)
-                                .when_some(background, |row, color| row.bg(color))
-                                .children(margin_cell)
-                                .child(
-                                    div()
-                                        .flex_none()
-                                        .w(number_width)
-                                        .pr(rem * 0.5)
-                                        .text_right()
-                                        .text_color(muted)
-                                        .child((ix + 1).to_string()),
-                                )
-                                .child(
-                                    div()
-                                        .flex_none()
-                                        .pl(rem * 0.5)
-                                        .pr(rem)
-                                        .whitespace_nowrap()
-                                        .child(line),
-                                )
-                                .into_any_element(),
-                        )
+                            row = row.margin(*width, div().size_full().children(drawn.element));
+                            if let Some(background) = drawn.background {
+                                row = row.background(background);
+                            }
+                        }
+                        Some(row.into_any_element())
                     })
                     .collect()
             }),

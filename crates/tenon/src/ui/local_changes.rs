@@ -18,9 +18,7 @@ use std::rc::Rc;
 use gpui_kit::component::{
     ActiveTheme as _,
     diff::{DiffEvent, DiffLineRange, DiffState},
-    h_flex,
     input::{InputEvent, InputState, TextareaState},
-    resizable::{ResizableState, h_resizable, resizable_panel},
     v_flex,
 };
 use gpui_kit::{
@@ -28,6 +26,7 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription,
     UniformListScrollHandle, Window, div,
 };
+use tenon_kit::layout::{Split, SplitSize};
 use tenon_model::{CommitId, Operation, PatchTarget, RefsSnapshot, RepoStatus};
 
 use super::dialogs;
@@ -239,23 +238,6 @@ impl FileList {
     }
 }
 
-/// The tree's indentation: one column per level, each with a thin line down its middle,
-/// under the caret of the folder above.
-pub(super) fn indent_guides(depth: usize, color: gpui_kit::Hsla) -> impl IntoElement {
-    h_flex()
-        .flex_none()
-        .h_full()
-        .children((0..depth).map(move |_| {
-            div()
-                .flex_none()
-                .w_4()
-                .h_full()
-                .flex()
-                .justify_center()
-                .child(div().w(gpui_kit::px(1.)).h_full().bg(color))
-        }))
-}
-
 /// A diff that is loaded and shown.
 struct LoadedDiff {
     section: Section,
@@ -340,7 +322,6 @@ pub(super) struct LocalChangesView {
     /// The URLs of the repository's remotes, for the "off for remotes" rules.
     remote_urls: Vec<String>,
 
-    columns: Entity<ResizableState>,
     /// The share of the file column the Unstaged list takes; the Staged list has the rest.
     lists_split: f32,
     /// The hunk under the pointer in the diff, which shows its buttons.
@@ -449,7 +430,6 @@ impl LocalChangesView {
             amend: false,
             amend_prefill: None,
             committing: false,
-            columns: cx.new(|_| ResizableState::default()),
             lists_split: 0.5,
             hovered_hunk: None,
             hunk_overlay: Rc::default(),
@@ -563,8 +543,25 @@ impl LocalChangesView {
     }
 }
 
-/// Asks for a message and stashes `paths` (every change when it is empty).
+/// Stashes `paths` (every change when it is empty) at once, under git's own "WIP on"
+/// message.
 pub(super) fn stash_files(repo: RepoHandle, paths: Vec<String>, window: &mut Window, cx: &mut App) {
+    let operation = Operation::StashSave {
+        message: None,
+        include_untracked: true,
+        staged_only: false,
+        paths,
+    };
+    repo.run(operation, window, cx).detach();
+}
+
+/// Asks for a message and stashes `paths` (every change when it is empty).
+pub(super) fn stash_files_with_message(
+    repo: RepoHandle,
+    paths: Vec<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     dialogs::prompt(
         window,
         cx,
@@ -587,7 +584,7 @@ pub(super) fn stash_files(repo: RepoHandle, paths: Vec<String>, window: &mut Win
 impl Render for LocalChangesView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let files = self.render_file_column(window, cx);
+        let files = self.render_file_column(cx);
         let header = self.render_diff_header(cx);
         let body = self.render_diff_body(window, cx);
         let commit = self.render_commit_box(cx);
@@ -597,6 +594,11 @@ impl Render for LocalChangesView {
             .child(header)
             .child(body)
             .child(commit);
+        // The file column's width is kept for every repository tab (`pane_sizes`); the view
+        // draws again as it is dragged.
+        let files_width = super::pane_sizes::size(super::pane_sizes::Pane::ChangesFiles, 352., cx);
+        let remember = super::pane_sizes::remember_split(super::pane_sizes::Pane::ChangesFiles);
+        let view = cx.entity().downgrade();
         div()
             .size_full()
             .key_context(KEY_CONTEXT)
@@ -605,24 +607,15 @@ impl Render for LocalChangesView {
             )
             .bg(theme.background)
             .child(
-                h_resizable("local-changes-columns")
-                    .with_state(&self.columns)
-                    .on_resize(super::pane_sizes::remember(
-                        super::pane_sizes::Pane::ChangesFiles,
-                    ))
-                    .child(
-                        resizable_panel()
-                            .size(super::pane_sizes::size(
-                                super::pane_sizes::Pane::ChangesFiles,
-                                352.,
-                                cx,
-                            ))
-                            .size_range(
-                                super::theme::zoomed(256., cx)..super::theme::zoomed(640., cx),
-                            )
-                            .child(files),
-                    )
-                    .child(resizable_panel().child(right)),
+                Split::horizontal("local-changes-columns", files, right)
+                    .size(SplitSize::Pixels(files_width.as_f32()))
+                    // 256 to 640 pixels at 100%.
+                    .min_first(16.)
+                    .max_first(40.)
+                    .on_resize(move |size, window, cx| {
+                        remember(size, window, cx);
+                        let _ = view.update(cx, |_, cx| cx.notify());
+                    }),
             )
     }
 }

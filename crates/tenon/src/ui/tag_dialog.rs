@@ -6,15 +6,14 @@ use std::rc::Rc;
 
 use gpui_kit::component::{
     WindowExt as _,
-    checkbox::Checkbox,
-    form::{Field, Form},
-    input::{Input, InputState, Textarea, TextareaState},
+    input::{InputState, TextareaState},
 };
 use gpui_kit::{
-    App, AppContext as _, Axis, Focusable as _, ParentElement as _, Window,
-    prelude::FluentBuilder as _,
+    App, AppContext as _, Focusable as _, ParentElement as _, Window, prelude::FluentBuilder as _,
 };
 use tenon_backend::git_commands::command_lines;
+use tenon_kit::form::{CheckRow, FormGrid, FormRow, TextArea, TextInput};
+use tenon_kit::foundations::text;
 use tenon_model::Operation;
 
 use super::icons::Ph;
@@ -81,30 +80,30 @@ pub(super) fn open(
             ))
             .w(super::dialogs::width(cx))
             .child(
-                Form::new()
-                    .label_layout(Axis::Vertical)
-                    .child(super::dialogs::labeled(fl!("tag-commit")).child(short.clone()))
-                    .child(super::dialogs::labeled(fl!("tag-name")).child(Input::new(&name)))
-                    .child(
-                        super::dialogs::labeled(fl!("tag-message"))
-                            .description(fl!("tag-message-description"))
-                            .child(Textarea::new(&message)),
+                FormGrid::new()
+                    .cell(FormRow::new(fl!("tag-commit")).child(text::body(short.clone())))
+                    .cell(FormRow::new(fl!("tag-name")).child(TextInput::new(
+                        "tag-name",
+                        &name,
+                        fl!("tag-name"),
+                    )))
+                    .cell(
+                        FormRow::new(fl!("tag-message"))
+                            .hint(fl!("tag-message-description"))
+                            .child(TextArea::new("tag-message", &message, fl!("tag-message"))),
                     )
-                    .when_some(remote.clone(), |form, remote| {
-                        form.child(
-                            Field::new().child(
-                                Checkbox::new("tag-push")
-                                    .label(fl!("tag-push", remote = remote.as_str()))
-                                    .checked(toggle.get())
-                                    .on_click(move |checked, window, _| {
-                                        toggle.set(*checked);
-                                        window.refresh();
-                                    }),
-                            ),
+                    .when_some(remote.clone(), |grid, remote| {
+                        grid.cell(
+                            CheckRow::new("tag-push", fl!("tag-push", remote = remote.as_str()))
+                                .checked(toggle.get())
+                                .on_change(move |checked, window, _| {
+                                    toggle.set(checked);
+                                    window.refresh();
+                                }),
                         )
                     })
-                    .when_some(command.filter(|lines| !lines.is_empty()), |form, lines| {
-                        form.child(Field::new().child(super::dialogs::will_run(lines, cx)))
+                    .when_some(command.filter(|lines| !lines.is_empty()), |grid, lines| {
+                        grid.cell(super::dialogs::will_run(lines, cx))
                     }),
             )
             .footer(super::dialogs::footer(

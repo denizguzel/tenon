@@ -6,32 +6,28 @@
 //! file types are picked and closes when the pointer goes down outside it. Every change
 //! reads the log again from the start (`HistoryView::filters_changed`).
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
 use std::time::{Duration, Instant};
+use tenon_kit::menu::ContextMenuExt as _;
 
-use gpui_kit::TestSupportExt as _;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Selectable as _, Sizable as _, StyledExt as _, ThemeStyled as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    input::Input,
-    menu::{ContextMenuExt as _, PopupMenuItem},
-    tooltip::Tooltip,
-    v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, ThemeStyled as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, anchored,
-    canvas, deferred, div, point, prelude::FluentBuilder as _, px, rems,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, deferred, div,
+    prelude::FluentBuilder as _, px,
 };
+use tenon_kit::controls::{IconButton, SearchField};
+use tenon_kit::form::TextInput;
+use tenon_kit::foundations::tokens::{height, icon};
+use tenon_kit::git::{
+    AuthorStrip as KitAuthorStrip, FilterBar, FilterChip, STRIP_MAX, StripAuthor,
+};
+use tenon_kit::menu::{Menu, MenuItem};
 use tenon_model::{LogOrder, LogSearchIn, RefsSnapshot};
 
 use super::HistoryView;
-use crate::authors;
 use crate::i18n::fl;
+use crate::ui::avatars;
 use crate::ui::icons::Ph;
-use crate::ui::{avatars, theme::zoomed};
 
 /// Where each chip was drawn, in `Chip::ALL`'s order.
 pub(super) type ChipBounds =
@@ -101,8 +97,6 @@ pub(super) struct Filters {
 }
 
 impl Filters {
-    /// Whether any chip narrows the log. The search text and where it is matched do not
-    /// count: the search box has its own state.
     /// Whether the log leaves commits out between the ones it lists (everything but the
     /// branch filter, which keeps whole histories). Their parents are then often not
     /// listed, so the graph's lines would lead nowhere.
@@ -113,6 +107,8 @@ impl Filters {
             || self.path.is_some()
     }
 
+    /// Whether any chip narrows the log. The search text and where it is matched do not
+    /// count: the search box has its own state.
     pub(super) fn narrows(&self) -> bool {
         !self.authors.is_empty()
             || self.branch.is_some()
@@ -159,17 +155,13 @@ impl Chip {
     }
 }
 
-/// The author strip's measurements, kept between frames: the chips are laid out once to
-/// learn how many fit, and the next frame shows that many.
+/// What the author strip keeps between frames (the kit's strip measures how many chips fit
+/// itself).
 #[derive(Debug, Default)]
 pub(super) struct AuthorStrip {
     /// The authors were asked for; they are read once (the Author panel reads them again
     /// when it opens).
     requested: bool,
-    /// How many chips show; `None` until the strip was first measured.
-    shown: Rc<Cell<Option<usize>>>,
-    /// Where each chip laid out ended (in window coordinates) on the last frame.
-    ends: Rc<RefCell<Vec<f32>>>,
 }
 
 /// A click that closed a panel by going down outside it is the same click that lands on
@@ -380,71 +372,52 @@ impl HistoryView {
     // Rendering
 
     /// The row of chips.
+    /// The funnel button at the end of the search box that shows or hides the chips. While
+    /// they are hidden, a dot on it says some of them still narrow the log.
+    pub(super) fn render_filters_toggle(&self) -> IconButton {
+        let shown = self.view.filters_shown;
+        let label = if shown {
+            fl!("history-filters-hide")
+        } else {
+            fl!("history-filters-show")
+        };
+        IconButton::new("history-filters-toggle", Ph::Funnel, label)
+            .small()
+            .selected(shown)
+            .dot(!shown && self.filters.narrows())
+            .on_click(|_, _, cx| {
+                crate::ui::update_view_options(cx, |view| view.filters_shown = !view.filters_shown);
+            })
+    }
+
     pub(super) fn render_chips(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
         let view = cx.entity();
-        h_flex()
-            .flex_none()
-            .flex_wrap()
-            .gap_1()
-            .px_2()
-            .py_1()
-            .border_b_1()
-            .border_color(theme.border)
+        FilterBar::new()
             .children(Chip::ALL.into_iter().map(|chip| {
                 let (label, active) = self.chip_label(chip);
                 let open = self.chip_open == Some(chip);
-                let toggle = {
-                    let view = view.clone();
-                    move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut gpui_kit::App| {
-                        view.update(cx, |this, cx| this.toggle_chip(chip, window, cx));
-                    }
-                };
-                let trigger = Button::new(chip.id())
-                    .xsmall()
-                    .when(active, |b| b.outline())
-                    .when(!active, |b| b.ghost())
+                let (toggle_view, clear_view) = (view.clone(), view.clone());
+                // Records where the chip is for `render_open_panel`; when the open chip
+                // moves, the view draws again so its panel follows.
+                let cell = self.chip_bounds.clone();
+                let index = chip.index();
+                FilterChip::new(chip.id(), label)
+                    .active(active)
                     .selected(open)
-                    .label(label.clone())
-                    .accessibility_label(label)
-                    .child(Icon::new(Ph::CaretDown).size_3())
-                    .on_click(toggle);
-                let clear = active.then(|| {
-                    let view = view.clone();
-                    Button::new(ElementId::from((chip.id(), 1u32)))
-                        .xsmall()
-                        .ghost()
-                        .icon(Ph::X)
-                        .accessibility_label(fl!("history-filter-clear"))
-                        .tooltip(fl!("history-filter-clear"))
-                        .on_click(move |_, window, cx| {
-                            view.update(cx, |this, cx| this.clear_chip(chip, window, cx));
-                        })
-                });
-                h_flex()
-                    .relative()
-                    .items_center()
-                    .child(trigger)
-                    .children(clear)
-                    .child({
-                        // Records where the chip is for `render_open_panel`; when the open
-                        // chip moves, the view draws again so its panel follows.
-                        let cell = self.chip_bounds.clone();
-                        let index = chip.index();
-                        canvas(
-                            move |bounds, window, _| {
-                                let mut all = cell.get();
-                                let moved = all[index] != Some(bounds);
-                                all[index] = Some(bounds);
-                                cell.set(all);
-                                if moved && open {
-                                    window.refresh();
-                                }
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .size_full()
+                    .on_click(move |_, window, cx| {
+                        toggle_view.update(cx, |this, cx| this.toggle_chip(chip, window, cx));
+                    })
+                    .on_clear(fl!("history-filter-clear"), move |_, window, cx| {
+                        clear_view.update(cx, |this, cx| this.clear_chip(chip, window, cx));
+                    })
+                    .on_bounds(move |bounds, window, _| {
+                        let mut all = cell.get();
+                        let moved = all[index] != Some(bounds);
+                        all[index] = Some(bounds);
+                        cell.set(all);
+                        if moved && open {
+                            window.refresh();
+                        }
                     })
             }))
             .into_any_element()
@@ -466,7 +439,7 @@ impl HistoryView {
         let strip = h_flex()
             .id("history-author-strip")
             .flex_none()
-            .h_7()
+            .h(height::COMMIT_ROW)
             .px_2()
             .gap_1()
             .items_center()
@@ -474,16 +447,18 @@ impl HistoryView {
             .text_xs()
             .border_b_1()
             .border_color(theme.border)
-            .context_menu(|menu, _, _| {
-                menu.item(
-                    PopupMenuItem::new(fl!("history-authors-hide"))
-                        .icon(Ph::EyeSlash)
-                        .on_click(|_, _, cx| {
-                            crate::ui::update_view_options(cx, |view| {
-                                view.author_strip_hidden = true;
-                            });
-                        }),
-                )
+            .context_menu(|popup, window, cx| {
+                Menu::new()
+                    .item(
+                        MenuItem::new(fl!("history-authors-hide"))
+                            .icon(Ph::EyeSlash)
+                            .on_click(|_, _, cx| {
+                                crate::ui::update_view_options(cx, |view| {
+                                    view.author_strip_hidden = true;
+                                });
+                            }),
+                    )
+                    .build(popup, window, cx)
             });
         if self.authors.len() < 2 {
             // One author has nothing to pick between; no authors at all once read.
@@ -495,154 +470,76 @@ impl HistoryView {
             });
         }
 
-        let top = &self.authors[..self.authors.len().min(authors::STRIP_MAX)];
-        let visible = self.author_strip.shown.get().unwrap_or(0).min(top.len());
-        {
-            let mut ends = self.author_strip.ends.borrow_mut();
-            ends.clear();
-            ends.resize(top.len(), f32::MAX);
-        }
         let separator = fl!("number-group-separator");
-        let hover = theme.list_hover;
-        let avatar_size = zoomed(14., cx);
-        let mut chips = Vec::with_capacity(top.len() + 1);
-        for (ix, author) in top.iter().enumerate() {
-            let active = self
-                .filters
-                .authors
-                .iter()
-                .any(|a| a.eq_ignore_ascii_case(&author.email));
-            let label = fl!(
-                "history-author-chip",
-                name = author.name.clone(),
-                count = author.commits
-            );
-            let tooltip = fl!(
-                "history-author-chip-tooltip",
-                name = author.name.clone(),
-                email = author.email.clone()
-            );
-            let email = author.email.clone();
-            let ends = self.author_strip.ends.clone();
-            chips.push(
-                h_flex()
-                    .id(ElementId::from(("history-author-chip", ix)))
-                    .test_support()
-                    .role(Role::Button)
-                    .aria_label(label)
-                    .aria_selected(active)
-                    .relative()
-                    .flex_none()
-                    .h_5()
-                    .px_1()
-                    .gap_1()
-                    .items_center()
-                    .rounded(theme.radius)
-                    .border_1()
-                    .cursor_pointer()
-                    .when(active, |this| {
-                        this.border_color(theme.primary)
-                            .bg(theme.primary.opacity(0.12))
-                            .text_color(theme.foreground)
-                    })
-                    .when(!active, |this| {
-                        this.border_color(gpui_kit::transparent_black())
-                            .text_color(theme.muted_foreground)
-                            .hover(move |style| style.bg(hover))
-                    })
-                    // Laid out but not drawn until it is known to fit.
-                    .when(ix >= visible, |this| this.invisible())
-                    .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_author(&email, cx)))
-                    .child(div().flex_none().child(avatars::avatar(
-                        &author.name,
-                        &author.email,
-                        avatar_size,
-                        cx,
-                    )))
-                    .child(
-                        div()
-                            .max_w(rems(10.))
-                            .truncate()
-                            .when(active, |this| this.font_medium())
-                            .child(author.name.clone()),
-                    )
-                    .child(div().flex_none().text_color(theme.muted_foreground).child(
-                        crate::commits::group_digits(author.commits.into(), &separator),
-                    ))
-                    .child(
-                        canvas(
-                            move |bounds, _, _| {
-                                if let Some(end) = ends.borrow_mut().get_mut(ix) {
-                                    *end = f32::from(bounds.right());
-                                }
-                            },
-                            |_, _, _, _| {},
+        let top = &self.authors[..self.authors.len().min(STRIP_MAX)];
+        let authors: Vec<StripAuthor> = top
+            .iter()
+            .map(|author| {
+                let active = self
+                    .filters
+                    .authors
+                    .iter()
+                    .any(|a| a.eq_ignore_ascii_case(&author.email));
+                StripAuthor {
+                    name: author.name.clone().into(),
+                    email: author.email.clone().into(),
+                    image: avatars::image(&author.email, cx).map(Into::into),
+                    count: crate::commits::group_digits(author.commits.into(), &separator).into(),
+                    label: Some(
+                        fl!(
+                            "history-author-chip",
+                            name = author.name.clone(),
+                            count = author.commits
                         )
-                        .absolute()
-                        .size_full(),
+                        .into(),
+                    ),
+                    tooltip: fl!(
+                        "history-author-chip-tooltip",
+                        name = author.name.clone(),
+                        email = author.email.clone()
                     )
-                    .into_any_element(),
-            );
-        }
-        // Last, so every chip has recorded where it ends: works out how many fit and, when
-        // that changed, draws again (a redraw asked for while drawing is dropped).
-        let ends = self.author_strip.ends.clone();
-        let shown_cell = self.author_strip.shown.clone();
-        let slack = f32::from(zoomed(24., cx));
-        chips.push(
-            canvas(
-                move |bounds, window, _| {
-                    let start = f32::from(bounds.left());
-                    let ends: Vec<f32> = ends.borrow().iter().map(|end| end - start).collect();
-                    let current = shown_cell.get();
-                    let next = authors::settle(
-                        current.unwrap_or(0),
-                        &ends,
-                        f32::from(bounds.size.width),
-                        slack,
-                    );
-                    if current != Some(next) {
-                        shown_cell.set(Some(next));
-                        window.on_next_frame(|window, _| window.refresh());
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .size_full()
-            .into_any_element(),
-        );
-
-        let more = self.authors.len() - visible;
-        let more_chip = (more > 0).then(|| {
-            let count = crate::commits::group_digits(more as u64, &separator);
-            Button::new("history-authors-more")
-                .xsmall()
-                .ghost()
-                .flex_none()
-                .label(fl!("history-authors-more", count = count))
-                .tooltip(fl!("history-authors-more-tooltip"))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    if this.chip_open != Some(Chip::Author) {
-                        this.toggle_chip(Chip::Author, window, cx);
-                    }
-                }))
-        });
+                    .into(),
+                    selected: active,
+                }
+            })
+            .collect();
+        let emails: Vec<String> = top.iter().map(|author| author.email.clone()).collect();
+        let view = cx.entity();
+        let toggle_view = view.clone();
+        let more_view = view;
+        let total = self.authors.len();
         Some(
             strip
                 .child(
-                    h_flex()
-                        .relative()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .gap_1()
-                        .items_center()
-                        .overflow_hidden()
-                        .children(chips),
+                    div().flex_1().min_w_0().child(
+                        KitAuthorStrip::new("history-authors", authors)
+                            .total(total)
+                            .more_label(move |count| {
+                                let count = crate::commits::group_digits(count as u64, &separator);
+                                fl!("history-authors-more", count = count).into()
+                            })
+                            .more_tooltip(fl!("history-authors-more-tooltip"))
+                            .on_toggle(move |ix, _, cx| {
+                                if let Some(email) = emails.get(ix) {
+                                    toggle_view
+                                        .update(cx, |this, cx| this.toggle_author(email, cx));
+                                }
+                            })
+                            .on_more(move |_, window, cx| {
+                                // The Author panel hangs under its chip, so the chips show.
+                                if !more_view.read(cx).view.filters_shown {
+                                    crate::ui::update_view_options(cx, |view| {
+                                        view.filters_shown = true;
+                                    });
+                                }
+                                more_view.update(cx, |this, cx| {
+                                    if this.chip_open != Some(Chip::Author) {
+                                        this.toggle_chip(Chip::Author, window, cx);
+                                    }
+                                });
+                            }),
+                    ),
                 )
-                .children(more_chip)
                 .into_any_element(),
         )
     }
@@ -659,18 +556,15 @@ impl HistoryView {
         let view = cx.entity();
         Some(
             deferred(
-                anchored()
-                    .position(point(bounds.left(), bounds.bottom() + px(4.)))
-                    .snap_to_window_with_margin(px(8.))
-                    .child(
-                        div()
-                            .id(ElementId::from((chip.id(), 2u32)))
-                            .occlude()
-                            .on_mouse_down_out(move |_, _, cx| {
-                                view.update(cx, |this, cx| this.close_chip(chip, cx));
-                            })
-                            .child(panel),
-                    ),
+                tenon_kit::menu::Floating::new(gpui_kit::Anchor::TopLeft, bounds).child(
+                    div()
+                        .id(ElementId::from((chip.id(), 2u32)))
+                        .occlude()
+                        .on_mouse_down_out(move |_, _, cx| {
+                            view.update(cx, |this, cx| this.close_chip(chip, cx));
+                        })
+                        .child(panel),
+                ),
             )
             .with_priority(1)
             .into_any_element(),
@@ -691,15 +585,19 @@ impl HistoryView {
         let hover = theme.list_hover;
         h_flex()
             .id(id)
-            .h_6()
+            .h(height::ROW)
             .px_2()
             .gap_2()
             .rounded(theme.radius)
             .text_sm()
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
-            .child(div().w_4().flex_none().when(checked, |this| {
-                this.child(Icon::new(Ph::Check).size_3p5().text_color(theme.primary))
+            .child(div().w(icon::DEFAULT).flex_none().when(checked, |this| {
+                this.child(
+                    Icon::new(Ph::Check)
+                        .size(icon::SMALL)
+                        .text_color(theme.primary),
+                )
             }))
             .child(div().flex_1().min_w_0().truncate().child(label))
             .children(detail.map(|detail| {
@@ -756,16 +654,10 @@ impl HistoryView {
                     .collect();
                 let empty = rows.is_empty();
                 self.panel_frame(300., cx)
-                    .child(
-                        Input::new(&self.author_search)
-                            .small()
-                            .cleanable(true)
-                            .prefix(
-                                Icon::new(Ph::MagnifyingGlass)
-                                    .size_3p5()
-                                    .text_color(theme.muted_foreground),
-                            ),
-                    )
+                    .child(SearchField::new(
+                        &self.author_search,
+                        fl!("history-author-placeholder"),
+                    ))
                     .child(
                         v_flex()
                             .id("history-authors")
@@ -883,7 +775,15 @@ impl HistoryView {
                     })
                     .collect();
                 self.panel_frame(220., cx)
-                    .child(Input::new(&self.type_input).small())
+                    .child(
+                        TextInput::new(
+                            "history-type-input",
+                            &self.type_input,
+                            fl!("history-filter-type"),
+                        )
+                        .small()
+                        .mono(true),
+                    )
                     .child(
                         v_flex()
                             .id("history-types")
@@ -895,7 +795,16 @@ impl HistoryView {
             }
             Chip::Path => self
                 .panel_frame(300., cx)
-                .child(Input::new(&self.path_input).small().cleanable(true))
+                .child(
+                    TextInput::new(
+                        "history-path-input",
+                        &self.path_input,
+                        fl!("history-filter-path"),
+                    )
+                    .small()
+                    .mono(true)
+                    .clearable(true),
+                )
                 .child(
                     div()
                         .px_2()
@@ -984,7 +893,7 @@ impl HistoryView {
         Some(
             h_flex()
                 .flex_none()
-                .h_6()
+                .h(height::ROW)
                 .px_2()
                 .justify_between()
                 .text_xs()

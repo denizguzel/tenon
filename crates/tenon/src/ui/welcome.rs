@@ -6,20 +6,20 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    input::{Input, InputEvent, InputState},
+    ActiveTheme as _, StyledExt as _, h_flex,
+    input::{InputEvent, InputState},
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, Role,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px, rems,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, Hsla, IntoElement,
+    ParentElement as _, Render, Styled as _, Subscription, Task, Window, div, px,
 };
 use tenon_backend::Router;
+use tenon_kit::controls::ActionButton;
+use tenon_kit::form::{FormRow, TextInput};
+use tenon_kit::foundations::Tint;
+use tenon_kit::layout::{ActionCard, Welcome, WelcomeStep};
 
 use super::icons::Ph;
 use crate::i18n::fl;
@@ -205,7 +205,6 @@ impl WelcomeView {
     }
 
     fn render_greeting(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
         let mut choices = vec![
             (
                 "welcome-open",
@@ -231,147 +230,75 @@ impl WelcomeView {
                 fl!("welcome-first-wsl-hint"),
             ));
         }
-        let rows = choices.into_iter().map(|(id, choice, icon, title, hint)| {
-            h_flex()
-                .id(id)
-                .test_support()
-                .role(Role::Button)
-                .aria_label(title.clone())
-                .cursor_pointer()
-                .gap_3()
-                .p_3()
-                .rounded(theme.radius_lg)
-                .border_1()
-                .border_color(theme.border)
-                .hover(|this| {
-                    this.border_color(theme.primary)
-                        .bg(theme.primary.opacity(0.06))
-                })
-                .child(tile(icon, &theme))
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().font_medium().child(title))
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child(hint),
-                        ),
-                )
-                .child(
-                    Icon::new(Ph::CaretRight)
-                        .small()
-                        .text_color(theme.muted_foreground),
-                )
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose(choice, cx)))
-        });
-        v_flex()
-            .w(rems(27.))
-            .gap_8()
-            .child(
-                v_flex()
-                    .gap_3()
-                    .child(gpui_kit::img(super::icons::APP_ICON).size_12())
-                    .child(
-                        div()
-                            .text_3xl()
-                            .font_semibold()
-                            .child(fl!("welcome-first-title")),
-                    )
-                    .child(
-                        div()
-                            .text_color(theme.muted_foreground)
-                            .child(fl!("welcome-first-lead")),
+        let mut step = WelcomeStep::new(fl!("welcome-first-title"))
+            .mark(gpui_kit::img(super::icons::APP_ICON).size_12())
+            .lead(fl!("welcome-first-lead"));
+        for (id, choice, icon, title, hint) in choices {
+            step =
+                step.child(ActionCard::new(id, icon, title).hint(hint).on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.choose(choice, cx)),
+                ));
+        }
+        step.footer(
+            h_flex().child(
+                ActionButton::ghost("welcome-skip", fl!("welcome-first-skip"))
+                    .small()
+                    .on_click(
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.choose(Choice::Skip, cx)),
                     ),
-            )
-            .child(v_flex().gap_2().children(rows))
-            .child(
-                h_flex().child(
-                    Button::new("welcome-skip")
-                        .ghost()
-                        .small()
-                        .label(fl!("welcome-first-skip"))
-                        .on_click(
-                            cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.choose(Choice::Skip, cx)
-                            }),
-                        ),
-                ),
-            )
-            .into_any_element()
+            ),
+        )
+        .into_any_element()
     }
 
     fn render_identity(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let field = |label: String, input: &Entity<InputState>| {
-            v_flex()
-                .gap_1()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(label),
-                )
-                .child(Input::new(input))
+        let primary = cx.theme().primary;
+        let field = |id: &'static str, label: String, input: &Entity<InputState>| {
+            FormRow::new(label.clone()).child(TextInput::new(id, input, label))
         };
-        v_flex()
-            .w(rems(27.))
-            .gap_8()
-            .child(
-                v_flex()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(theme.primary)
-                            .child(fl!("welcome-step", step = 2, count = 2)),
-                    )
-                    .child(
-                        div()
-                            .text_3xl()
-                            .font_semibold()
-                            .child(fl!("welcome-identity-title")),
-                    )
-                    .child(
-                        div()
-                            .text_color(theme.muted_foreground)
-                            .child(fl!("welcome-identity-lead")),
-                    ),
-            )
+        WelcomeStep::new(fl!("welcome-identity-title"))
+            .mark(div().text_xs().font_medium().text_color(primary).child(fl!(
+                "welcome-step",
+                step = 2,
+                count = 2
+            )))
+            .lead(fl!("welcome-identity-lead"))
             .child(
                 v_flex()
                     .gap_4()
-                    .child(field(fl!("welcome-identity-name"), &self.name))
-                    .child(field(fl!("welcome-identity-email"), &self.email))
+                    .child(field(
+                        "welcome-name",
+                        fl!("welcome-identity-name"),
+                        &self.name,
+                    ))
+                    .child(field(
+                        "welcome-email",
+                        fl!("welcome-identity-email"),
+                        &self.email,
+                    ))
                     .child(
                         div()
                             .text_sm()
-                            .text_color(theme.muted_foreground)
+                            .text_color(cx.theme().muted_foreground)
                             .child(fl!("welcome-identity-later")),
                     ),
             )
-            .child(
+            .footer(
                 h_flex()
                     .gap_2()
                     .child(
-                        Button::new("welcome-continue")
-                            .primary()
-                            .label(fl!("welcome-continue"))
+                        ActionButton::primary("welcome-continue", fl!("welcome-continue"))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                 this.finish(window, cx)
                             })),
                     )
                     .child(
-                        Button::new("welcome-back")
-                            .ghost()
-                            .label(fl!("welcome-back"))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        ActionButton::ghost("welcome-back", fl!("welcome-back")).on_click(
+                            cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.step = Step::Greeting;
                                 cx.notify();
-                            })),
+                            }),
+                        ),
                     ),
             )
             .into_any_element()
@@ -445,49 +372,12 @@ impl WelcomeView {
 
 impl Render for WelcomeView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
         let (left, right) = match self.step {
             Step::Greeting => (self.render_greeting(cx), graph_art(px(420.), cx)),
             Step::Identity => (self.render_identity(cx), self.render_preview(cx)),
         };
-        h_flex()
-            .size_full()
-            .child(
-                v_flex()
-                    .flex_1()
-                    .h_full()
-                    .items_center()
-                    .justify_center()
-                    .p_8()
-                    .child(left),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .h_full()
-                    .items_center()
-                    .justify_center()
-                    .p_8()
-                    .border_l_1()
-                    .border_color(theme.border)
-                    .bg(theme.sidebar)
-                    .overflow_hidden()
-                    .child(right),
-            )
+        Welcome::new(left, right)
     }
-}
-
-/// An icon on a tinted square.
-pub(super) fn tile(icon: Ph, theme: &gpui_kit::component::Theme) -> impl IntoElement + use<> {
-    div()
-        .flex_none()
-        .size_10()
-        .rounded(theme.radius_lg)
-        .bg(theme.primary.opacity(0.15))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(Icon::new(icon).size_5().text_color(theme.primary))
 }
 
 const ROW: gpui_kit::Pixels = px(34.);
@@ -562,13 +452,13 @@ fn placeholder_row<G: IntoElement>(
     width: f32,
     theme: &gpui_kit::component::Theme,
 ) -> impl IntoElement + use<G> {
-    let bar = |width: f32, strength: f32| {
+    let bar = |width: f32, strength: Tint| {
         div()
             .flex_none()
             .h(px(8.))
             .w(px(width))
             .rounded_full()
-            .bg(theme.foreground.opacity(strength))
+            .bg(strength.of(theme.foreground))
     };
     h_flex()
         .h(ROW)
@@ -579,11 +469,11 @@ fn placeholder_row<G: IntoElement>(
                 .flex_none()
                 .size(px(18.))
                 .rounded_full()
-                .bg(theme.foreground.opacity(0.1)),
+                .bg(Tint::Subtle.of(theme.foreground)),
         )
-        .child(div().flex_1().child(bar(230. * width, 0.16)))
-        .child(bar(54., 0.09))
-        .child(bar(30., 0.07))
+        .child(div().flex_1().child(bar(230. * width, Tint::Selected)))
+        .child(bar(54., Tint::Subtle))
+        .child(bar(30., Tint::Hover))
 }
 
 /// A window-like card around `content`.
@@ -596,7 +486,7 @@ fn frame(
         div()
             .size(px(9.))
             .rounded_full()
-            .bg(theme.foreground.opacity(0.14))
+            .bg(Tint::Strong.of(theme.foreground))
     };
     v_flex()
         .flex_none()

@@ -228,11 +228,11 @@ pub(crate) fn find_matches(text: &str, query: &str) -> Vec<std::ops::Range<usize
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum DateStyle {
     /// 2026-08-02
-    #[default]
     Iso,
     /// 02.08.2026
     DayMonthYear,
     /// 02/08/2026
+    #[default]
     DayMonthYearSlash,
     /// 08/02/2026
     MonthDayYear,
@@ -412,6 +412,25 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
     (year, month, day)
+}
+
+/// Days since 1970-01-01 of a proleptic Gregorian date (the inverse of `civil_from_days`).
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = year - i64::from(month <= 2);
+    let era = year.div_euclid(400);
+    let yoe = year.rem_euclid(400);
+    let mp = if month > 2 { month - 3 } else { month + 9 };
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// A sample time for the options of the date settings: the 28th of February of the year
+/// `now` (Unix seconds) is in, at 14:30 UTC. The day is above 12, so day and month cannot
+/// be mixed up.
+pub(crate) fn sample_time(now: i64) -> i64 {
+    let (year, _, _) = civil_from_days(now.div_euclid(86_400));
+    days_from_civil(year, 2, 28) * 86_400 + 14 * 3600 + 30 * 60
 }
 
 /// How long ago something happened, in the largest whole unit, for "3 days ago".
@@ -724,5 +743,28 @@ mod tests {
             DoubleClick::Detached
         );
         assert_eq!(double_click(&[], no_local), DoubleClick::Detached);
+    }
+
+    #[test]
+    fn the_sample_time_is_the_28th_of_february_of_this_year() {
+        // 2026-12-16 12:00 UTC.
+        let now = 1_797_422_400;
+        let sample = sample_time(now);
+        let signature = Signature {
+            name: String::new(),
+            email: String::new(),
+            time: sample,
+            offset: 0,
+        };
+        assert_eq!(
+            format_date_as(
+                &signature,
+                DateStyle::DayMonthYearSlash,
+                ClockStyle::TwentyFourHour
+            ),
+            "28/02/2026 14:30"
+        );
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(civil_from_days(days_from_civil(2024, 2, 29)), (2024, 2, 29));
     }
 }

@@ -1,28 +1,24 @@
 //! The commit box's AI: a message written by the provider set up in Preferences > AI,
-//! streamed into the subject and then the description; the sparkle menu's variants;
-//! candidates to pick from; Stop and Undo; and the footer line that opens "What was sent".
+//! streamed into the subject and then the description; the Write button and its menu; the
+//! refine chips under a written message; candidates to pick from; Stop (also Esc) and Undo.
 //! The model runs on a thread of its own (`Provider::complete` blocks), the context is
 //! gathered by the backend next to the files.
 
 use std::rc::Rc;
 
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    menu::{DropdownMenu as _, PopupMenuItem},
-    spinner::Spinner,
-    v_flex,
-};
+use gpui_kit::component::{WindowExt as _, h_flex};
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div,
+    AnyElement, ClickEvent, Context, IntoElement, Subscription, Task, Window,
     prelude::FluentBuilder as _,
 };
+use gpui_kit::{ParentElement as _, Styled as _};
 use tenon_ai::{
     AssistantTurn, Cancel, CommitAsk, CommitMessage, CommitPrompt, CommitStyle, Completion, Effort,
     FollowUp, StreamEvent,
 };
+use tenon_kit::controls::{ActionButton, ButtonKind};
+use tenon_kit::form::{AssistChips, AssistLine, AssistState, CandidateList};
+use tenon_kit::menu::{DropdownButton, Menu, MenuItem};
 use tenon_model::{Error, ErrorKind, Result};
 
 use super::LocalChangesView;
@@ -31,7 +27,7 @@ use crate::i18n::fl;
 use crate::ui::ai::{self as ui_ai, SentReport};
 use crate::ui::icons::Ph;
 
-/// What the sparkle menu asks for.
+/// What the Write button, its menu and the chips ask for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum AiAsk {
     Generate,
@@ -63,6 +59,8 @@ struct Running {
     ask: AiAsk,
     provider: ProviderChoice,
     _task: Task<()>,
+    /// Esc stops the generation wherever the focus is; dropped with the run.
+    _escape: Subscription,
 }
 
 /// A finished generation.
@@ -200,8 +198,10 @@ impl LocalChangesView {
         let description = self.description.read(cx).value().to_string();
         let box_text = self.commit_message(cx);
         // The message Amend put in is the amended commit's own, which the context
-        // carries; only what the user typed is their note.
-        let prefilled = self.amend
+        // carries; only what the user typed is their note. Rephrasing asks for the box's
+        // text itself, so it takes whatever is there.
+        let prefilled = ask != AiAsk::Rephrase
+            && self.amend
             && self.amend_prefill.as_ref().is_some_and(|(s, d)| {
                 s.as_str() == subject.trim() && d.as_str() == description.trim()
             });
@@ -320,10 +320,9 @@ impl LocalChangesView {
                 _ => context.clone(),
             };
             let report = Rc::new(SentReport {
-                provider,
-                model: settings.model(provider),
                 request: request.clone(),
                 context: report_context,
+                budget_tokens: settings.budget_tokens(provider),
             });
 
             let (sender, pieces) = flume::unbounded();
@@ -371,11 +370,30 @@ impl LocalChangesView {
                 }
             }
         });
+        let view = cx.entity().downgrade();
+        let escape = cx.intercept_keystrokes(move |event, _, cx| {
+            if event.keystroke.key != "escape" || event.keystroke.modifiers.modified() {
+                return;
+            }
+            let stopped = view
+                .update(cx, |this, cx| {
+                    let running = this.ai_running();
+                    if running {
+                        this.stop_ai(cx);
+                    }
+                    running
+                })
+                .unwrap_or(false);
+            if stopped {
+                cx.stop_propagation();
+            }
+        });
         self.ai.running = Some(Running {
             cancel,
             ask,
             provider,
             _task: task,
+            _escape: escape,
         });
         cx.notify();
     }
@@ -512,19 +530,17 @@ impl LocalChangesView {
         cx.notify();
     }
 
-    /// The sparkle button in the subject's suffix (Stop while a message is written), or
-    /// nothing when the user hid it.
+    /// Write, before Commit: writes the message, its arrow offers the other ways (three
+    /// options, rephrasing the user's text) and the AI's details. While a message is being
+    /// written it is Stop. `None` when Preferences hides it.
     pub(super) fn render_ai_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let shortcut = crate::i18n::fl_os!("ai-shortcut", "ai-shortcut-macos");
         if self.ai_running() {
-            let tooltip = fl!("ai-stop-tooltip", shortcut = shortcut);
             return Some(
-                Button::new("ai-stop")
-                    .ghost()
-                    .xsmall()
+                ActionButton::outline("ai-stop", fl!("ai-stop"))
+                    .small()
                     .icon(Ph::Stop)
-                    .accessibility_label(fl!("ai-stop"))
-                    .tooltip(tooltip)
+                    .tooltip(fl!("ai-stop-tooltip", shortcut = shortcut))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop_ai(cx)))
                     .into_any_element(),
             );
@@ -534,95 +550,80 @@ impl LocalChangesView {
         }
         let view = cx.entity();
         let has_text = !self.commit_message(cx).trim().is_empty();
-        let has_undo = self.ai.undo.is_some();
         let has_last = self.ai.last.is_some();
-        let tooltip = fl!("ai-button-tooltip", shortcut = shortcut);
-        Some(
-            Button::new("ai-generate")
-                .ghost()
-                .xsmall()
-                .icon(Ph::Sparkle)
-                .accessibility_label(fl!("ai-button"))
-                .tooltip(tooltip)
-                .dropdown_menu(move |menu, _, _| {
-                    let item = |label: String, icon: Ph, ask: AiAsk| {
-                        let view = view.clone();
-                        PopupMenuItem::new(label).icon(Icon::new(icon)).on_click(
-                            move |_, window, cx| {
-                                view.update(cx, |this, cx| this.generate(ask, window, cx));
-                            },
-                        )
-                    };
-                    let (undo_view, sent_view) = (view.clone(), view.clone());
-                    menu.item(item(fl!("ai-menu-generate"), Ph::Sparkle, AiAsk::Generate))
-                        .item(item(fl!("ai-menu-candidates"), Ph::List, AiAsk::Candidates))
-                        .item(
-                            item(fl!("ai-menu-shorter"), Ph::ArrowsIn, AiAsk::Shorter)
-                                .disabled(!has_text),
-                        )
-                        .item(
-                            item(fl!("ai-menu-more-detail"), Ph::ArrowsOut, AiAsk::MoreDetail)
-                                .disabled(!has_text),
-                        )
-                        .item(
-                            item(
-                                fl!("ai-menu-rephrase"),
-                                Ph::ArrowsClockwise,
-                                AiAsk::Rephrase,
-                            )
-                            .disabled(!has_text),
-                        )
-                        .separator()
-                        .item(
-                            PopupMenuItem::new(fl!("ai-menu-undo"))
-                                .icon(Icon::new(Ph::ArrowUUpLeft))
-                                .disabled(!has_undo)
-                                .on_click(move |_, window, cx| {
-                                    undo_view.update(cx, |this, cx| this.undo_ai(window, cx));
-                                }),
-                        )
-                        .item(
-                            PopupMenuItem::new(fl!("ai-menu-sent"))
-                                .icon(Icon::new(Ph::Eye))
-                                .disabled(!has_last)
-                                .on_click(move |_, window, cx| {
-                                    let report = sent_view
-                                        .read(cx)
-                                        .ai
-                                        .last
-                                        .as_ref()
-                                        .map(|last| Rc::clone(&last.report));
-                                    if let Some(report) = report {
-                                        ui_ai::show_sent(report, window, cx);
-                                    }
-                                }),
-                        )
-                        .separator()
-                        .item(
-                            PopupMenuItem::new(fl!("ai-menu-settings"))
-                                .icon(Icon::new(Ph::SlidersHorizontal))
-                                .on_click(|_, window, cx| {
-                                    window.dispatch_action(
-                                        Box::new(crate::ui::workspace::OpenAiPreferences),
-                                        cx,
-                                    );
-                                }),
-                        )
+        let item = |label: String, icon: Ph, ask: AiAsk| {
+            let view = view.clone();
+            MenuItem::new(label)
+                .icon(icon)
+                .on_click(move |_, window, cx| {
+                    view.update(cx, |this, cx| this.generate(ask, window, cx));
                 })
+        };
+        let sent_view = view.clone();
+        let menu = Menu::new()
+            .item(item(fl!("ai-menu-candidates"), Ph::List, AiAsk::Candidates))
+            .item(
+                item(
+                    fl!("ai-menu-rephrase"),
+                    Ph::ArrowsClockwise,
+                    AiAsk::Rephrase,
+                )
+                .disabled(!has_text),
+            )
+            .separator()
+            .item(
+                MenuItem::new(fl!("ai-menu-sent"))
+                    .icon(Ph::Eye)
+                    .disabled(!has_last)
+                    .on_click(move |_, window, cx| {
+                        let last = sent_view
+                            .read(cx)
+                            .ai
+                            .last
+                            .as_ref()
+                            .map(|last| (Rc::clone(&last.report), last.summary.clone()));
+                        if let Some((report, summary)) = last {
+                            ui_ai::show_sent(report, summary, window, cx);
+                        }
+                    }),
+            )
+            .item(
+                MenuItem::new(fl!("ai-menu-settings"))
+                    .icon(Ph::SlidersHorizontal)
+                    .on_click(|_, window, cx| {
+                        window
+                            .dispatch_action(Box::new(crate::ui::workspace::OpenAiPreferences), cx);
+                    }),
+            );
+        Some(
+            h_flex()
+                .gap_0p5()
+                .child(
+                    ActionButton::outline("ai-generate", fl!("ai-write"))
+                        .small()
+                        .icon(Ph::Sparkle)
+                        .tooltip(fl!("ai-button-tooltip", shortcut = shortcut))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.generate(AiAsk::Generate, window, cx);
+                        })),
+                )
+                .child(
+                    DropdownButton::new("ai-more", menu)
+                        .kind(ButtonKind::Outline)
+                        .small()
+                        .icon(Ph::CaretDown)
+                        .accessible_label(fl!("ai-more"))
+                        .tooltip(fl!("ai-more")),
+                )
                 .into_any_element(),
         )
     }
 
-    /// The line under the description: what is being written, or what the last generation
-    /// did (opening "What was sent"), with Undo.
+    /// Under the description: while writing, what is being written; once written, chips
+    /// that refine it (Shorter, More detail, Other options, Undo) with what the generation
+    /// did, which opens "What was sent"; before any, when the user typed a message, an
+    /// offer to rewrite it in the repository's style.
     pub(super) fn render_ai_footer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = cx.theme().clone();
-        let line = h_flex()
-            .w_full()
-            .min_w_0()
-            .gap_1p5()
-            .text_xs()
-            .text_color(theme.muted_foreground);
         if let Some(running) = &self.ai.running {
             let provider = ui_ai::provider_name(running.provider);
             let text = if running.ask == AiAsk::Candidates {
@@ -631,122 +632,116 @@ impl LocalChangesView {
                 fl!("ai-writing", provider = provider)
             };
             return Some(
-                line.child(Spinner::new().xsmall())
-                    .child(div().flex_1().min_w_0().truncate().child(text))
-                    .child(
-                        Button::new("ai-footer-stop")
-                            .ghost()
-                            .xsmall()
-                            .label(fl!("ai-stop"))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop_ai(cx))),
-                    )
+                AssistLine::new("ai-assist", AssistState::Writing, text)
+                    .hint(fl!("ai-esc-stops"))
                     .into_any_element(),
             );
         }
-        let undo = self.ai.undo.is_some().then(|| {
-            Button::new("ai-undo")
-                .ghost()
-                .xsmall()
-                .icon(Ph::ArrowUUpLeft)
-                .label(fl!("ai-undo"))
-                .tooltip(fl!("ai-undo-tooltip"))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.undo_ai(window, cx)))
-        });
-        let summary: Option<SharedString> = if let Some(last) = &self.ai.last {
-            Some(crate::ai::footer_text(&last.summary).into())
-        } else if self.ai.stopped {
-            Some(fl!("ai-stopped").into())
-        } else {
-            None
+        if !self.ai.candidates.is_empty() {
+            return None;
+        }
+        let chip = |ask: AiAsk| {
+            cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
+                this.generate(ask, window, cx)
+            })
         };
-        let summary = summary?;
-        // A button rather than a clickable text: it can take the focus and tells what it does.
-        let text: AnyElement = if self.ai.last.is_some() {
-            Button::new("ai-footer")
-                .ghost()
-                .xsmall()
-                .min_w_0()
-                .text_color(theme.muted_foreground)
-                .label(summary)
-                .tooltip(fl!("ai-footer-tooltip"))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    if let Some(last) = &this.ai.last {
-                        ui_ai::show_sent(Rc::clone(&last.report), window, cx);
-                    }
-                }))
+        let undo =
+            cx.listener(|this: &mut Self, _: &ClickEvent, window, cx| this.undo_ai(window, cx));
+        // Refining needs a message to work on: a box the user emptied shows no chips.
+        let has_text = !self.commit_message(cx).trim().is_empty();
+        if let Some(last) = self.ai.last.as_ref().filter(|_| has_text) {
+            let chips = AssistChips::new("ai-refine")
+                .chip(
+                    "shorter",
+                    Ph::ArrowsIn,
+                    fl!("ai-menu-shorter"),
+                    chip(AiAsk::Shorter),
+                )
+                .chip(
+                    "more-detail",
+                    Ph::ArrowsOut,
+                    fl!("ai-menu-more-detail"),
+                    chip(AiAsk::MoreDetail),
+                )
+                .chip(
+                    "options",
+                    Ph::List,
+                    fl!("ai-chip-options"),
+                    chip(AiAsk::Candidates),
+                )
+                .when(self.ai.undo.is_some(), |chips| {
+                    chips
+                        .chip("undo", Ph::ArrowUUpLeft, fl!("ai-undo"), undo)
+                        .tooltip(fl!("ai-undo-tooltip"))
+                })
+                .meta(
+                    crate::ai::footer_text(&last.summary),
+                    Some(fl!("ai-footer-tooltip").into()),
+                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                        if let Some(last) = &this.ai.last {
+                            ui_ai::show_sent(
+                                Rc::clone(&last.report),
+                                last.summary.clone(),
+                                window,
+                                cx,
+                            );
+                        }
+                    }),
+                );
+            return Some(chips.into_any_element());
+        }
+        if self.ai.stopped {
+            return Some(
+                AssistLine::new("ai-assist", AssistState::Stopped, fl!("ai-stopped"))
+                    .undo_label(fl!("ai-undo"))
+                    .undo_tooltip(fl!("ai-undo-tooltip"))
+                    .on_undo(undo)
+                    .into_any_element(),
+            );
+        }
+        // The user wrote a message of their own: offer the repository's style.
+        let offer = ui_ai::with(cx, |settings| settings.enabled && settings.show_button)
+            && !self.subject.read(cx).value().trim().is_empty();
+        offer.then(|| {
+            AssistChips::new("ai-offer")
+                .chip(
+                    "rephrase",
+                    Ph::PencilSimple,
+                    fl!("ai-chip-rewrite"),
+                    chip(AiAsk::Rephrase),
+                )
                 .into_any_element()
-        } else {
-            div().min_w_0().truncate().child(summary).into_any_element()
-        };
-        let text = h_flex().flex_1().min_w_0().child(text);
-        Some(
-            line.child(Icon::new(Ph::Sparkle).size_3())
-                .child(text)
-                .children(undo)
-                .into_any_element(),
-        )
+        })
     }
 
-    /// The messages "Three options" wrote, to pick one.
+    /// The messages "Other options" wrote, all at once: a click takes one.
     pub(super) fn render_ai_candidates(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.ai.candidates.is_empty() {
             return None;
         }
-        let theme = cx.theme().clone();
-        let mut list = v_flex()
-            .w_full()
-            .p_1()
-            .gap_0p5()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.popover)
-            .child(
-                h_flex()
-                    .pl_2()
-                    .justify_between()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(fl!("ai-candidates-title"))
-                    .child(
-                        Button::new("ai-candidates-close")
-                            .ghost()
-                            .xsmall()
-                            .icon(Ph::X)
-                            .accessibility_label(fl!("ai-candidates-close"))
-                            .tooltip(fl!("ai-candidates-close"))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.ai.candidates.clear();
-                                cx.notify();
-                            })),
-                    ),
-            );
-        for (ix, message) in self.ai.candidates.iter().enumerate() {
-            let body = message.body.lines().next().unwrap_or_default().to_owned();
-            list = list.child(
-                v_flex()
-                    .id(("ai-candidate", ix))
-                    .px_2()
-                    .py_1()
-                    .rounded(theme.radius)
-                    .cursor_pointer()
-                    .hover(|this| this.bg(theme.accent))
-                    .child(div().text_sm().truncate().child(message.subject.clone()))
-                    .when(!body.is_empty(), |this| {
-                        this.child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .truncate()
-                                .child(body),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.use_candidate(ix, window, cx);
-                    })),
-            );
-        }
-        Some(list.into_any_element())
+        let list = self.ai.candidates.iter().fold(
+            CandidateList::new("ai-candidates", fl!("ai-candidates-title"))
+                .close_label(fl!("ai-candidates-close")),
+            |list, message| {
+                let body = message
+                    .body
+                    .lines()
+                    .next()
+                    .filter(|line| !line.trim().is_empty());
+                list.item(message.subject.clone(), body.map(str::to_owned))
+            },
+        );
+        let view = cx.entity().downgrade();
+        Some(
+            list.on_pick(move |ix, window, cx| {
+                let _ = view.update(cx, |this, cx| this.use_candidate(ix, window, cx));
+            })
+            .on_close(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.ai.candidates.clear();
+                cx.notify();
+            }))
+            .into_any_element(),
+        )
     }
 }
 

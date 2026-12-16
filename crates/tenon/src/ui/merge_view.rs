@@ -8,22 +8,21 @@
 use std::rc::Rc;
 
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
+    ActiveTheme as _, WindowExt as _,
     input::{Textarea, TextareaState},
-    scroll::Scrollbar,
-    v_flex,
 };
 use gpui_kit::{
-    App, AppContext as _, Context, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, ScrollStrategy, SharedString, Styled as _, StyledText,
-    UniformListScrollHandle, Window, div, prelude::FluentBuilder as _, uniform_list,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, IntoElement, ParentElement as _,
+    Render, ScrollStrategy, SharedString, Styled as _, UniformListScrollHandle, Window, div,
 };
+use tenon_kit::code::{
+    CodeLine, CodeMetrics, HunkActions, LineGutter, MergeColors, MergeColumns, MergeRow, MergeSide,
+    MergeTint, digits,
+};
+use tenon_kit::table::VirtualList;
 
 use super::code_view::{LineStyles, syntax_styles};
 use super::icons::Ph;
-use super::theme::TenonColors;
 use crate::i18n::fl;
 use crate::merge::{Merge, Pick, ResultLine, Row, Side, Version};
 
@@ -239,123 +238,38 @@ impl MergeView {
     }
 }
 
-/// Sizes shared by every row.
-#[derive(Clone, Copy)]
-struct Metrics {
-    row: Pixels,
-    font: Pixels,
-    number: Pixels,
-    gutter: Pixels,
-}
-
-/// The colors of a row's cells.
-#[derive(Clone, Copy)]
-struct Tints {
-    open: Hsla,
-    taken: Hsla,
-    result: Hsla,
-    filler: Hsla,
-    current: Hsla,
-}
-
 impl Render for MergeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let colors = TenonColors::get(cx);
-        let rem = window.rem_size();
-        let font = rem * (f32::from(theme.mono_font_size) / 16.);
-        let lines = self.texts.ours.len().max(self.texts.theirs.len()).max(1);
-        let metrics = Metrics {
-            row: font * 1.6,
-            font,
-            number: font * 0.7 * lines.to_string().len() as f32 + rem * 0.75,
-            gutter: rem * 3.25,
-        };
-        let tints = Tints {
-            open: colors.conflict.opacity(0.16),
-            taken: colors.added.opacity(0.10),
-            result: colors.added.opacity(0.16),
-            filler: theme.muted.opacity(0.35),
-            current: colors.conflict.opacity(0.6),
-        };
-        let mono = theme.mono_font_family.clone();
-        let border = theme.border;
-        let muted = theme.muted_foreground;
-
-        let title = |label: SharedString, detail: Option<String>| {
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_1p5()
-                .px_2()
-                .text_xs()
-                .child(div().font_semibold().child(label))
-                .children(
-                    detail
-                        .filter(|detail| !detail.is_empty())
-                        .map(|detail| div().truncate().text_color(muted).child(detail)),
-                )
-        };
-        let header = h_flex()
-            .flex_none()
-            .h_7()
-            .border_b_1()
-            .border_color(border)
-            .child(title(
-                fl!("merge-ours").into(),
-                Some(self.merge.ours_label.clone()),
-            ))
-            .child(
-                div()
-                    .w(metrics.gutter)
-                    .h_full()
-                    .flex_none()
-                    .border_x_1()
-                    .border_color(border),
-            )
-            .child(title(fl!("merge-result").into(), None))
-            .child(
-                div()
-                    .w(metrics.gutter)
-                    .h_full()
-                    .flex_none()
-                    .border_x_1()
-                    .border_color(border),
-            )
-            .child(title(
-                fl!("merge-theirs").into(),
-                Some(self.merge.theirs_label.clone()),
-            ));
-
+        let view = cx.entity();
         let rows = Rc::clone(&self.rows);
-        let list = uniform_list(
-            "merge-rows",
-            rows.len(),
-            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+        let lines = self.texts.ours.len().max(self.texts.theirs.len()).max(1);
+        let digits = digits(lines);
+        // The code's line height as the kit's diff has it, in pixels: it follows the code font
+        // size and the zoom.
+        let row_height = CodeMetrics::new(window, cx).line_height;
+        let list = VirtualList::new("merge-rows", rows.len(), move |range, window, cx| {
+            let metrics = CodeMetrics::new(window, cx);
+            let colors = MergeColors::get(cx);
+            view.update(cx, |this, cx| {
                 range
                     .filter_map(|ix| {
                         let row = *rows.get(ix)?;
-                        Some(this.render_row(ix, row, metrics, tints, mono.clone(), cx))
+                        Some(this.render_row(ix, row, digits, metrics, &colors, cx))
                     })
                     .collect()
-            }),
+            })
+        })
+        .row_height(row_height)
+        .scroll(&self.scroll);
+        MergeColumns::new(
+            "merge-columns",
+            fl!("merge-ours"),
+            fl!("merge-result"),
+            fl!("merge-theirs"),
         )
-        .track_scroll(&self.scroll)
-        .size_full();
-
-        v_flex()
-            .size_full()
-            .min_h_0()
-            .bg(theme.background)
-            .child(header)
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .child(list)
-                    .child(Scrollbar::new(&self.scroll)),
-            )
+        .detail(MergeSide::Ours, self.merge.ours_label.clone())
+        .detail(MergeSide::Theirs, self.merge.theirs_label.clone())
+        .body(list)
     }
 }
 
@@ -364,42 +278,45 @@ impl MergeView {
         &self,
         ix: usize,
         row: Row,
-        metrics: Metrics,
-        tints: Tints,
-        mono: SharedString,
+        digits: usize,
+        metrics: CodeMetrics,
+        colors: &MergeColors,
         cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let border = cx.theme().border;
+    ) -> AnyElement {
         let pick = row
             .conflict
             .and_then(|(conflict, _)| self.picks.get(conflict).cloned());
         let first = row.conflict.is_some_and(|(_, first)| first);
         let conflict = row.conflict.map(|(conflict, _)| conflict);
-        let side_tint = |side: Side, present: bool| -> Option<Hsla> {
-            let pick = pick.as_ref()?;
+        let side_tint = |side: Side, present: bool| -> MergeTint {
+            let Some(pick) = pick.as_ref() else {
+                return MergeTint::None;
+            };
             if !present {
-                return Some(tints.filler);
+                return MergeTint::Filler;
             }
             if pick.applied.contains(&side) {
-                Some(tints.taken)
+                match side {
+                    Side::Ours => MergeTint::OursTaken,
+                    Side::Theirs => MergeTint::TheirsTaken,
+                }
             } else if pick.open(side) {
-                Some(tints.open)
+                MergeTint::Open
             } else {
-                None
+                MergeTint::None
             }
         };
-        let result_tint = pick.as_ref().map(|pick| {
-            if pick.resolved() {
+        let result_tint = match pick.as_ref() {
+            None => MergeTint::None,
+            Some(pick) if pick.resolved() => {
                 if row.result.is_some() {
-                    tints.result
+                    MergeTint::Result
                 } else {
-                    tints.filler
+                    MergeTint::Filler
                 }
-            } else {
-                tints.open
             }
-        });
+            Some(_) => MergeTint::Open,
+        };
         // An ignored side or an unresolved result (the base) reads as set aside.
         let dim = |side: Option<Side>| -> bool {
             match (&pick, side) {
@@ -434,170 +351,122 @@ impl MergeView {
             Some((number, text))
         });
 
-        let cell = |line: Option<(usize, (SharedString, Option<&LineStyles>))>,
-                    tint: Option<Hsla>,
+        // A column's cell: the line with its number, or just the tint where it has none.
+        let cell = |column: &'static str,
+                    line: Option<(usize, (SharedString, Option<&LineStyles>))>,
+                    tint: MergeTint,
                     dimmed: bool| {
-            let (number, text) = match line {
-                Some((number, (text, styles))) => {
-                    let text = match styles.filter(|styles| !styles.is_empty() && !dimmed) {
-                        Some(styles) => StyledText::new(text).with_highlights(styles.clone()),
-                        None => StyledText::new(text),
-                    };
-                    (Some((number + 1).to_string()), Some(text))
-                }
-                None => (None, None),
+            let id: ElementId = (SharedString::from(column), ix).into();
+            let background = tint.background(colors);
+            let mut cell = match line {
+                Some((number, (text, styles))) => CodeLine::new(id.clone(), text)
+                    .syntax(styles.cloned().unwrap_or_default())
+                    .dimmed(dimmed)
+                    .gutter(
+                        LineGutter::single((id, "number"), Some(number + 1))
+                            .digits(digits)
+                            .metrics(metrics),
+                    ),
+                None => CodeLine::new(id, ""),
             };
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .overflow_hidden()
-                .when_some(tint, |this, tint| this.bg(tint))
-                .child(
-                    div()
-                        .flex_none()
-                        .w(metrics.number)
-                        .pr(metrics.font * 0.6)
-                        .text_right()
-                        .text_color(muted)
-                        .children(number),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .when(dimmed, |this| this.text_color(muted))
-                        .children(text),
-                )
+            if let Some(background) = background {
+                cell = cell.background(background);
+            }
+            cell.metrics(metrics)
         };
 
         let left_tint = side_tint(Side::Ours, row.ours.is_some());
         let right_tint = side_tint(Side::Theirs, row.theirs.is_some());
         let current = conflict == Some(self.current) && first;
+        let view = cx.entity();
 
-        let gutter = |side: Side, cx: &mut Context<Self>| {
-            let tint = match side {
-                Side::Ours => left_tint,
-                Side::Theirs => right_tint,
-            };
-            let mut gutter = h_flex()
-                .flex_none()
-                .w(metrics.gutter)
-                .h_full()
-                .justify_center()
-                .gap_0p5()
-                .border_x_1()
-                .border_color(border)
-                .when_some(tint.filter(|_| pick.is_some()), |this, tint| this.bg(tint));
-            if let (Some(ix), Some(pick), true) = (conflict, &pick, first)
-                && pick.open(side)
-            {
-                let other = match side {
-                    Side::Ours => Side::Theirs,
-                    Side::Theirs => Side::Ours,
-                };
-                let append = pick.applied.contains(&other);
-                let (icon, tooltip) = match (side, append) {
-                    (Side::Ours, false) => (Ph::CaretDoubleRight, fl!("merge-take-ours")),
-                    (Side::Ours, true) => (Ph::CaretDoubleRight, fl!("merge-append-ours")),
-                    (Side::Theirs, false) => (Ph::CaretDoubleLeft, fl!("merge-take-theirs")),
-                    (Side::Theirs, true) => (Ph::CaretDoubleLeft, fl!("merge-append-theirs")),
-                };
-                let id = match side {
-                    Side::Ours => "merge-ours",
-                    Side::Theirs => "merge-theirs",
-                };
-                let take = Button::new((id, ix))
-                    .icon(icon)
-                    .ghost()
-                    .xsmall()
-                    .accessibility_label(tooltip.clone())
-                    .tooltip(tooltip)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.change(ix, cx, |pick| pick.apply(side));
-                    }));
-                let ignore = Button::new(ElementId::Name(format!("{id}-ignore-{ix}").into()))
-                    .icon(Ph::X)
-                    .ghost()
-                    .xsmall()
-                    .accessibility_label(fl!("merge-ignore"))
-                    .tooltip(fl!("merge-ignore"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.change(ix, cx, |pick| pick.ignore(side));
-                    }));
-                gutter = match side {
-                    Side::Ours => gutter.child(ignore).child(take),
-                    Side::Theirs => gutter.child(take).child(ignore),
-                };
+        // The buttons beside the conflict's first row: take this side or leave it out.
+        let side_actions = |side: Side| -> Option<HunkActions> {
+            let (ix, pick) = conflict.zip(pick.as_ref())?;
+            if !first || !pick.open(side) {
+                return None;
             }
-            gutter
+            let other = match side {
+                Side::Ours => Side::Theirs,
+                Side::Theirs => Side::Ours,
+            };
+            let append = pick.applied.contains(&other);
+            let (name, merge_side, take) = match (side, append) {
+                (Side::Ours, false) => ("merge-ours", MergeSide::Ours, fl!("merge-take-ours")),
+                (Side::Ours, true) => ("merge-ours", MergeSide::Ours, fl!("merge-append-ours")),
+                (Side::Theirs, false) => {
+                    ("merge-theirs", MergeSide::Theirs, fl!("merge-take-theirs"))
+                }
+                (Side::Theirs, true) => (
+                    "merge-theirs",
+                    MergeSide::Theirs,
+                    fl!("merge-append-theirs"),
+                ),
+            };
+            let (take_view, ignore_view) = (view.clone(), view.clone());
+            Some(
+                HunkActions::new((name, ix), merge_side)
+                    .on_take(take, move |_, _, cx| {
+                        take_view.update(cx, |this, cx| {
+                            this.change(ix, cx, |pick| pick.apply(side));
+                        });
+                    })
+                    .on_ignore(fl!("merge-ignore"), move |_, _, cx| {
+                        ignore_view.update(cx, |this, cx| {
+                            this.change(ix, cx, |pick| pick.ignore(side));
+                        });
+                    }),
+            )
         };
 
-        let center_actions = (conflict.zip(pick.as_ref()))
-            .filter(|_| first)
-            .map(|(ix, pick)| {
-                h_flex()
-                    .absolute()
-                    .top_0()
-                    .right_1()
-                    .h_full()
-                    .gap_0p5()
-                    .child(
-                        Button::new(("merge-edit", ix))
-                            .icon(Ph::PencilSimple)
-                            .ghost()
-                            .xsmall()
-                            .accessibility_label(fl!("merge-edit"))
-                            .tooltip(fl!("merge-edit"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.edit(ix, window, cx);
-                            })),
-                    )
-                    .when(*pick != Pick::default(), |this| {
-                        this.child(
-                            Button::new(("merge-reset", ix))
-                                .icon(Ph::ArrowCounterClockwise)
-                                .ghost()
-                                .xsmall()
-                                .accessibility_label(fl!("merge-reset"))
-                                .tooltip(fl!("merge-reset"))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.change(ix, cx, |pick| *pick = Pick::default());
-                                })),
-                        )
-                    })
-            });
+        // Edit by hand and reset, at the result's right end.
+        let result_actions =
+            conflict
+                .zip(pick.as_ref())
+                .filter(|_| first)
+                .map(|(ix, pick)| {
+                    let (edit_view, reset_view) = (view.clone(), view.clone());
+                    let actions = HunkActions::new(("merge-result", ix), MergeSide::Result)
+                        .on_edit(fl!("merge-edit"), move |_, window, cx| {
+                            edit_view.update(cx, |this, cx| this.edit(ix, window, cx));
+                        });
+                    if *pick == Pick::default() {
+                        actions
+                    } else {
+                        actions.on_reset(fl!("merge-reset"), move |_, _, cx| {
+                            reset_view.update(cx, |this, cx| {
+                                this.change(ix, cx, |pick| *pick = Pick::default());
+                            });
+                        })
+                    }
+                });
 
-        let left_dim = dim(Some(Side::Ours));
-        let right_dim = dim(Some(Side::Theirs));
-        let middle_dim = dim(None);
-        h_flex()
-            .id(("merge-row", ix))
-            .h(metrics.row)
-            .w_full()
-            .font_family(mono)
-            .text_size(metrics.font)
-            // The first row of the conflict the header arrows are on gets a line above.
-            .when(current, |this| {
-                this.border_t_1().border_color(tints.current)
-            })
-            .child(cell(left, left_tint, left_dim))
-            .child(gutter(Side::Ours, cx))
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .flex()
-                    .child(cell(middle, result_tint, middle_dim))
-                    .children(center_actions),
+        let mut merge_row = MergeRow::new(("merge-row", ix))
+            .height(metrics.line_height)
+            .current(current)
+            .cell(
+                MergeSide::Ours,
+                cell("merge-ours-line", left, left_tint, dim(Some(Side::Ours))),
             )
-            .child(gutter(Side::Theirs, cx))
-            .child(cell(right, right_tint, right_dim))
-            .into_any_element()
+            .cell(
+                MergeSide::Result,
+                cell("merge-result-line", middle, result_tint, dim(None)),
+            )
+            .cell(
+                MergeSide::Theirs,
+                cell(
+                    "merge-theirs-line",
+                    right,
+                    right_tint,
+                    dim(Some(Side::Theirs)),
+                ),
+            )
+            .gutter(MergeSide::Ours, left_tint, side_actions(Side::Ours))
+            .gutter(MergeSide::Theirs, right_tint, side_actions(Side::Theirs));
+        if let Some(actions) = result_actions {
+            merge_row = merge_row.result_actions(actions);
+        }
+        merge_row.into_any_element()
     }
 }
 

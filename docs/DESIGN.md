@@ -1,7 +1,7 @@
 # Tenon design system
 
 Calm, dense, neutral. One accent (teal: L #0f7a6f, D #14877a, ring D #3cc2b0). No gradients, no decorative shadows; regions are separated by
-1px hairlines and three surface tones. Theme file: `tenon.json` ("Tenon Light", "Tenon Dark"); "System"
+1px hairlines and three surface tones. Theme file: `crates/tenon-kit/themes/tenon.json` ("Tenon Light", "Tenon Dark"); "System"
 follows the OS appearance and picks one of the two. Every color in UI code comes from `cx.theme()` or from
 the Tenon token table in section 5; no hex literals at call sites.
 
@@ -126,7 +126,7 @@ in the UI font.
 | --- | --- | --- |
 | Graph | auto: lanes x 0.875rem + `px_2`, max 12rem | section 5 |
 | Message | flex, `min_w_0` | ref badges first, then subject `text_sm`, truncated |
-| Author | 9rem | `text_sm`, `muted_foreground`; 16px avatar slot (avatars are rounded squares, radius 30%) |
+| Author | 10rem | `text_sm`, `muted_foreground`; 16px avatar slot (avatars are rounded squares, radius 30%) |
 | SHA | 4.5rem | mono, `text_xs`, `muted_foreground`, 7 chars |
 | Date | 8.5rem | `text_sm`, `muted_foreground`, right aligned: "Today 14:25", "Yesterday 09:10", "Dec 11", then the full date; the exact time in a tooltip |
 
@@ -163,7 +163,7 @@ the list/tree toggle. File rows use the same tree style as Local Changes, folder
   then a New key row (comment input, primary Generate key) and a link to GitHub's SSH settings.
 - **Dialogs**: field labels `text_xs`, medium, `muted_foreground` (`dialogs::labeled`); inputs and
   pickers medium. A branch shown in a form is a pill like a ref badge. Force push turns the action
-  `danger`. Preferences open with focus on the section rail, so no field shows a focus ring.
+  `danger`. Preferences open with focus on the selected tab, so no field shows a focus ring.
 
 ## 3. Rows, headers, controls
 
@@ -185,7 +185,7 @@ and status badges (ref badges are pills), 10 (`radius_lg`) for dialogs, popovers
 
 ## 4. Surface and color rules
 
-Three tones only, set far enough apart (as in Fork) that each region reads at a glance: the chrome
+Three tones only, set far enough apart that each region reads at a glance: the chrome
 darkest, the sidebar lifted off the content in Dark (in Light, greyer than the white content):
 
 | Surface | Token | Light | Dark |
@@ -244,7 +244,22 @@ solid fill.
 | `diff_removed_gutter` | #c9463f | #e07a75 |
 | `diff_hunk_header_bg` | `muted` (#efeff2) | `muted` (#27292e) |
 | `diff_hunk_header_fg` | `muted_foreground` | `muted_foreground` |
+| `diff_modified_line` (a line changed in place) | #986c081a | #d9b15c1f |
+| `diff_modified_word` | #986c0840 | #d9b15c47 |
 | `diff_conflict_line` | #c2621b1a | #e0915a1f |
+
+These are `TenonColors` fields of the same names; `tenon_kit::code::DiffColors` reads them.
+
+**Neutral fills** (in Dark, `muted`, `popover` and `secondary` are one color, #27292e, so a `muted`
+fill disappears in a dialog, menu, toast or popover card):
+
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `well` | #1d1e2212 | #dfe0e40f | tracks (segmented, meter), code blocks, quiet badges and chips, neutral icon tiles |
+| `band` | #1d1e2208 | #dfe0e40d | a dialog's footer band, the palette's hint band |
+
+Both are the foreground at a low alpha, so they read on every surface: on `background` the well
+matches `muted`. Hovers inside popovers and cards use `list_hover`, not `muted`.
 
 Syntax colors keep running on added/removed lines (the palette in `tenon.json` is desaturated for that).
 Word highlights get `rounded(px(2))`. Gutter: old/new line numbers `text_xs` mono, right-aligned, one
@@ -291,6 +306,8 @@ Lane pitch 0.875rem; stroke 1.5px. Commit nodes are small squares with 1.5px cor
 9px filled, a merge commit a 9px frame with `background` fill; HEAD gets a 15px frame around its node
 in its lane color. Curves are quarter arcs with
 radius = half the row height, no diagonals. Rows outside the active branch filter draw at 45% opacity.
+In the kit (`tenon_kit::git::GraphCell`) these sizes follow the zoom like everything else: the pixel
+values are at 100% and scale with the window's rem.
 
 ## 6. Interaction states
 
@@ -336,24 +353,35 @@ radius = half the row height, no diagonals. Rows outside the active branch filte
   one frame (`ui/dialogs.rs`), a soft card: a 40px rounded tile with the action's icon in `primary` on
   a 14% `primary` tint, next to a large bold title (`text_lg`) with a one-line hint under it (`heading_with`;
   confirmations use `heading` without the tile), width 520 (zoomed), each label above its field, then a
-  full-width footer band (`bar`: 45% `muted`, hairline on top, rounded bottom corners) with Cancel (ghost)
+  full-width footer band (`bar`: the `band` token of section 5, hairline on top, rounded bottom corners) with Cancel (ghost)
   and the action last at the right (off until the input is valid; `danger` for destructive ones). Views shown in a dialog (Compare, the
   update notes) keep a plain title.
-- Preferences (820 wide, body 32rem tall): a heading with the gear tile, sections on the left (11rem, icon
-  and name, the selected one on a 12% `primary` tint), and on the right the section's name and hint over
-  cards (`radius_lg`, hairline, 30% `muted`, hairlines between rows, an optional `text_xs` title above).
-  A row is the setting's name (`text_sm`) and description (`text_xs` muted) on the left and its control
-  on the right: switches for on/off, 14rem selects, a segmented control for the theme. Controls that need
-  the width (folders, custom commands, hosting services) go under the name. Source folders are a list,
-  one folder per line with a muted chip saying where it lives (Windows or the distro) and a remove button,
-  added through the system's folder picker. Default avatar shows a 32px preview of the first identity's
-  avatar with the choices in the dialog; a generated one gives way to another when clicked.
+- Preferences (860 wide, 640 tall) is one large modal on the dialog's `sidebar` surface. The header
+  holds the title (15px semibold), a 16rem search field with its `Ctrl F` hint and the close button.
+  Under it the sections are icon tabs, centered (84px each, icon over name, the selected one on
+  `list_active`), with the open repository's tab after a hairline separator; a hairline closes the
+  tab row. The page scrolls under it (`px_10`): a muted hint, then cards on `background` (`radius_lg`,
+  hairline, hairlines between rows, an optional 12px medium muted title above, a muted footer under).
+  A row is a 28px icon tile, the setting's name (`text_sm`) and description (`text_xs` muted) on the
+  left and its control on the right: switches for on/off, 14rem selects, segmented controls, a stepper
+  for the code font size; a value with a chevron opens a subpage. Subpages (source folders, the AI
+  provider, custom commands) slide in from the right with a ghost back button naming the parent, a
+  16px title and a hint; lists in them (folders with the muted place badge, the providers as radio
+  rows) sit in cards like any other. The AI tab opens with a status card: a 40px accent tile, the
+  switch, and a strip of figures (this month, estimated cost, whether the open repository uses it,
+  which leads to its tab); with AI off the groups under it fade to 45%. Typing in the search replaces
+  the page with the matches, grouped under breadcrumb headers (the section's icon, `General ›
+  Repositories`, a Show link that opens the place), the matched letters on `list_active`. The
+  repository's tab starts with its path in mono and says it overrides the other tabs. Every change
+  applies at once; only the language waits for a restart, and a strip along the bottom (10% `ring`
+  tint, hairline on top, Later and Restart now) says so until it happens or is put off.
 
 ## 8. Icons (Phosphor, regular weight)
 
-Since 2026-12-10 the icons are Phosphor's (MIT), vendored one by one under `crates/tenon/assets/icons/`
-(`scripts/fetch-icons.sh NAME…` adds one); `build.rs` turns the folder into the `Ph` enum, and gpui-kit's
-own icons (chevrons, checks, close, search) are mapped to Phosphor by Tenon's asset source.
+Since 2026-12-10 the icons are Phosphor's (MIT), vendored one by one under `crates/tenon-kit/assets/icons/`
+(`scripts/fetch-icons.sh NAME…` adds one); the kit's `build.rs` turns the folder into the `Ph` enum
+(`tenon_kit::icons`), and gpui-kit's own icons (chevrons, checks, close, search) are mapped to Phosphor
+by the kit's asset source.
 
 Size `size_4` in the sidebar and the header, `size_3p5` in rows and xsmall buttons, `size_3`
 in badges. Color `muted_foreground` by default, `foreground` on hover/selected; status colors only for

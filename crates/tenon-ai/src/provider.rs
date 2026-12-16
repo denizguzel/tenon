@@ -85,6 +85,43 @@ pub struct UserBlock {
     /// Put a cache breakpoint after this block, where the provider supports it: everything
     /// up to here is reused by the next request that starts the same way.
     pub cache: bool,
+    /// What the block's text is made of, in order, for showing a request section by
+    /// section ([`crate::request_sections`]). The lengths add up to `text.len()`; empty for
+    /// a block that is not split. It never changes the text that is sent.
+    pub parts: Vec<BlockPart>,
+}
+
+/// A stretch of a [`UserBlock`]'s text and what it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BlockPart {
+    pub kind: SectionKind,
+    /// Length in bytes.
+    pub len: usize,
+}
+
+/// What a section of a request is, in the order a commit message request has them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SectionKind {
+    /// The system prompt.
+    System,
+    /// The repository's convention (`<repository_style>`'s opening).
+    Style,
+    /// The recent commit messages.
+    RecentMessages,
+    /// The repository's own instruction files.
+    RepoInstructions,
+    /// The instructions typed in Tenon's settings, and the message style choices.
+    UserInstructions,
+    /// The branch, the files and the staged diff.
+    Change,
+    /// What the model is asked to do, with the developer's note and the amended message.
+    Task,
+    /// A follow-up's ask ("Shorter").
+    FollowUp,
+    /// An earlier answer, replayed for a follow-up.
+    Answer,
+    /// Text without a known role.
+    Other,
 }
 
 impl UserBlock {
@@ -92,6 +129,7 @@ impl UserBlock {
         Self {
             text: text.into(),
             cache: false,
+            parts: Vec::new(),
         }
     }
 
@@ -99,7 +137,35 @@ impl UserBlock {
         Self {
             text: text.into(),
             cache: true,
+            parts: Vec::new(),
         }
+    }
+
+    /// A block made of `parts`, whose texts are joined unchanged.
+    pub fn from_parts(cache: bool, parts: Vec<(SectionKind, String)>) -> Self {
+        let mut text = String::new();
+        let mut spans = Vec::with_capacity(parts.len());
+        for (kind, part) in parts {
+            spans.push(BlockPart {
+                kind,
+                len: part.len(),
+            });
+            text.push_str(&part);
+        }
+        Self {
+            text,
+            cache,
+            parts: spans,
+        }
+    }
+
+    /// Says the whole block is one section of `kind`.
+    pub fn section(mut self, kind: SectionKind) -> Self {
+        self.parts = vec![BlockPart {
+            kind,
+            len: self.text.len(),
+        }];
+        self
     }
 }
 

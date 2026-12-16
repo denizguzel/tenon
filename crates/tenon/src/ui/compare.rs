@@ -10,6 +10,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
+use tenon_kit::feedback::EmptyState;
 use tenon_model::{CommitId, DiffOptions};
 
 use super::diff_settings;
@@ -155,16 +156,7 @@ impl Render for CompareView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let centered = |message: String| -> AnyElement {
-            div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .p_4()
-                .text_sm()
-                .text_color(muted)
-                .child(message)
-                .into_any_element()
+            EmptyState::line("compare-notice", message).into_any_element()
         };
         let body = match &self.shown {
             Shown::Loading => div().into_any_element(),
@@ -190,7 +182,18 @@ impl Render for CompareView {
             });
         v_flex()
             .size_full()
-            .child(diff_view::header(title, None, &self.diff, cx))
+            .child(diff_view::header(
+                title,
+                super::diff_toolbar::DiffToolbar::new(&self.diff, &self.diff_keys).kind(
+                    if matches!(self.shown, Shown::Text) {
+                        crate::diff_toolbar::PaneKind::Text
+                    } else {
+                        crate::diff_toolbar::PaneKind::Opaque
+                    },
+                ),
+                &self.diff_keys,
+                cx,
+            ))
             .child(div().flex_1().min_h_0().child(body))
     }
 }

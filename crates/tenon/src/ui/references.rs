@@ -2,32 +2,34 @@
 //! sortable tables in tabs with their counts, a filter box and clean-up buttons. The rows,
 //! their filtering and sorting are in `crate::references`.
 
-use std::ops::Range;
+use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
-    button::Button,
-    h_flex,
-    input::{Input, InputEvent, InputState},
-    menu::ContextMenuExt as _,
+    ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex,
+    input::{InputEvent, InputState},
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _,
-    UniformListScrollHandle, WeakEntity, Window, div, prelude::FluentBuilder as _, rems,
-    uniform_list,
+    AnyElement, AppContext as _, ClickEvent, Context, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Subscription, Task, UniformListScrollHandle, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, rems,
 };
 use tenon_backend::git_commands::command_lines;
+use tenon_kit::controls::{ActionButton, SearchField, Segment, Segmented};
+use tenon_kit::feedback::EmptyState;
+use tenon_kit::foundations::tokens::{icon, width};
+use tenon_kit::git::AheadBehind;
+use tenon_kit::menu::Menu;
+use tenon_kit::table::{Column as TableColumn, DataTable, SortDirection, SortState, TableRow};
 use tenon_model::{Operation, RefDetails, RefsSnapshot};
 
+use super::dialogs;
 use super::icons::Ph;
 use super::repo::RepoHandle;
+use super::repo_view::worktree_menu;
 use super::repo_view::{RepoView, branch_menu, remote_branch_menu, stash_menu, tag_menu};
-use super::repo_view::{sync_chip, worktree_menu};
-use super::{dialogs, scroll, style};
 use crate::commits;
 use crate::i18n::fl;
 use crate::references::{self, Column, Kind, Row, Sort, Tab};
@@ -45,7 +47,7 @@ pub(super) struct ReferencesView {
     /// The selected row's key, per tab.
     selected: [Option<String>; 5],
     /// The current tab's rows after filtering and sorting.
-    shown: Vec<Row>,
+    shown: Rc<Vec<Row>>,
     scrolls: [UniformListScrollHandle; 5],
     load: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -76,7 +78,7 @@ impl ReferencesView {
             sorts: Tab::ALL.map(Tab::default_sort),
             filter,
             selected: Default::default(),
-            shown: Vec::new(),
+            shown: Rc::default(),
             scrolls: Default::default(),
             load: None,
             _subscriptions: vec![changed],
@@ -134,14 +136,14 @@ impl ReferencesView {
 
     /// Recomputes the rows of the current tab.
     fn rebuild(&mut self, cx: &mut Context<Self>) {
-        self.shown = match &self.refs {
+        self.shown = Rc::new(match &self.refs {
             Some(refs) => {
                 let rows = references::rows(self.tab, refs, self.details.as_ref());
                 let filter = self.filter.read(cx).value().to_string();
                 references::visible(&rows, &filter, self.sorts[self.tab.index()])
             }
             None => Vec::new(),
-        };
+        });
         cx.notify();
     }
 
@@ -363,19 +365,6 @@ fn now() -> i64 {
         .map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
-/// A cell of a column; the widths line the header and the rows up.
-fn cell(column: Column) -> Div {
-    let cell = h_flex().min_w_0().gap_1().px_1().overflow_hidden();
-    match column {
-        Column::Name => cell.flex_none().w(rems(17.)),
-        Column::Tracking => cell.flex_none().w(rems(12.)),
-        Column::Message => cell.flex_1().min_w(rems(6.)),
-        Column::Author => cell.flex_none().w(rems(9.)),
-        Column::Time => cell.flex_none().w(rems(9.5)),
-        Column::Sha => cell.flex_none().w(rems(5.)),
-    }
-}
-
 fn column_label(tab: Tab, column: Column) -> String {
     match column {
         Column::Name => fl!("references-col-name"),
@@ -401,44 +390,23 @@ fn tab_label(tab: Tab) -> String {
 
 impl ReferencesView {
     fn render_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
         let counts = self
             .refs
             .as_ref()
             .map(references::counts)
             .unwrap_or_default();
-        let mut tabs = style::segmented(cx);
-        for tab in Tab::ALL {
-            let selected = self.tab == tab;
-            let label = tab_label(tab);
-            tabs = tabs.child(
-                h_flex()
-                    .id(("references-tab", tab.index()))
-                    .test_support()
-                    .role(Role::Tab)
-                    .aria_label(label.clone())
-                    .aria_selected(selected)
-                    .map(|this| style::segment(this, selected, cx))
-                    .child(label)
-                    .child(
-                        div()
-                            .px_1p5()
-                            .rounded_full()
-                            .text_xs()
-                            .bg(if selected { theme.primary } else { theme.muted })
-                            .text_color(if selected {
-                                theme.primary_foreground
-                            } else {
-                                theme.muted_foreground
-                            })
-                            .child(counts[tab.index()].to_string()),
-                    )
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.set_tab(tab, cx);
-                    })),
-            );
-        }
-        tabs.into_any_element()
+        let segments = Tab::ALL
+            .iter()
+            .map(|tab| Segment::new(tab_label(*tab)).count(counts[tab.index()]));
+        let entity = cx.entity();
+        Segmented::new("references-tabs", segments)
+            .selected(self.tab.index())
+            .on_change(move |ix, _, cx| {
+                if let Some(tab) = Tab::ALL.get(ix).copied() {
+                    entity.update(cx, |this, cx| this.set_tab(tab, cx));
+                }
+            })
+            .into_any_element()
     }
 
     fn render_cleanup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -446,252 +414,250 @@ impl ReferencesView {
             Tab::Branches => {
                 let count = self.merged().len();
                 Some(
-                    Button::new("references-delete-merged")
-                        .outline()
-                        .small()
-                        .icon(Icon::new(Ph::Trash))
-                        .label(fl!("references-delete-merged", count = count))
-                        .disabled(count == 0)
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                            this.delete_merged(window, cx);
-                        }))
-                        .into_any_element(),
+                    ActionButton::outline(
+                        "references-delete-merged",
+                        fl!("references-delete-merged", count = count),
+                    )
+                    .small()
+                    .icon(Ph::Trash)
+                    .disabled(count == 0)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.delete_merged(window, cx);
+                    }))
+                    .into_any_element(),
                 )
             }
             Tab::Worktrees => {
                 let count = self.prunable().len();
                 Some(
-                    Button::new("references-prune")
-                        .outline()
-                        .small()
-                        .icon(Icon::new(Ph::Trash))
-                        .label(fl!("references-prune", count = count))
-                        .disabled(count == 0)
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                            this.prune_worktrees(window, cx);
-                        }))
-                        .into_any_element(),
+                    ActionButton::outline(
+                        "references-prune",
+                        fl!("references-prune", count = count),
+                    )
+                    .small()
+                    .icon(Ph::Trash)
+                    .disabled(count == 0)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.prune_worktrees(window, cx);
+                    }))
+                    .into_any_element(),
                 )
             }
             _ => None,
         }
     }
 
-    fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let sort = self.sorts[self.tab.index()];
-        let mut header = style::pane_bar(cx).gap_0().pr_3p5().text_xs().font_medium();
-        for (ix, column) in self.tab.columns().iter().copied().enumerate() {
-            let label = column_label(self.tab, column);
-            let sorted = sort.column == column;
-            header = header.child(
-                cell(column)
-                    .id(("references-column", ix))
-                    .test_support()
-                    .role(Role::Button)
-                    .aria_label(label.clone())
-                    .h_full()
-                    .cursor_pointer()
-                    .text_color(if sorted {
-                        theme.foreground
-                    } else {
-                        theme.muted_foreground
-                    })
-                    .child(label)
-                    .when(sorted, |this| {
-                        this.child(
-                            Icon::new(if sort.ascending {
-                                Ph::ArrowUp
-                            } else {
-                                Ph::ArrowDown
-                            })
-                            .size_3(),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.sort_by(column, cx);
-                    })),
-            );
-        }
-        header.into_any_element()
-    }
-
-    fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let now = now();
+    /// The tab's columns as the table draws them, in the widths the cells line up by.
+    fn table_columns(&self) -> Vec<TableColumn> {
         let tab = self.tab;
-        let view = self.repo_view.upgrade();
-        let remotes: Vec<String> = self
-            .refs
-            .as_ref()
-            .map(|refs| refs.remotes.iter().map(|r| r.name.clone()).collect())
-            .unwrap_or_default();
-        let selected = self.selected[tab.index()].clone();
-        range
-            .filter_map(|ix| self.shown.get(ix).map(|row| (ix, row.clone())))
-            .map(|(ix, row)| {
-                let is_selected = selected.as_deref() == Some(row.key.as_str());
-                self.render_row(
-                    ix,
-                    &row,
-                    is_selected,
-                    now,
-                    view.clone(),
-                    remotes.clone(),
-                    cx,
-                )
+        tab.columns()
+            .iter()
+            .map(|column| {
+                let spec = TableColumn::new(column_label(tab, *column)).sortable();
+                match column {
+                    Column::Name => spec.width(rems(17.)),
+                    Column::Tracking => spec.width(rems(12.)),
+                    Column::Message => spec.min_width(rems(6.)),
+                    Column::Author => spec.width(rems(9.)),
+                    Column::Time => spec.width(rems(9.5)),
+                    Column::Sha => spec.width(rems(5.)),
+                }
             })
             .collect()
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn render_row(
-        &self,
-        ix: usize,
-        row: &Row,
-        selected: bool,
-        now: i64,
-        view: Option<Entity<RepoView>>,
-        remotes: Vec<String>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = cx.theme().clone();
+    /// The table of the current tab: header, sorting, rows, selection and the empty text.
+    fn render_table(&self, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.tab;
-        let mono = theme.mono_font_family.clone();
-        let muted = theme.muted_foreground;
-        let mut line = style::list_row(h_flex(), selected, true, cx)
-            .id(("references-row", ix))
-            .test_support()
-            .role(Role::Row)
-            .aria_label(row.name.clone())
-            .aria_selected(selected)
-            .gap_0()
-            .cursor_pointer();
-        for column in tab.columns().iter().copied() {
-            let content = cell(column);
-            let content = match column {
-                Column::Name => content
-                    .child(
-                        Icon::new(name_icon(row))
-                            .size_3p5()
-                            .flex_none()
-                            .text_color(if row.current { theme.primary } else { muted }),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .when(row.current, |this| this.font_semibold())
-                            .child(row.name.clone()),
-                    )
-                    .when(
-                        matches!(&row.kind, Kind::Worktree(w) if w.missing),
-                        |this| {
-                            this.child(
-                                div()
-                                    .flex_none()
-                                    .text_xs()
-                                    .text_color(theme.warning)
-                                    .child(fl!("worktree-missing")),
-                            )
-                        },
-                    ),
-                Column::Tracking => match &row.upstream {
-                    Some(upstream) => {
-                        let (ahead, behind) = (upstream.ahead, upstream.behind);
-                        content
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_color(muted)
-                                    .child(upstream.name.clone()),
-                            )
-                            .when(ahead.is_none() && behind.is_none(), |this| {
-                                this.child(
-                                    div()
-                                        .flex_none()
-                                        .text_xs()
-                                        .text_color(theme.warning)
-                                        .child(fl!("references-upstream-gone")),
-                                )
-                            })
-                            .when(ahead.unwrap_or(0) > 0, |this| {
-                                this.child(sync_chip(
-                                    Ph::ArrowUp,
-                                    ahead.unwrap_or(0),
-                                    theme.success,
-                                    &theme,
-                                ))
-                            })
-                            .when(behind.unwrap_or(0) > 0, |this| {
-                                this.child(sync_chip(
-                                    Ph::ArrowDown,
-                                    behind.unwrap_or(0),
-                                    theme.warning,
-                                    &theme,
-                                ))
-                            })
-                    }
-                    None => content
-                        .text_color(muted)
-                        .child(div().min_w_0().truncate().child(row.detail.clone())),
-                },
-                Column::Message => {
-                    content.child(div().min_w_0().truncate().child(row.message.clone()))
-                }
-                Column::Author => content
-                    .text_color(muted)
-                    .child(div().min_w_0().truncate().child(row.author.clone())),
-                Column::Time => content.text_color(muted).child(
-                    div().min_w_0().truncate().child(
-                        row.when
-                            .as_ref()
-                            .map(|when| commits::short_date(when, now))
-                            .unwrap_or_default(),
-                    ),
-                ),
-                Column::Sha => content
-                    .font_family(mono.clone())
-                    .text_xs()
-                    .text_color(muted)
-                    .child(
-                        row.commit
-                            .as_ref()
-                            .map(|id| id.short(7).to_owned())
-                            .unwrap_or_default(),
-                    ),
-            };
-            line = line.child(content);
-        }
-        let key = row.key.clone();
-        let activated = row.clone();
-        let line = line.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-            this.selected[this.tab.index()] = Some(key.clone());
-            if event.click_count() >= 2 {
-                this.activate(&activated, window, cx);
-            }
-            cx.notify();
-        }));
-        let kind = row.kind.clone();
-        let name = row.name.clone();
-        let distro = self.handle.distro.clone();
-        let row = div().child(line);
-        let Some(view) = view else {
-            return row.into_any_element();
+        let sort = self.sorts[tab.index()];
+        let state = tab
+            .columns()
+            .iter()
+            .position(|column| *column == sort.column)
+            .map(|ix| {
+                SortState::new(
+                    ix,
+                    if sort.ascending {
+                        SortDirection::Ascending
+                    } else {
+                        SortDirection::Descending
+                    },
+                )
+            });
+        let selected = self.selected[tab.index()]
+            .as_deref()
+            .and_then(|key| self.shown.iter().position(|row| row.key == key));
+        let empty = if self.filter.read(cx).value().trim().is_empty() {
+            fl!("references-empty")
+        } else {
+            fl!("references-no-match")
         };
-        row.context_menu(move |menu, window, cx| match &kind {
-            Kind::Branch { is_head } => branch_menu(menu, &view, &name, *is_head, window, cx),
-            Kind::RemoteBranch { remote, branch } => {
-                remote_branch_menu(menu, &view, remote, branch, cx)
-            }
-            Kind::Tag => tag_menu(menu, &view, &name, &remotes),
-            Kind::Stash { index } => stash_menu(menu, &view, *index),
-            Kind::Worktree(worktree) => {
-                let ui_path = crate::paths::from_backend(distro.as_deref(), &worktree.path);
-                worktree_menu(menu, &view, worktree, &ui_path)
+        let context = RowContext {
+            tab,
+            now: now(),
+            view: self.repo_view.upgrade(),
+            remotes: Rc::new(
+                self.refs
+                    .as_ref()
+                    .map(|refs| refs.remotes.iter().map(|r| r.name.clone()).collect())
+                    .unwrap_or_default(),
+            ),
+            distro: self.handle.distro.as_ref().map(ToString::to_string),
+        };
+        let shown = Rc::clone(&self.shown);
+        let (menu_rows, menu_context) = (Rc::clone(&self.shown), context.clone());
+        let (sort_view, click_view) = (cx.entity(), cx.entity());
+        let click_rows = Rc::clone(&self.shown);
+        DataTable::new(
+            SharedString::from(format!("references-{}", tab.index())),
+            self.table_columns(),
+        )
+        .sort(state)
+        .on_sort(move |ix, _, cx| {
+            if let Some(column) = tab.columns().get(ix).copied() {
+                sort_view.update(cx, |this, cx| this.sort_by(column, cx));
             }
         })
+        .selected(selected)
+        .scroll(&self.scrolls[tab.index()])
+        .rows(shown.len(), move |range, _, cx| {
+            range
+                .filter_map(|ix| shown.get(ix))
+                .map(|row| table_row(row, &context, cx))
+                .collect()
+        })
+        .row_menu(move |ix, _, cx| match menu_rows.get(ix) {
+            Some(row) => row_menu(row, &menu_context, cx),
+            None => Menu::new(),
+        })
+        .on_row_click(move |ix, event, window, cx| {
+            let Some(row) = click_rows.get(ix).cloned() else {
+                return;
+            };
+            click_view.update(cx, |this, cx| {
+                this.selected[this.tab.index()] = Some(row.key.clone());
+                if event.click_count() >= 2 {
+                    this.activate(&row, window, cx);
+                }
+                cx.notify();
+            });
+        })
+        .empty(EmptyState::line("references-empty", empty))
         .into_any_element()
+    }
+}
+
+/// What a row's cells and menu need besides the row.
+#[derive(Clone)]
+struct RowContext {
+    tab: Tab,
+    now: i64,
+    view: Option<Entity<RepoView>>,
+    remotes: Rc<Vec<String>>,
+    distro: Option<String>,
+}
+
+/// The cells of one row, one per column of its tab, and its context menu.
+fn table_row(row: &Row, context: &RowContext, cx: &gpui_kit::App) -> TableRow {
+    let theme = cx.theme();
+    let (muted, primary, warning) = (theme.muted_foreground, theme.primary, theme.warning);
+    let mono = theme.mono_font_family.clone();
+    let text = |text: String| div().min_w_0().truncate().child(text);
+    let mut line = TableRow::new().label(row.name.clone());
+    for column in context.tab.columns().iter().copied() {
+        let cell = match column {
+            Column::Name => h_flex()
+                .min_w_0()
+                .gap_1()
+                .child(
+                    gpui_kit::component::Icon::new(name_icon(row))
+                        .size(icon::SMALL)
+                        .flex_none()
+                        .text_color(if row.current { primary } else { muted }),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .when(row.current, |this| this.font_semibold())
+                        .child(row.name.clone()),
+                )
+                .when(
+                    matches!(&row.kind, Kind::Worktree(w) if w.missing),
+                    |this| {
+                        this.child(
+                            div()
+                                .flex_none()
+                                .text_xs()
+                                .text_color(warning)
+                                .child(fl!("worktree-missing")),
+                        )
+                    },
+                )
+                .into_any_element(),
+            Column::Tracking => match &row.upstream {
+                Some(upstream) => {
+                    let (ahead, behind) = (upstream.ahead, upstream.behind);
+                    let mut counts = AheadBehind::new(ahead.unwrap_or(0), behind.unwrap_or(0));
+                    if ahead.is_none() && behind.is_none() {
+                        counts = counts.gone(fl!("references-upstream-gone"));
+                    }
+                    h_flex()
+                        .min_w_0()
+                        .gap_1()
+                        .text_color(muted)
+                        .child(text(upstream.name.clone()))
+                        .child(counts)
+                        .into_any_element()
+                }
+                None => text(row.detail.clone())
+                    .text_color(muted)
+                    .into_any_element(),
+            },
+            Column::Message => text(row.message.clone()).into_any_element(),
+            Column::Author => text(row.author.clone())
+                .text_color(muted)
+                .into_any_element(),
+            Column::Time => text(
+                row.when
+                    .as_ref()
+                    .map(|when| commits::short_date(when, context.now))
+                    .unwrap_or_default(),
+            )
+            .text_color(muted)
+            .into_any_element(),
+            Column::Sha => div()
+                .font_family(mono.clone())
+                .text_xs()
+                .text_color(muted)
+                .child(
+                    row.commit
+                        .as_ref()
+                        .map(|id| id.short(7).to_owned())
+                        .unwrap_or_default(),
+                )
+                .into_any_element(),
+        };
+        line = line.cell(cell);
+    }
+    line
+}
+
+/// The context menu of a row; empty while the repository's view is gone.
+fn row_menu(row: &Row, context: &RowContext, cx: &gpui_kit::App) -> Menu {
+    let Some(view) = context.view.as_ref() else {
+        return Menu::new();
+    };
+    let name = row.name.as_str();
+    match &row.kind {
+        Kind::Branch { is_head } => branch_menu(view, name, *is_head, cx),
+        Kind::RemoteBranch { remote, branch } => remote_branch_menu(view, remote, branch, cx),
+        Kind::Tag => tag_menu(view, name, &context.remotes),
+        Kind::Stash { index } => stash_menu(view, *index),
+        Kind::Worktree(worktree) => {
+            let ui_path = crate::paths::from_backend(context.distro.as_deref(), &worktree.path);
+            worktree_menu(view, worktree, &ui_path)
+        }
     }
 }
 
@@ -711,48 +677,19 @@ fn name_icon(row: &Row) -> Ph {
 
 impl Render for ReferencesView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
-        let tab = self.tab;
-        let empty = if self.shown.is_empty() {
-            let filtered = !self.filter.read(cx).value().trim().is_empty();
-            Some(if filtered {
-                fl!("references-no-match")
-            } else {
-                fl!("references-empty")
-            })
-        } else {
-            None
-        };
-        let scroll = self.scrolls[tab.index()].clone();
-        let body = match empty {
-            Some(text) => style::centered_text(text, &theme),
-            None => scroll::with_scrollbar(
-                uniform_list(
-                    SharedString::from(format!("references-{}", tab.index())),
-                    self.shown.len(),
-                    cx.processor(|this, range: Range<usize>, _, cx| this.render_rows(range, cx)),
-                )
-                .track_scroll(&scroll)
-                .size_full(),
-                &scroll,
-            ),
-        };
+        let theme = cx.theme();
+        let (background, border) = (theme.background, theme.border);
         let toolbar = h_flex()
             .flex_none()
             .gap_3()
             .px_3()
             .py_2()
             .border_b_1()
-            .border_color(theme.border)
+            .border_color(border)
             .child(self.render_tabs(cx))
             .child(
-                div().w(rems(16.)).child(
-                    Input::new(&self.filter).small().cleanable(true).prefix(
-                        Icon::new(Ph::MagnifyingGlass)
-                            .size_3p5()
-                            .text_color(theme.muted_foreground),
-                    ),
-                ),
+                SearchField::new(&self.filter, fl!("references-filter-placeholder"))
+                    .width(width::SEARCH_FIELD),
             )
             .child(div().flex_1())
             .children(self.render_cleanup(cx));
@@ -760,9 +697,8 @@ impl Render for ReferencesView {
             .id("references")
             .size_full()
             .min_h_0()
-            .bg(theme.background)
+            .bg(background)
             .child(toolbar)
-            .child(self.render_header(cx))
-            .child(div().flex_1().min_h_0().child(body))
+            .child(div().flex_1().min_h_0().child(self.render_table(cx)))
     }
 }

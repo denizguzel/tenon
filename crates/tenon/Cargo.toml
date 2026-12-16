@@ -45,17 +45,21 @@ flate2 = "1"
 # their development packages.
 [target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies]
 gpui-kit.workspace = true
+# Tenon's UI kit: icons, theme and components (crates/tenon-kit).
+tenon-kit.workspace = true
 
 [features]
 # gpui-kit's driver (`gpui_kit::driver`): scripts drive the real window through it. Turned
 # on only by the dev scripts (scripts/dev/run-tenon.sh and friends), never in release
 # builds; gpui-kit also starts it only with debug assertions, which the `windev` profile
 # gives to gpui-kit alone (see the root Cargo.toml).
-driver = ["gpui-kit/driver"]
+driver = ["gpui-kit/driver", "tenon-kit/driver"]
 
 [dev-dependencies]
 tempfile.workspace = true
 fluent-syntax.workspace = true
+# "What was sent" is checked on a real request built from a real repository.
+tenon-test-support.workspace = true
 
 [lints]
 workspace = true

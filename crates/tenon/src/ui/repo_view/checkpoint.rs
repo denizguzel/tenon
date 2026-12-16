@@ -1,13 +1,12 @@
 //! The checkpoint: the worktree's files saved at some moment, and what changed since.
 //! Made for looking over what a coding agent (or anybody else) did in between.
 
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    menu::{DropdownMenu as _, PopupMenuItem},
-};
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, Window, div};
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::{AnyElement, Context, IntoElement, Window};
+use tenon_kit::chrome::DropdownTrigger;
+use tenon_kit::foundations::Tone;
+use tenon_kit::foundations::tokens::width;
+use tenon_kit::menu::{Menu, MenuItem};
 use tenon_model::{Checkpoint, CheckpointAction};
 
 use super::RepoView;
@@ -135,7 +134,6 @@ impl RepoView {
 
     /// The toolbar's checkpoint button and its menu.
     pub(super) fn render_checkpoint(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
         let saved = self.checkpoint.as_ref().map(|checkpoint| checkpoint.time);
         let changed = saved.and(self.checkpoint_changes.files);
         let tooltip = match (saved, changed) {
@@ -150,67 +148,50 @@ impl RepoView {
             ),
             (None, _) => fl!("checkpoint-tooltip"),
         };
-        let icon = Icon::new(Ph::Flag).small();
         let (show, set, clear) = (cx.entity(), cx.entity(), cx.entity());
-        Button::new("checkpoint")
-            .ghost()
-            .small()
-            .child(
-                h_flex()
-                    .gap_1()
-                    .child(match saved {
-                        Some(_) => icon.text_color(theme.primary),
-                        None => icon,
-                    })
-                    .child(fl!("checkpoint"))
-                    .children(changed.filter(|count| *count > 0).map(|count| {
-                        // Like the Local Changes switch's count.
-                        div()
-                            .px_1p5()
-                            .rounded_full()
-                            .text_xs()
-                            .bg(theme.muted)
-                            .text_color(theme.muted_foreground)
-                            .child(count.to_string())
-                    }))
-                    .child(Icon::new(Ph::CaretDown).size_3()),
+        let menu = Menu::new()
+            .min_width(width::SELECT)
+            .item(
+                MenuItem::new(fl!("checkpoint-show"))
+                    .disabled(saved.is_none())
+                    .action(Box::new(crate::ui::app_menu::ShowCheckpointChanges))
+                    .on_click(move |_, window, cx| {
+                        show.update(cx, |this, cx| this.show_checkpoint_changes(window, cx))
+                    }),
             )
-            .accessibility_label(fl!("checkpoint"))
-            .tooltip(tooltip)
-            .dropdown_menu(move |menu, _, _| {
-                let (show, set, clear) = (show.clone(), set.clone(), clear.clone());
-                menu.min_w(gpui_kit::px(240.))
-                    .item(
-                        PopupMenuItem::new(fl!("checkpoint-show"))
-                            .disabled(saved.is_none())
-                            .action(Box::new(crate::ui::app_menu::ShowCheckpointChanges))
-                            .on_click(move |_, window, cx| {
-                                show.update(cx, |this, cx| this.show_checkpoint_changes(window, cx))
-                            }),
-                    )
-                    .separator()
-                    .item(
-                        PopupMenuItem::new(match saved {
-                            Some(_) => fl!("checkpoint-move"),
-                            None => fl!("checkpoint-set"),
+            .separator()
+            .item(
+                MenuItem::new(match saved {
+                    Some(_) => fl!("checkpoint-move"),
+                    None => fl!("checkpoint-set"),
+                })
+                .action(Box::new(crate::ui::app_menu::SetCheckpoint))
+                .on_click(move |_, window, cx| {
+                    set.update(cx, |this, cx| {
+                        this.change_checkpoint(CheckpointAction::Set, window, cx)
+                    })
+                }),
+            )
+            .item(
+                MenuItem::new(fl!("checkpoint-clear"))
+                    .disabled(saved.is_none())
+                    .on_click(move |_, window, cx| {
+                        clear.update(cx, |this, cx| {
+                            this.change_checkpoint(CheckpointAction::Clear, window, cx)
                         })
-                        .action(Box::new(crate::ui::app_menu::SetCheckpoint))
-                        .on_click(move |_, window, cx| {
-                            set.update(cx, |this, cx| {
-                                this.change_checkpoint(CheckpointAction::Set, window, cx)
-                            })
-                        }),
-                    )
-                    .item(
-                        PopupMenuItem::new(fl!("checkpoint-clear"))
-                            .disabled(saved.is_none())
-                            .on_click(move |_, window, cx| {
-                                clear.update(cx, |this, cx| {
-                                    this.change_checkpoint(CheckpointAction::Clear, window, cx)
-                                })
-                            }),
-                    )
+                    }),
+            );
+        DropdownTrigger::new("checkpoint", fl!("checkpoint"))
+            .icon(Ph::Flag)
+            // The flag takes the accent while a checkpoint is saved.
+            .icon_tone(if saved.is_some() {
+                Tone::Accent
+            } else {
+                Tone::Muted
             })
+            .count(changed.unwrap_or(0) as usize)
+            .tooltip(tooltip)
+            .menu(menu)
             .into_any_element()
     }
 }

@@ -6,15 +6,10 @@ use std::rc::Rc;
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
     WindowExt as _,
-    button::Button,
-    checkbox::Checkbox,
-    form::{Field, Form},
-    h_flex,
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
 };
-use gpui_kit::{
-    App, AppContext as _, Axis, Focusable as _, ParentElement as _, Styled as _, WeakEntity, Window,
-};
+use gpui_kit::{App, AppContext as _, Focusable as _, ParentElement as _, WeakEntity, Window};
+use tenon_kit::form::{CheckRow, FormGrid, FormRow, PathField, TextInput};
 
 use super::workspace::Workspace;
 use crate::i18n::fl;
@@ -91,34 +86,37 @@ pub(super) fn open(
             ))
             .w(super::dialogs::width(cx))
             .child(
-                Form::new()
-                    .label_layout(Axis::Vertical)
-                    .child(super::dialogs::labeled(fl!("clone-url")).child(Input::new(&url)))
-                    .child(
-                        super::dialogs::labeled(fl!("clone-folder")).child(
-                            h_flex().gap_2().child(Input::new(&folder).flex_1()).child(
-                                Button::new("clone-browse")
-                                    .icon(Ph::FolderOpen)
-                                    .outline()
-                                    .accessibility_label(fl!("clone-browse"))
-                                    .tooltip(fl!("clone-browse"))
-                                    .on_click(move |_, window, cx| {
-                                        browse(browse_folder.clone(), window, cx);
-                                    }),
-                            ),
+                FormGrid::new()
+                    .cell(
+                        FormRow::new(fl!("clone-url"))
+                            .child(TextInput::new("clone-url", &url, fl!("clone-url")).mono(true)),
+                    )
+                    .cell(
+                        FormRow::new(fl!("clone-folder")).child(
+                            PathField::new(
+                                "clone-folder",
+                                &folder,
+                                fl!("clone-folder"),
+                                fl!("clone-browse"),
+                            )
+                            .icon_only(true)
+                            .on_browse(move |_, window, cx| {
+                                browse(browse_folder.clone(), window, cx);
+                            }),
                         ),
                     )
-                    .child(super::dialogs::labeled(fl!("clone-name")).child(Input::new(&name)))
-                    .child(
-                        Field::new().child(
-                            Checkbox::new("clone-recursive")
-                                .label(fl!("clone-recursive"))
-                                .checked(recursive.get())
-                                .on_click(move |checked, window, _| {
-                                    toggle.set(*checked);
-                                    window.refresh();
-                                }),
-                        ),
+                    .cell(FormRow::new(fl!("clone-name")).child(TextInput::new(
+                        "clone-name",
+                        &name,
+                        fl!("clone-name"),
+                    )))
+                    .cell(
+                        CheckRow::new("clone-recursive", fl!("clone-recursive"))
+                            .checked(recursive.get())
+                            .on_change(move |checked, window, _| {
+                                toggle.set(checked);
+                                window.refresh();
+                            }),
                     ),
             )
             .footer(super::dialogs::footer(fl!("clone-ok"), filled, false))

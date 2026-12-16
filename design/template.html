@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Template: a demo built from the kit</title>
+  <meta name="description" content="One line on the question this demo settles; the index and the navigator show it.">
+  <link rel="stylesheet" href="./kit/tokens.css">
+  <link rel="stylesheet" href="./kit/app.css">
+  <script type="module" src="./kit/demo.ts"></script>
+  <!-- Copy this file to demos/<name>.html (git ignores demos/), fix the paths (../kit/...) and edit. -->
+</head>
+<body>
+  <main class="page">
+    <h1>What is being decided</h1>
+    <p class="muted">One sentence on the question, then the directions to pick from.</p>
+
+    <nav class="picker" id="picker" aria-label="Direction">
+      <button class="pick on" data-value="a"><b>A · First direction</b><span>What it does and what it costs.</span></button>
+      <button class="pick" data-value="b"><b>B · Second direction</b><span>What it does and what it costs.</span></button>
+      <button class="pick" data-value="c"><b>C · Third direction</b><span>What it does and what it costs.</span></button>
+    </nav>
+    <div class="stepper">State
+      <div class="seg" id="stepper"><span class="on" data-value="empty">Empty</span><span data-value="busy">Busy</span><span data-value="done">Done</span></div>
+    </div>
+
+    <section class="win" aria-label="Mock-up">
+      <header class="title"><span>File</span><span>View</span><span class="name">Tenon</span></header>
+      <nav class="tabs"><div class="tab on"><span class="dot"></span>repo</div><div class="tab">other</div></nav>
+      <div class="toolbar">
+        <span class="tb frame"><tn-icon name="git-branch"></tn-icon>main<tn-icon class="caret" name="caret-down"></tn-icon></span>
+        <span class="sep"></span>
+        <span class="tb"><tn-icon name="arrows-clockwise"></tn-icon>Fetch</span>
+        <span class="tb icon"><tn-icon name="gear"></tn-icon></span>
+        <span class="grow"></span>
+        <button class="btn primary sm">Commit</button>
+      </div>
+      <div class="body">
+        <nav class="rail"><div class="ri on"><tn-icon name="list-numbers"></tn-icon></div><div class="ri"><tn-icon name="clock-counter-clockwise"></tn-icon></div></nav>
+        <aside class="side">
+          <div class="filter"><tn-icon name="magnifying-glass"></tn-icon>Filter</div>
+          <div class="sec">Branches</div>
+          <div class="row sel"><tn-icon name="git-branch"></tn-icon>main<span class="meta">2</span></div>
+          <div class="row"><tn-icon name="git-branch"></tn-icon>feature</div>
+        </aside>
+        <section class="main scroll page" id="content"></section>
+      </div>
+      <footer class="status"><span class="live">Live</span><span>main</span></footer>
+    </section>
+  </main>
+  <!-- Inline modules are not bundled: use the kit through `tn` (set by kit/controls.ts), or put the code in a .ts file and load it with src. -->
+  <script type="module">
+    // The content area is drawn from the picked direction and state.
+
+    const view = { direction: "a", state: "empty" };
+    const content = document.querySelector("#content");
+
+    function draw() {
+      content.innerHTML = `
+        <div class="card"><div class="setting">
+          <div class="label">Direction ${view.direction.toUpperCase()}, state ${view.state}
+            <div class="hint">Replace this with the real mock-up.</div></div>
+          <div class="switch on"></div>
+        </div></div>`;
+    }
+
+    tn.choice(document.querySelector("#picker"), ".pick", (v) => { view.direction = v; draw(); });
+    tn.choice(document.querySelector("#stepper"), "span", (v) => { view.state = v; draw(); });
+    draw();
+  </script>
+</body>
+</html>

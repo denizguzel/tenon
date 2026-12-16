@@ -1,19 +1,15 @@
-//! The commit box: message inputs, Amend, recent messages and committing.
+//! The commit box (the kit's `CommitBox`): message inputs, Amend, recent messages and
+//! committing.
 
 use crate::ui::icons::Ph;
-use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _,
-    button::{Button, ButtonVariants as _},
-    checkbox::Checkbox,
-    h_flex,
-    input::{Input, Textarea},
-    menu::{DropdownMenu as _, PopupMenuItem},
-    v_flex,
-};
+use gpui_kit::component::h_flex;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, IntoElement, ParentElement as _, Styled as _, Window,
-    div, prelude::FluentBuilder as _,
+    AnyElement, App, ClickEvent, Context, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Window, prelude::FluentBuilder as _,
 };
+use tenon_kit::controls::ButtonKind;
+use tenon_kit::form::CommitBox;
+use tenon_kit::menu::{DropdownButton, Menu, MenuItem};
 use tenon_model::Operation;
 
 use super::LocalChangesView;
@@ -31,11 +27,27 @@ impl LocalChangesView {
         }
     }
 
+    /// With nothing staged (and no amend), Commit takes every change: the unstaged paths
+    /// it stages first. Empty when something is staged, or a conflict is still open.
+    pub(super) fn commit_all_paths(&self) -> Vec<String> {
+        if !self.staged.rows.is_empty() || self.amend {
+            return Vec::new();
+        }
+        if self.unstaged.rows.iter().any(|row| row.code == "U") {
+            return Vec::new();
+        }
+        self.unstaged
+            .rows
+            .iter()
+            .map(|row| row.path.clone())
+            .collect()
+    }
+
     pub(super) fn can_commit(&self, cx: &App) -> Result<(), String> {
         if self.subject.read(cx).value().trim().is_empty() {
             return Err(fl!("commit-disabled-no-subject"));
         }
-        if self.staged.rows.is_empty() && !self.amend {
+        if self.staged.rows.is_empty() && !self.amend && self.commit_all_paths().is_empty() {
             return Err(fl!("commit-disabled-nothing-staged"));
         }
         if self.ai_running() {
@@ -50,13 +62,26 @@ impl LocalChangesView {
         }
         self.committing = true;
         cx.notify();
+        let stage = self.commit_all_paths();
         let operation = Operation::Commit {
             message: self.commit_message(cx),
             amend: self.amend,
         };
-        let task = self.repo.run(operation, window, cx);
+        let repo = self.repo.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let succeeded = task.await;
+            // Commit all: stage everything first, then commit what is staged.
+            let staged = stage.is_empty()
+                || match cx
+                    .update(|window, cx| repo.run(Operation::Stage { paths: stage }, window, cx))
+                {
+                    Ok(task) => task.await,
+                    Err(_) => false,
+                };
+            let succeeded = staged
+                && match cx.update(|window, cx| repo.run(operation, window, cx)) {
+                    Ok(task) => task.await,
+                    Err(_) => false,
+                };
             let _ = this.update_in(cx, |this, window, cx| {
                 this.committing = false;
                 if succeeded {
@@ -169,115 +194,74 @@ impl LocalChangesView {
     }
 
     pub(super) fn render_commit_box(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
         let staged = self.staged.rows.len();
+        let commit_all = self.commit_all_paths().len();
         let verdict = self.can_commit(cx);
+        let commit_label = if commit_all > 0 {
+            fl!("commit-all-button", count = commit_all)
+        } else {
+            fl!("commit-button")
+        };
         // Why Commit is off is its tooltip; the line beside it only counts what goes in.
         let hint = (staged > 0).then(|| fl!("commit-staged-hint", count = staged));
-        // Git's convention keeps a subject within 50 characters, 72 at most.
-        let subject_length = self.subject.read(cx).value().chars().count();
-        let length = (subject_length > 0).then(|| {
-            div()
-                .text_xs()
-                .text_color(if subject_length > 72 {
-                    theme.danger
-                } else if subject_length > 50 {
-                    theme.warning
-                } else {
-                    theme.muted_foreground
-                })
-                .child(subject_length.to_string())
-        });
         let ai_button = self.render_ai_button(cx);
         let ai_footer = self.render_ai_footer(cx);
         let ai_candidates = self.render_ai_candidates(cx);
-        let content = v_flex()
-            .w_full()
-            .gap_2()
-            .child(Input::new(&self.subject).small().suffix(
-                h_flex().gap_1().children(length).children(ai_button).when(
-                    !self.recent_messages.is_empty(),
-                    |input| {
-                        let view = cx.entity();
-                        let messages = self.recent_messages.clone();
-                        input.child(
-                            Button::new("recent-messages")
-                                .ghost()
-                                .xsmall()
-                                .icon(Ph::ClockCounterClockwise)
-                                .accessibility_label(fl!("commit-recent-messages"))
-                                .tooltip(fl!("commit-recent-messages"))
-                                .dropdown_menu(move |menu, _, _| {
-                                    messages.iter().fold(menu, |menu, message| {
-                                        let subject = message.lines().next().unwrap_or_default();
-                                        let label: String = if subject.chars().count() > 72 {
-                                            subject.chars().take(71).chain(['…']).collect()
-                                        } else {
-                                            subject.to_owned()
-                                        };
-                                        let (view, message) = (view.clone(), message.clone());
-                                        menu.item(PopupMenuItem::new(label).on_click(
-                                            move |_, window, cx| {
-                                                view.update(cx, |this, cx| {
-                                                    this.use_message(&message, window, cx)
-                                                });
-                                            },
-                                        ))
-                                    })
-                                }),
-                        )
-                    },
-                ),
-            ))
-            .child(Textarea::new(&self.description).small())
-            .children(ai_candidates)
-            .children(ai_footer)
-            .child(
-                h_flex()
-                    .gap_3()
-                    .child(
-                        Checkbox::new("amend")
-                            .label(fl!("commit-amend"))
-                            .checked(self.amend)
-                            .on_click(cx.listener(|this, checked: &bool, window, cx| {
-                                this.set_amend(*checked, window, cx);
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .children(hint),
-                    )
-                    .child(
-                        // Always the primary action; faded while it cannot commit, and
-                        // `commit` refuses then. Not `disabled`, which would also drop the
-                        // tooltip that says why.
-                        Button::new("commit")
-                            .primary()
-                            .small()
-                            .label(fl!("commit-button"))
-                            .loading(self.committing)
-                            .when(verdict.is_err(), |button| button.opacity(0.6))
-                            .tooltip(match &verdict {
-                                Ok(()) => {
-                                    crate::i18n::fl_os!("commit-tooltip", "commit-tooltip-macos")
-                                }
-                                Err(reason) => reason.clone(),
-                            })
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.commit(window, cx);
-                            })),
-                    ),
-            );
-        div()
-            .flex_none()
-            .p_2()
-            .border_t_1()
-            .border_color(theme.border)
-            .bg(theme.background)
-            .child(content)
-            .into_any_element()
+        let recent = (!self.recent_messages.is_empty()).then(|| {
+            let view = cx.entity();
+            let menu = self
+                .recent_messages
+                .iter()
+                .fold(Menu::new(), |menu, message| {
+                    let subject = message.lines().next().unwrap_or_default();
+                    let label: String = if subject.chars().count() > 72 {
+                        subject.chars().take(71).chain(['…']).collect()
+                    } else {
+                        subject.to_owned()
+                    };
+                    let (view, message) = (view.clone(), message.clone());
+                    menu.item(MenuItem::new(label).on_click(move |_, window, cx| {
+                        view.update(cx, |this, cx| this.use_message(&message, window, cx));
+                    }))
+                });
+            DropdownButton::new("recent-messages", menu)
+                .kind(ButtonKind::Ghost)
+                .xsmall()
+                .icon(Ph::ClockCounterClockwise)
+                .tooltip(fl!("commit-recent-messages"))
+        });
+        let amend_view = cx.entity().downgrade();
+        // Always the primary action; faded while it cannot commit (the box refuses the click
+        // then), keeping the tooltip that says why.
+        CommitBox::new(
+            "commit-box",
+            &self.subject,
+            &self.description,
+            fl!("commit-subject-placeholder"),
+            fl!("commit-description-placeholder"),
+            commit_label,
+        )
+        .subject_suffix(h_flex().gap_1().children(recent))
+        .when_some(ai_button, |this, button| this.before_commit(button))
+        .when_some(ai_candidates, |this, candidates| this.assist(candidates))
+        .when_some(ai_footer, |this, footer| this.assist(footer))
+        .amend(
+            fl!("commit-amend"),
+            self.amend,
+            move |checked, window, cx| {
+                let _ = amend_view.update(cx, |this, cx| this.set_amend(checked, window, cx));
+            },
+        )
+        .when_some(hint, |this, hint| this.hint(hint))
+        .commit_tooltip(crate::i18n::fl_os!(
+            "commit-tooltip",
+            "commit-tooltip-macos"
+        ))
+        .blocked(verdict.err().map(SharedString::from))
+        .loading(self.committing)
+        .on_commit(cx.listener(|this, _: &ClickEvent, window, cx| {
+            this.commit(window, cx);
+        }))
+        .into_any_element()
     }
 }

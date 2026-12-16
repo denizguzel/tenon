@@ -2,17 +2,21 @@
 //! change, a symbolic link's target, a file kept in Git LFS. A submodule gets the commits
 //! it moved over instead of its two-line diff.
 
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, rems,
+    AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div,
 };
 use tenon_backend::Backend;
+use tenon_kit::code::CodeFrame;
+use tenon_kit::feedback::EmptyState;
+use tenon_kit::foundations::{Badge, Tone};
+use tenon_kit::git::CommitLine;
+use tenon_kit::preview::{FactRow, PaneLabel, Transition};
 use tenon_model::RepoId;
 
 use crate::i18n::fl;
 use crate::preview::git_file::{Facts, Mode, SubmoduleCommit};
-use crate::ui::theme::TenonColors;
 
 /// The most commits listed for a submodule, each way.
 const MAX_COMMITS: usize = 200;
@@ -93,48 +97,21 @@ pub(super) fn load(
 }
 
 /// The file's diff under its band; a submodule's commits instead of its diff.
-pub(super) fn with_diff(preview: &GitPreview, diff: AnyElement, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let band = band(&preview.facts, cx);
+pub(super) fn with_diff(preview: &GitPreview, diff: AnyElement, _: &App) -> AnyElement {
     let body = match &preview.facts.submodule {
-        Some(_) => submodule_commits(preview, cx),
+        Some(_) => submodule_commits(preview),
         None => diff,
     };
-    v_flex()
-        .size_full()
-        .min_h_0()
-        .child(
-            v_flex()
-                .flex_none()
-                .px_4()
-                .py_2()
-                .gap_1p5()
-                .border_b_1()
-                .border_color(theme.border)
-                .text_sm()
-                .children(band),
-        )
-        .child(v_flex().flex_1().min_h_0().size_full().child(body))
+    band(&preview.facts)
+        .into_iter()
+        .fold(CodeFrame::new("git-facts"), CodeFrame::band)
+        .body(body)
         .into_any_element()
 }
 
 /// One line per thing worth saying.
-fn band(facts: &Facts, cx: &App) -> Vec<AnyElement> {
-    let theme = cx.theme();
-    let colors = TenonColors::get(cx);
-    let mono = theme.mono_font_family.clone();
-    let code = |text: String| {
-        div()
-            .font_family(mono.clone())
-            .text_xs()
-            .px_1()
-            .rounded(gpui_kit::px(3.))
-            .bg(theme.muted)
-            .child(text)
-    };
-    let line = || h_flex().gap_2().items_center().flex_wrap();
-    let label = |text: String| div().text_color(theme.muted_foreground).child(text);
-    let arrow = || div().text_color(theme.muted_foreground).child("→");
+fn band(facts: &Facts) -> Vec<FactRow> {
+    let text = |text: String| Some(SharedString::from(text));
     let mut lines = Vec::new();
 
     if let Some((old, new)) = facts.mode_change() {
@@ -143,83 +120,64 @@ fn band(facts: &Facts, cx: &App) -> Vec<AnyElement> {
             (Mode::Executable, _) => Some(fl!("preview-no-longer-executable")),
             _ => None,
         };
-        lines.push(
-            line()
-                .child(label(fl!("preview-mode")))
-                .child(code(old.octal()))
-                .child(arrow())
-                .child(code(new.octal()))
-                .when_some(note, |line, note| {
-                    line.child(crate::ui::style::status_badge(colors.modified, 0.16).child(note))
-                })
-                .into_any_element(),
-        );
+        let row = FactRow::new(fl!("preview-mode"))
+            .value(Transition::new(text(old.octal()), text(new.octal())).mono(true));
+        lines.push(match note {
+            Some(note) => row.badge(Badge::new(note).tone(Tone::Warning).small()),
+            None => row,
+        });
     }
 
     if let Some((old, new)) = &facts.link {
-        let row = line().child(label(fl!("preview-symlink")));
-        let row = match (old, new) {
-            (Some(old), Some(new)) => row
-                .child(code(old.clone()))
-                .child(arrow())
-                .child(code(new.clone())),
-            (None, Some(target)) | (Some(target), None) => row.child(code(target.clone())),
-            (None, None) => row,
-        };
-        lines.push(row.into_any_element());
+        lines.push(FactRow::new(fl!("preview-symlink")).value(
+            Transition::new(old.clone().map(Into::into), new.clone().map(Into::into)).mono(true),
+        ));
     }
 
     if let Some((old, new)) = &facts.lfs {
         let size = |pointer: &Option<crate::preview::git_file::LfsPointer>| {
             pointer
                 .as_ref()
-                .map(|pointer| crate::text::file_size(pointer.size))
-        };
-        let row = line().child(label(fl!("preview-lfs")));
-        let row = match (size(old), size(new)) {
-            (Some(old), Some(new)) if old != new => row.child(old).child(arrow()).child(new),
-            (_, Some(size)) | (Some(size), None) => row.child(size),
-            (None, None) => row,
+                .map(|pointer| SharedString::from(crate::text::file_size(pointer.size)))
         };
         let oid = new
             .as_ref()
             .or(old.as_ref())
             .map(|pointer| pointer.oid.chars().take(12).collect::<String>());
         lines.push(
-            row.when_some(oid, |row, oid| row.child(code(format!("sha256:{oid}…"))))
-                .into_any_element(),
+            FactRow::new(fl!("preview-lfs")).value(
+                h_flex()
+                    .gap_2()
+                    .child(Transition::new(size(old), size(new)))
+                    .children(
+                        oid.map(|oid| Transition::value(format!("sha256:{oid}…")).mono(true)),
+                    ),
+            ),
         );
     }
 
     if let Some((old, new)) = &facts.submodule {
-        let short = |commit: &SubmoduleCommit| commit.id.chars().take(10).collect::<String>();
-        let row = line().child(label(fl!("preview-submodule")));
-        let row = match (old, new) {
-            (Some(old), Some(new)) if old.id != new.id => row
-                .child(code(short(old)))
-                .child(arrow())
-                .child(code(short(new))),
-            (_, Some(commit)) | (Some(commit), None) => row.child(code(short(commit))),
-            (None, None) => row,
+        let short = |commit: &SubmoduleCommit| {
+            SharedString::from(commit.id.chars().take(10).collect::<String>())
         };
         let dirty = new.as_ref().is_some_and(|commit| commit.dirty);
-        lines.push(
-            row.when(dirty, |row| {
-                row.child(
-                    crate::ui::style::status_badge(colors.modified, 0.16)
-                        .child(fl!("preview-submodule-dirty")),
-                )
-            })
-            .into_any_element(),
-        );
+        let row = FactRow::new(fl!("preview-submodule"))
+            .value(Transition::new(old.as_ref().map(short), new.as_ref().map(short)).mono(true));
+        lines.push(if dirty {
+            row.badge(
+                Badge::new(fl!("preview-submodule-dirty"))
+                    .tone(Tone::Warning)
+                    .small(),
+            )
+        } else {
+            row
+        });
     }
     lines
 }
 
 /// A submodule's commits between its old and new commit.
-fn submodule_commits(preview: &GitPreview, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let colors = TenonColors::get(cx);
+fn submodule_commits(preview: &GitPreview) -> AnyElement {
     let Some(commits) = &preview.commits else {
         let moved =
             matches!(&preview.facts.submodule, Some((Some(old), Some(new))) if old.id != new.id);
@@ -228,61 +186,37 @@ fn submodule_commits(preview: &GitPreview, cx: &App) -> AnyElement {
         } else {
             fl!("preview-submodule-no-move")
         };
-        return crate::ui::style::centered_text(text, theme);
+        return EmptyState::line("submodule-commits-none", text).into_any_element();
     };
-    let mono = theme.mono_font_family.clone();
-    let section = |title: String, list: &[Commit], letter: &'static str, color| {
-        v_flex()
-            .child(
-                div()
-                    .px_4()
-                    .pt_3()
-                    .pb_1()
-                    .text_xs()
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(theme.muted_foreground)
-                    .child(title),
-            )
-            .children(list.iter().map(|commit| {
-                h_flex()
-                    .h(rems(1.75))
-                    .px_4()
-                    .gap_3()
-                    .text_sm()
-                    .child(crate::ui::style::status_badge(color, 0.16).child(letter))
-                    .child(
-                        div()
-                            .flex_none()
-                            .font_family(mono.clone())
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(commit.id.chars().take(10).collect::<String>()),
-                    )
-                    .child(div().min_w_0().truncate().child(commit.subject.clone()))
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(commit.author.clone()),
-                    )
-            }))
-    };
+    let section =
+        |title: String, list: &[Commit], kind: &'static str, letter: &'static str, tone: Tone| {
+            v_flex()
+                .child(PaneLabel::new(title))
+                .children(list.iter().enumerate().map(|(ix, commit)| {
+                    CommitLine::new(ElementId::named_usize(kind, ix), commit.subject.clone())
+                        .leading(Badge::new(letter).tone(tone).small())
+                        .sha(commit.id.clone())
+                        .sha_length(10)
+                        .author(commit.author.clone())
+                }))
+        };
     let mut body = v_flex().pb_3();
     if !commits.added.is_empty() {
         body = body.child(section(
             fl!("preview-submodule-added", count = commits.added.len()),
             &commits.added,
+            "submodule-added",
             "+",
-            colors.added,
+            Tone::Success,
         ));
     }
     if !commits.removed.is_empty() {
         body = body.child(section(
             fl!("preview-submodule-removed", count = commits.removed.len()),
             &commits.removed,
+            "submodule-removed",
             "−",
-            colors.deleted,
+            Tone::Danger,
         ));
     }
     div()

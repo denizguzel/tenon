@@ -6,17 +6,14 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
-    checkbox::Checkbox,
-    form::{Field, Form},
-    h_flex,
-    input::{Input, InputState},
+    ActiveTheme as _, Icon, Sizable as _, WindowExt as _, input::InputState,
 };
 use gpui_kit::{
-    App, AppContext as _, Axis, Focusable as _, ParentElement as _, SharedString, Styled as _,
-    Window, div, prelude::FluentBuilder as _,
+    App, AppContext as _, Focusable as _, ParentElement as _, SharedString, Styled as _, Window,
+    prelude::FluentBuilder as _,
 };
 use tenon_backend::git_commands::command_lines;
+use tenon_kit::form::{BranchField, CheckRow, FormGrid, FormRow, TextInput};
 use tenon_model::{Head, Operation, RefsSnapshot};
 
 use super::dialogs;
@@ -87,39 +84,33 @@ pub(super) fn open(
             ))
             .w(dialogs::width(cx))
             .child(
-                Form::new()
-                    .label_layout(Axis::Vertical)
-                    .child(
-                        super::dialogs::labeled(fl!("branch-new-name"))
+                FormGrid::new()
+                    .cell(
+                        FormRow::new(fl!("branch-new-name"))
                             .child(
-                                Input::new(&name)
-                                    .prefix(Icon::new(Ph::GitBranch).small().text_color(muted)),
+                                TextInput::new("branch-new-name", &name, fl!("branch-new-name"))
+                                    .prefix(Icon::new(Ph::GitBranch).small().text_color(muted))
+                                    .error(exists),
                             )
-                            .when(exists, |field| field.error(fl!("branch-new-exists"))),
+                            .when(exists, |row| row.error(fl!("branch-new-exists"))),
                     )
-                    .child(
-                        super::dialogs::labeled(fl!("branch-new-start")).child(
-                            h_flex()
-                                .h_8()
-                                .gap_2()
-                                .items_center()
-                                .child(Icon::new(start_icon).small().text_color(muted))
-                                .child(div().text_sm().child(start_label.clone())),
+                    .cell(
+                        FormRow::new(fl!("branch-new-start")).child(
+                            BranchField::new("branch-new-start", fl!("branch-new-start"))
+                                .name(start_label.clone())
+                                .icon(start_icon),
                         ),
                     )
-                    .child(
-                        Field::new().child(
-                            Checkbox::new("branch-new-checkout")
-                                .label(fl!("branch-new-checkout"))
-                                .checked(checkout.get())
-                                .on_click(move |checked, window, _| {
-                                    toggle.set(*checked);
-                                    window.refresh();
-                                }),
-                        ),
+                    .cell(
+                        CheckRow::new("branch-new-checkout", fl!("branch-new-checkout"))
+                            .checked(checkout.get())
+                            .on_change(move |checked, window, _| {
+                                toggle.set(checked);
+                                window.refresh();
+                            }),
                     )
-                    .when_some(command, |form, lines| {
-                        form.child(Field::new().child(dialogs::will_run(lines, cx)))
+                    .when_some(command, |grid, lines| {
+                        grid.cell(dialogs::will_run(lines, cx))
                     }),
             )
             .footer(dialogs::footer(fl!("branch-new-create"), valid, false))

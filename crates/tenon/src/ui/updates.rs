@@ -6,21 +6,18 @@
 
 use std::time::Duration;
 
-use crate::ui::icons::Ph;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    dialog::{DialogAction, DialogClose, DialogFooter},
-    scroll::ScrollableElement as _,
-    text::TextView,
-    v_flex,
+    ActiveTheme as _, WindowExt as _, scroll::ScrollableElement as _, text::TextView, v_flex,
 };
 use gpui_kit::{
-    AppContext as _, Context, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, SharedString, Styled as _, Task, Window, div, prelude::FluentBuilder as _,
+    AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, Task, Window, div, prelude::FluentBuilder as _,
 };
+use tenon_kit::chrome::{UpdateBadge, UpdateStage};
+use tenon_kit::dialog::{DialogFooter, DialogHeading, DialogWidth};
+use tenon_kit::foundations::text;
+use tenon_kit::theme::TenonColors;
 
-use super::dialogs::slot;
 use super::workspace::Workspace;
 use crate::i18n::fl;
 use crate::update::{self, Available};
@@ -140,15 +137,15 @@ impl Workspace {
         let url = found.url.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
             let theme = cx.theme().clone();
+            let well = TenonColors::of(&theme).well;
             let workspace = workspace.clone();
             let url = url.clone();
             dialog
-                .title(title.clone())
-                .w(super::theme::zoomed(560., cx))
+                .title(DialogHeading::new(title.clone()).hint(current.clone()))
+                .w(DialogWidth::Form.pixels(cx))
                 .child(
                     v_flex()
                         .gap_3()
-                        .child(div().text_sm().child(current.clone()))
                         .when(!notes.is_empty(), |this| {
                             this.child(
                                 div()
@@ -159,10 +156,10 @@ impl Workspace {
                                     .rounded(theme.radius)
                                     .border_1()
                                     .border_color(theme.border)
-                                    .bg(theme.muted)
+                                    .bg(well)
                                     .text_sm()
                                     .child(v_flex().gap_4().children(
-                                        notes.iter().enumerate().map(|(ix, (version, text))| {
+                                        notes.iter().enumerate().map(|(ix, (version, body))| {
                                             v_flex()
                                                 .gap_1()
                                                 .when(ix > 0, |this| {
@@ -172,46 +169,29 @@ impl Workspace {
                                                 })
                                                 .when(headings, |this| {
                                                     this.child(
-                                                        div()
-                                                            .text_lg()
-                                                            .font_bold()
-                                                            .text_color(theme.primary)
-                                                            .child(version.clone()),
+                                                        text::title(version.clone())
+                                                            .text_color(theme.primary),
                                                     )
                                                 })
                                                 .child(TextView::markdown(
                                                     ("update-notes-text", ix),
-                                                    text.clone(),
+                                                    body.clone(),
                                                 ))
                                         }),
                                     )),
                             )
                         })
                         .when(!can_install, |this| {
-                            this.child(
-                                div()
-                                    .text_sm()
-                                    .text_color(theme.muted_foreground)
-                                    .child(fl!("update-no-file")),
-                            )
+                            this.child(text::muted(fl!("update-no-file"), cx))
                         }),
                 )
-                .footer(super::dialogs::bar(
-                    DialogFooter::new()
-                        .child(slot(DialogClose::new().child(
-                            Button::new("later").label(fl!("update-later")).ghost(),
-                        )))
-                        .child(slot(
-                            DialogAction::new().child(
-                                Button::new("install")
-                                    .label(if can_install {
-                                        fl!("update-install")
-                                    } else {
-                                        fl!("update-open-page")
-                                    })
-                                    .primary(),
-                            ),
-                        )),
+                .footer(DialogFooter::confirm(
+                    fl!("update-later"),
+                    if can_install {
+                        fl!("update-install")
+                    } else {
+                        fl!("update-open-page")
+                    },
                 ))
                 .on_ok(move |_, window, cx| {
                     if can_install {
@@ -289,12 +269,12 @@ impl Workspace {
         let found = self.updates.found.as_ref()?;
         let installing = self.updates.installing;
         let ready = self.updates.ready.is_some();
-        let label = if ready {
-            fl!("update-ready")
+        let (label, stage) = if ready {
+            (fl!("update-ready"), UpdateStage::Ready)
         } else if installing {
-            fl!("update-installing")
+            (fl!("update-installing"), UpdateStage::Installing)
         } else {
-            fl!("update-badge")
+            (fl!("update-badge"), UpdateStage::Available)
         };
         let tooltip = if ready {
             fl!("update-ready-tooltip", version = found.version.as_str())
@@ -302,29 +282,16 @@ impl Workspace {
             fl!("update-badge-tooltip", version = found.version.as_str())
         };
         Some(
-            div()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(
-                    Button::new("update-badge")
-                        .primary()
-                        .xsmall()
-                        .icon(if ready {
-                            Ph::ArrowsClockwise
-                        } else {
-                            Ph::ArrowLineDown
-                        })
-                        .label(label)
-                        .loading(installing)
-                        .disabled(installing)
-                        .tooltip(tooltip)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if ready {
-                                this.restart_into_update(window, cx)
-                            } else {
-                                this.show_update(window, cx)
-                            }
-                        })),
-                ),
+            UpdateBadge::new("update-badge", label)
+                .stage(stage)
+                .tooltip(tooltip)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if ready {
+                        this.restart_into_update(window, cx)
+                    } else {
+                        this.show_update(window, cx)
+                    }
+                })),
         )
     }
 }

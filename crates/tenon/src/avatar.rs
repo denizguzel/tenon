@@ -260,12 +260,6 @@ pub(crate) fn initials(name: &str, email: &str) -> String {
     }
 }
 
-/// A hue in degrees for the fallback, the same for an email every time.
-pub(crate) fn hue(hash: &str) -> f32 {
-    let value = u32::from_str_radix(hash.get(..6).unwrap_or("0"), 16).unwrap_or(0);
-    (value % 360) as f32
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -344,7 +338,6 @@ mod tests {
             dicebear_url("glass", "ab")
                 .starts_with("https://api.dicebear.com/9.x/glass/png?seed=ab")
         );
-        assert!((0.0..360.0).contains(&hue("ffffff")));
         // Another picture: a seed of its own, kept apart from the first one.
         assert_eq!(seed("abc", 0), "abc");
         assert_eq!(seed("abc", 2), "abc-2");

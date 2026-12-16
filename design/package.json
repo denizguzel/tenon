@@ -1,0 +1,12 @@
+{
+  "name": "tenon-design",
+  "private": true,
+  "type": "module",
+  "description": "Throwaway HTML design demos that look like Tenon. See README.md.",
+  "scripts": {
+    "dev": "bun --hot server.ts",
+    "start": "bun server.ts",
+    "tokens": "bun kit/tokens.ts",
+    "check": "bun kit/tokens.ts --check && bun build --no-bundle --outdir /tmp/tenon-design-check server.ts kit/*.ts"
+  }
+}

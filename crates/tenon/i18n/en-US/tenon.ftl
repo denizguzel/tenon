@@ -227,8 +227,10 @@ menu-repository = Repository
 menu-fetch = Fetch
 menu-pull = Pull
 menu-pull-options = Pull with options…
-menu-push = Push…
-menu-stash = Stash changes…
+menu-push-options = Push with options…
+menu-push = Push
+menu-stash = Stash changes
+menu-stash-message = Stash with message…
 menu-bar-new-branch = New branch…
 menu-lfs = Git LFS
 menu-lfs-fetch = Fetch
@@ -276,7 +278,8 @@ toolbar-cancel-tooltip = Click to cancel
 header-fetch = Fetch
 header-pull = Pull
 header-push = Push
-header-sync-menu = Pull with options and stash
+header-publish = Publish
+header-publish-tooltip = Push this branch to { $remote } and track it there
 branch-card-switch = Switch branch
 head-detached-short = Detached at { $commit }
 progress-fetching = Fetching…
@@ -337,8 +340,8 @@ sidebar-none-gone = No branch has an upstream that was deleted.
 menu-select-merged = Select merged branches
 menu-select-gone = Select branches whose upstream was deleted
 bulk-push-branches = { $count ->
-    [one] Push 1 branch…
-   *[other] Push { $count } branches…
+    [one] Push 1 branch
+   *[other] Push { $count } branches
 }
 bulk-fast-forward = { $count ->
     [one] Fast-forward 1 branch to its upstream
@@ -401,7 +404,7 @@ menu-merge-into-head = Merge '{ $name }' into '{ $head }'…
 menu-rebase-onto = Rebase '{ $head }' onto '{ $name }'
 menu-delete = Delete…
 menu-branch-pull = Pull…
-menu-branch-push = Push to '{ $remote }'…
+menu-branch-push = Push to '{ $remote }'
 menu-branch-pull-request = Create pull request
 branch-mark-pinned = Pin to the top of the list
 branch-mark-filtered = Filter: All Commits shows only filtered branches
@@ -425,6 +428,10 @@ branch-delete-title = Delete branch
 branch-delete-description = Delete the branch { $name }? Commits that are on no other branch can be lost.
 branch-delete-remote-description = Delete the branch { $name } from the remote repository?
 branch-delete-ok = Delete
+branch-deleted = Deleted { $name }
+toast-undo = Undo
+toast-pull = Pull
+toast-stash-and-switch = Stash and switch
 stash-title = Stash changes
 stash-ok = Stash
 
@@ -444,8 +451,8 @@ preferences-folders = Source folders
 preferences-folders-empty = No folders yet.
 preferences-folders-remove = Remove from the list
 preferences-folders-add = Add folder…
-preferences-folders-description = The command palette (Ctrl+K) lists the repositories in these folders.
-preferences-folders-description-macos = The command palette (⌘K) lists the repositories in these folders.
+preferences-folders-description = Repositories in these folders appear in the command palette (Ctrl+K).
+preferences-folders-description-macos = Repositories in these folders appear in the command palette (⌘K).
 update-check = Check for updates
 update-none = Tenon is up to date.
 update-package-managed = Tenon was installed with your package manager, so its updates come with the system's updates.
@@ -464,27 +471,27 @@ update-ready = Restart to update
 update-ready-tooltip = Tenon { $version } is installed. Click to restart into it; open tabs come back.
 update-ready-toast = The update is installed. Click "Restart to update" at the top right when it suits you.
 update-restart-failed = Could not restart Tenon. Close and open it again to use the update.
-preferences-fetch = Fetch automatically
+preferences-fetch = Automatic fetch
 preferences-fetch-off = Off
 preferences-fetch-minutes = { $minutes ->
     [one] Every minute
    *[other] Every { $minutes } minutes
 }
-preferences-save = Save
-preferences-saved = Preferences saved
 preferences-tab-general = General
 preferences-tab-appearance = Appearance
 preferences-tab-git = Git
 preferences-tab-integrations = Integrations
-preferences-general-hint = Language, background fetching and where your repositories live.
-preferences-appearance-hint = Theme, fonts, diffs and avatars.
-preferences-git-hint = The git program, commit order and the identity used for commits.
-preferences-integrations-hint = Custom commands and self-hosted services.
-preferences-change-signs = Show + and − marks
+preferences-general-hint = Language and repositories.
+preferences-appearance-hint = Theme, layout, code and avatars.
+preferences-git-hint = Your identity, pulling and the git program.
+preferences-integrations-hint = Custom commands and hosting services.
+preferences-change-signs = + and − marks
+preferences-change-signs-description = At the start of added and removed lines, besides the colors.
 preferences-avatars = Avatars
-preferences-gravatar = Load pictures from Gravatar (sends a hash of the email) and, for GitHub private addresses, from GitHub
+preferences-gravatar = Load pictures from Gravatar
+preferences-gravatar-description = Sends a hash of the author's email. GitHub's private addresses use GitHub instead.
 preferences-avatar-style = Default avatar
-preferences-avatar-style-description = Shown when Gravatar is off or has no picture for the author. Generated styles come from DiceBear (sends a hash of the email); Initials downloads nothing.
+preferences-avatar-style-description = Used when Gravatar is off or has no picture for the author. Generated styles are downloaded from DiceBear with a hash of the email; Initials downloads nothing.
 avatar-style-initials = Initials (no download)
 avatar-style-glass = Glass
 avatar-style-shapes = Shapes
@@ -495,15 +502,16 @@ avatar-style-notionists = Notionists
 avatar-style-lorelei = Lorelei
 avatar-style-bottts = Bots
 avatar-style-fun-emoji = Emoji
-preferences-sidebar = Sidebar
-preferences-sidebar-counts = Show how many items each section holds
+preferences-sidebar-counts = Sidebar counts
+preferences-sidebar-counts-description = How many items each section holds.
 preferences-commit-order = Commit order
 preferences-git-program = Git program
-preferences-git-program-description = For repositories on the Windows disk. Leave it empty to use git from PATH, or where Git for Windows installs itself. Repositories in WSL use the git inside WSL.
-preferences-git-program-description-macos = Leave it empty to use git from PATH (Homebrew, or the Xcode Command Line Tools).
-preferences-git-program-description-linux = Leave it empty to use git from PATH.
+preferences-git-program-description = Used for repositories on the Windows disk. Empty finds git on PATH or in Git for Windows' folder. Repositories in WSL use the git inside WSL.
+preferences-git-program-description-macos = Empty finds git on PATH (Homebrew, or the Xcode Command Line Tools).
+preferences-git-program-description-linux = Empty finds git on PATH.
 preferences-git-program-placeholder = Find automatically
 preferences-git-program-browse = Browse…
+preferences-program = Program
 preferences-git-program-pick = Choose git.exe
 git-status-checking = Looking for git…
 git-status-path = Git { $version } from PATH.
@@ -531,20 +539,20 @@ git-winget-started = winget is running in its own window. Tenon looks for git ag
 git-winget-failed = winget could not be started. Download Git from git-scm.com instead.
 preferences-pull = Pull
 preferences-pull-mode = Pull method
-preferences-pull-mode-description = How Pull brings in the remote branch's commits.
 preferences-pull-merge = Merge
 preferences-pull-rebase = Rebase
-preferences-pull-autostash = Stash local changes
-preferences-pull-autostash-description = Stashes uncommitted changes before pulling and reapplies them afterwards.
+preferences-pull-autostash = Stash before pulling
+preferences-pull-autostash-description = Sets uncommitted changes aside and reapplies them afterwards.
 preferences-order-date = By date
-preferences-order-topological = Branches together (topological)
+preferences-order-topological = Topological
+preferences-commit-order-description = Topological keeps each branch's commits together.
 preferences-windows = Windows
 preferences-windows-macos = macOS
 preferences-windows-linux = Linux
-preferences-identity = Global identity
-preferences-identity-description = user.name and user.email, used for commits in repositories that do not set their own. Windows and every WSL distribution keep their own.
-preferences-identity-description-macos = user.name and user.email, used for commits in repositories that do not set their own.
-preferences-identity-description-linux = user.name and user.email, used for commits in repositories that do not set their own.
+preferences-identity = Identity
+preferences-identity-description = Used for commits in repositories that do not set their own (user.name and user.email). Windows and each WSL distribution keep their own.
+preferences-identity-description-macos = Used for commits in repositories that do not set their own (user.name and user.email).
+preferences-identity-description-linux = Used for commits in repositories that do not set their own (user.name and user.email).
 preferences-identity-failed = Could not save the git identity
 avatar-shuffle = Another avatar
 avatar-shuffle-tooltip = Click for another generated avatar
@@ -553,6 +561,8 @@ avatar-reset = Back to the first avatar
 ## History
 
 history-search-placeholder = Search commits (message, author, SHA)
+history-filters-show = Show filters
+history-filters-hide = Hide filters
 history-uncommitted = Uncommitted changes ({ $count })
 history-empty-title = No commits yet
 history-empty-description = The history appears here after the first commit.
@@ -729,7 +739,6 @@ image-mode-difference = Difference
 image-zoom-in = Zoom in
 image-zoom-out = Zoom out
 image-zoom-fit = Fit
-image-zoom-percent = { $percent }%
 image-zoom-toggle = Switch between fitting the pane and actual size (Ctrl + wheel zooms)
 image-zoom-toggle-macos = Switch between fitting the pane and actual size (⌘ + scroll zooms)
 image-play = Play animation
@@ -809,7 +818,6 @@ diff-discard-hunk = Discard hunk…
 diff-stage-lines = Stage selected lines
 diff-unstage-lines = Unstage selected lines
 diff-discard-lines = Discard selected lines
-diff-select-lines-first = Select lines in the diff first.
 diff-discard-hunk-title = Discard hunk
 diff-discard-hunk-description = Discard this hunk from the working tree? This cannot be undone.
 diff-discard-lines-title = Discard lines
@@ -832,6 +840,7 @@ commit-subject-placeholder = Subject
 commit-description-placeholder = Description
 commit-amend = Amend last commit
 commit-button = Commit
+commit-all-button = Commit all ({ $count })
 commit-tooltip = Commit (Ctrl+Enter)
 commit-tooltip-macos = Commit (⌘↩)
 commit-disabled-no-subject = Enter a subject first.
@@ -948,16 +957,35 @@ diff-ignore-whitespace = Ignore whitespace
 diff-less-context = Fewer context lines
 diff-more-context = More context lines
 diff-entire-file = Show entire file
-diff-view = View
 diff-unified = Unified
-diff-context-lines = { $count ->
-    [one] 1 line of context
-   *[other] { $count } lines of context
+diff-options = Options
+diff-options-title = Diff options
+diff-options-scope = Applies to every diff
+diff-options-saved = Saved with your preferences
+diff-options-reset = Reset
+diff-ignore-whitespace-hint = Hide changes that only touch spaces and tabs
+diff-entire-file-hint = Not only the changes and their context
+diff-wrap-lines-hint = Long lines continue on the next row
+diff-context-label = Context lines
+diff-context-hint = Unchanged lines around each change
+diff-context-hint-entire = Not used while the entire file is shown
+diff-layout = Layout
+diff-change-position = { $current } / { $total }
+diff-change-position-label = Change { $current } of { $total }
+diff-more-actions = File actions
+diff-stage-file = Stage file
+diff-unstage-file = Unstage file
+diff-stage-lines-count = { $count ->
+    [one] Stage 1 line
+   *[other] Stage { $count } lines
+}
+diff-unstage-lines-count = { $count ->
+    [one] Unstage 1 line
+   *[other] Unstage { $count } lines
 }
 
 ## Repository settings
 
-repo-settings-title = Repository settings
 repo-settings-name = User name
 repo-settings-email = Email
 repo-settings-identity-description = Used for commits in this repository only. Leave empty to use your global git identity.
@@ -981,7 +1009,7 @@ preferences-commands-placeholder = Last week = log --oneline --since="1 week ago
 preferences-commands-description = One per line: a name, "=", then git's arguments. ${"{"}branch{"}"} is the current branch, ${"{"}head{"}"} the current commit. Run them from the command palette (Ctrl+K).
 preferences-commands-description-macos = One per line: a name, "=", then git's arguments. ${"{"}branch{"}"} is the current branch, ${"{"}head{"}"} the current commit. Run them from the command palette (⌘K).
 preferences-hosting = Hosting services
-preferences-hosting-description = Add self-hosted servers, such as a company GitLab or Bitbucket Server, so Open in browser and Create pull request lead to the right pages. Fill in the web address only if the site is not at https://host.
+preferences-hosting-description = Self-hosted servers, such as a company GitLab or Bitbucket Server, so Open in browser and Create pull request lead to the right pages. Fill in the web address only if the site is not at https://host.
 preferences-hosting-host = Host
 preferences-hosting-host-placeholder = git.example.com
 preferences-hosting-kind = Service
@@ -1170,7 +1198,7 @@ compare-worktree-title = { $commit } → working tree
 compare-same = No differences.
 menu-commit-compare-selected = Compare with { $commit }
 compare-commits-title = { $commit } → { $other }
-preferences-diff = Diffs
+preferences-diff = Code and diffs
 preferences-syntax-highlight = Syntax highlighting
 preferences-code-font-size = Code font size
 time-am = AM
@@ -1192,7 +1220,7 @@ date-day-month = { $month ->
    *[12] Dec
 } { $day }
 preferences-date-format = Date and time
-changes-menu-stash = Stash…
+changes-menu-stash = Stash
 menu-remote-edit = Edit…
 remote-edit-title = Edit remote
 remote-edit-ok = Save
@@ -1778,9 +1806,6 @@ rail-references = Refs
 rail-worktrees = Worktrees
 rail-worktrees-tooltip = Worktrees overview
 rail-terminal = Terminal
-rail-preferences = Preferences
-rail-preferences-tooltip = Preferences (Ctrl+,)
-rail-preferences-tooltip-macos = Preferences (⌘,)
 
 ## The toolbar's branch picker and sync buttons
 header-branch-tooltip = Switch branch, create one or start a git-flow branch
@@ -1864,16 +1889,19 @@ ai-sent-assistant = Earlier answer
 ## AI commit messages: the commit box
 ai-button = AI commit message
 ai-button-tooltip = AI commit message ({ $shortcut })
+ai-write = Write
+ai-more = More ways to write
+ai-esc-stops = Esc stops
+ai-chip-options = Other options
+ai-chip-rewrite = Rewrite in this repository's style
 ai-shortcut = Ctrl+Shift+M
 ai-shortcut-macos = ⌘⇧M
 ai-stop = Stop
 ai-stop-tooltip = Stop writing ({ $shortcut })
-ai-menu-generate = Generate
 ai-menu-candidates = Three options
 ai-menu-shorter = Shorter
 ai-menu-more-detail = More detail
 ai-menu-rephrase = Rephrase mine
-ai-menu-undo = Restore my text
 ai-menu-sent = What was sent
 ai-menu-settings = AI settings…
 ai-writing = Writing the message with { $provider }…
@@ -1912,23 +1940,67 @@ ai-consent-instructions = Your instructions, and the repository's instruction fi
 ai-consent-never = Untracked and unstaged files are never sent. After each message, its footer shows exactly what was sent. Tenon asks once per provider.
 ai-consent-allow = Allow and continue
 ai-sent-title = What was sent
-ai-sent-hint = To { $provider }, exactly as below.
-ai-sent-hint-model = To { $provider } ({ $model }), exactly as below.
-ai-sent-rules = Rules applied
-ai-sent-rule-staged = Only staged changes
-ai-sent-rule-staged-why = Untracked and unstaged files are never sent.
-ai-sent-rule-masking = Secrets masked
-ai-sent-rule-masking-why = Always on: values that look like secrets are replaced with [masked: …] before sending.
-ai-sent-masked-why = Masked: { $kind }
-ai-sent-nothing-removed = No file was left out and no value was masked.
+ai-sent-fact-model = { $provider } ({ $model })
+ai-sent-fact-tokens = ~{ $tokens } tokens
+ai-sent-fact-characters = { $count ->
+        [one] { $count } character
+       *[other] { $count } characters
+    }
+ai-sent-staged = { $count ->
+        [one] Only staged changes were sent ({ $count } file).
+       *[other] Only staged changes were sent ({ $count } files).
+    }
+ai-sent-staged-why = Untracked and unstaged files are never sent.
+ai-sent-none-left-out = No file was left out.
+ai-sent-left-out = { $count ->
+        [one] { $count } file was left out or reduced: { $kinds }.
+       *[other] { $count } files were left out or reduced: { $kinds }.
+    }
+ai-sent-left-out-why = Their diffs are not in the request, or only in part.
+ai-sent-no-secrets = No value looked like a secret.
+ai-sent-no-secrets-why = Masking is always on.
+ai-sent-masked = { $count ->
+        [one] { $count } value was masked before sending.
+       *[other] { $count } values were masked before sending.
+    }
+ai-sent-masked-why = Each is replaced with [masked: …] in the request; the real values never left your machine.
+ai-sent-show = Show
+ai-sent-kind-never-send = never-send rule
+ai-sent-kind-binary = binary
+ai-sent-kind-lockfile = lockfile
+ai-sent-kind-generated = generated
+ai-sent-kind-truncated = cut to fit
+ai-sent-kind-over-budget = over the size limit
+ai-sent-request = The request, in the order it was sent
+ai-sent-section-style = Repository style
+ai-sent-section-recent = Recent messages
+ai-sent-section-repo-instructions = Repository instructions
+ai-sent-section-user-instructions = Your instructions
+ai-sent-section-diff = Staged diff
+ai-sent-section-task = Task
+ai-sent-section-follow-up = Follow-up
+ai-sent-section-left-out = Left out
+ai-sent-section-masked = Masked
+ai-sent-section-tokens = ~{ $tokens } tokens
+ai-sent-section-not-sent = not in the request
+ai-sent-copy-section = Copy this section
+ai-sent-copied = Copied
+ai-sent-copied-characters = { $count ->
+        [one] { $count } character copied to the clipboard
+       *[other] { $count } characters copied to the clipboard
+    }
+ai-sent-diff-cut = The diff was cut to fit.
+ai-sent-diff-cut-why = ~{ $used } of { $limit } tokens used; what did not fit is cut, or listed under Left out.
+ai-sent-file-cut = Truncated
+ai-sent-lines-shown = Showing the first { $shown } of { $total } lines. Copy the section to get all of it.
+ai-sent-no-diff-text = No diff text was sent, only the file names and line counts.
 ai-sent-copy = Copy the request
 
 ## Preferences > AI
 preferences-tab-ai = AI
-preferences-ai-hint = Commit messages written by a model you choose. Off until you turn it on.
 preferences-ai-enabled = Write commit messages with AI
 preferences-ai-enabled-description = Nothing is sent until you pick a provider and agree to send your changes there.
-preferences-ai-show-button = Show the AI button in the commit box
+preferences-ai-show-button = AI button in the commit box
 preferences-ai-show-button-description = Ctrl+Shift+M writes a message either way.
 preferences-ai-show-button-description-macos = ⌘⇧M writes a message either way.
 preferences-ai-provider = Provider
@@ -1984,7 +2056,7 @@ preferences-ai-never-send-description = One pattern per line, written like .giti
 preferences-ai-never-send-placeholder = secrets/**
 preferences-ai-names-only = Named without their diff
 preferences-ai-names-only-description = Lockfiles, generated or minified files and binary files: the model learns that they changed, not how.
-preferences-ai-off-remotes = Off for repositories with these remotes
+preferences-ai-off-remotes = Off for these remotes
 preferences-ai-off-remotes-description = One per line. A remote whose URL contains the text matches; * stands for any text.
 preferences-ai-off-remotes-placeholder = git.example.com
 preferences-ai-instructions = Instructions
@@ -1997,12 +2069,10 @@ preferences-ai-this-repo = This repository: { $name }
 preferences-ai-repo-on = Use AI in this repository
 preferences-ai-instructions-repo = Instructions for this repository
 preferences-ai-instructions-repo-description = Added after the ones for every repository.
-preferences-ai-disclosure = Disclosure
-preferences-ai-assisted-by = Add an Assisted-by trailer
-preferences-ai-assisted-by-description = When on, generated messages end with a line such as "Assisted-by: Claude Code:haiku", for projects that ask contributors to say when AI helped.
-preferences-ai-cost = Cost
-preferences-ai-limit = Monthly soft limit (USD)
-preferences-ai-limit-description = Tenon warns once this month's estimated cost reaches 80% of it. Requests are not blocked.
+preferences-ai-assisted-by = Assisted-by trailer
+preferences-ai-assisted-by-description = Ends generated messages with a line such as "Assisted-by: Claude Code:haiku", for projects that ask contributors to say when AI helped.
+preferences-ai-limit = Monthly limit (USD)
+preferences-ai-limit-description = Tenon warns when this month's estimated cost reaches 80% of it. Requests are never blocked.
 preferences-ai-limit-placeholder = None
 preferences-ai-usage-title = This month
 preferences-ai-usage-none = No requests yet.
@@ -2011,3 +2081,90 @@ preferences-ai-usage = { $requests ->
        *[other] { $cost } for { $requests } requests ({ $unpriced } without a known price).
     }
 preferences-ai-prices = Estimated from the Claude API's list prices of { $date }; CLI subscriptions and other servers show no cost.
+
+# Preferences: search, restart strip, counts and the repository tab
+preferences-search = Search settings
+preferences-search-show = Show
+preferences-search-none = No settings match “{ $query }”.
+preferences-language-pending = Changes to { $language } when Tenon restarts.
+preferences-language-pending-system = Changes to the system language when Tenon restarts.
+preferences-restart-to = Tenon switches to { $language } when it restarts. Open tabs come back.
+preferences-restart-system = Tenon switches to the system language when it restarts. Open tabs come back.
+preferences-restart-now = Restart now
+preferences-restart-failed = Could not restart Tenon. Close it and open it again to switch the language.
+preferences-repositories = Repositories
+preferences-layout = Layout
+preferences-history = History
+preferences-nav-repository = This repository
+preferences-applies-at-once = Changes apply at once
+preferences-search-results = Search results
+preferences-ai-hint = Commit messages written by a language model.
+preferences-ai-month-value = { $count ->
+        [one] 1 message
+       *[other] { $count } messages
+    } · { $cost }
+preferences-folders-count = { $count ->
+        [0] None
+        [one] 1 folder
+       *[other] { $count } folders
+    }
+preferences-code-font-smaller = Smaller code font
+preferences-code-font-larger = Larger code font
+preferences-identity-repo-link = Set one for { $name } only
+preferences-commands-count = { $count ->
+        [0] None
+        [one] 1 command
+       *[other] { $count } commands
+    }
+preferences-hosting-count = { $count ->
+        [0] None
+        [one] 1 server
+       *[other] { $count } servers
+    }
+preferences-commands-summary = Git commands you run from the command palette.
+preferences-hosting-summary = Self-hosted servers, for Open in browser and pull requests.
+preferences-hosting-empty = No servers yet.
+preferences-repo-hint = Only for this repository. These win over the other tabs.
+preferences-repo-identity = Identity
+preferences-repo-git-config = Git config
+preferences-repo-config-count = { $count ->
+        [0] None
+        [one] 1 entry
+       *[other] { $count } entries
+    }
+preferences-ai-status-on = Writing with { $provider }, model { $model }.
+preferences-ai-status-on-default = Writing with { $provider }.
+preferences-ai-status-no-provider = On, but no provider is picked yet.
+preferences-ai-provider-none = None
+preferences-ai-provider-value = { $provider } · { $model }
+preferences-ai-what = What is sent
+preferences-ai-how = Writing
+preferences-ai-privacy-summary = { $count ->
+        [one] Only staged changes, secrets masked, 1 pattern never sent.
+       *[other] Only staged changes, secrets masked, { $count } patterns never sent.
+    }
+preferences-ai-patterns-count = { $count ->
+        [0] None
+        [one] 1 pattern
+       *[other] { $count } patterns
+    }
+preferences-ai-lines-count = { $count ->
+        [0] None
+        [one] 1 line
+       *[other] { $count } lines
+    }
+preferences-ai-always = Always
+preferences-ai-look-again = Look again
+preferences-ai-found = Found
+
+image-swipe-position = Swipe position
+image-opacity = Opacity of the new version
+palette-empty = No matches
+palette-loading = Loading commits…
+rebase-drag = Drag to reorder
+header-sync-more = More sync actions
+preferences-views = View switcher
+preferences-views-hint = Where you switch between Local Changes, History and References.
+preferences-views-toolbar = Toolbar
+preferences-views-sidebar = Sidebar
+preferences-views-rail = Rail

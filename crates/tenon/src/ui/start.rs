@@ -5,19 +5,15 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use tenon_kit::menu::ContextMenuExt as _;
 
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
-    button::{Button, ButtonVariants as _},
+    ActiveTheme as _, Icon, StyledExt as _,
     chart::{AreaChart, PieChart},
     h_flex,
-    input::{Input, InputEvent, InputState},
-    menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
-    scroll::ScrollableElement as _,
-    spinner::Spinner,
-    tab::{Tab, TabBar},
-    tooltip::Tooltip,
+    input::{InputEvent, InputState},
+    menu::PopupMenu,
     v_flex,
 };
 use gpui_kit::{
@@ -27,6 +23,19 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px,
 };
 use tenon_backend::Router;
+use tenon_kit::controls::{ActionButton, IconButton, SearchField, Segment, Segmented};
+use tenon_kit::feedback::{Callout, EmptyState, Kind, Spinner};
+use tenon_kit::foundations::tokens::{height, icon, px_rems, width};
+use tenon_kit::foundations::{Badge, CountKind, CountPill, Tint, Tone};
+use tenon_kit::git::{AheadBehind, SyncChip};
+use tenon_kit::layout::{
+    ActionCard, Card, Hero, KeyValueGrid, Page, ScrollArea, Section as PageSection, SectionHeader,
+    StatTile, TileStrip,
+};
+use tenon_kit::list::{ListRow, RowSize};
+use tenon_kit::menu::{DropdownButton, Menu, MenuItem};
+use tenon_kit::theme::TenonColors;
+use tenon_kit::tree::{DragGhost, DropStyleExt as _, TreeRow};
 use tenon_model::{CommitSummary, Error, RefSummary, RepoOverview, RepoStatistics, Signature};
 
 mod row_state;
@@ -184,6 +193,8 @@ enum Sort {
 }
 
 impl Sort {
+    const ALL: [Sort; 2] = [Sort::Recent, Sort::Name];
+
     fn label(self) -> String {
         match self {
             Sort::Recent => fl!("start-sort-recent"),
@@ -224,25 +235,6 @@ enum Load<T> {
 struct DraggedRepo {
     path: String,
     name: SharedString,
-}
-
-/// The dragged repository's ghost: its name on a translucent accent pill.
-struct RepoGhost {
-    name: SharedString,
-}
-
-impl Render for RepoGhost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        div()
-            .px_3()
-            .py_1()
-            .rounded(theme.radius)
-            .bg(theme.primary.opacity(0.55))
-            .text_sm()
-            .text_color(theme.primary_foreground.opacity(0.9))
-            .child(self.name.clone())
-    }
 }
 
 pub(super) struct StartView {
@@ -526,35 +518,17 @@ impl StartView {
 
     /// The left column: which repositories the list shows, and ways to get a new one.
     fn render_nav(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme().clone();
+        let muted = cx.theme().muted_foreground;
         let item = |id: ElementId, icon: Ph, label: String, count: Option<usize>, active: bool| {
-            h_flex()
-                .id(id)
-                .test_support()
+            ListRow::new(id)
+                .size(RowSize::Medium)
                 .role(Role::Button)
-                .aria_label(label.clone())
-                .h_8()
-                .px_2()
-                .gap_2()
-                .rounded(theme.radius)
-                .text_sm()
-                .cursor_pointer()
-                .when(active, |this| this.bg(theme.list_active).font_medium())
-                .when(!active, |this| this.hover(|this| this.bg(theme.list_hover)))
-                .child(
-                    Icon::new(icon)
-                        .size_4()
-                        .flex_none()
-                        .text_color(theme.muted_foreground),
-                )
-                .child(div().flex_1().min_w_0().truncate().child(label))
-                .children(count.map(|count| {
-                    div()
-                        .flex_none()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(count.to_string())
-                }))
+                .icon(icon)
+                .label(label)
+                .selected(active)
+                .when_some(count, |row, count| {
+                    row.trailing(CountPill::new(count).kind(CountKind::Tab).show_zero(true))
+                })
         };
         let heading = |text: String| {
             div()
@@ -563,7 +537,7 @@ impl StartView {
                 .pb_1()
                 .text_xs()
                 .font_medium()
-                .text_color(theme.muted_foreground)
+                .text_color(muted)
                 .child(text)
         };
         let section = self.section.clone();
@@ -596,10 +570,14 @@ impl StartView {
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.set_section(Section::Group(picked.clone()), cx)
                     }))
-                    .drag_over::<DraggedRepo>(|style, _, _, cx| style.bg(cx.theme().drop_target))
-                    .on_drop(move |drag: &DraggedRepo, _, cx| {
-                        let group = Some(dropped.clone());
-                        super::update_repo_label(&drag.path, cx, |label| label.group = group);
+                    .decorate(move |row| {
+                        row.drop_tint::<DraggedRepo>()
+                            .on_drop(move |drag: &DraggedRepo, _, cx| {
+                                let group = Some(dropped.clone());
+                                super::update_repo_label(&drag.path, cx, |label| {
+                                    label.group = group
+                                });
+                            })
                     }),
                 );
             }
@@ -612,6 +590,7 @@ impl StartView {
                 }
                 let active = section == Section::Folder(folder.clone());
                 let picked = folder.clone();
+                let tooltip: SharedString = shown_path(folder).into();
                 nav = nav.child(
                     item(
                         ElementId::NamedInteger("start-nav-folder".into(), ix as u64),
@@ -620,9 +599,11 @@ impl StartView {
                         Some(repos.len()),
                         active,
                     )
-                    .tooltip({
-                        let text: SharedString = shown_path(folder).into();
-                        move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+                    .decorate(move |row| {
+                        row.tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tooltip.clone())
+                                .build(window, cx)
+                        })
                     })
                     .on_click(cx.listener(
                         move |this, _: &ClickEvent, _, cx| {
@@ -652,12 +633,14 @@ impl StartView {
                     None,
                     false,
                 )
-                .tooltip(|window, cx| {
-                    Tooltip::new(crate::i18n::fl_os!(
-                        "start-open-folder",
-                        "start-open-folder-macos"
-                    ))
-                    .build(window, cx)
+                .decorate(|row| {
+                    row.tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(crate::i18n::fl_os!(
+                            "start-open-folder",
+                            "start-open-folder-macos"
+                        ))
+                        .build(window, cx)
+                    })
                 })
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(StartEvent::PickFolder))),
             )
@@ -672,12 +655,10 @@ impl StartView {
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(StartEvent::Init))),
             );
         div()
-            .id("start-nav")
             .flex_none()
-            .w(px(232.))
+            .w(px_rems(232.))
             .h_full()
-            .overflow_y_scrollbar()
-            .child(nav)
+            .child(ScrollArea::new("start-nav").full().child(nav))
     }
 
     fn set_section(&mut self, section: Section, cx: &mut Context<Self>) {
@@ -703,11 +684,9 @@ impl StartView {
                 .min_h_0()
                 .child(
                     h_flex().h_12().flex_none().px_3().child(
-                        Button::new("start-back")
-                            .ghost()
+                        ActionButton::ghost("start-back", fl!("start-back"))
                             .small()
                             .icon(Ph::CaretLeft)
-                            .label(fl!("start-back"))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.details = false;
                                 cx.notify();
@@ -740,17 +719,18 @@ impl StartView {
                         .gap_1p5()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child(Icon::new(place_icon(&path)).size_3p5().flex_none())
+                        .child(Icon::new(place_icon(&path)).size(icon::SMALL).flex_none())
                         .child(div().min_w_0().truncate().child(shown_path(&path))),
                 )
                 .child(
-                    Button::new("start-open")
-                        .primary()
-                        .small()
-                        .label(fl!("start-open-named", name = shown_name(&path, cx)))
-                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                            cx.emit(StartEvent::Open(open_path.clone()))
-                        })),
+                    ActionButton::primary(
+                        "start-open",
+                        fl!("start-open-named", name = shown_name(&path, cx)),
+                    )
+                    .small()
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        cx.emit(StartEvent::Open(open_path.clone()))
+                    })),
                 )
         });
         v_flex()
@@ -808,73 +788,52 @@ impl StartView {
         };
         let entity = cx.entity();
         let current = self.sort;
-        let sort = Button::new("start-sort")
-            .outline()
-            .xsmall()
-            .dropdown_caret(true)
-            .label(current.label())
-            .dropdown_menu(move |menu, _, _| {
-                [Sort::Recent, Sort::Name]
-                    .into_iter()
-                    .fold(menu, |menu, sort| {
-                        let entity = entity.clone();
-                        menu.item(
-                            PopupMenuItem::new(sort.label())
-                                .checked(sort == current)
-                                .on_click(move |_, _, cx| {
-                                    entity.update(cx, |this, cx| {
-                                        this.sort = sort;
-                                        cx.notify();
-                                    });
-                                }),
-                        )
-                    })
-            });
-        let theme = cx.theme().clone();
+        let menu = Menu::new().radio_group(
+            Sort::ALL.map(Sort::label),
+            Sort::ALL.iter().position(|sort| *sort == current),
+            move |ix, _, cx| {
+                entity.update(cx, |this, cx| {
+                    this.sort = Sort::ALL[ix];
+                    cx.notify();
+                });
+            },
+        );
         h_flex()
             .h_12()
             .flex_none()
             .px_4()
             .gap_2()
             .child(div().text_sm().font_semibold().child(title))
-            .child(sort)
+            .child(
+                DropdownButton::new("start-sort", menu)
+                    .label(current.label())
+                    .xsmall(),
+            )
             .when(self.scanning, |this| this.child(Spinner::new().xsmall()))
             .child(div().flex_1())
             .child(
-                div().w(px(240.)).child(
-                    Input::new(&self.filter).small().cleanable(true).prefix(
-                        Icon::new(Ph::MagnifyingGlass)
-                            .size_3p5()
-                            .text_color(theme.muted_foreground),
-                    ),
-                ),
+                SearchField::new(&self.filter, fl!("start-filter-placeholder"))
+                    .width(width::SEARCH_FIELD),
             )
             .child(
-                Button::new("start-rescan")
-                    .outline()
+                ActionButton::outline("start-rescan", fl!("start-rescan"))
                     .small()
-                    .label(fl!("start-rescan"))
                     .tooltip(fl!("start-menu-rescan"))
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(StartEvent::Rescan))),
             )
     }
 
     fn render_list(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme().clone();
         // Every repository with a row of its own; a linked worktree among them is not
         // listed again under its repository.
         let rows: std::collections::HashSet<String> = self.all_paths().into_iter().collect();
         let blocks = self.blocks(cx);
         let mut body = v_flex().pb_3();
         if blocks.is_empty() {
-            body = body.child(
-                div()
-                    .px_4()
-                    .py_6()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(fl!("start-no-matches")),
-            );
+            body = body.child(div().h(px_rems(120.)).child(EmptyState::line(
+                "start-no-matches",
+                fl!("start-no-matches"),
+            )));
         }
         for (block_ix, block) in blocks.into_iter().enumerate() {
             let collapsed = self.collapsed.contains(&block.key);
@@ -884,51 +843,32 @@ impl StartView {
                 .filter(|line| matches!(line, Line::Repo { .. }))
                 .count();
             let key = block.key.clone();
+            let place = block.folder.as_deref().map(place_icon);
             body = body.child(
-                h_flex()
-                    .id(ElementId::NamedInteger(
-                        "start-block".into(),
-                        block_ix as u64,
-                    ))
-                    .h_8()
-                    .mt_1()
-                    .px_4()
-                    .gap_1p5()
-                    .text_xs()
-                    .font_medium()
-                    .text_color(theme.muted_foreground)
-                    .cursor_pointer()
-                    .child(
-                        Icon::new(if collapsed {
-                            Ph::CaretRight
-                        } else {
-                            Ph::CaretDown
-                        })
-                        .size_3(),
+                div().mt_1().child(
+                    TreeRow::new(
+                        ElementId::NamedInteger("start-block".into(), block_ix as u64),
+                        block.title.clone(),
                     )
-                    .child(block.title.clone())
-                    .child(div().child(count.to_string()))
-                    .children(
-                        block
-                            .folder
-                            .as_deref()
-                            .map(|folder| Icon::new(place_icon(folder)).size_3()),
-                    )
+                    .folder(!collapsed)
+                    .chevron(true)
+                    .count(count)
+                    .when_some(place, |row, place| {
+                        row.trailing(Icon::new(place).size(icon::BADGE))
+                    })
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         if !this.collapsed.remove(&key) {
                             this.collapsed.insert(key.clone());
                         }
                         cx.notify();
                     }))
-                    .when_some(block.drop_group.clone(), |this, group| {
-                        this.drag_over::<DraggedRepo>(|style, _, _, cx| {
-                            style.bg(cx.theme().drop_target)
-                        })
-                        .on_drop(move |drag: &DraggedRepo, _, cx| {
+                    .when_some(block.drop_group.clone(), |row, group| {
+                        row.drop_target_for::<DraggedRepo>(move |drag, _, cx| {
                             let group = group.clone();
                             super::update_repo_label(&drag.path, cx, |label| label.group = group);
                         })
                     }),
+                ),
             );
             if collapsed {
                 continue;
@@ -937,15 +877,10 @@ impl StartView {
                 match line {
                     Line::Folder { name, depth } => {
                         body = body.child(
-                            h_flex()
-                                .h_7()
-                                .mx_2()
-                                .pl(px(12. + 20. * depth as f32))
-                                .gap_1p5()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(Icon::new(Ph::Folder).size_3p5().flex_none())
-                                .child(div().min_w_0().truncate().child(name)),
+                            TreeRow::new(("start-folder", block_ix * 10_000 + ix), name)
+                                .folder(true)
+                                .muted(true)
+                                .level(depth + 1),
                         );
                     }
                     Line::Repo {
@@ -968,12 +903,7 @@ impl StartView {
                 }
             }
         }
-        div()
-            .id("start-list")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scrollbar()
-            .child(body)
+        ScrollArea::new("start-list").child(body)
     }
 
     /// The groups with their repositories (recent ones and those in the source folders),
@@ -1165,9 +1095,9 @@ impl StartView {
             .role(Role::ListItem)
             .aria_label(shown_name(path, cx))
             .aria_selected(selected)
-            .h(px(54.))
+            .h(px_rems(54.))
             .mx_2()
-            .pl(px(10. + 20. * depth as f32))
+            .pl(px_rems(10. + 20. * depth as f32))
             .pr_1()
             .gap_3()
             .rounded(theme.radius_lg)
@@ -1180,13 +1110,13 @@ impl StartView {
                     .flex_none()
                     .size_9()
                     .rounded_lg()
-                    .bg(theme.muted)
+                    .bg(TenonColors::get(cx).well)
                     .flex()
                     .items_center()
                     .justify_center()
                     .child(
                         Icon::new(Ph::Warning)
-                            .size_4()
+                            .size(icon::DEFAULT)
                             .text_color(theme.muted_foreground),
                     )
                     .into_any_element()
@@ -1221,7 +1151,7 @@ impl StartView {
                     .child(path_line(path, &theme)),
             )
             .child(branch_cell(branch, &theme))
-            .child(chips_cell(chips, &theme))
+            .child(chips_cell(chips))
             .child(self.details_button(id, 0, path, cx))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.focus.focus(window, cx);
@@ -1232,12 +1162,10 @@ impl StartView {
                 }
             }))
             .on_drag(dragged, |drag, _, _, cx| {
-                cx.new(|_| RepoGhost {
-                    name: drag.name.clone(),
-                })
+                cx.new(|_| DragGhost::new(drag.name.clone()))
             })
             .when_some(drop_group, |this, group| {
-                this.drag_over::<DraggedRepo>(|style, _, _, cx| style.bg(cx.theme().drop_target))
+                this.drop_tint::<DraggedRepo>()
                     .on_drop(move |drag: &DraggedRepo, _, cx| {
                         let group = group.clone();
                         super::update_repo_label(&drag.path, cx, |label| label.group = group);
@@ -1257,17 +1185,14 @@ impl StartView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let path = path.to_owned();
-        Button::new(ElementId::NamedInteger(
-            format!("{}-details", id.0).into(),
-            (id.1 * 64 + sub) as u64,
-        ))
-        .ghost()
+        IconButton::new(
+            ElementId::NamedInteger(format!("{}-details", id.0).into(), (id.1 * 64 + sub) as u64),
+            Ph::CaretRight,
+            fl!("start-show-details"),
+        )
         .small()
-        .icon(Ph::CaretRight)
-        .accessibility_label(fl!("start-show-details"))
-        .tooltip(fl!("start-show-details"))
+        .stop_propagation()
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            cx.stop_propagation();
             this.show_details(path.clone(), cx);
         }))
     }
@@ -1315,9 +1240,9 @@ impl StartView {
                     .role(Role::ListItem)
                     .aria_label(name.clone())
                     .aria_selected(selected)
-                    .h(px(46.))
+                    .h(px_rems(46.))
                     .mx_2()
-                    .pl(px(10. + 20. * depth as f32))
+                    .pl(px_rems(10. + 20. * depth as f32))
                     .pr_1()
                     .gap_3()
                     .rounded(theme.radius_lg)
@@ -1337,7 +1262,7 @@ impl StartView {
                     )
                     .child(
                         Icon::new(Ph::TreeStructure)
-                            .size_4()
+                            .size(icon::DEFAULT)
                             .flex_none()
                             .text_color(theme.muted_foreground),
                     )
@@ -1356,7 +1281,7 @@ impl StartView {
                             .child(path_line(&linked.path, &theme)),
                     )
                     .child(branch_cell(linked.branch.clone(), &theme))
-                    .child(chips_cell(chips, &theme))
+                    .child(chips_cell(chips))
                     .child(self.details_button(id, ix + 1, &linked.path, cx))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         this.focus.focus(window, cx);
@@ -1373,102 +1298,55 @@ impl StartView {
     }
 
     fn render_details(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
         let Some(path) = self.selected.clone() else {
             return div().into_any_element();
         };
         let (explorer_path, terminal_path) = (path.clone(), path.clone());
+        let open_label = crate::i18n::fl_os!(
+            "menu-open-explorer",
+            "menu-open-explorer-macos",
+            "menu-open-explorer-linux"
+        );
         // The repository's glyph on a tinted tile, its name with the actions right beside
         // it, and where it lives below.
-        let head = h_flex()
-            .gap_3()
+        let head = Hero::new(Ph::BookBookmark, repo_title(&path))
+            .place(place_icon(&path), shown_path(&path))
             .child(
-                div()
-                    .flex_none()
-                    .size_10()
-                    .rounded(theme.radius_lg)
-                    .bg(theme.primary.opacity(0.15))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        Icon::new(Ph::BookBookmark)
-                            .size_5()
-                            .text_color(theme.primary),
-                    ),
+                IconButton::new("start-explorer", Ph::FolderOpen, open_label).on_click(
+                    move |_, window, cx| {
+                        super::launch(&mut crate::os::open_path(&explorer_path), window, cx);
+                    },
+                ),
             )
             .child(
-                v_flex()
-                    .min_w_0()
-                    .child(
-                        h_flex()
-                            .gap_3()
-                            .child(div().text_lg().font_semibold().child(repo_title(&path)))
-                            .child(
-                                Button::new("start-explorer")
-                                    .ghost()
-                                    .small()
-                                    .icon(Ph::FolderOpen)
-                                    .accessibility_label(crate::i18n::fl_os!(
-                                        "menu-open-explorer",
-                                        "menu-open-explorer-macos",
-                                        "menu-open-explorer-linux"
-                                    ))
-                                    .tooltip(crate::i18n::fl_os!(
-                                        "menu-open-explorer",
-                                        "menu-open-explorer-macos",
-                                        "menu-open-explorer-linux"
-                                    ))
-                                    .on_click(move |_, window, cx| {
-                                        super::launch(
-                                            &mut crate::os::open_path(&explorer_path),
-                                            window,
-                                            cx,
-                                        );
-                                    }),
-                            )
-                            .child(
-                                Button::new("start-terminal")
-                                    .ghost()
-                                    .small()
-                                    .icon(Ph::TerminalWindow)
-                                    .accessibility_label(fl!("menu-open-console"))
-                                    .tooltip(fl!("menu-open-console"))
-                                    .on_click(move |_, window, cx| {
-                                        super::repo_view::open_terminal_at(
-                                            &terminal_path,
-                                            window,
-                                            cx,
-                                        );
-                                    }),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_1()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(Icon::new(place_icon(&path)).size_3().flex_none())
-                            .child(div().truncate().child(shown_path(&path))),
-                    ),
+                IconButton::new(
+                    "start-terminal",
+                    Ph::TerminalWindow,
+                    fl!("menu-open-console"),
+                )
+                .on_click(move |_, window, cx| {
+                    super::repo_view::open_terminal_at(&terminal_path, window, cx);
+                }),
             );
 
         let body: AnyElement = match &self.overview {
-            None | Some(Load::Loading) => h_flex()
-                .p_4()
-                .justify_center()
-                .child(Spinner::new())
-                .into_any_element(),
-            Some(Load::Failed(error)) => failure(error, cx),
+            None | Some(Load::Loading) => loading(),
+            Some(Load::Failed(error)) => failure(error),
             Some(Load::Ready(overview)) => {
                 let overview = overview.clone();
-                let tabs = TabBar::new("start-tabs")
-                    .segmented()
-                    .small()
-                    .selected_index(self.tab)
-                    .on_click(cx.listener(|this, ix: &usize, _, cx| this.set_tab(*ix, cx)))
-                    .child(Tab::new().label(fl!("start-tab-summary")))
-                    .child(Tab::new().label(fl!("start-tab-statistics")));
+                let entity = cx.entity();
+                let tabs = Segmented::new(
+                    "start-tabs",
+                    [
+                        Segment::new(fl!("start-tab-summary")),
+                        Segment::new(fl!("start-tab-statistics")),
+                    ],
+                )
+                .small()
+                .selected(self.tab)
+                .on_change(move |ix, _, cx| {
+                    entity.update(cx, |this, cx| this.set_tab(ix, cx));
+                });
                 let page = if self.tab == 0 {
                     summary(&overview, cx)
                 } else {
@@ -1476,63 +1354,48 @@ impl StartView {
                 };
                 v_flex()
                     .gap_4()
-                    .child(stat_strip(&overview, cx))
+                    .child(stat_strip(&overview))
                     .child(remotes(&overview, cx))
-                    .child(v_flex().gap_3().child(h_flex().child(tabs)).child(page))
+                    .child(PageSection::new().child(h_flex().child(tabs)).child(page))
                     .into_any_element()
             }
         };
 
-        div()
-            .id("start-details")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scrollbar()
-            .child(
-                v_flex()
-                    .w_full()
-                    .max_w(px(1100.))
-                    .mx_auto()
-                    .p_6()
-                    .gap_4()
-                    .child(head)
-                    .child(body),
-            )
+        Page::new("start-details")
+            .child(head)
+            .child(body)
             .into_any_element()
     }
 
     fn render_statistics(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let current = self.range;
-        let mut ranges = h_flex().gap_1();
-        for (ix, range) in Range::ALL.into_iter().enumerate() {
-            ranges = ranges.child(
-                Button::new(("start-range", ix))
-                    .xsmall()
-                    .when(range == current, |this| this.primary())
-                    .when(range != current, |this| this.ghost())
-                    .label(range.label())
-                    .on_click(
-                        cx.listener(move |this, _: &ClickEvent, _, cx| this.set_range(range, cx)),
-                    ),
-            );
-        }
+        let muted = cx.theme().muted_foreground;
+        let current = Range::ALL
+            .iter()
+            .position(|range| *range == self.range)
+            .unwrap_or(0);
+        let entity = cx.entity();
+        let ranges = h_flex().child(
+            Segmented::new(
+                "start-range",
+                Range::ALL.map(|range| Segment::new(range.label())),
+            )
+            .small()
+            .selected(current)
+            .on_change(move |ix, _, cx| {
+                entity.update(cx, |this, cx| this.set_range(Range::ALL[ix], cx));
+            }),
+        );
         let content: AnyElement = match self.statistics.as_ref().map(|(_, _, load)| load) {
-            None | Some(Load::Loading) => h_flex()
-                .p_4()
-                .justify_center()
-                .child(Spinner::new())
-                .into_any_element(),
-            Some(Load::Failed(error)) => failure(error, cx),
+            None | Some(Load::Loading) => loading(),
+            Some(Load::Failed(error)) => failure(error),
             Some(Load::Ready(statistics)) if statistics.authors.is_empty() => div()
                 .text_sm()
-                .text_color(theme.muted_foreground)
+                .text_color(muted)
                 .child(fl!("start-no-commits"))
                 .into_any_element(),
             Some(Load::Ready(statistics)) => statistics_page(statistics, cx),
         };
-        v_flex()
-            .gap_3()
+        PageSection::new()
             .child(ranges)
             .child(content)
             .into_any_element()
@@ -1543,7 +1406,7 @@ impl StartView {
     /// What the page shows while there is no repository to list: three ways to get one,
     /// with drawings at the lower corners.
     fn render_empty(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
+        let muted = cx.theme().muted_foreground;
         let cards = [
             (
                 "start-empty-clone",
@@ -1569,32 +1432,8 @@ impl StartView {
         ]
         .map(|(id, event, icon, title, hint)| {
             let event = Rc::new(event);
-            v_flex()
-                .id(id)
-                .test_support()
-                .role(Role::Button)
-                .aria_label(title.clone())
-                .cursor_pointer()
-                .w(gpui_kit::rems(15.))
-                .gap_4()
-                .p_5()
-                .rounded(theme.radius_lg)
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.background)
-                .hover(|this| this.border_color(theme.primary))
-                .child(super::welcome::tile(icon, &theme))
-                .child(
-                    v_flex()
-                        .gap_1()
-                        .child(div().text_lg().font_semibold().child(title))
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child(hint),
-                        ),
-                )
+            ActionCard::new(id, icon, title)
+                .hint(hint)
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     cx.emit(match *event {
                         StartEvent::Clone => StartEvent::Clone,
@@ -1606,16 +1445,16 @@ impl StartView {
         let art = |cx: &App| {
             div()
                 .absolute()
-                .bottom(px(-90.))
-                .opacity(0.45)
+                .bottom(px_rems(-90.))
+                .opacity(Tint::Dimmed.alpha())
                 .child(super::welcome::graph_art(px(400.), cx))
         };
         div()
             .relative()
             .size_full()
             .overflow_hidden()
-            .child(art(cx).left(px(-70.)))
-            .child(art(cx).right(px(-70.)))
+            .child(art(cx).left(px_rems(-70.)))
+            .child(art(cx).right(px_rems(-70.)))
             .child(
                 v_flex()
                     .relative()
@@ -1634,19 +1473,15 @@ impl StartView {
                                     .font_semibold()
                                     .child(fl!("start-empty-title")),
                             )
-                            .child(
-                                div()
-                                    .text_color(theme.muted_foreground)
-                                    .child(fl!("start-empty-lead")),
-                            ),
+                            .child(div().text_color(muted).child(fl!("start-empty-lead"))),
                     )
-                    .child(h_flex().gap_4().items_stretch().children(cards))
+                    .child(v_flex().w(width::WELCOME_COLUMN).gap_2().children(cards))
                     .child(
                         h_flex()
                             .gap_2()
                             .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(Icon::new(Ph::FolderDashed).small())
+                            .text_color(muted)
+                            .child(Icon::new(Ph::FolderDashed).size(icon::SMALL))
                             .child(fl!("start-empty-drop")),
                     ),
             )
@@ -1680,35 +1515,54 @@ impl Render for StartView {
     }
 }
 
+/// The context menu of a repository row. The shortcuts shown apply to the selected
+/// repository, which a right click selects.
 fn repo_menu(
-    menu: PopupMenu,
+    popup: PopupMenu,
     start: &gpui_kit::Entity<StartView>,
     path: &str,
     recent: bool,
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
+    let label = super::repo_label(path, cx);
+    start.update(cx, |start, cx| start.select(path.to_owned(), cx));
+    let popup = popup.action_context(start.read(cx).focus.clone());
+    let groups: Vec<String> = start
+        .read(cx)
+        .groups(cx)
+        .into_iter()
+        .map(|(group, _)| group)
+        .collect();
+    repo_menu_of(start, path, recent, &label, groups).build(popup, window, cx)
+}
+
+/// [`repo_menu`]'s entries.
+fn repo_menu_of(
+    start: &gpui_kit::Entity<StartView>,
+    path: &str,
+    recent: bool,
+    label: &crate::settings::RepoLabel,
+    groups: Vec<String>,
+) -> Menu {
     let item = |label: String, event: fn(String) -> StartEvent| {
         let (start, path) = (start.clone(), path.to_owned());
-        PopupMenuItem::new(label).on_click(move |_, _, cx| {
+        MenuItem::new(label).on_click(move |_, _, cx| {
             start.update(cx, |_, cx| cx.emit(event(path.clone())));
         })
     };
     let copy = |label: String, text: String| {
-        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+        MenuItem::new(label).on_click(move |_, window, cx| {
             super::copy_to_clipboard(text.clone(), window, cx);
         })
     };
-    let label = super::repo_label(path, cx);
-    // The shortcuts apply to the selected repository, which a right click selects.
-    start.update(cx, |start, cx| start.select(path.to_owned(), cx));
-    let menu = menu.action_context(start.read(cx).focus.clone());
     let explorer_path = path.to_owned();
     let rename_path = path.to_owned();
-    let mut menu = menu
+    let folder_path = path.to_owned();
+    Menu::new()
         .item(item(fl!("start-open"), StartEvent::Open).action(Box::new(OpenSelected)))
         .item(
-            PopupMenuItem::new(crate::i18n::fl_os!(
+            MenuItem::new(crate::i18n::fl_os!(
                 "menu-open-explorer",
                 "menu-open-explorer-macos",
                 "menu-open-explorer-linux"
@@ -1719,154 +1573,115 @@ fn repo_menu(
         )
         .separator()
         .item(
-            PopupMenuItem::new(fl!("start-menu-rename"))
+            MenuItem::new(fl!("start-menu-rename"))
                 .action(Box::new(RenameSelected))
                 .on_click(move |_, window, cx| rename(rename_path.clone(), window, cx)),
-        );
-    if label.name.is_some() {
-        let path = path.to_owned();
-        menu = menu.item(PopupMenuItem::new(fl!("start-menu-folder-name")).on_click(
-            move |_, _, cx| {
-                super::update_repo_label(&path, cx, |label| label.name = None);
-            },
-        ));
-    }
-    menu = repo_color_menu(menu, path, label.color, window, cx);
-    let groups: Vec<String> = start
-        .read(cx)
-        .groups(cx)
-        .into_iter()
-        .map(|(group, _)| group)
-        .collect();
-    menu = repo_group_menu(menu, path, label.group, groups, window, cx);
-    menu = menu
+        )
+        .when(label.name.is_some(), |menu| {
+            menu.item(
+                MenuItem::new(fl!("start-menu-folder-name")).on_click(move |_, _, cx| {
+                    super::update_repo_label(&folder_path, cx, |label| label.name = None);
+                }),
+            )
+        })
+        .append(repo_color_menu(path, label.color))
+        .append(repo_group_menu(path, label.group.clone(), groups))
         .separator()
-        .item(copy(fl!("tab-menu-copy-path"), path.to_owned()));
-    if let Some(linux) = linux_path(path) {
-        menu = menu.item(copy(fl!("tab-menu-copy-linux-path"), linux));
-    }
-    menu = menu.separator();
-    if recent {
-        menu = menu.item(
-            item(fl!("start-menu-forget"), StartEvent::Forget).action(Box::new(ForgetSelected)),
-        );
-    }
-    menu.item(item(fl!("start-menu-rescan"), |_| StartEvent::Rescan))
+        .item(copy(fl!("tab-menu-copy-path"), path.to_owned()))
+        .when_some(linux_path(path), |menu, linux| {
+            menu.item(copy(fl!("tab-menu-copy-linux-path"), linux))
+        })
+        .separator()
+        .when(recent, |menu| {
+            menu.item(
+                item(fl!("start-menu-forget"), StartEvent::Forget).action(Box::new(ForgetSelected)),
+            )
+        })
+        .item(item(fl!("start-menu-rescan"), |_| StartEvent::Rescan))
 }
 
 /// Applies a color picked in [`color_menu`] (`None`: no color).
 pub(super) type SetColor = Rc<dyn Fn(Option<LabelColor>, &mut App)>;
 
-/// A "Color" submenu: the label colors and "No color", `current` checked; `set` applies
-/// the choice.
-pub(super) fn color_menu(
-    menu: PopupMenu,
-    current: Option<LabelColor>,
-    set: SetColor,
-    window: &mut Window,
-    cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
-    menu.submenu(
+/// A "Color" submenu (a menu of its own entry): the label colors and "No color", `current`
+/// checked; `set` applies the choice. Join it to a menu with [`Menu::append`].
+pub(super) fn color_menu(current: Option<LabelColor>, set: SetColor) -> Menu {
+    let colors = LabelColor::ALL.into_iter().map(|color| {
+        let set = set.clone();
+        let name = color_name(color);
+        MenuItem::element(name.clone(), move |_, cx| {
+            h_flex()
+                .gap_2()
+                .child(div().size_2p5().rounded_full().bg(label_color(color, cx)))
+                .child(name.clone())
+                .into_any_element()
+        })
+        .checked(current == Some(color))
+        .on_click(move |_, _, cx| set(Some(color), cx))
+    });
+    let none = {
+        let set = set.clone();
+        MenuItem::new(fl!("start-menu-no-color"))
+            .checked(current.is_none())
+            .on_click(move |_, _, cx| set(None, cx))
+    };
+    Menu::new().submenu(
         fl!("start-menu-color"),
-        window,
-        cx,
-        move |mut menu, _, _| {
-            for color in LabelColor::ALL {
-                let set = set.clone();
-                menu = menu.item(
-                    PopupMenuItem::element(move |_, cx| {
-                        h_flex()
-                            .gap_2()
-                            .child(div().size_2p5().rounded_full().bg(label_color(color, cx)))
-                            .child(color_name(color))
-                    })
-                    .checked(current == Some(color))
-                    .on_click(move |_, _, cx| set(Some(color), cx)),
-                );
-            }
-            let set = set.clone();
-            menu.separator().item(
-                PopupMenuItem::new(fl!("start-menu-no-color"))
-                    .checked(current.is_none())
-                    .on_click(move |_, _, cx| set(None, cx)),
-            )
-        },
+        Menu::new().items(colors).separator().item(none),
     )
 }
 
 /// The "Color" submenu of the repository `path`.
-pub(super) fn repo_color_menu(
-    menu: PopupMenu,
-    path: &str,
-    current: Option<LabelColor>,
-    window: &mut Window,
-    cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
+pub(super) fn repo_color_menu(path: &str, current: Option<LabelColor>) -> Menu {
     let path = path.to_owned();
     color_menu(
-        menu,
         current,
         Rc::new(move |color, cx| super::update_repo_label(&path, cx, |label| label.color = color)),
-        window,
-        cx,
     )
 }
 
 /// The "Move to group" submenu of the repository `path`: the `groups`, a new group, or none.
-pub(super) fn repo_group_menu(
-    menu: PopupMenu,
-    path: &str,
-    current: Option<String>,
-    groups: Vec<String>,
-    window: &mut Window,
-    cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
+pub(super) fn repo_group_menu(path: &str, current: Option<String>, groups: Vec<String>) -> Menu {
     let group_path = path.to_owned();
-    menu.submenu(
+    let items = groups
+        .iter()
+        .map(|group| {
+            let (path, group) = (group_path.clone(), group.clone());
+            MenuItem::new(group.clone())
+                .checked(current.as_ref() == Some(&group))
+                .on_click(move |_, _, cx| {
+                    let group = group.clone();
+                    super::update_repo_label(&path, cx, |label| label.group = Some(group));
+                })
+        })
+        .collect::<Vec<_>>();
+    let new_path = group_path.clone();
+    let new_group = MenuItem::new(fl!("start-menu-new-group")).on_click(move |_, window, cx| {
+        let path = new_path.clone();
+        super::dialogs::prompt(
+            window,
+            cx,
+            fl!("start-new-group-title"),
+            Some(fl!("start-new-group-description")),
+            String::new(),
+            fl!("start-new-group-ok"),
+            move |group, _, cx| {
+                super::update_repo_label(&path, cx, |label| label.group = Some(group));
+            },
+        );
+    });
+    let no_group = MenuItem::new(fl!("start-menu-no-group"))
+        .checked(current.is_none())
+        .on_click(move |_, _, cx| {
+            super::update_repo_label(&group_path, cx, |label| label.group = None);
+        });
+    Menu::new().submenu(
         fl!("start-menu-group"),
-        window,
-        cx,
-        move |mut menu, _, _| {
-            for group in &groups {
-                let (path, group) = (group_path.clone(), group.clone());
-                menu = menu.item(
-                    PopupMenuItem::new(group.clone())
-                        .checked(current.as_ref() == Some(&group))
-                        .on_click(move |_, _, cx| {
-                            let group = group.clone();
-                            super::update_repo_label(&path, cx, |label| label.group = Some(group));
-                        }),
-                );
-            }
-            if !groups.is_empty() {
-                menu = menu.separator();
-            }
-            let path = group_path.clone();
-            menu = menu.item(PopupMenuItem::new(fl!("start-menu-new-group")).on_click(
-                move |_, window, cx| {
-                    let path = path.clone();
-                    super::dialogs::prompt(
-                        window,
-                        cx,
-                        fl!("start-new-group-title"),
-                        Some(fl!("start-new-group-description")),
-                        String::new(),
-                        fl!("start-new-group-ok"),
-                        move |group, _, cx| {
-                            super::update_repo_label(&path, cx, |label| label.group = Some(group));
-                        },
-                    );
-                },
-            ));
-            let path = group_path.clone();
-            menu.item(
-                PopupMenuItem::new(fl!("start-menu-no-group"))
-                    .checked(current.is_none())
-                    .on_click(move |_, _, cx| {
-                        super::update_repo_label(&path, cx, |label| label.group = None);
-                    }),
-            )
-        },
+        Menu::new()
+            .items(items)
+            .separator()
+            .item(new_group)
+            .item(no_group),
     )
 }
 
@@ -1972,70 +1787,43 @@ fn branch_cell(
 ) -> impl IntoElement + use<> {
     h_flex()
         .flex_none()
-        .w(px(200.))
+        .w(px_rems(200.))
         .gap_1p5()
         .text_sm()
         .text_color(theme.muted_foreground)
         .when_some(branch, |this, branch| {
-            this.child(Icon::new(Ph::GitBranch).size_3p5().flex_none())
+            this.child(Icon::new(Ph::GitBranch).size(icon::SMALL).flex_none())
                 .child(div().min_w_0().truncate().child(branch))
         })
 }
 
 /// A row's status chips, right-aligned in a column of their own.
-fn chips_cell(
-    chips: Vec<Chip>,
-    theme: &gpui_kit::component::theme::Theme,
-) -> impl IntoElement + use<> {
+fn chips_cell(chips: Vec<Chip>) -> impl IntoElement + use<> {
     h_flex()
         .flex_none()
-        .w(px(190.))
+        .w(px_rems(190.))
         .justify_end()
         .gap_1()
-        .children(chips.into_iter().map(|chip| chip_element(chip, theme)))
+        .children(chips.into_iter().map(chip_element))
 }
 
 /// A status chip: a small pill, tinted by what it says.
-fn chip_element(chip: Chip, theme: &gpui_kit::component::theme::Theme) -> gpui_kit::AnyElement {
-    let tinted = |color: Hsla| {
-        h_flex()
-            .flex_none()
-            .gap_0p5()
-            .px_1p5()
-            .py_0p5()
-            .rounded(theme.radius)
-            .bg(color.opacity(0.14))
-            .text_color(color)
-            .text_xs()
-            .font_medium()
-    };
+fn chip_element(chip: Chip) -> gpui_kit::AnyElement {
     match chip {
-        Chip::Changes(count) => tinted(theme.warning)
-            .child(fl!("start-chip-changes", count = count))
+        Chip::Changes(count) => Badge::new(fl!("start-chip-changes", count = count))
+            .tone(Tone::Warning)
+            .small()
             .into_any_element(),
-        Chip::InSync => tinted(theme.success)
-            .child(fl!("start-chip-in-sync"))
+        Chip::InSync => Badge::new(fl!("start-chip-in-sync"))
+            .tone(Tone::Success)
+            .small()
             .into_any_element(),
-        Chip::Apart { ahead, behind } => h_flex()
-            .flex_none()
-            .gap_1()
-            .when(ahead > 0, |this| {
-                this.child(
-                    tinted(theme.success)
-                        .child(Icon::new(Ph::ArrowUp).size_3())
-                        .child(ahead.to_string()),
-                )
-            })
-            .when(behind > 0, |this| {
-                this.child(
-                    tinted(theme.warning)
-                        .child(Icon::new(Ph::ArrowDown).size_3())
-                        .child(behind.to_string()),
-                )
-            })
-            .into_any_element(),
-        Chip::InTab => tinted(theme.muted_foreground)
-            .child(fl!("start-chip-in-tab"))
+        Chip::Apart { ahead, behind } => {
+            AheadBehind::new(ahead, behind).tinted().into_any_element()
+        }
+        Chip::InTab => Badge::new(fl!("start-chip-in-tab"))
+            .tone(Tone::Muted)
+            .small()
             .into_any_element(),
     }
 }
@@ -2046,17 +1834,22 @@ fn now() -> i64 {
         .map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
-/// A tooltip with the exact time of `signature` in its own zone, for a relative date.
-fn exact_date(
-    signature: &Signature,
-) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + use<> {
-    let text: SharedString = format!(
+/// The exact time of `signature` in its own zone, for the tooltip of a relative date.
+fn exact_text(signature: &Signature) -> SharedString {
+    format!(
         "{} {}",
         commits::format_date(signature),
         commits::format_offset(signature)
     )
-    .into();
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+    .into()
+}
+
+/// A tooltip with [`exact_text`], for a relative date.
+fn exact_date(
+    signature: &Signature,
+) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + use<> {
+    let text = exact_text(signature);
+    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
 }
 
 /// "3 days ago".
@@ -2071,14 +1864,16 @@ pub(super) fn age_text(time: i64) -> String {
     }
 }
 
-fn failure(error: &Error, cx: &App) -> AnyElement {
-    let theme = cx.theme();
+fn failure(error: &Error) -> AnyElement {
+    Callout::new("start-failure", Kind::Danger, text::error(error)).into_any_element()
+}
+
+/// What shows while an overview or the statistics are read.
+fn loading() -> AnyElement {
     h_flex()
-        .gap_2()
-        .text_sm()
-        .text_color(theme.danger)
-        .child(Icon::new(Ph::Warning).size_4())
-        .child(text::error(error))
+        .p_4()
+        .justify_center()
+        .child(Spinner::new())
         .into_any_element()
 }
 
@@ -2113,35 +1908,12 @@ fn shown_path(path: &str) -> String {
 
 /// The repository at a glance, in a row of tiles: the branch with how far it is from its
 /// upstream, uncommitted files, commits, and the first and last commit.
-fn stat_strip(overview: &RepoOverview, cx: &App) -> impl IntoElement + use<> {
-    let theme = cx.theme().clone();
-    let tile = |label: String, value: AnyElement| {
-        v_flex()
-            .flex_1()
-            .min_w_0()
-            .px_4()
-            .py_3()
-            .gap_0p5()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(label),
-            )
-            .child(div().min_w_0().text_base().font_medium().child(value))
-    };
-    let number = |n: u64| div().child(n.to_string()).into_any_element();
-    let date = |id: &'static str, signature: Option<&Signature>| match signature {
-        Some(signature) => div()
-            .id(id)
-            .truncate()
-            .child(age_text(signature.time))
-            .tooltip(exact_date(signature))
-            .into_any_element(),
-        None => div()
-            .text_color(theme.muted_foreground)
-            .child(fl!("start-none"))
-            .into_any_element(),
+fn stat_strip(overview: &RepoOverview) -> impl IntoElement + use<> {
+    let date = |id: &'static str, label: String, signature: Option<&Signature>| match signature {
+        Some(signature) => {
+            StatTile::new(id, label, age_text(signature.time)).tooltip(exact_text(signature))
+        }
+        None => StatTile::new(id, label, fl!("start-none")).muted(true),
     };
     let branch_name = match &overview.head {
         Some(tenon_model::Head::Branch(name) | tenon_model::Head::Unborn(name)) => name.clone(),
@@ -2153,111 +1925,71 @@ fn stat_strip(overview: &RepoOverview, cx: &App) -> impl IntoElement + use<> {
     let (ahead, behind) = overview.upstream.as_ref().map_or((0, 0), |upstream| {
         (upstream.ahead.unwrap_or(0), upstream.behind.unwrap_or(0))
     });
-    let branch = h_flex()
-        .gap_1p5()
-        .min_w_0()
-        .child(div().min_w_0().truncate().child(branch_name))
-        .when(ahead > 0, |this| {
-            this.child(super::repo_view::sync_chip(
-                Ph::ArrowUp,
-                ahead,
-                theme.success,
-                &theme,
-            ))
-        })
-        .when(behind > 0, |this| {
-            this.child(super::repo_view::sync_chip(
-                Ph::ArrowDown,
-                behind,
-                theme.warning,
-                &theme,
-            ))
-        })
-        .into_any_element();
-    let divider = || div().flex_none().w_px().my_3().bg(theme.border);
-    h_flex()
-        .items_stretch()
-        .rounded(theme.radius_lg)
-        .border_1()
-        .border_color(theme.border)
-        .child(tile(fl!("start-branch"), branch))
-        .child(divider())
-        .child(tile(
+    TileStrip::new()
+        .tile(
+            StatTile::new("start-branch", fl!("start-branch"), branch_name)
+                .chip(SyncChip::ahead(ahead))
+                .chip(SyncChip::behind(behind)),
+        )
+        .tile(StatTile::new(
+            "start-uncommitted",
             fl!("start-uncommitted"),
-            number(u64::from(overview.uncommitted)),
+            overview.uncommitted.to_string(),
         ))
-        .child(divider())
-        .child(tile(fl!("start-commits"), number(overview.commits)))
-        .child(divider())
-        .child(tile(
+        .tile(StatTile::new(
+            "start-commits",
+            fl!("start-commits"),
+            overview.commits.to_string(),
+        ))
+        .tile(date(
+            "start-first-commit",
             fl!("start-first-commit"),
-            date("start-first-commit", overview.first_commit.as_ref()),
+            overview.first_commit.as_ref(),
         ))
-        .child(divider())
-        .child(tile(
+        .tile(date(
+            "start-last-commit",
             fl!("start-last-commit"),
-            date("start-last-commit", overview.last_commit.as_ref()),
+            overview.last_commit.as_ref(),
         ))
 }
 
 /// The remotes, one per line, with a link to the hosting service's page.
 fn remotes(overview: &RepoOverview, cx: &App) -> impl IntoElement + use<> {
-    let theme = cx.theme().clone();
+    let muted = cx.theme().muted_foreground;
     let services = super::host_services(cx).to_vec();
-    h_flex()
-        .items_start()
-        .gap_4()
-        .text_sm()
-        .child(
-            div()
-                .flex_none()
-                .min_h_6()
-                .flex()
-                .items_center()
-                .text_color(theme.muted_foreground)
-                .child(fl!("start-remotes")),
-        )
-        .child(if overview.remotes.is_empty() {
-            div()
-                .min_h_6()
-                .flex()
-                .items_center()
-                .text_color(theme.muted_foreground)
-                .child(fl!("start-none"))
-                .into_any_element()
-        } else {
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .children(overview.remotes.iter().enumerate().map(|(ix, remote)| {
-                    let url = remote.fetch_url.clone().unwrap_or_default();
-                    let web = crate::hosting::repo_url(&url, &services);
-                    h_flex()
-                        .min_h_6()
-                        .gap_2()
-                        .min_w_0()
-                        .child(div().flex_none().font_medium().child(remote.name.clone()))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(theme.muted_foreground)
-                                .child(url),
-                        )
-                        .when_some(web, |this, web| {
-                            this.child(
-                                Button::new(("start-remote-web", ix))
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(Ph::ArrowSquareOut)
-                                    .accessibility_label(fl!("tab-menu-open-web"))
-                                    .tooltip(fl!("tab-menu-open-web"))
-                                    .on_click(move |_, _, cx| cx.open_url(&web)),
+    let value = if overview.remotes.is_empty() {
+        div()
+            .min_h(height::ROW)
+            .flex()
+            .items_center()
+            .text_color(muted)
+            .child(fl!("start-none"))
+            .into_any_element()
+    } else {
+        v_flex()
+            .children(overview.remotes.iter().enumerate().map(|(ix, remote)| {
+                let url = remote.fetch_url.clone().unwrap_or_default();
+                let web = crate::hosting::repo_url(&url, &services);
+                h_flex()
+                    .min_h(height::ROW)
+                    .gap_2()
+                    .min_w_0()
+                    .child(div().flex_none().font_medium().child(remote.name.clone()))
+                    .child(div().min_w_0().truncate().text_color(muted).child(url))
+                    .when_some(web, |this, web| {
+                        this.child(
+                            IconButton::new(
+                                ("start-remote-web", ix),
+                                Ph::ArrowSquareOut,
+                                fl!("tab-menu-open-web"),
                             )
-                        })
-                }))
-                .into_any_element()
-        })
+                            .on_click(move |_, _, cx| cx.open_url(&web)),
+                        )
+                    })
+            }))
+            .into_any_element()
+    };
+    KeyValueGrid::new().row(fl!("start-remotes"), value)
 }
 
 /// The Summary tab: cards for the branches, the tags and the latest commits.
@@ -2313,19 +2045,14 @@ fn card(
     id: &'static str,
     title: String,
     total: usize,
-    icon: Ph,
+    icon_name: Ph,
     rows: Vec<(Option<String>, CommitSummary)>,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let theme = cx.theme().clone();
+    let muted = cx.theme().muted_foreground;
     let mut list = v_flex().gap_2().p_3();
     if rows.is_empty() {
-        list = list.child(
-            div()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(fl!("start-none")),
-        );
+        list = list.child(div().text_sm().text_color(muted).child(fl!("start-none")));
     }
     for (ix, (name, commit)) in rows.into_iter().enumerate() {
         list = list.child(
@@ -2339,10 +2066,10 @@ fn card(
                             .gap_1p5()
                             .min_w_0()
                             .child(
-                                Icon::new(icon)
-                                    .size_3p5()
+                                Icon::new(icon_name)
+                                    .size(icon::SMALL)
                                     .flex_none()
-                                    .text_color(theme.muted_foreground),
+                                    .text_color(muted),
                             )
                             .child(div().min_w_0().truncate().font_medium().child(name)),
                     )
@@ -2355,7 +2082,7 @@ fn card(
                         .truncate()
                         .text_xs()
                         .tooltip(exact_date(&commit.author))
-                        .text_color(theme.muted_foreground)
+                        .text_color(muted)
                         .child(fl!(
                             "start-commit-by",
                             author = commit.author.name.clone(),
@@ -2364,28 +2091,11 @@ fn card(
                 ),
         );
     }
-    v_flex()
-        .flex_1()
-        .min_w_0()
-        .rounded(theme.radius_lg)
-        .border_1()
-        .border_color(theme.border)
-        .child(
-            h_flex()
-                .px_3()
-                .h_9()
-                .gap_2()
-                .justify_between()
-                .border_b_1()
-                .border_color(theme.border)
-                .child(div().text_sm().font_semibold().child(title))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(total.to_string()),
-                ),
-        )
+    Card::new()
+        .title(title)
+        .icon(icon_name)
+        .count(total)
+        .grow()
         .child(list)
 }
 
@@ -2438,7 +2148,7 @@ fn statistics_page(statistics: &RepoStatistics, cx: &App) -> AnyElement {
         chart = chart
             .y(move |row: &(String, Vec<f64>)| row.1[ix])
             .stroke(color)
-            .fill(color.opacity(0.08))
+            .fill(Tint::Hover.of(color))
             .name(author.name.clone());
     }
 
@@ -2513,44 +2223,45 @@ fn statistics_page(statistics: &RepoStatistics, cx: &App) -> AnyElement {
                 )
         }));
 
-    let section = |title: String| div().text_sm().font_semibold().pb_1().child(title);
-    let boxed = || {
-        v_flex()
-            .rounded(theme.radius_lg)
-            .border_1()
-            .border_color(theme.border)
+    let section = |title: String, content: AnyElement| {
+        PageSection::new()
+            .header(SectionHeader::new(title))
+            .child(content)
+            .into_any_element()
     };
     v_flex()
         .gap_4()
-        .child(
-            v_flex()
-                .child(section(fl!("start-commits-per-month")))
-                .child(boxed().p_3().child(div().h(px(240.)).child(chart))),
-        )
+        .child(section(
+            fl!("start-commits-per-month"),
+            Card::new()
+                .child(div().p_3().child(div().h(px_rems(240.)).child(chart)))
+                .into_any_element(),
+        ))
         .child(
             h_flex()
                 .items_start()
                 .gap_4()
                 .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(section(fl!("start-all-contributors")))
-                        .child(boxed().py_1().child(contributors)),
+                    div().flex_1().min_w_0().child(section(
+                        fl!("start-all-contributors"),
+                        Card::new()
+                            .child(div().py_1().child(contributors))
+                            .into_any_element(),
+                    )),
                 )
                 .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(section(fl!("start-top-contributors")))
-                        .child(
-                            boxed().p_3().child(
+                    div().flex_1().min_w_0().child(section(
+                        fl!("start-top-contributors"),
+                        Card::new()
+                            .child(
                                 h_flex()
+                                    .p_3()
                                     .gap_4()
-                                    .child(div().flex_none().size(px(180.)).child(pie))
+                                    .child(div().flex_none().size(px_rems(180.)).child(pie))
                                     .child(legend),
-                            ),
-                        ),
+                            )
+                            .into_any_element(),
+                    )),
                 ),
         )
         .into_any_element()

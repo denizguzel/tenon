@@ -2,18 +2,16 @@
 //! page of a repository that did not open, and the welcome page.
 
 use crate::ui::icons::Ph;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    spinner::Spinner,
-    v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
+    AnyElement, ClickEvent, Context, ElementId, IntoElement, ParentElement as _, Styled as _, div,
     prelude::FluentBuilder as _,
 };
+use tenon_kit::controls::ActionButton;
+use tenon_kit::feedback::{Spinner, TaskProgress};
+use tenon_kit::foundations::text;
+use tenon_kit::foundations::tokens::{icon, width};
+use tenon_kit::list::ListRow;
 
 use crate::i18n::fl;
 use crate::ui::repo_view::repo_title;
@@ -22,8 +20,6 @@ use super::{TabState, Workspace};
 
 impl Workspace {
     pub(super) fn render_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let muted = theme.muted_foreground;
         let Some(tab) = self.tabs.get(self.active) else {
             let welcome = self.render_welcome(cx);
             return match self.render_git_notice(cx) {
@@ -61,28 +57,31 @@ impl Workspace {
                         ),
                         None => progress.phase.clone(),
                     });
+                let fraction = cloning
+                    .progress
+                    .as_ref()
+                    .and_then(|progress| progress.percent)
+                    .map(|percent| f32::from(percent) / 100.);
                 centered()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(Spinner::new())
-                    .child(fl!("clone-in-progress", path = tab.path.clone()))
-                    .children(phase.map(|phase| div().text_xs().child(phase)))
                     .child(
-                        Button::new("clone-cancel")
-                            .small()
-                            .outline()
-                            .label(fl!("dialog-cancel"))
-                            .on_click(
+                        div().w(width::POPOVER_WIDE).max_w_full().child(
+                            TaskProgress::new(
+                                "clone-progress",
+                                fl!("clone-in-progress", path = tab.path.clone()),
+                            )
+                            .when_some(phase, |task, phase| task.detail(phase))
+                            .fraction(fraction)
+                            .on_cancel(
+                                fl!("dialog-cancel"),
                                 cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_clone(cx)),
                             ),
+                        ),
                     )
                     .into_any_element()
             }
             TabState::Opening => centered()
-                .text_sm()
-                .text_color(muted)
                 .child(Spinner::new())
-                .child(fl!("open-in-progress"))
+                .child(text::muted(fl!("open-in-progress"), cx))
                 .into_any_element(),
             TabState::Failed(error) => {
                 let (key, path, error) = (tab.key, tab.path.clone(), error.clone());
@@ -92,7 +91,7 @@ impl Workspace {
     }
 
     pub(super) fn render_welcome(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
+        let muted = cx.theme().muted_foreground;
         let recent: Vec<String> = self.settings.recent.iter().take(8).cloned().collect();
         v_flex()
             .size_full()
@@ -101,49 +100,41 @@ impl Workspace {
             .gap_3()
             .child(
                 Icon::new(Ph::GitBranch)
-                    .size_8()
-                    .text_color(theme.muted_foreground),
+                    .size(icon::EMPTY_STATE)
+                    .text_color(muted),
             )
-            .child(div().text_sm().child(fl!("welcome-title")))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(crate::i18n::fl_os!(
-                        "welcome-description",
-                        "welcome-description-macos",
-                        "welcome-description-linux"
-                    )),
-            )
+            .child(text::body(fl!("welcome-title")))
+            .child(text::muted(
+                crate::i18n::fl_os!(
+                    "welcome-description",
+                    "welcome-description-macos",
+                    "welcome-description-linux"
+                ),
+                cx,
+            ))
             .child(
                 h_flex()
                     .gap_2()
                     .child(
-                        Button::new("welcome-open")
+                        ActionButton::primary("welcome-open", fl!("open-dialog-title"))
                             .small()
-                            .primary()
                             .icon(Ph::FolderOpen)
-                            .label(fl!("open-dialog-title"))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                 this.pick_repository(window, cx)
                             })),
                     )
                     .child(
-                        Button::new("welcome-clone")
+                        ActionButton::outline("welcome-clone", fl!("clone-title"))
                             .small()
-                            .outline()
                             .icon(Ph::DownloadSimple)
-                            .label(fl!("clone-title"))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                 this.ask_to_clone(window, cx)
                             })),
                     )
                     .child(
-                        Button::new("welcome-init")
+                        ActionButton::outline("welcome-init", fl!("init-title"))
                             .small()
-                            .outline()
                             .icon(Ph::Plus)
-                            .label(fl!("init-title"))
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                 this.ask_to_init(window, cx)
                             })),
@@ -156,33 +147,18 @@ impl Workspace {
                         .w_96()
                         .gap_0p5()
                         .child(
-                            div()
+                            text::caption(fl!("welcome-recent"), cx)
                                 .px_2()
                                 .pb_1()
-                                .text_xs()
-                                .font_medium()
-                                .text_color(theme.muted_foreground)
-                                .child(fl!("welcome-recent")),
+                                .font_medium(),
                         )
                         .children(recent.into_iter().enumerate().map(|(ix, path)| {
                             let open_path = path.clone();
-                            h_flex()
-                                .id(ElementId::NamedInteger("recent".into(), ix as u64))
-                                .h_6()
-                                .px_2()
-                                .gap_2()
-                                .rounded(theme.radius)
-                                .text_sm()
-                                .hover(|this| this.bg(theme.list_hover))
-                                .child(div().flex_none().child(repo_title(&path)))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(path),
-                                )
+                            let title = repo_title(&path);
+                            ListRow::new(ElementId::NamedInteger("recent".into(), ix as u64))
+                                .accessible_label(title.clone())
+                                .child(div().flex_none().child(title))
+                                .child(text::caption(path, cx).min_w_0().truncate())
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                     this.open(open_path.clone(), true, cx)
                                 }))

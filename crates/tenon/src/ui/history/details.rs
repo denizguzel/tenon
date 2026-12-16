@@ -1,40 +1,50 @@
 //! The details pane below the commit list: Commit, Changes and File Tree tabs.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use tenon_kit::menu::ContextMenuExt as _;
 
 use crate::ui::icons::Ph;
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
-    button::{Button, ButtonVariants as _},
-    diff::DiffFile,
-    h_flex,
-    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
-    resizable::{h_resizable, resizable_panel},
-    text::TextView,
-    tooltip::Tooltip,
+    ActiveTheme as _, StyledExt as _, diff::DiffFile, h_flex, text::TextView, tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, ClickEvent, ClipboardItem, Context, ElementId, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window,
-    div, prelude::FluentBuilder as _, rems, uniform_list,
+    AnyElement, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
+    ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, rems,
 };
+use tenon_kit::code::{BinaryFilePlaceholder, LargeFileNotice};
+use tenon_kit::controls::{ActionButton, Segment, Segmented};
+use tenon_kit::feedback::EmptyState;
+use tenon_kit::foundations::tokens::height;
+use tenon_kit::foundations::{FileStatus, StatusLetter};
+use tenon_kit::git::{AuthorLine, AuthorSize, LONG_SHA, ShortSha};
+use tenon_kit::layout::{Split, SplitSize};
+use tenon_kit::list::PaneBar;
+use tenon_kit::menu::{Menu, MenuItem};
+use tenon_kit::table::VirtualList;
+use tenon_kit::tree::TreeRow as KitTreeRow;
 use tenon_model::{
     CommitDetails, CommitId, DiffContent, DiffTarget, FileChange, FileContent, Signature,
     TreeEntry, TreeEntryKind,
 };
 
-use super::paint::ref_badges;
-use super::{DetailTab, HistoryView, Loadable, Selected, ShowLocalChanges};
+use super::{DetailTab, HistoryView, Loadable, Selected, ShowLocalChanges, paint};
 use crate::commits;
 use crate::i18n::fl;
 use crate::text;
 use crate::ui::code_view::{CodeText, CodeView};
 use crate::ui::file_view::{self, FileTab};
 use crate::ui::repo::RepoHandle;
-use crate::ui::theme::TenonColors;
-use crate::ui::{avatars, diff_settings, diff_view};
+use crate::ui::{avatars, diff_settings, diff_view, pane_sizes};
+
+/// The least the commit message and the file list keep of the details column, in rems.
+const HEADER_MIN_REMS: f32 = 4.;
+/// The commit column's least and most width beside the diff, in rems.
+const COMMIT_MIN_REMS: f32 = 15.;
+const COMMIT_MAX_REMS: f32 = 56.25;
 
 pub(super) struct Details {
     pub(super) id: CommitId,
@@ -188,15 +198,16 @@ impl TreeState {
     }
 }
 
-fn status_letter(change: &FileChange, colors: &TenonColors) -> (&'static str, Hsla) {
+/// The status letter of a file changed in a commit.
+fn file_status(change: &FileChange) -> FileStatus {
     match change {
-        FileChange::Added | FileChange::IntentToAdd => ("A", colors.added),
-        FileChange::Modified | FileChange::TypeChange => ("M", colors.modified),
-        FileChange::Deleted => ("D", colors.deleted),
-        FileChange::Renamed { .. } => ("R", colors.renamed),
-        FileChange::Copied { .. } => ("C", colors.renamed),
-        FileChange::Conflicted(_) => ("!", colors.conflict),
-        FileChange::Untracked => ("?", colors.untracked),
+        FileChange::Added | FileChange::IntentToAdd => FileStatus::Added,
+        FileChange::Modified | FileChange::TypeChange => FileStatus::Modified,
+        FileChange::Deleted => FileStatus::Deleted,
+        FileChange::Renamed { .. } => FileStatus::Renamed,
+        FileChange::Copied { .. } => FileStatus::Copied,
+        FileChange::Conflicted(_) => FileStatus::Conflicted,
+        FileChange::Untracked => FileStatus::Untracked,
     }
 }
 
@@ -412,28 +423,24 @@ impl HistoryView {
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let body = match (&self.selected, &self.details) {
-            (None, _) => crate::ui::style::centered_text(fl!("history-select-commit"), &theme),
-            (Some(Selected::Uncommitted), _) => v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .child(div().text_sm().child(fl!(
-                    "history-uncommitted-description",
-                    count = self.uncommitted
-                )))
-                .child(
-                    Button::new("history-show-local")
-                        .small()
-                        .label(fl!("history-show-local-changes"))
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(ShowLocalChanges))),
-                )
+            (None, _) => EmptyState::line("history-select-commit", fl!("history-select-commit"))
                 .into_any_element(),
+            (Some(Selected::Uncommitted), _) => EmptyState::new(
+                "history-uncommitted-details",
+                fl!("history-uncommitted-description", count = self.uncommitted),
+            )
+            .action(
+                ActionButton::new("history-show-local", fl!("history-show-local-changes"))
+                    .small()
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ShowLocalChanges))),
+            )
+            .into_any_element(),
             (Some(_), None) => div().into_any_element(),
             (Some(_), Some(details)) => match &details.data {
                 Loadable::Loading => div().into_any_element(),
                 Loadable::Failed(error) => {
-                    crate::ui::style::centered_text(text::error(error), &theme)
+                    EmptyState::line("history-details-failed", text::error(error))
+                        .into_any_element()
                 }
                 Loadable::Ready(data) => self.render_commit(data, details, window, cx),
             },
@@ -470,64 +477,37 @@ impl HistoryView {
                 self.render_tree_body(details, window, cx),
             ),
         };
-        let mode = |id: &'static str, label: String, tab: DetailTab| {
-            let selected = self.tab == tab;
-            div()
-                .id(id)
-                .px_2()
-                .py_0p5()
-                .rounded(theme.radius)
-                .cursor_pointer()
-                .when(selected, |this| {
-                    this.bg(theme.background)
-                        .shadow_xs()
-                        .text_color(theme.foreground)
-                })
-                .when(!selected, |this| {
-                    this.hover(|this| this.text_color(theme.foreground))
-                })
-                .child(label)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_tab(tab, cx)))
-        };
-        let files_bar = h_flex()
-            .flex_none()
-            .h_8()
-            .px_2()
-            .gap_1()
-            .border_b_1()
-            .border_color(theme.border)
-            .text_xs()
-            .font_medium()
-            .text_color(theme.muted_foreground)
-            .child(
-                h_flex()
-                    .p_0p5()
-                    .gap_0p5()
-                    .rounded(theme.radius)
-                    .bg(theme.muted)
-                    .child(mode(
-                        "history-files-changed",
-                        fl!("commit-detail-files", count = data.files.len()),
-                        DetailTab::Changes,
-                    ))
-                    .child(mode(
-                        "history-files-all",
-                        fl!("history-files-all"),
-                        DetailTab::Tree,
-                    )),
-            )
+        let view = cx.entity().downgrade();
+        let mode = Segmented::new(
+            "history-files-mode",
+            [
+                Segment::new(fl!("commit-detail-files", count = data.files.len())),
+                Segment::new(fl!("history-files-all")),
+            ],
+        )
+        .small()
+        .selected(match self.tab {
+            DetailTab::Changes => 0,
+            DetailTab::Tree => 1,
+        })
+        .on_change(move |index, _, cx| {
+            let tab = if index == 0 {
+                DetailTab::Changes
+            } else {
+                DetailTab::Tree
+            };
+            let _ = view.update(cx, |this, cx| this.set_tab(tab, cx));
+        });
+        let files_bar = PaneBar::new()
+            .leading(mode)
             .child(div().flex_1())
             .when(self.tab == DetailTab::Changes, |this| {
                 this.child(diff_settings::tree_toggle("history-files-tree", cx))
             });
         // The message fits its text (up to 60%) until the divider under it is dragged.
-        let left = crate::ui::split::vertical(
-            crate::ui::split::Vertical {
-                id: "history-commit-split",
-                fraction: self.header_split,
-                min_rems: 4.,
-                snap_middle: false,
-            },
+        let split_view = cx.entity().downgrade();
+        let left = Split::vertical(
+            "history-commit-split",
             div()
                 .id("history-commit-header")
                 .max_h_full()
@@ -540,33 +520,34 @@ impl HistoryView {
                 .border_color(theme.border)
                 .child(files_bar)
                 .child(div().flex_1().min_h_0().child(list)),
-            |this: &mut Self, split| this.header_split = Some(split),
-            cx,
         )
-        .into_any_element();
-        h_resizable("history-detail-columns")
-            .with_state(&self.detail_columns)
-            .on_resize(crate::ui::pane_sizes::remember(
-                crate::ui::pane_sizes::Pane::HistoryCommit,
-            ))
-            .child(
-                resizable_panel()
-                    .size(crate::ui::pane_sizes::size(
-                        crate::ui::pane_sizes::Pane::HistoryCommit,
-                        440.,
-                        cx,
-                    ))
-                    .size_range(
-                        crate::ui::theme::zoomed(240., cx)..crate::ui::theme::zoomed(900., cx),
-                    )
-                    .child(left),
-            )
-            // The handle reaches 4px into the diff, whose text selection would take its drag.
-            .child(
-                resizable_panel()
-                    .child(div().size_full().min_w_0().pl(gpui_kit::px(5.)).child(body)),
-            )
-            .into_any_element()
+        .size(
+            self.header_split
+                .map_or(SplitSize::Content, SplitSize::Fraction),
+        )
+        .min_first(HEADER_MIN_REMS)
+        .min_second(HEADER_MIN_REMS)
+        .on_resize(move |size, _, cx| {
+            if let SplitSize::Fraction(fraction) = size {
+                let _ = split_view.update(cx, |this, cx| {
+                    this.header_split = Some(fraction);
+                    cx.notify();
+                });
+            }
+        });
+        let commit_size = pane_sizes::size(pane_sizes::Pane::HistoryCommit, 440., cx);
+        Split::horizontal(
+            "history-detail-columns",
+            left,
+            // The handle reaches 4px into the diff, whose text selection would take its
+            // drag.
+            div().size_full().min_w_0().pl(gpui_kit::px(5.)).child(body),
+        )
+        .size(SplitSize::Pixels(commit_size.as_f32()))
+        .min_first(COMMIT_MIN_REMS)
+        .max_first(COMMIT_MAX_REMS)
+        .on_resize(pane_sizes::remember_split(pane_sizes::Pane::HistoryCommit))
+        .into_any_element()
     }
 
     /// The author's large avatar. A generated one changes on a click, for someone who
@@ -587,7 +568,17 @@ impl HistoryView {
             return picture;
         }
         let shuffled = avatars::shuffled(&email, cx);
-        let (click, menu_email) = (email.clone(), email.clone());
+        let (click, again, back) = (email.clone(), email.clone(), email);
+        let menu = Menu::new()
+            .item(
+                MenuItem::new(fl!("avatar-shuffle"))
+                    .on_click(move |_, _, cx| avatars::shuffle(&again, cx)),
+            )
+            .item(
+                MenuItem::new(fl!("avatar-reset"))
+                    .disabled(!shuffled)
+                    .on_click(move |_, _, cx| avatars::reset(&back, cx)),
+            );
         div()
             .flex_none()
             .child(
@@ -603,18 +594,7 @@ impl HistoryView {
                     .on_click(move |_, _, cx| avatars::shuffle(&click, cx))
                     .child(picture),
             )
-            .context_menu(move |menu, _, _| {
-                let (again, back) = (menu_email.clone(), menu_email.clone());
-                menu.item(
-                    PopupMenuItem::new(fl!("avatar-shuffle"))
-                        .on_click(move |_, _, cx| avatars::shuffle(&again, cx)),
-                )
-                .item(
-                    PopupMenuItem::new(fl!("avatar-reset"))
-                        .disabled(!shuffled)
-                        .on_click(move |_, _, cx| avatars::reset(&back, cx)),
-                )
-            })
+            .context_menu(move |popup, window, cx| menu.build(popup, window, cx))
             .into_any_element()
     }
 
@@ -622,7 +602,6 @@ impl HistoryView {
     /// parents.
     fn render_commit_header(&self, data: &CommitDetails, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let colors = TenonColors::get(cx);
         let (subject, body) = match data.message.split_once('\n') {
             Some((subject, body)) => (subject.to_owned(), body.trim_matches('\n').to_owned()),
             None => (data.message.clone(), String::new()),
@@ -635,50 +614,23 @@ impl HistoryView {
             )
         };
 
-        // The author with a large avatar, then who committed it if that is
-        // someone else.
+        // The author with a large avatar, then who committed it if that is someone else.
         let author = &data.author;
-        let person =
-            h_flex()
-                .gap_3()
-                .items_center()
-                .child(self.render_author_avatar(author, cx))
-                .child(
-                    v_flex()
-                        .min_w_0()
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .child(div().text_sm().font_semibold().child(author.name.clone()))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_sm()
-                                        .text_color(theme.muted_foreground)
-                                        .child(format!("<{}>", author.email)),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(when(author)),
-                        )
-                        .when(data.committer != data.author, |this| {
-                            let committer = &data.committer;
-                            this.child(div().text_xs().text_color(theme.muted_foreground).child(
-                                fl!(
-                                    "commit-detail-committed-by",
-                                    name = committer.name.as_str(),
-                                    date = when(committer)
-                                ),
-                            ))
-                        }),
-                );
+        let person = AuthorLine::new(author.name.clone())
+            .email(author.email.clone())
+            .size(AuthorSize::Large)
+            .avatar(self.render_author_avatar(author, cx))
+            .line(when(author))
+            .when(data.committer != data.author, |this| {
+                let committer = &data.committer;
+                this.line(fl!(
+                    "commit-detail-committed-by",
+                    name = committer.name.as_str(),
+                    date = when(committer)
+                ))
+            });
 
         // The SHA and the parents on one line, under the message.
-        let copy_id = data.id.0.clone();
         let label = |text: String| div().text_color(theme.muted_foreground).child(text);
         let sha = h_flex()
             .flex_none()
@@ -686,20 +638,10 @@ impl HistoryView {
             .items_center()
             .child(label(fl!("commit-detail-sha")))
             .child(
-                div()
-                    .font_family(theme.mono_font_family.clone())
-                    .child(data.id.short(12).to_owned()),
-            )
-            .child(
-                Button::new("history-copy-sha")
-                    .ghost()
-                    .xsmall()
-                    .icon(Icon::new(Ph::Copy))
-                    .accessibility_label(fl!("commit-detail-copy-sha"))
-                    .tooltip(fl!("commit-detail-copy-sha"))
-                    .on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(copy_id.clone()));
-                    }),
+                ShortSha::new("history-sha", data.id.0.clone())
+                    .length(LONG_SHA)
+                    .foreground(true)
+                    .copyable(fl!("commit-detail-copy-sha")),
             );
         let single_parent = data.parents.len() == 1;
         let parent_count = data.parents.len() as i64;
@@ -715,13 +657,8 @@ impl HistoryView {
                 )))
                 .children(data.parents.iter().enumerate().map(|(ix, parent)| {
                     let target = parent.clone();
-                    div()
-                        .id(ElementId::from(("history-parent", ix)))
-                        .flex_none()
-                        .font_family(theme.mono_font_family.clone())
-                        .text_color(theme.link)
-                        .cursor_pointer()
-                        .child(parent.short(7).to_owned())
+                    ShortSha::new(ElementId::from(("history-parent", ix)), parent.0.clone())
+                        .foreground(true)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.reveal(target.clone(), cx);
                         }))
@@ -764,14 +701,15 @@ impl HistoryView {
                         commits::literal_markdown(&subject),
                     )))
                     .when(!labels.is_empty(), |this| {
-                        this.child(h_flex().flex_wrap().gap_1().children(ref_badges(
-                            labels,
-                            colors,
-                            &theme,
-                            usize::MAX,
-                            &format!("details-{}", data.id.0),
-                            Some(&checkout),
-                        )))
+                        this.child(
+                            paint::ref_badges(
+                                ElementId::Name(format!("details-{}", data.id.0).into()),
+                                labels,
+                                usize::MAX,
+                                Some(checkout),
+                            )
+                            .wrap(true),
+                        )
                     })
                     .when(!body.is_empty(), |this| {
                         this.child(div().text_sm().child(TextView::markdown(
@@ -780,7 +718,14 @@ impl HistoryView {
                         )))
                     }),
             )
-            .child(h_flex().h_5().gap_3().text_xs().child(sha).child(parents))
+            .child(
+                h_flex()
+                    .h(height::ICON_BUTTON_SMALL)
+                    .gap_3()
+                    .text_xs()
+                    .child(sha)
+                    .child(parents),
+            )
             .into_any_element()
     }
 
@@ -791,22 +736,17 @@ impl HistoryView {
         details: &Details,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme().clone();
         if data.files.is_empty() {
-            return crate::ui::style::centered_text(fl!("commit-detail-no-files"), &theme);
+            return EmptyState::line("history-no-files", fl!("commit-detail-no-files"))
+                .into_any_element();
         }
-        crate::ui::scroll::with_scrollbar(
-            uniform_list(
-                "history-files",
-                details.lines.len(),
-                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                    this.render_file_rows(range, cx)
-                }),
-            )
-            .track_scroll(&self.files_scroll)
-            .size_full(),
-            &self.files_scroll,
+        VirtualList::new(
+            "history-files",
+            details.lines.len(),
+            cx.processor(|this, range: Range<usize>, _, cx| this.render_file_rows(range, cx)),
         )
+        .scroll(&self.files_scroll)
+        .into_any_element()
     }
 
     /// The selected changed file's diff.
@@ -816,10 +756,10 @@ impl HistoryView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme().clone();
         let body = match &details.diff {
             DiffShown::Idle => {
-                crate::ui::style::centered_text(fl!("commit-detail-select-file"), &theme)
+                EmptyState::line("history-select-file", fl!("commit-detail-select-file"))
+                    .into_any_element()
             }
             DiffShown::Loading => div().into_any_element(),
             DiffShown::Text(image) => {
@@ -828,44 +768,67 @@ impl HistoryView {
                 crate::ui::preview::with_diff(image.as_ref(), diff, cx)
             }
             DiffShown::Binary => {
-                crate::ui::style::centered_text(fl!("commit-detail-binary"), &theme)
+                BinaryFilePlaceholder::new("history-binary", fl!("commit-detail-binary"))
+                    .into_any_element()
             }
             DiffShown::Preview(view) => crate::ui::preview::alone(view, cx),
-            DiffShown::TooLarge(size) => crate::ui::style::centered_text(
+            DiffShown::TooLarge(size) => LargeFileNotice::new(
+                "history-too-large",
                 fl!("commit-detail-too-large", size = bytes(*size)),
-                &theme,
-            ),
+            )
+            .into_any_element(),
             DiffShown::Unchanged => {
-                crate::ui::style::centered_text(fl!("commit-detail-unchanged"), &theme)
+                EmptyState::line("history-unchanged", fl!("commit-detail-unchanged"))
+                    .into_any_element()
             }
-            DiffShown::Failed(error) => crate::ui::style::centered_text(text::error(error), &theme),
+            DiffShown::Failed(error) => {
+                EmptyState::line("history-diff-failed", text::error(error)).into_any_element()
+            }
         };
         let title = div()
             .min_w_0()
             .truncate()
             .text_sm()
             .children(details.file.clone());
+        // The file's menu: its history and blame at this commit, and its path.
+        let file_menu_for = details.file.clone().map(|path| {
+            let deleted = matches!(&details.data, Loadable::Ready(data)
+                if data.files.iter().any(|file| file.path == path && file.change == FileChange::Deleted));
+            let (repo, rev) = (self.repo.clone(), details.id.clone());
+            move || {
+                let copy = {
+                    let path = path.clone();
+                    MenuItem::new(fl!("changes-menu-copy-path")).on_click(move |_, window, cx| {
+                        crate::ui::copy_to_clipboard(path.clone(), window, cx);
+                    })
+                };
+                file_menu(&repo, &path, &rev, !deleted).separator().item(copy)
+            }
+        });
+        let mut toolbar = crate::ui::diff_toolbar::DiffToolbar::new(&self.diff, &self.diff_keys)
+            .kind(if details.shows_text_diff() {
+                crate::diff_toolbar::PaneKind::Text
+            } else {
+                crate::diff_toolbar::PaneKind::Opaque
+            });
+        if let Some(menu) = file_menu_for {
+            toolbar = toolbar.menu(menu);
+        }
         v_flex()
             .size_full()
-            .child(diff_view::header(title, None, &self.diff, cx))
+            .child(diff_view::header(title, toolbar, &self.diff_keys, cx))
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }
 
-    fn render_file_rows(
-        &mut self,
-        range: std::ops::Range<usize>,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let theme = cx.theme().clone();
-        let colors = TenonColors::get(cx);
+    fn render_file_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let view = cx.entity().downgrade();
         let Some(details) = &self.details else {
             return Vec::new();
         };
         let Loadable::Ready(data) = &details.data else {
             return Vec::new();
         };
-        let focused = true;
         range
             .filter_map(|line_ix| {
                 let (ix, depth) = match details.lines.get(line_ix)? {
@@ -874,51 +837,33 @@ impl HistoryView {
                         // The whole row opens and closes the folder, behind a caret like
                         // the folders in Local Changes.
                         let collapsed = details.collapsed.contains(path);
-                        let folder = path.clone();
+                        let (click, toggle) = (path.clone(), path.clone());
                         return Some(
-                            h_flex()
-                                .id(ElementId::Name(format!("history-dir:{path}").into()))
-                                .h_6()
-                                .pl_2()
-                                .pr_3p5()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .cursor_pointer()
-                                .hover(|this| this.bg(theme.list_hover))
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                    if let Some(details) = this.details.as_mut() {
-                                        details.toggle_folder(&folder);
-                                        cx.notify();
-                                    }
-                                }))
-                                .child(crate::ui::local_changes::indent_guides(
-                                    *depth,
-                                    theme.border,
-                                ))
-                                .child(
-                                    div().flex_none().w_4().flex().justify_center().child(
-                                        Icon::new(if collapsed {
-                                            Ph::CaretRight
-                                        } else {
-                                            Ph::CaretDown
-                                        })
-                                        .size_3(),
-                                    ),
-                                )
-                                .child(icon_slot(if collapsed {
-                                    Ph::Folder
-                                } else {
-                                    Ph::FolderOpen
-                                }))
-                                .child(div().w_1p5())
-                                .child(div().flex_1().min_w_0().truncate().child(name.clone()))
-                                .into_any_element(),
+                            KitTreeRow::new(
+                                ElementId::Name(format!("history-dir:{path}").into()),
+                                name.clone(),
+                            )
+                            .level(*depth)
+                            .folder(!collapsed)
+                            .chevron(true)
+                            .muted(true)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.toggle_file_folder(&click, cx);
+                            }))
+                            .on_toggle({
+                                let view = view.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.toggle_file_folder(&toggle, cx)
+                                    });
+                                }
+                            })
+                            .into_any_element(),
                         );
                     }
                 };
                 let file = data.files.get(ix)?;
                 let selected = details.file.as_deref() == Some(file.path.as_str());
-                let (letter, color) = status_letter(&file.change, &colors);
                 let (dir, name) = match file.path.rsplit_once('/') {
                     Some((dir, name)) => (dir.to_owned(), name.to_owned()),
                     None => (String::new(), file.path.clone()),
@@ -936,67 +881,37 @@ impl HistoryView {
                 Some(
                     div()
                         .w_full()
-                        .context_menu(move |menu, _, _| {
-                            file_menu(menu, &menu_repo, &menu_path, &menu_rev, !deleted)
+                        .context_menu(move |popup, window, cx| {
+                            file_menu(&menu_repo, &menu_path, &menu_rev, !deleted)
+                                .build(popup, window, cx)
                         })
                         .child(
-                            h_flex()
-                                .id(ElementId::from(("history-file", ix)))
-                                .h_6()
-                                .pl_2()
-                                // Room for the scrollbar, which is drawn over the list.
-                                .pr_3p5()
-                                .items_center()
-                                .text_sm()
-                                .when(selected, |this| {
-                                    this.bg(if focused {
-                                        theme.list_active
-                                    } else {
-                                        theme.sidebar_accent
-                                    })
-                                })
-                                .when(!selected, |this| {
-                                    this.hover(|this| this.bg(theme.list_hover))
-                                })
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                    this.select_file(path.clone(), cx);
-                                }))
-                                .child(crate::ui::local_changes::indent_guides(depth, theme.border))
+                            KitTreeRow::new(ElementId::from(("history-file", ix)), name)
+                                .level(depth)
+                                .icon(Ph::File)
                                 // The caret's place stays empty so names line up with
                                 // folders'.
-                                .when(details.lines_tree, |this| {
-                                    this.child(div().flex_none().w_4())
-                                })
-                                .child(icon_slot(Ph::File))
-                                .child(div().w_1p5())
-                                // The name takes what it needs; the folder after it gets
-                                // what is left (`flex_1` grows from nothing), so the name is
-                                // cut only when the row itself is too narrow.
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .when(deleted, |this| {
-                                            this.text_color(theme.muted_foreground).line_through()
-                                        })
-                                        .child(name),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .ml_1p5()
-                                        .truncate()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(dir),
-                                )
-                                .child(crate::ui::style::status_badge(color, 0.16).child(letter)),
+                                .chevron_gap(details.lines_tree)
+                                .strikethrough(deleted)
+                                .when(!dir.is_empty(), |this| this.suffix(dir))
+                                .trailing(StatusLetter::new(file_status(&file.change)))
+                                .selected(selected)
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    this.select_file(path.clone(), cx);
+                                })),
                         )
                         .into_any_element(),
                 )
             })
             .collect()
+    }
+
+    /// Opens or closes `folder` in the Changes tab's tree.
+    fn toggle_file_folder(&mut self, folder: &str, cx: &mut Context<Self>) {
+        if let Some(details) = self.details.as_mut() {
+            details.toggle_folder(folder);
+            cx.notify();
+        }
     }
 
     /// Every file of the commit's tree, folders opening on a click.
@@ -1005,18 +920,13 @@ impl HistoryView {
             .details
             .as_ref()
             .map_or(0, |details| details.tree.rows.len());
-        crate::ui::scroll::with_scrollbar(
-            uniform_list(
-                "history-tree",
-                rows,
-                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                    this.render_tree_rows(range, cx)
-                }),
-            )
-            .track_scroll(&self.tree_scroll)
-            .size_full(),
-            &self.tree_scroll,
+        VirtualList::new(
+            "history-tree",
+            rows,
+            cx.processor(|this, range: Range<usize>, _, cx| this.render_tree_rows(range, cx)),
         )
+        .scroll(&self.tree_scroll)
+        .into_any_element()
     }
 
     /// The selected file's content at the commit.
@@ -1026,32 +936,33 @@ impl HistoryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme().clone();
         match &details.tree.content {
-            FileShown::Idle => {
-                crate::ui::style::centered_text(fl!("commit-detail-select-tree-file"), &theme)
-            }
+            FileShown::Idle => EmptyState::line(
+                "history-select-tree-file",
+                fl!("commit-detail-select-tree-file"),
+            )
+            .into_any_element(),
             FileShown::Loading => div().into_any_element(),
             FileShown::Binary => {
-                crate::ui::style::centered_text(fl!("commit-detail-binary"), &theme)
+                BinaryFilePlaceholder::new("history-tree-binary", fl!("commit-detail-binary"))
+                    .into_any_element()
             }
-            FileShown::TooLarge(size) => crate::ui::style::centered_text(
+            FileShown::TooLarge(size) => LargeFileNotice::new(
+                "history-tree-too-large",
                 fl!("commit-detail-too-large", size = bytes(*size)),
-                &theme,
-            ),
-            FileShown::Failed(error) => crate::ui::style::centered_text(text::error(error), &theme),
+            )
+            .into_any_element(),
+            FileShown::Failed(error) => {
+                EmptyState::line("history-tree-failed", text::error(error)).into_any_element()
+            }
             FileShown::Text(text) => {
                 CodeView::new("history-file-content", text, &self.content_scroll).render(window, cx)
             }
         }
     }
 
-    fn render_tree_rows(
-        &mut self,
-        range: std::ops::Range<usize>,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let theme = cx.theme().clone();
+    fn render_tree_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let view = cx.entity().downgrade();
         let Some(details) = &self.details else {
             return Vec::new();
         };
@@ -1061,16 +972,7 @@ impl HistoryView {
                 let row = tree.rows.get(ix)?;
                 let is_dir = row.entry.kind == TreeEntryKind::Directory;
                 let selected = !is_dir && tree.file.as_deref() == Some(row.entry.path.as_str());
-                let path = row.entry.path.clone();
-                let icon = if is_dir {
-                    if row.expanded {
-                        Ph::FolderOpen
-                    } else {
-                        Ph::Folder
-                    }
-                } else {
-                    Ph::File
-                };
+                let (click, toggle) = (row.entry.path.clone(), row.entry.path.clone());
                 let menu_target = (!is_dir).then(|| {
                     (
                         self.repo.clone(),
@@ -1078,53 +980,38 @@ impl HistoryView {
                         details.id.clone(),
                     )
                 });
-                let row = div().w_full().child(
-                    h_flex()
-                        .id(ElementId::from(("history-tree-row", ix)))
-                        .h_6()
-                        .pr_2()
-                        .gap_1p5()
-                        .items_center()
-                        .text_sm()
-                        .pl(rems(0.5 + row.depth as f32 * 1.0))
-                        .when(selected, |this| this.bg(theme.list_active))
-                        .when(!selected, |this| {
-                            this.hover(|this| this.bg(theme.list_hover))
-                        })
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            if is_dir {
-                                this.toggle_dir(path.clone(), cx);
-                            } else {
-                                this.select_tree_file(path.clone(), cx);
+                let item = KitTreeRow::new(
+                    ElementId::from(("history-tree-row", ix)),
+                    row.entry.name.clone(),
+                )
+                .level(row.depth)
+                .selected(selected)
+                .map(|this| {
+                    if is_dir {
+                        this.folder(row.expanded).chevron(true).on_toggle({
+                            let view = view.clone();
+                            move |_, _, cx| {
+                                let _ =
+                                    view.update(cx, |this, cx| this.toggle_dir(toggle.clone(), cx));
                             }
-                        }))
-                        .child(div().w_4().flex_none().when(is_dir, |this| {
-                            this.child(
-                                Icon::new(if row.expanded {
-                                    Ph::CaretDown
-                                } else {
-                                    Ph::CaretRight
-                                })
-                                .size_3p5()
-                                .text_color(theme.muted_foreground),
-                            )
-                        }))
-                        .child(
-                            Icon::new(icon)
-                                .size_3p5()
-                                .text_color(theme.muted_foreground),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .child(row.entry.name.clone()),
-                        ),
-                );
+                        })
+                    } else {
+                        this.icon(Ph::File).chevron_gap(true)
+                    }
+                })
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    if is_dir {
+                        this.toggle_dir(click.clone(), cx);
+                    } else {
+                        this.select_tree_file(click.clone(), cx);
+                    }
+                }));
+                let row = div().w_full().child(item);
                 Some(match menu_target {
                     Some((repo, path, rev)) => row
-                        .context_menu(move |menu, _, _| file_menu(menu, &repo, &path, &rev, true))
+                        .context_menu(move |popup, window, cx| {
+                            file_menu(&repo, &path, &rev, true).build(popup, window, cx)
+                        })
                         .into_any_element(),
                     None => row.into_any_element(),
                 })
@@ -1134,16 +1021,10 @@ impl HistoryView {
 }
 
 /// The context menu of a file in a commit: its history and its blame at that commit.
-fn file_menu(
-    menu: PopupMenu,
-    repo: &RepoHandle,
-    path: &str,
-    rev: &CommitId,
-    blame: bool,
-) -> PopupMenu {
+fn file_menu(repo: &RepoHandle, path: &str, rev: &CommitId, blame: bool) -> Menu {
     let item = |label: String, tab: FileTab| {
         let (repo, path, rev) = (repo.clone(), path.to_owned(), rev.clone());
-        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+        MenuItem::new(label).on_click(move |_, window, cx| {
             file_view::open(
                 repo.clone(),
                 path.clone(),
@@ -1154,23 +1035,11 @@ fn file_menu(
             );
         })
     };
-    let menu = menu.item(item(fl!("file-menu-history"), FileTab::History));
-    if blame {
-        menu.item(item(fl!("file-menu-blame"), FileTab::Blame))
-    } else {
-        menu
-    }
-}
-
-/// A tree icon in a column as wide as one level of indentation, so the guide of the level
-/// below runs under its middle.
-fn icon_slot(icon: Ph) -> impl IntoElement {
-    div()
-        .flex_none()
-        .w_4()
-        .flex()
-        .justify_center()
-        .child(Icon::new(icon).size_3p5())
+    Menu::new()
+        .item(item(fl!("file-menu-history"), FileTab::History))
+        .when(blame, |menu| {
+            menu.item(item(fl!("file-menu-blame"), FileTab::Blame))
+        })
 }
 
 /// A byte count for messages.

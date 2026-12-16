@@ -4,17 +4,14 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::component::{
-    WindowExt as _,
-    checkbox::Checkbox,
-    form::{Field, Form},
-    input::{Input, InputState},
-    menu::{PopupMenu, PopupMenuItem},
-};
+use gpui_kit::component::{WindowExt as _, input::InputState, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Axis, Entity, Focusable as _, ParentElement as _, Styled as _, Task,
-    Window, div, prelude::FluentBuilder as _,
+    App, AppContext as _, Entity, Focusable as _, ParentElement as _, Styled as _, Task, Window,
+    prelude::FluentBuilder as _,
 };
+use tenon_kit::form::{CheckRow, FormGrid, FormRow, TextInput};
+use tenon_kit::foundations::text;
+use tenon_kit::menu::{Menu, MenuItem};
 use tenon_model::{FlowConfig, FlowKind, Operation};
 
 use super::icons::Ph;
@@ -49,20 +46,20 @@ pub(super) struct FlowContext {
     pub on_changed: Rc<dyn Fn(&mut App)>,
 }
 
-/// The items of the Git Flow toolbar menu.
-pub(super) fn menu(menu: PopupMenu, flow: &FlowContext) -> PopupMenu {
+/// The Git Flow toolbar menu (a submenu of the branch picker).
+pub(super) fn menu(flow: &FlowContext) -> Menu {
     let Some(config) = flow.config.clone() else {
         let flow = flow.clone();
-        return menu.item(
-            PopupMenuItem::new(fl!("flow-init")).on_click(move |_, window, cx| {
+        return Menu::new().item(
+            MenuItem::new(fl!("flow-init")).on_click(move |_, window, cx| {
                 open_init(flow.clone(), window, cx);
             }),
         );
     };
-    let mut menu = FlowKind::ALL.into_iter().fold(menu, |menu, kind| {
+    let mut menu = FlowKind::ALL.into_iter().fold(Menu::new(), |menu, kind| {
         let (repo, config) = (flow.repo.clone(), config.clone());
         menu.item(
-            PopupMenuItem::new(start_label(kind)).on_click(move |_, window, cx| {
+            MenuItem::new(start_label(kind)).on_click(move |_, window, cx| {
                 open_start(repo.clone(), config.clone(), kind, window, cx);
             }),
         )
@@ -71,7 +68,7 @@ pub(super) fn menu(menu: PopupMenu, flow: &FlowContext) -> PopupMenu {
         let (repo, config, name) = (flow.repo.clone(), config.clone(), name.to_owned());
         let branch = config.branch(kind, &name);
         menu = menu.separator().item(
-            PopupMenuItem::new(fl!("flow-finish", branch = branch.as_str())).on_click(
+            MenuItem::new(fl!("flow-finish", branch = branch.as_str())).on_click(
                 move |_, window, cx| {
                     open_finish(repo.clone(), config.clone(), kind, name.clone(), window, cx);
                 },
@@ -79,12 +76,11 @@ pub(super) fn menu(menu: PopupMenu, flow: &FlowContext) -> PopupMenu {
         );
     }
     let flow = flow.clone();
-    menu.separator()
-        .item(
-            PopupMenuItem::new(fl!("flow-settings")).on_click(move |_, window, cx| {
-                open_init(flow.clone(), window, cx);
-            }),
-        )
+    menu.separator().item(
+        MenuItem::new(fl!("flow-settings")).on_click(move |_, window, cx| {
+            open_init(flow.clone(), window, cx);
+        }),
+    )
 }
 
 /// What the menu bar's Git Flow submenu asks for.
@@ -162,10 +158,15 @@ fn open_init(flow: FlowContext, window: &mut Window, cx: &mut App) {
                 cx,
             ))
             .w(super::dialogs::width(cx))
-            .child(Form::new().label_layout(Axis::Vertical).children(
-                labels.iter().zip(&inputs).map(|(label, input)| {
-                    super::dialogs::labeled(label.clone()).child(Input::new(input))
-                }),
+            .child(labels.iter().zip(&inputs).enumerate().fold(
+                FormGrid::new(),
+                |grid, (index, (label, input))| {
+                    grid.cell(FormRow::new(label.clone()).child(TextInput::new(
+                        ("flow-setting", index),
+                        input,
+                        label.clone(),
+                    )))
+                },
             ))
             .footer(super::dialogs::footer(fl!("flow-init-ok"), true, false))
             .on_ok(move |_, window, cx| {
@@ -246,11 +247,9 @@ fn open_start(
             ))
             .w(super::dialogs::width(cx))
             .child(
-                Form::new().label_layout(Axis::Vertical).child(
-                    super::dialogs::labeled(label.clone())
-                        .description(description)
-                        .child(Input::new(&input)),
-                ),
+                FormRow::new(label.clone())
+                    .hint(description)
+                    .child(TextInput::new("flow-name", &input, label.clone())),
             )
             .footer(super::dialogs::footer(fl!("flow-start-ok"), valid, false))
             .on_ok(move |_, window, cx| {
@@ -313,25 +312,24 @@ fn open_finish(
             ))
             .w(super::dialogs::width(cx))
             .child(
-                Form::new()
-                    .label_layout(Axis::Vertical)
-                    .child(Field::new().child(div().text_sm().child(description.clone())))
+                v_flex()
+                    .w_full()
+                    .gap_3()
+                    .child(text::body(description.clone()))
                     .when(kind.is_tagged(), |form| {
-                        form.child(
-                            super::dialogs::labeled(fl!("flow-tag-message"))
-                                .child(Input::new(&message)),
-                        )
+                        form.child(FormRow::new(fl!("flow-tag-message")).child(TextInput::new(
+                            "flow-tag-message",
+                            &message,
+                            fl!("flow-tag-message"),
+                        )))
                     })
                     .child(
-                        Field::new().child(
-                            Checkbox::new("flow-keep")
-                                .label(fl!("flow-keep-branch"))
-                                .checked(toggle.get())
-                                .on_click(move |checked, window, _| {
-                                    toggle.set(*checked);
-                                    window.refresh();
-                                }),
-                        ),
+                        CheckRow::new("flow-keep", fl!("flow-keep-branch"))
+                            .checked(toggle.get())
+                            .on_change(move |checked, window, _| {
+                                toggle.set(checked);
+                                window.refresh();
+                            }),
                     ),
             )
             .footer(super::dialogs::footer(fl!("flow-finish-ok"), true, false))

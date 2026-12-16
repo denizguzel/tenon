@@ -7,15 +7,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// Light, dark, or whatever the operating system uses.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum ThemePreference {
-    Light,
-    Dark,
-    #[default]
-    System,
-}
+/// Light, dark, or whatever the operating system uses; saved as `"light"`, `"dark"` or
+/// `"system"`.
+pub(crate) use tenon_kit::theme::ThemePreference;
 
 /// Everything Tenon remembers. Unknown or missing fields fall back to defaults, so older
 /// and newer files both load.
@@ -186,6 +180,9 @@ pub(crate) struct ViewOptions {
     pub(crate) active_branch_only: bool,
     /// All Commits leaves out the strip of top authors over the commit list.
     pub(crate) author_strip_hidden: bool,
+    /// All Commits shows the filter chips under the search box (hidden until the funnel
+    /// button shows them).
+    pub(crate) filters_shown: bool,
 }
 
 /// How diffs and commit lists are shown.
@@ -219,6 +216,25 @@ pub(crate) struct DiffPreferences {
     pub(crate) image_mode: ImageMode,
     /// How files with a preview of their own (Markdown, data files…) show their changes.
     pub(crate) preview_mode: PreviewMode,
+    /// Where a repository's views (Local Changes, History, References) are switched.
+    pub(crate) view_switcher: ViewSwitcher,
+}
+
+/// Where a repository's views are switched.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ViewSwitcher {
+    /// A segmented switch in the toolbar, next to the branch.
+    Toolbar,
+    /// Rows at the top of the sidebar, above the branches.
+    #[default]
+    Sidebar,
+    /// A narrow column of icons at the left edge.
+    Rail,
+}
+
+impl ViewSwitcher {
+    pub(crate) const ALL: [ViewSwitcher; 3] = [Self::Toolbar, Self::Sidebar, Self::Rail];
 }
 
 /// How a changed file that has a preview of its own (rendered Markdown, a data file's
@@ -266,10 +282,11 @@ impl Default for DiffPreferences {
             gravatar: true,
             avatar_style: crate::avatar::AvatarStyle::Glass,
             sidebar_counts: false,
-            date_style: crate::commits::DateStyle::Iso,
+            date_style: crate::commits::DateStyle::DayMonthYearSlash,
             clock_style: crate::commits::ClockStyle::TwentyFourHour,
             image_mode: ImageMode::SideBySide,
             preview_mode: PreviewMode::Changes,
+            view_switcher: ViewSwitcher::Sidebar,
         }
     }
 }
@@ -445,51 +462,12 @@ impl Settings {
     }
 }
 
-/// The zoom levels Zoom In and Zoom Out step through, as in a browser.
-#[cfg_attr(not(gui), allow(dead_code))]
-const ZOOM_LEVELS: [f32; 11] = [0.67, 0.75, 0.8, 0.9, 1., 1.1, 1.25, 1.5, 1.75, 2., 2.5];
-
-/// The next zoom level in `direction` (+1 in, -1 out) from `current`, which need not be
-/// one of the levels; stays put at either end.
-#[cfg_attr(not(gui), allow(dead_code))]
-pub(crate) fn zoom_step(current: f32, direction: i32) -> f32 {
-    let current = clamp_zoom(current);
-    let next = if direction > 0 {
-        ZOOM_LEVELS.iter().find(|level| **level > current + 0.001)
-    } else {
-        ZOOM_LEVELS
-            .iter()
-            .rev()
-            .find(|level| **level < current - 0.001)
-    };
-    next.copied().unwrap_or(current)
-}
-
-/// A zoom read from the settings file, kept within the levels' range.
-#[cfg_attr(not(gui), allow(dead_code))]
-pub(crate) fn clamp_zoom(zoom: f32) -> f32 {
-    if zoom.is_finite() {
-        zoom.clamp(ZOOM_LEVELS[0], ZOOM_LEVELS[ZOOM_LEVELS.len() - 1])
-    } else {
-        1.
-    }
-}
+/// The zoom levels and their steps (View > Zoom In/Out), kept with the theme.
+#[cfg_attr(not(gui), allow(unused_imports))]
+pub(crate) use tenon_kit::theme::{clamp_zoom, zoom_step};
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn zoom_steps() {
-        use super::{clamp_zoom, zoom_step};
-        assert_eq!(zoom_step(1., 1), 1.1);
-        assert_eq!(zoom_step(1., -1), 0.9);
-        assert_eq!(zoom_step(1.2, 1), 1.25);
-        assert_eq!(zoom_step(1.2, -1), 1.1);
-        assert_eq!(zoom_step(2.5, 1), 2.5);
-        assert_eq!(zoom_step(0.67, -1), 0.67);
-        assert_eq!(clamp_zoom(f32::NAN), 1.);
-        assert_eq!(clamp_zoom(9.), 2.5);
-    }
-
     use super::*;
 
     #[test]

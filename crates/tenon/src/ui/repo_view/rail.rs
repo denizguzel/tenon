@@ -1,23 +1,20 @@
-//! The rail: a narrow column of icons with labels at the left of a repository, which
-//! switches between its views (Local Changes with the number of changes, History,
-//! References) and opens the Worktrees overview, a terminal and Preferences.
+//! Where a repository's views (Local Changes with the number of changes, History,
+//! References) are switched, as picked in Preferences ([`ViewSwitcher`]): a segmented switch
+//! in the toolbar, rows at the top of the sidebar, or a narrow icon rail at the left edge.
+//! The Worktrees overview and the terminal sit in the toolbar, or in the rail when there
+//! is one.
 
-use gpui_kit::TestSupportExt as _;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, StyledExt as _, h_flex, tooltip::Tooltip, v_flex,
-};
-use gpui_kit::{
-    ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
-};
+use gpui_kit::{AnyElement, App, ClickEvent, Context, IntoElement, Window};
+use tenon_kit::chrome::{IconRail, RailItem, RailLayout};
+use tenon_kit::controls::{IconButton, Segment, Segmented};
 
 use super::{Mode, RepoView};
 use crate::i18n::fl;
+use crate::settings::ViewSwitcher;
 use crate::ui::icons::Ph;
 
-/// The rail's width.
-pub(super) const RAIL_WIDTH: f32 = 80.;
+/// The views in the order every switch shows them.
+const VIEWS: [Mode; 3] = [Mode::LocalChanges, Mode::History, Mode::References];
 
 /// What a rail entry does when clicked.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,166 +22,162 @@ enum Entry {
     View(Mode),
     Worktrees,
     Terminal,
-    Preferences,
+}
+
+/// Where the views are switched, from Preferences.
+pub(super) fn view_switcher(cx: &App) -> ViewSwitcher {
+    crate::ui::diff_settings::get(cx).view_switcher
 }
 
 impl RepoView {
-    pub(super) fn render_rail(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme().clone();
-        let changes = self.status.entries.len();
-        let item = |id: &'static str,
-                    entry: Entry,
-                    icon: Ph,
-                    label: String,
-                    tooltip: String,
-                    badge: Option<usize>,
-                    cx: &mut Context<Self>| {
-            let active = matches!(entry, Entry::View(mode) if mode == self.mode);
-            // Preferences is the gear alone, as in most apps; its name is in the tooltip.
-            let label_hidden = entry == Entry::Preferences;
-            let tooltip: SharedString = tooltip.into();
-            v_flex()
-                .id(ElementId::Name(id.into()))
-                .test_support()
-                .role(if matches!(entry, Entry::View(_)) {
-                    Role::Tab
-                } else {
-                    Role::Button
-                })
-                .aria_label(label.clone())
-                .when(matches!(entry, Entry::View(_)), |this| {
-                    this.aria_selected(active)
-                })
-                .relative()
-                .w(px(RAIL_WIDTH - 10.))
-                .py_1p5()
-                .gap_0p5()
-                .items_center()
-                .rounded(theme.radius_lg)
-                .cursor_pointer()
-                .when(active, |this| this.bg(theme.list_active))
-                .when(!active, |this| this.hover(|this| this.bg(theme.list_hover)))
-                .child(Icon::new(icon).size_5().text_color(if active {
-                    theme.foreground
-                } else {
-                    theme.muted_foreground
-                }))
-                .when(!label_hidden, |this| {
-                    this.child(
-                        div()
-                            .max_w_full()
-                            .px_0p5()
-                            .truncate()
-                            .text_xs()
-                            .text_color(if active {
-                                theme.foreground
-                            } else {
-                                theme.muted_foreground
-                            })
-                            .when(active, |this| this.font_medium())
-                            .child(label),
-                    )
-                })
-                .children(badge.filter(|n| *n > 0).map(|n| {
-                    div()
-                        .absolute()
-                        .top(px(2.))
-                        .right(px(12.))
-                        .min_w(px(16.))
-                        .h(px(16.))
-                        .px_1()
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(theme.primary)
-                        .text_color(theme.primary_foreground)
-                        .text_size(px(10.))
-                        .font_medium()
-                        .child(if n > 999 {
-                            "999+".to_owned()
-                        } else {
-                            n.to_string()
-                        })
-                }))
-                .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.rail_clicked(entry, window, cx)
-                }))
-        };
-        let top = v_flex()
-            .gap_1()
-            .items_center()
-            .child(item(
+    /// The view's id, icon, name and tooltip; `long` names it in full (rows in the
+    /// sidebar), otherwise in a word (rail tooltips, the toolbar's switch).
+    fn view_parts(mode: Mode, long: bool) -> (&'static str, Ph, String, String) {
+        match mode {
+            Mode::LocalChanges => (
                 "rail-changes",
-                Entry::View(Mode::LocalChanges),
                 Ph::GitDiff,
-                fl!("rail-changes"),
+                if long {
+                    fl!("sidebar-local-changes")
+                } else {
+                    fl!("rail-changes")
+                },
                 crate::i18n::fl_os!("rail-changes-tooltip", "rail-changes-tooltip-macos"),
-                Some(changes),
-                cx,
-            ))
-            .child(item(
+            ),
+            Mode::History => (
                 "rail-history",
-                Entry::View(Mode::History),
                 Ph::ClockCounterClockwise,
                 fl!("rail-history"),
                 crate::i18n::fl_os!("rail-history-tooltip", "rail-history-tooltip-macos"),
-                None,
-                cx,
-            ))
-            .child(item(
+            ),
+            Mode::References => (
                 "rail-references",
-                Entry::View(Mode::References),
                 Ph::GitBranch,
-                fl!("rail-references"),
+                if long {
+                    fl!("references-view")
+                } else {
+                    fl!("rail-references")
+                },
                 fl!("references-view"),
-                None,
-                cx,
-            ))
-            .child(div().w_8().h_px().my_1().bg(theme.border))
-            .child(item(
+            ),
+        }
+    }
+
+    fn rail_item(&self, entry: Entry, long: bool, cx: &mut Context<Self>) -> RailItem {
+        let (id, icon, label, tooltip) = match entry {
+            Entry::View(mode) => Self::view_parts(mode, long),
+            Entry::Worktrees => (
                 "rail-worktrees",
-                Entry::Worktrees,
                 Ph::TreeStructure,
                 fl!("rail-worktrees"),
                 fl!("rail-worktrees-tooltip"),
-                None,
-                cx,
-            ))
-            .child(item(
+            ),
+            Entry::Terminal => (
                 "rail-terminal",
-                Entry::Terminal,
                 Ph::TerminalWindow,
                 fl!("rail-terminal"),
                 fl!("menu-open-console"),
-                None,
-                cx,
-            ));
-        let bottom = item(
-            "rail-preferences",
-            Entry::Preferences,
-            Ph::Gear,
-            fl!("rail-preferences"),
-            crate::i18n::fl_os!("rail-preferences-tooltip", "rail-preferences-tooltip-macos"),
-            None,
-            cx,
-        );
-        v_flex()
-            .id("repo-rail")
-            .role(Role::TabList)
-            .aria_label(fl!("rail-label"))
-            .flex_none()
-            .w(px(RAIL_WIDTH))
-            .h_full()
-            .py_2()
-            .items_center()
-            .justify_between()
-            .border_r_1()
-            .border_color(theme.border)
-            .bg(theme.sidebar)
-            .child(top)
-            .child(h_flex().child(bottom))
+            ),
+        };
+        let item = RailItem::new(id, icon, label)
+            .tooltip(tooltip)
+            .selected(matches!(entry, Entry::View(mode) if mode == self.mode))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.rail_clicked(entry, window, cx)
+            }));
+        if entry == Entry::View(Mode::LocalChanges) {
+            item.count(self.status.entries.len())
+        } else {
+            item
+        }
+    }
+
+    /// The icon rail at the left edge, when the views are switched there.
+    pub(super) fn render_rail(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if view_switcher(cx) != ViewSwitcher::Rail {
+            return None;
+        }
+        let mut rail = IconRail::new("repo-rail", fl!("rail-label")).layout(RailLayout::Compact);
+        for mode in VIEWS {
+            rail = rail.view(self.rail_item(Entry::View(mode), false, cx));
+        }
+        let rail = rail
+            .separator()
+            .action(self.rail_item(Entry::Worktrees, false, cx))
+            .action(self.rail_item(Entry::Terminal, false, cx));
+        Some(rail.into_any_element())
+    }
+
+    /// The views as rows at the top of the sidebar, when they are switched there.
+    pub(super) fn render_view_list(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if view_switcher(cx) != ViewSwitcher::Sidebar {
+            return None;
+        }
+        let mut list = IconRail::new("repo-rail", fl!("rail-label")).layout(RailLayout::List);
+        for mode in VIEWS {
+            list = list.view(self.rail_item(Entry::View(mode), true, cx));
+        }
+        Some(list.into_any_element())
+    }
+
+    /// The views as a segmented switch in the toolbar, when they are switched there.
+    pub(super) fn render_view_switch(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if view_switcher(cx) != ViewSwitcher::Toolbar {
+            return None;
+        }
+        let changes = self.status.entries.len();
+        let segments = VIEWS.map(|mode| {
+            let (_, icon, label, _) = Self::view_parts(mode, false);
+            let segment = Segment::new(label).icon(icon);
+            if mode == Mode::LocalChanges {
+                segment.count(changes)
+            } else {
+                segment
+            }
+        });
+        let selected = VIEWS.iter().position(|mode| *mode == self.mode);
+        let view = cx.entity().downgrade();
+        Some(
+            Segmented::new("repo-views", segments)
+                .small()
+                .selected(selected)
+                .on_change(move |ix, _, cx| {
+                    if let Some(mode) = VIEWS.get(ix).copied() {
+                        let _ = view.update(cx, |this, cx| this.set_mode(mode, cx));
+                    }
+                })
+                .into_any_element(),
+        )
+    }
+
+    /// The Worktrees overview and the terminal as toolbar buttons, unless the rail holds
+    /// them.
+    pub(super) fn render_tool_buttons(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if view_switcher(cx) == ViewSwitcher::Rail {
+            return Vec::new();
+        }
+        vec![
+            IconButton::new(
+                "rail-worktrees",
+                Ph::TreeStructure,
+                fl!("rail-worktrees-tooltip"),
+            )
+            .small()
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.rail_clicked(Entry::Worktrees, window, cx)
+            }))
+            .into_any_element(),
+            IconButton::new(
+                "rail-terminal",
+                Ph::TerminalWindow,
+                fl!("menu-open-console"),
+            )
+            .small()
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.rail_clicked(Entry::Terminal, window, cx)
+            }))
+            .into_any_element(),
+        ]
     }
 
     fn rail_clicked(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
@@ -192,9 +185,6 @@ impl RepoView {
             Entry::View(mode) => self.set_mode(mode, cx),
             Entry::Worktrees => self.show_worktrees(window, cx),
             Entry::Terminal => self.open_terminal(window, cx),
-            Entry::Preferences => {
-                window.dispatch_action(Box::new(crate::ui::workspace::OpenPreferences), cx)
-            }
         }
     }
 }

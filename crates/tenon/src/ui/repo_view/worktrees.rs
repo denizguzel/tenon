@@ -4,20 +4,21 @@
 
 use std::time::Duration;
 
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    dialog::{DialogClose, DialogFooter},
-    h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity,
     Window, div, prelude::FluentBuilder as _, px,
 };
+use tenon_kit::controls::ActionButton;
+use tenon_kit::dialog::DialogFooter;
+use tenon_kit::feedback::{Banner, Kind};
+use tenon_kit::foundations::{Badge, Tone};
+use tenon_kit::git::{AheadBehind, DiffStat};
+use tenon_kit::layout::Card;
 use tenon_model::WorktreeStatus;
 
-use super::{RepoView, RepoViewEvent, sync_chip};
+use super::{RepoView, RepoViewEvent};
 use crate::i18n::fl;
 use crate::ui::dialogs;
 use crate::ui::icons::Ph;
@@ -50,15 +51,7 @@ impl RepoView {
                 ))
                 .w(crate::ui::theme::zoomed(760., cx))
                 .child(view.clone())
-                .footer(dialogs::bar(
-                    DialogFooter::new().child(dialogs::slot(
-                        DialogClose::new().child(
-                            Button::new("worktrees-close")
-                                .label(fl!("dialog-close"))
-                                .ghost(),
-                        ),
-                    )),
-                ))
+                .footer(DialogFooter::close(fl!("dialog-close")))
         });
     }
 }
@@ -91,52 +84,38 @@ impl RepoView {
     /// repository, and the way there. Nothing else tells the two apart at a glance.
     pub(super) fn render_worktree_band(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (main, name) = self.main_worktree()?;
-        let theme = cx.theme().clone();
+        let muted = cx.theme().muted_foreground;
         let main_path = crate::paths::from_backend(self.handle.distro.as_deref(), &main.path);
+        let message = h_flex()
+            .gap_2()
+            .child(
+                div()
+                    .flex_none()
+                    .font_medium()
+                    .child(fl!("worktree-band", repo = name)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(main.path.clone()),
+            );
         Some(
-            h_flex()
-                .flex_none()
-                .h_9()
-                .px_3()
-                .gap_2()
-                .border_b_1()
-                .border_color(theme.border)
-                .bg(theme.primary.opacity(0.14))
-                .text_sm()
-                .child(
-                    Icon::new(Ph::TreeStructure)
-                        .size_4()
-                        .text_color(theme.primary),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .font_medium()
-                        .child(fl!("worktree-band", repo = name)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(main.path.clone()),
-                )
-                .child(
-                    Button::new("worktree-band-main")
+            Banner::new("worktree-band", Kind::Info, message)
+                .icon(Ph::TreeStructure)
+                .action(
+                    ActionButton::outline("worktree-band-main", fl!("worktree-band-open-main"))
                         .small()
-                        .outline()
-                        .label(fl!("worktree-band-open-main"))
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                             cx.emit(RepoViewEvent::Switch(main_path.clone()));
                         })),
                 )
-                .child(
-                    Button::new("worktree-band-all")
+                .action(
+                    ActionButton::ghost("worktree-band-all", fl!("worktree-band-all"))
                         .small()
-                        .ghost()
-                        .label(fl!("worktree-band-all"))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.show_worktrees(window, cx);
                         })),
@@ -180,13 +159,17 @@ impl Overview {
         }
     }
 
+    /// One worktree as a card: its branch, how far from the upstream, its changes and
+    /// Switch in the header; its folder and last commit below.
     fn render_row(
         &self,
         ix: usize,
         worktree: &WorktreeStatus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme().clone();
+        let theme = cx.theme();
+        let (muted, current_fill, radius) =
+            (theme.muted_foreground, theme.list_active, theme.radius_lg);
         let info = &worktree.info;
         let name = match (&info.branch, &info.head) {
             (Some(branch), _) => branch.clone(),
@@ -201,21 +184,16 @@ impl Overview {
         let changes = match worktree.uncommitted {
             Some(0) => div()
                 .text_xs()
-                .text_color(theme.muted_foreground)
+                .text_color(muted)
                 .child(fl!("worktrees-clean"))
                 .into_any_element(),
-            Some(count) => div()
-                .px_1p5()
-                .rounded(theme.radius)
-                .bg(theme.warning.opacity(0.15))
-                .text_xs()
-                .font_medium()
-                .text_color(theme.warning)
-                .child(fl!("worktrees-changes", count = count))
+            Some(count) => Badge::new(fl!("worktrees-changes", count = count))
+                .tone(Tone::Warning)
+                .small()
                 .into_any_element(),
             None => div()
                 .text_xs()
-                .text_color(theme.muted_foreground)
+                .text_color(muted)
                 .child(fl!("worktree-missing"))
                 .into_any_element(),
         };
@@ -223,24 +201,7 @@ impl Overview {
         let lines = worktree
             .lines
             .filter(|lines| lines.added > 0 || lines.removed > 0)
-            .map(|lines| {
-                let colors = crate::ui::theme::TenonColors::get(cx);
-                h_flex()
-                    .flex_none()
-                    .gap_1()
-                    .text_xs()
-                    .font_medium()
-                    .child(
-                        div()
-                            .text_color(colors.added)
-                            .child(format!("+{}", lines.added)),
-                    )
-                    .child(
-                        div()
-                            .text_color(colors.deleted)
-                            .child(format!("\u{2212}{}", lines.removed)),
-                    )
-            });
+            .map(|lines| DiffStat::new(lines.added as usize, lines.removed as usize));
         let (ahead, behind) = worktree
             .upstream
             .as_ref()
@@ -259,72 +220,49 @@ impl Overview {
                         .child(crate::ui::start::age_text(commit.author.time)),
                 )
         });
-        v_flex()
-            .gap_1()
-            .px_3()
-            .py_2()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-            .when(info.is_current, |this| this.bg(theme.list_active))
+        let trailing = h_flex()
+            .gap_2()
+            .when(info.is_current, |this| {
+                this.child(
+                    Badge::new(fl!("worktrees-current"))
+                        .tone(Tone::Accent)
+                        .small(),
+                )
+            })
+            .child(AheadBehind::new(ahead, behind))
+            .children(lines)
+            .child(changes)
             .child(
-                h_flex()
-                    .gap_2()
-                    .child(Icon::new(icon).size_4().text_color(theme.muted_foreground))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .font_medium()
-                            .child(name),
-                    )
-                    .when(info.is_current, |this| {
-                        this.child(
-                            div()
-                                .flex_none()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(fl!("worktrees-current")),
-                        )
-                    })
-                    .child(div().flex_1())
-                    .when(ahead > 0, |this| {
-                        this.child(sync_chip(Ph::ArrowUp, ahead, theme.success, &theme))
-                    })
-                    .when(behind > 0, |this| {
-                        this.child(sync_chip(Ph::ArrowDown, behind, theme.warning, &theme))
-                    })
-                    .children(lines)
-                    .child(changes)
-                    .child(
-                        Button::new(("worktree-open", ix))
-                            .outline()
-                            .xsmall()
-                            .label(fl!("worktrees-open"))
-                            .disabled(info.is_current || info.missing)
-                            .on_click(move |_: &ClickEvent, window, cx| {
-                                let path = ui_path.clone();
-                                let _ = repo_view
-                                    .update(cx, |_, cx| cx.emit(RepoViewEvent::Switch(path)));
-                                window.close_dialog(cx);
-                            }),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .gap_3()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(
-                        div()
-                            .flex_none()
-                            .max_w_1_2()
-                            .truncate()
-                            .child(info.path.clone()),
-                    )
-                    .children(commit),
-            )
+                ActionButton::outline(("worktree-open", ix), fl!("worktrees-open"))
+                    .xsmall()
+                    .disabled(info.is_current || info.missing)
+                    .on_click(move |_: &ClickEvent, window, cx| {
+                        let path = ui_path.clone();
+                        let _ = repo_view.update(cx, |_, cx| cx.emit(RepoViewEvent::Switch(path)));
+                        window.close_dialog(cx);
+                    }),
+            );
+        let card = Card::new().title(name).icon(icon).trailing(trailing).child(
+            h_flex()
+                .px_3()
+                .py_2()
+                .gap_3()
+                .text_xs()
+                .text_color(muted)
+                .child(
+                    div()
+                        .flex_none()
+                        .max_w_1_2()
+                        .truncate()
+                        .child(info.path.clone()),
+                )
+                .children(commit),
+        );
+        // The worktree shown in this tab stands out.
+        div()
+            .rounded(radius)
+            .when(info.is_current, |this| this.bg(current_fill))
+            .child(card)
             .into_any_element()
     }
 }

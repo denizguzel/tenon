@@ -2,36 +2,42 @@
 //! shows it.
 
 use std::rc::Rc;
+use tenon_kit::menu::ContextMenuExt as _;
 
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, ElementExt as _, Sizable as _,
-    button::{Button, ButtonVariants as _},
+    ActiveTheme as _,
     diff::{Diff, DiffFile, DiffGutterMarker, DiffLinePosition, DiffSide},
     h_flex,
-    menu::ContextMenuExt as _,
 };
 use gpui_kit::{
     Anchor, AnyElement, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     anchored, canvas, deferred, div, point, prelude::FluentBuilder as _, px,
 };
+use tenon_kit::code::{BinaryFilePlaceholder, FileHeader, LargeFileNotice};
+use tenon_kit::controls::ActionButton;
+use tenon_kit::feedback::EmptyState;
+use tenon_kit::foundations::FileStatus;
+use tenon_kit::foundations::tokens::stroke;
+use tenon_kit::list::PaneBar;
 use tenon_model::{DiffContent, DiffTarget, Operation, PatchTarget};
 
-use super::menus::hunk_menu;
+use super::menus::{file_actions_menu, hunk_menu};
 use super::{
     DiffPane, DiscardHunk, DiscardLines, LoadedDiff, LocalChangesView, OpaqueReason, PatchAction,
     StageHunk, StageLines,
 };
 use crate::changes::Section;
+use crate::diff_toolbar::PaneKind;
 use crate::i18n::fl;
 use crate::patch::{LineId, Patch, Side};
 use crate::text;
 use crate::ui::dialogs;
 use crate::ui::diff_settings;
+use crate::ui::diff_toolbar::{Click, DiffToolbar, StageSpec, measured};
 use crate::ui::diff_view;
 use crate::ui::preview::{self, Preview, PreviewView};
-use crate::ui::theme::TenonColors;
 
 impl LocalChangesView {
     /// Fetches the diff of the cursor file. The old diff stays on screen until the new one
@@ -347,45 +353,41 @@ impl LocalChangesView {
         match &self.diff {
             DiffPane::None => {
                 if self.unstaged.rows.is_empty() && self.staged.rows.is_empty() {
-                    self.empty_state(
+                    empty_state(
+                        "changes-empty",
                         Ph::GitDiff,
                         fl!("changes-empty-title"),
-                        Some(fl!("changes-empty-description")),
-                        cx,
+                        fl!("changes-empty-description"),
                     )
                 } else {
-                    self.empty_state(
+                    empty_state(
+                        "changes-select",
                         Ph::GitDiff,
                         fl!("changes-select-title"),
-                        Some(fl!("changes-select-description")),
-                        cx,
+                        fl!("changes-select-description"),
                     )
                 }
             }
             DiffPane::Preview(view) => preview::alone(view, cx),
-            DiffPane::Binary => self.empty_state(
-                Ph::File,
-                fl!("diff-binary-title"),
-                Some(fl!("diff-binary-description")),
-                cx,
-            ),
-            DiffPane::TooLarge => self.empty_state(
-                Ph::File,
-                fl!("diff-too-large-title"),
-                Some(fl!("diff-too-large-description")),
-                cx,
-            ),
+            DiffPane::Binary => BinaryFilePlaceholder::new("diff-binary", fl!("diff-binary-title"))
+                .description(fl!("diff-binary-description"))
+                .into_any_element(),
+            DiffPane::TooLarge => {
+                LargeFileNotice::new("diff-too-large", fl!("diff-too-large-title"))
+                    .description(fl!("diff-too-large-description"))
+                    .into_any_element()
+            }
             DiffPane::Conflict(loaded) => match &loaded.view {
                 Some(view) => div()
                     .flex_1()
                     .min_h_0()
                     .child(view.clone())
                     .into_any_element(),
-                None => self.empty_state(
+                None => empty_state(
+                    "conflict-none-left",
                     Ph::CheckCircle,
                     fl!("conflict-none-left"),
-                    Some(fl!("conflict-none-left-description")),
-                    cx,
+                    fl!("conflict-none-left-description"),
                 ),
             },
             DiffPane::ConflictOpaque { reason, .. } => {
@@ -403,18 +405,20 @@ impl LocalChangesView {
                         fl!("conflict-missing-description"),
                     ),
                 };
-                self.empty_state(Ph::Warning, title, Some(description), cx)
+                empty_state("conflict-opaque", Ph::Warning, title, description)
             }
-            DiffPane::Unchanged => self.empty_state(
+            DiffPane::Unchanged => empty_state(
+                "diff-unchanged",
                 Ph::GitDiff,
                 fl!("diff-unchanged-title"),
-                Some(fl!("diff-unchanged-description")),
-                cx,
+                fl!("diff-unchanged-description"),
             ),
-            DiffPane::Failed(message) => {
-                let message = message.clone();
-                self.empty_state(Ph::Warning, fl!("diff-error-title"), Some(message), cx)
-            }
+            DiffPane::Failed(message) => empty_state(
+                "diff-failed",
+                Ph::Warning,
+                fl!("diff-error-title"),
+                message.clone(),
+            ),
             DiffPane::Text(loaded) => {
                 let file_preview = loaded.preview.clone();
                 let actions_allowed = !loaded.conflicted;
@@ -463,9 +467,14 @@ impl LocalChangesView {
                     // Right-click on a hunk: its menu (the kit skips an empty one).
                     .context_menu({
                         let view = cx.entity();
-                        move |menu, _, cx| match view.read(cx).hovered_hunk {
-                            Some(hunk) => hunk_menu(menu, &view, section, hunk),
-                            None => menu,
+                        move |menu, window, cx| {
+                            let hovered = view.read(cx).hovered_hunk;
+                            match hovered {
+                                Some(hunk) => {
+                                    hunk_menu(&view, section, hunk).build(menu, window, cx)
+                                }
+                                None => menu,
+                            }
                         }
                     })
                     .into_any_element();
@@ -565,7 +574,7 @@ impl LocalChangesView {
                         .absolute()
                         .inset_0()
                         .justify_center()
-                        .child(div().w(px(2.)).h_full().bg(theme.primary)),
+                        .child(div().w(stroke::MARKER).h_full().bg(theme.primary)),
                 );
                 let start = patch
                     .hunk_start(hunk)
@@ -586,10 +595,9 @@ impl LocalChangesView {
                         PatchAction::Unstage => (fl!("diff-unstage-hunk"), &StageHunk),
                         PatchAction::Discard => (fl!("diff-discard-hunk"), &DiscardHunk),
                     };
-                    Button::new(ElementId::named_usize(id, hunk))
+                    ActionButton::new(ElementId::named_usize(id, hunk), label)
                         .small()
-                        .label(label)
-                        .tooltip_with_action(tooltip, key, Some(diff_view::KEY_CONTEXT))
+                        .tooltip_action(tooltip, key, Some(diff_view::KEY_CONTEXT))
                         .on_click(move |_, window, cx| {
                             view.update(cx, |this, cx| this.patch_hunk(action, hunk, window, cx));
                         })
@@ -623,8 +631,6 @@ impl LocalChangesView {
     }
 
     pub(super) fn render_diff_header(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let colors = TenonColors::get(cx);
         let conflict_path = match &self.diff {
             DiffPane::Conflict(loaded) => Some(loaded.path.clone()),
             DiffPane::ConflictOpaque { path, .. } => Some(path.clone()),
@@ -635,98 +641,96 @@ impl LocalChangesView {
             let (count, resolved) = self.conflict_progress(cx);
             return self.render_conflict_header(path, editable, count, resolved, cx);
         }
-        let DiffPane::Text(loaded) = &self.diff else {
-            return h_flex()
-                .flex_none()
-                .h_9()
-                .border_b_1()
-                .border_color(theme.border)
-                .into_any_element();
+        // A binary file or an image has no lines: only the file-level buttons and the file's
+        // menu apply. Anything else has nothing to name, and the bar keeps its place so the
+        // hairline meets the lists'.
+        let (section, path, counts, text, can_patch) = match &self.diff {
+            DiffPane::Text(loaded) => (
+                loaded.section,
+                loaded.path.clone(),
+                Some((loaded.additions, loaded.deletions)),
+                true,
+                !loaded.conflicted,
+            ),
+            DiffPane::Binary | DiffPane::Preview(_) => match &self.cursor {
+                Some((section, path, _)) => (*section, path.clone(), None, false, true),
+                None => return PaneBar::new().into_any_element(),
+            },
+            _ => return PaneBar::new().into_any_element(),
         };
-        let has_selection = !self.selected_line_ids().is_empty();
-        let section = loaded.section;
-        let can_patch = loaded.patch.is_some() && !loaded.conflicted;
-        let line_action = |id: &'static str,
-                           icon: Ph,
-                           label: String,
-                           action: PatchAction,
-                           cx: &mut Context<Self>| {
-            let key: &dyn gpui_kit::Action = match action {
-                PatchAction::Discard => &DiscardLines,
-                _ => &StageLines,
-            };
-            let button = Button::new(id)
-                .ghost()
-                .small()
-                .icon(icon)
-                .disabled(!(can_patch && has_selection))
-                .accessibility_label(label.clone());
-            if has_selection {
-                button.tooltip_with_action(label, key, Some(diff_view::KEY_CONTEXT))
+        let selected = if text {
+            self.selected_line_ids().len()
+        } else {
+            0
+        };
+        let row = self.list(section).rows.iter().find(|row| row.path == path);
+        let status = row.and_then(|row| FileStatus::from_code(row.code));
+        let untracked = row.is_some_and(|row| row.code == "?");
+        let view = cx.entity();
+        let on_stage: Click = {
+            let (view, path) = (view.clone(), path.clone());
+            Rc::new(move |_, window, cx| {
+                view.update(cx, |this, cx| {
+                    if selected > 0 {
+                        let action = match section {
+                            Section::Unstaged => PatchAction::Stage,
+                            Section::Staged => PatchAction::Unstage,
+                        };
+                        this.patch_selected_lines(action, window, cx);
+                    } else {
+                        this.toggle_stage(section, vec![path.clone()], window, cx);
+                    }
+                });
+            })
+        };
+        let on_discard: Option<Click> = (section == Section::Unstaged).then(|| {
+            let (view, path) = (view.clone(), path.clone());
+            Rc::new(
+                move |_: &ClickEvent, window: &mut Window, cx: &mut gpui_kit::App| {
+                    view.update(cx, |this, cx| {
+                        if selected > 0 {
+                            this.patch_selected_lines(PatchAction::Discard, window, cx);
+                        } else {
+                            this.discard_files(vec![path.clone()], window, cx);
+                        }
+                    });
+                },
+            ) as Rc<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)>
+        });
+        let mut toolbar = DiffToolbar::new(&self.diff_state, &self.diff_keys)
+            .kind(if text {
+                PaneKind::Text
             } else {
-                button.tooltip(fl!("diff-select-lines-first"))
-            }
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.patch_selected_lines(action, window, cx);
-            }))
-        };
-        let title = h_flex()
-            .min_w_0()
-            .gap_1p5()
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_sm()
-                    .child(loaded.path.clone()),
-            )
-            .child(
-                h_flex()
-                    .flex_none()
-                    .gap_1()
-                    .text_xs()
-                    .child(
-                        div()
-                            .text_color(colors.added)
-                            .child(format!("+{}", loaded.additions)),
-                    )
-                    .child(
-                        div()
-                            .text_color(colors.deleted)
-                            .child(format!("\u{2212}{}", loaded.deletions)),
-                    ),
-            );
-        let actions = match section {
-            Section::Unstaged => h_flex()
-                .gap_0p5()
-                .child(line_action(
-                    "stage-lines",
-                    Ph::Plus,
-                    fl!("diff-stage-lines"),
-                    PatchAction::Stage,
-                    cx,
-                ))
-                .child(line_action(
-                    "discard-lines",
-                    Ph::ArrowCounterClockwise,
-                    fl!("diff-discard-lines"),
-                    PatchAction::Discard,
-                    cx,
-                ))
-                // Pressing a button must not clear the line selection it acts on.
-                .keep_text_selection("line-actions")
-                .into_any_element(),
-            Section::Staged => h_flex()
-                .child(line_action(
-                    "unstage-lines",
-                    Ph::Minus,
-                    fl!("diff-unstage-lines"),
-                    PatchAction::Unstage,
-                    cx,
-                ))
-                .keep_text_selection("line-actions")
-                .into_any_element(),
-        };
-        diff_view::header(title, Some(actions), &self.diff_state, cx).into_any_element()
+                PaneKind::Opaque
+            })
+            .menu({
+                let (view, path) = (view.clone(), path.clone());
+                move || file_actions_menu(&view, &path, untracked)
+            });
+        if can_patch {
+            toolbar = toolbar.stage(StageSpec {
+                staged: section == Section::Staged,
+                selected,
+                on_stage,
+                on_discard,
+            });
+        }
+        let mut header = FileHeader::new("local-changes-file", path)
+            .when_some(status, |header, status| header.status(status))
+            .when_some(counts, |header, (added, removed)| {
+                header.stats(added, removed)
+            });
+        for group in toolbar.groups(cx) {
+            header = header.action_group(group);
+        }
+        measured(&self.diff_keys, header).into_any_element()
     }
+}
+
+/// What the diff pane shows instead of a diff: an icon, a title and a sentence.
+fn empty_state(id: &'static str, icon: Ph, title: String, description: String) -> AnyElement {
+    EmptyState::new(id, title)
+        .icon(icon)
+        .description(description)
+        .into_any_element()
 }

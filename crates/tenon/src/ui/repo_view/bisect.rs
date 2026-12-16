@@ -1,10 +1,10 @@
 //! `git bisect run` from the bisect band: ask for the command that decides each step, run
 //! it as a write operation (cancellable, through the WSL agent too) and say what it found.
 
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, WindowExt as _, button::Button, h_flex, spinner::Spinner,
-};
-use gpui_kit::{ClickEvent, Context, IntoElement, ParentElement as _, Styled as _, Window, div};
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::{ClickEvent, Context, IntoElement, Window};
+use tenon_kit::controls::ActionButton;
+use tenon_kit::feedback::{Banner, Kind};
 use tenon_model::{ErrorKind, Operation};
 
 use super::RepoView;
@@ -120,30 +120,11 @@ impl RepoView {
 
     /// The bisect band while a command decides the steps: a spinner and Cancel.
     pub(super) fn render_bisect_run_band(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
-        h_flex()
-            .flex_none()
-            .h_9()
-            .px_3()
-            .gap_2()
-            .border_b_1()
-            .border_color(theme.border)
-            .bg(theme.warning.opacity(0.08))
-            .text_sm()
-            .child(Icon::new(Ph::BugBeetle).size_4().text_color(theme.warning))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(fl!("bisect-running")),
-            )
-            .child(Spinner::new().small())
-            .child(
-                Button::new("bisect-run-cancel")
+        Banner::new("bisect-band", Kind::Warning, fl!("bisect-running"))
+            .busy(true)
+            .action(
+                ActionButton::outline("bisect-run-cancel", fl!("bisect-run-cancel"))
                     .small()
-                    .outline()
-                    .label(fl!("bisect-run-cancel"))
                     .on_click(
                         cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_bisect_run(cx)),
                     ),

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tenon design demos</title>
+  <link rel="stylesheet" href="./kit/tokens.css">
+  <link rel="stylesheet" href="./kit/app.css">
+  <script type="module" src="./kit/demo.ts"></script>
+  <script type="module" src="./kit/index.ts"></script>
+  <style>
+    main { max-inline-size: 1100px; margin-inline: auto; }
+    header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-block-end: 14px; }
+    h1 { margin: 0; font-size: 18px; }
+    #filter { margin-inline-start: auto; inline-size: 260px; }
+    table { inline-size: 100%; border-collapse: collapse; }
+    th { text-align: start; font-weight: 600; font-size: 11.5px; color: var(--muted); padding: 6px 10px; border-block-end: 1px solid var(--border); }
+    td { padding: 9px 10px; border-block-end: 1px solid var(--border); vertical-align: top; }
+    tr:hover td { background: var(--hover); }
+    td.n, td.date { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    td a { color: var(--fg); font-weight: 600; text-decoration: none; }
+    td a:hover { color: var(--ring); }
+    td .desc { margin-block-start: 2px; color: var(--muted); font-size: 12px; line-height: 1.45; max-inline-size: 70ch; }
+    .empty { padding: 24px 10px; color: var(--muted); }
+  </style>
+</head>
+<body data-nav="off">
+  <main class="page">
+    <header>
+      <h1>Design demos <span class="chip" id="count">0</span></h1>
+      <div class="seg" id="sort"><span class="on" data-value="date">Newest</span><span data-value="name">Name</span></div>
+      <input class="input" id="filter" type="search" placeholder="Filter (press /)" aria-label="Filter demos" autofocus>
+    </header>
+    <table>
+      <thead><tr><th>#</th><th>Demo</th><th>Created</th><th>Changed</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="empty" id="empty" hidden></p>
+    <p class="muted">Copy <a href="/template.html">the template</a> to <code>design/demos/</code> to start one; it shows up here without a restart.</p>
+  </main>
+</body>
+</html>

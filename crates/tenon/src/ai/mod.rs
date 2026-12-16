@@ -10,7 +10,9 @@ mod settings;
 
 pub(crate) use providers::{build_provider, openai_key};
 pub(crate) use report::{
-    cost_text, footer_text, left_out_lines, masked_lines, request_parts, request_plain_text,
+    DiffFile, DiffLine, DiffLineKind, LeftOutKind, Outcome, OutcomeMark, SectionId, SentSection,
+    cost_text, diff_files, facts, footer_text, left_out_lines, masked_excerpt, masked_lines,
+    outcomes, overview, request_plain_text, sent_sections,
 };
 pub(crate) use session::{RunSummary, follow_up_base, split_streamed};
 pub(crate) use settings::{AiSettings, Blocked, ProviderChoice, host_of, is_local, preset_name};

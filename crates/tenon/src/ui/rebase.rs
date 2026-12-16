@@ -2,21 +2,19 @@
 //! (pick, reword, edit, squash, fixup, drop), reorderable, then run in one go.
 
 use crate::ui::icons::Ph;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    input::{Textarea, TextareaState},
-    menu::{DropdownMenu as _, PopupMenuItem},
-    scroll::ScrollableElement as _,
-    v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, input::TextareaState, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div,
     prelude::FluentBuilder as _,
 };
 use tenon_backend::git_commands::command_lines;
+use tenon_kit::feedback::{Callout, Kind};
+use tenon_kit::form::{ActionSelect, TextArea};
+use tenon_kit::foundations::text;
+use tenon_kit::git::ShortSha;
+use tenon_kit::layout::ScrollArea;
+use tenon_kit::tree::ReorderRow;
 use tenon_model::{CommitId, CommitSummary, Operation, RebaseAction, RebaseStep};
 
 use super::repo::RepoHandle;
@@ -136,7 +134,7 @@ fn show(
                 Some(fl!("rebase-hint").into()),
                 cx,
             ))
-            .w(super::theme::zoomed(760., cx))
+            .w(super::dialogs::wide_width(cx))
             .child(plan.clone())
             .footer(super::dialogs::footer(fl!("rebase-start"), true, false))
             .on_ok(move |_, window, cx| {
@@ -244,18 +242,19 @@ impl RebasePlan {
         cx.notify();
     }
 
-    fn move_row(&mut self, ix: usize, up: bool, cx: &mut Context<Self>) {
-        let other = if up { ix.checked_sub(1) } else { Some(ix + 1) };
-        if let Some(other) = other.filter(|other| *other < self.rows.len()) {
-            self.rows.swap(ix, other);
+    /// Moves the row at `from` to position `to` (a neighbour for the buttons, any row for a
+    /// drag).
+    fn move_row(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        if from != to && from < self.rows.len() && to < self.rows.len() {
+            let row = self.rows.remove(from);
+            self.rows.insert(to, row);
             cx.notify();
         }
     }
 }
 
 impl Render for RebasePlan {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let count = self.rows.len();
         let commit_count = u64::try_from(count).unwrap_or(u64::MAX);
         let problem = self.problem();
@@ -263,127 +262,82 @@ impl Render for RebasePlan {
         let rows = self.rows.iter().enumerate().map(|(ix, row)| {
             let action = row.action;
             let dropped = action == Action::Drop;
-            let menu_entity = entity.clone();
-            let action_button = Button::new(ElementId::NamedInteger("action".into(), ix as u64))
-                .outline()
-                .xsmall()
-                .w(gpui_kit::rems(6.))
-                .label(action.label())
-                .dropdown_menu(move |menu, _, _| {
-                    ACTIONS.iter().fold(menu, |menu, &choice| {
-                        let entity = menu_entity.clone();
-                        menu.item(
-                            PopupMenuItem::new(choice.label())
-                                .checked(choice == action)
-                                .on_click(move |_, window, cx| {
-                                    entity.update(cx, |plan, cx| {
-                                        plan.set_action(ix, choice, window, cx)
-                                    });
-                                }),
-                        )
-                    })
-                });
-            let up = {
-                let entity = entity.clone();
-                Button::new(ElementId::NamedInteger("up".into(), ix as u64))
-                    .ghost()
-                    .xsmall()
-                    .icon(Ph::ArrowUp)
-                    .accessibility_label(fl!("rebase-move-up"))
-                    .tooltip(fl!("rebase-move-up"))
-                    .disabled(ix == 0)
-                    .on_click(move |_, _, cx| {
-                        entity.update(cx, |plan, cx| plan.move_row(ix, true, cx));
-                    })
-            };
-            let down = {
-                let entity = entity.clone();
-                Button::new(ElementId::NamedInteger("down".into(), ix as u64))
-                    .ghost()
-                    .xsmall()
-                    .icon(Ph::ArrowDown)
-                    .accessibility_label(fl!("rebase-move-down"))
-                    .tooltip(fl!("rebase-move-down"))
-                    .disabled(ix + 1 == count)
-                    .on_click(move |_, _, cx| {
-                        entity.update(cx, |plan, cx| plan.move_row(ix, false, cx));
-                    })
-            };
-            v_flex()
-                .id(ElementId::NamedInteger("rebase-row".into(), ix as u64))
-                .py_1()
-                .gap_1()
-                .border_b_1()
-                .border_color(theme.border)
+            let select_entity = entity.clone();
+            let move_entity = entity.clone();
+            let selected = ACTIONS.iter().position(|a| *a == action).unwrap_or(0);
+            let action_select = ActionSelect::new(
+                ("action", ix),
+                action.label(),
+                ACTIONS.iter().map(|choice| choice.label()),
+                selected,
+            )
+            .on_change(move |choice, window, cx| {
+                if let Some(&choice) = ACTIONS.get(choice) {
+                    select_entity.update(cx, |plan, cx| plan.set_action(ix, choice, window, cx));
+                }
+            });
+            let summary = SharedString::from(row.commit.summary.clone());
+            let reorder = ReorderRow::new(("rebase-row", ix), ix, count)
+                .group("rebase-rows")
+                .numbered(false)
+                .labels(
+                    fl!("rebase-move-up"),
+                    fl!("rebase-move-down"),
+                    fl!("rebase-drag"),
+                )
+                .ghost_label(summary.clone())
+                .button_ids(("up", ix), ("down", ix))
+                .on_move(move |from, to, _, cx| {
+                    move_entity.update(cx, |plan, cx| plan.move_row(from, to, cx));
+                })
                 .child(
-                    h_flex()
-                        .h_7()
-                        .gap_2()
-                        .child(
-                            div()
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .child(action_button),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_xs()
-                                .font_family(theme.mono_font_family.clone())
-                                .text_color(theme.muted_foreground)
-                                .child(SharedString::from(row.commit.id.short(7).to_owned())),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_sm()
-                                .when(dropped, |this| {
-                                    this.line_through().text_color(theme.muted_foreground)
-                                })
-                                .child(SharedString::from(row.commit.summary.clone())),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(SharedString::from(row.commit.author.name.clone())),
-                        )
-                        .child(up)
-                        .child(down),
+                    div()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(action_select),
                 )
-                .when_some(
-                    row.message.clone().filter(|_| action == Action::Reword),
-                    |this, input| {
-                        this.child(
-                            div()
-                                .pl(gpui_kit::rems(6.5))
-                                .child(Textarea::new(&input).small()),
-                        )
-                    },
+                .child(ShortSha::new(("rebase-sha", ix), row.commit.id.0.clone()).length(7))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .when(dropped, |this| {
+                            this.line_through().text_color(cx.theme().muted_foreground)
+                        })
+                        .child(summary),
                 )
+                .child(text::caption(row.commit.author.name.clone(), cx).flex_none());
+            v_flex().child(reorder).when_some(
+                row.message.clone().filter(|_| action == Action::Reword),
+                |this, input| {
+                    this.child(
+                        div().pl(gpui_kit::rems(6.5)).py_1().child(
+                            TextArea::new(
+                                ("rebase-message", ix),
+                                &input,
+                                row.commit.summary.clone(),
+                            )
+                            .small(),
+                        ),
+                    )
+                },
+            )
         });
-        let _ = window;
         v_flex()
             .gap_2()
+            .child(text::muted(
+                fl!("rebase-description", count = commit_count),
+                cx,
+            ))
             .child(
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(fl!("rebase-description", count = commit_count)),
-            )
-            .child(
-                v_flex()
-                    .id("rebase-rows")
+                ScrollArea::new("rebase-rows")
+                    .fit()
                     .max_h(gpui_kit::rems(28.))
-                    .overflow_y_scrollbar()
                     .children(rows),
             )
             .map(|this| match problem {
-                Some(problem) => {
-                    this.child(div().text_sm().text_color(theme.danger).child(problem))
-                }
+                Some(problem) => this.child(Callout::new("rebase-problem", Kind::Danger, problem)),
                 None => {
                     let command = command_lines(&self.operation(cx)).unwrap_or_default();
                     this.child(super::dialogs::will_run(command, cx)).child(

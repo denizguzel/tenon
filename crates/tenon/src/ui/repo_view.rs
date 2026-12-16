@@ -7,11 +7,9 @@ use std::sync::Arc;
 
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
+    WindowExt as _, h_flex,
     input::{InputEvent, InputState},
-    menu::{PopupMenu, PopupMenuItem},
+    menu::PopupMenu,
     v_flex,
 };
 use gpui_kit::{
@@ -19,6 +17,10 @@ use gpui_kit::{
     SharedString, Styled as _, Subscription, Task, Window, div, prelude::FluentBuilder as _,
 };
 use tenon_backend::{Backend, Router};
+use tenon_kit::controls::ActionButton;
+use tenon_kit::feedback::{Banner, Kind};
+use tenon_kit::layout::{Split, SplitSize};
+use tenon_kit::menu::{Menu, MenuItem};
 use tenon_model::{
     CommitId, Error, ErrorKind, Head, LfsCommand, OpId, OpProgress, Operation, RefsSnapshot,
     RepoEvent, RepoInfo, RepoStatus, Result,
@@ -177,39 +179,9 @@ pub(super) fn update_branch_view(
     cx.set_global(views);
 }
 
-/// A local branch being dragged in the sidebar.
+/// A local branch being dragged in the sidebar; its ghost is the kit's `DragGhost`.
 #[derive(Clone)]
 struct DraggedBranch(String);
-
-/// The dragged row's ghost: the row itself, translucent in the accent color,
-/// held where it was grabbed (GPUI draws the preview at the pointer less the grab offset)
-/// and nudged a little down and right, as if lifted.
-struct DragPreview {
-    name: SharedString,
-    icon: Ph,
-    /// The row's width, so the ghost has the row's shape.
-    width: gpui_kit::Pixels,
-}
-
-impl Render for DragPreview {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        div().pl(gpui_kit::px(6.)).pt(gpui_kit::px(4.)).child(
-            h_flex()
-                .w(self.width)
-                .h_6()
-                .px_2()
-                .gap_1p5()
-                .rounded(theme.radius)
-                .bg(theme.primary.opacity(0.55))
-                .text_sm()
-                .font_medium()
-                .text_color(theme.primary_foreground.opacity(0.85))
-                .child(Icon::new(self.icon).size_3p5())
-                .child(div().min_w_0().truncate().child(self.name.clone())),
-        )
-    }
-}
 
 /// Where a dragged branch can land.
 enum DropTarget {
@@ -712,8 +684,8 @@ impl RepoView {
         }
     }
 
-    /// Fetches, pulls, or asks how to push; clicking the button again while it runs
-    /// cancels.
+    /// Fetches, pulls or pushes at once (asking only when there is nothing to go by);
+    /// clicking the button again while it runs cancels.
     fn run_remote(&mut self, kind: RunningKind, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(running) = &self.running {
             if running.kind == kind {
@@ -738,7 +710,75 @@ impl RepoView {
                 Some(operation) => self.start_remote(kind, operation, window, cx),
                 None => sync_dialogs::open_pull(view, &refs, window, cx),
             },
-            RunningKind::Push => sync_dialogs::open_push(view, &refs, &[], None, window, cx),
+            RunningKind::Push => match crate::sync::direct_push(&refs) {
+                Some(operation) => self.start_remote(kind, operation, window, cx),
+                None => sync_dialogs::open_push(view, &refs, &[], None, window, cx),
+            },
+        }
+    }
+
+    /// Deletes local branch `name`. When its commits are kept elsewhere (merged into HEAD,
+    /// or all on its upstream) it goes at once; otherwise a confirmation asks first. Either
+    /// way the notification offers Undo, which makes it again at the same commit.
+    pub(super) fn delete_branch(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(branch) = self
+            .refs
+            .as_ref()
+            .and_then(|refs| refs.branches.iter().find(|branch| branch.name == name))
+            .cloned()
+        else {
+            return;
+        };
+        let handle = self.handle.clone();
+        let on_upstream = branch
+            .upstream
+            .as_ref()
+            .is_some_and(|upstream| upstream.ahead == Some(0));
+        let args = ["branch", "--merged", "HEAD", "--format=%(refname:short)"]
+            .map(str::to_owned)
+            .to_vec();
+        let op = super::repo::next_op_id();
+        let merged = handle.call(cx, move |backend, repo| backend.run_git(repo, op, args));
+        window
+            .spawn(cx, async move |cx| {
+                let merged = on_upstream
+                    || merged
+                        .await
+                        .is_ok_and(|list| list.lines().any(|line| line.trim() == branch.name));
+                let _ = cx.update(|window, cx| {
+                    if merged {
+                        delete_with_undo(handle, branch, window, cx);
+                        return;
+                    }
+                    let name = branch.name.clone();
+                    dialogs::confirm(
+                        window,
+                        cx,
+                        fl!("branch-delete-title"),
+                        fl!("branch-delete-description", name = name.as_str()),
+                        fl!("branch-delete-ok"),
+                        true,
+                        move |window, cx| {
+                            delete_with_undo(handle.clone(), branch.clone(), window, cx)
+                        },
+                    );
+                });
+            })
+            .detach();
+    }
+
+    /// The Push dialog: other branches, another remote, tags or a forced push.
+    pub(super) fn push_with_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.running.is_some() {
+            return;
+        }
+        if let Some(refs) = self.refs.clone() {
+            sync_dialogs::open_push(cx.entity(), &refs, &[], None, window, cx);
         }
     }
 
@@ -811,7 +851,8 @@ impl RepoView {
             .map(str::to_owned)
     }
 
-    /// Runs fetch, pull or push with progress on its toolbar button.
+    /// Runs fetch, pull or push with progress on its toolbar button; the button and the
+    /// counts show it ended, so only a failure gets a notification.
     pub(super) fn start_remote(
         &mut self,
         kind: RunningKind,
@@ -844,7 +885,7 @@ impl RepoView {
             progress: None,
             task,
         });
-        let task = self.handle.run_with_id(op, operation, window, cx);
+        let task = self.handle.run_quietly(op, operation, window, cx);
         cx.spawn(async move |this, cx| {
             task.await;
             let _ = this.update(cx, |this, cx| {
@@ -872,7 +913,8 @@ impl RepoView {
         self.run_remote(RunningKind::Push, window, cx);
     }
 
-    /// Asks where to push the local `branches`, checked out or not.
+    /// Pushes the local `branches`, checked out or not, to `remote` or where they go by
+    /// default; the Push dialog only says why when there is nowhere to push.
     fn push_branches(
         &mut self,
         branches: Vec<String>,
@@ -883,8 +925,21 @@ impl RepoView {
         if self.running.is_some() {
             return;
         }
-        if let Some(refs) = self.refs.clone() {
-            sync_dialogs::open_push(cx.entity(), &refs, &branches, remote.as_deref(), window, cx);
+        let Some(refs) = self.refs.clone() else {
+            return;
+        };
+        match crate::sync::push_branches(&refs, &branches, remote.as_deref()) {
+            Some(operation) => self.start_remote(RunningKind::Push, operation, window, cx),
+            None => {
+                sync_dialogs::open_push(
+                    cx.entity(),
+                    &refs,
+                    &branches,
+                    remote.as_deref(),
+                    window,
+                    cx,
+                );
+            }
         }
     }
 
@@ -901,11 +956,11 @@ impl RepoView {
         let view = cx.entity();
         let item = |label: String, operation: Operation| {
             let view = view.clone();
-            PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            MenuItem::new(label).on_click(move |_, window, cx| {
                 view.update(cx, |this, cx| this.run(operation.clone(), window, cx));
             })
         };
-        let mut items = Vec::new();
+        let mut menu = Menu::new();
         match target {
             DropTarget::Branch(target) if target == dragged => {}
             DropTarget::Branch(target) => {
@@ -919,8 +974,8 @@ impl RepoView {
                 };
                 let merge_view = view.clone();
                 let merged = other.clone();
-                items.push(
-                    PopupMenuItem::new(fl!(
+                menu = menu.item(
+                    MenuItem::new(fl!(
                         "menu-merge-into-head",
                         name = other.as_str(),
                         head = current.as_str()
@@ -931,7 +986,7 @@ impl RepoView {
                         merge_dialog::open(repo, refs, Some(merged.clone()), None, window, cx);
                     }),
                 );
-                items.push(item(
+                menu = menu.item(item(
                     fl!(
                         "menu-rebase-onto",
                         head = current.as_str(),
@@ -953,7 +1008,7 @@ impl RepoView {
                         name = other.as_str()
                     );
                     let view = view.clone();
-                    items.push(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    menu = menu.item(MenuItem::new(label).on_click(move |_, window, cx| {
                         let repo = view.read(cx).handle.clone();
                         super::rebase::open(repo, commit.clone(), window, cx);
                     }));
@@ -962,18 +1017,18 @@ impl RepoView {
             DropTarget::Remote(remote) => {
                 let (view, branch) = (view.clone(), dragged.to_owned());
                 let label = fl!("menu-branch-push", remote = remote.as_str());
-                items.push(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                menu = menu.item(MenuItem::new(label).on_click(move |_, window, cx| {
                     view.update(cx, |this, cx| {
                         this.push_branches(vec![branch.clone()], Some(remote.clone()), window, cx)
                     });
                 }));
             }
         }
-        if items.is_empty() {
+        if menu.is_empty() {
             return;
         }
-        let menu = PopupMenu::build(window, cx, |menu, _, _| {
-            items.into_iter().fold(menu, |menu, item| menu.item(item))
+        let menu = PopupMenu::build(window, cx, move |popup, window, cx| {
+            menu.build(popup, window, cx)
         });
         gpui_kit::Focusable::focus_handle(&menu, cx).focus(window, cx);
         let subscription = cx.subscribe_in(
@@ -1143,6 +1198,10 @@ impl RepoView {
         super::local_changes::stash_files(self.handle.clone(), Vec::new(), window, cx);
     }
 
+    pub(super) fn stash_with_message(&self, window: &mut Window, cx: &mut Context<Self>) {
+        super::local_changes::stash_files_with_message(self.handle.clone(), Vec::new(), window, cx);
+    }
+
     /// Runs a custom command in this repository and shows what it printed.
     pub(super) fn run_custom(
         &mut self,
@@ -1187,8 +1246,9 @@ impl RepoView {
         .detach();
     }
 
+    /// Opens Preferences on this repository's tab (Repository > Settings).
     pub(super) fn open_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
-        super::repo_settings::open(self.handle.clone(), window, cx);
+        window.dispatch_action(Box::new(super::app_menu::RepositorySettings), cx);
     }
 
     pub(super) fn open_in_explorer(&self, window: &mut Window, cx: &mut gpui_kit::App) {
@@ -1330,50 +1390,28 @@ impl RepoView {
         if self.bisect_run.is_some() {
             return self.render_bisect_run_band(cx).into_any_element();
         }
-        let theme = cx.theme().clone();
         let step_button = |id: &'static str, label: String, step: Step| {
-            Button::new(id)
+            ActionButton::outline(id, label)
                 .small()
-                .outline()
-                .label(label)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     this.bisect(step, None, window, cx)
                 }))
         };
-        h_flex()
-            .flex_none()
-            .h_9()
-            .px_3()
-            .gap_2()
-            .border_b_1()
-            .border_color(theme.border)
-            .bg(theme.warning.opacity(0.08))
-            .text_sm()
-            .child(Icon::new(Ph::BugBeetle).size_4().text_color(theme.warning))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(fl!("bisect-band")),
-            )
-            .child(step_button("bisect-good", fl!("bisect-good"), Step::Good))
-            .child(step_button("bisect-bad", fl!("bisect-bad"), Step::Bad))
-            .child(step_button("bisect-skip", fl!("bisect-skip"), Step::Skip))
-            .child(
-                Button::new("bisect-run")
+        Banner::new("bisect-band", Kind::Warning, fl!("bisect-band"))
+            .icon(Ph::BugBeetle)
+            .action(step_button("bisect-good", fl!("bisect-good"), Step::Good))
+            .action(step_button("bisect-bad", fl!("bisect-bad"), Step::Bad))
+            .action(step_button("bisect-skip", fl!("bisect-skip"), Step::Skip))
+            .action(
+                ActionButton::outline("bisect-run", fl!("bisect-run"))
                     .small()
-                    .outline()
-                    .label(fl!("bisect-run"))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.ask_bisect_run(window, cx)
                     })),
             )
-            .child(
-                Button::new("bisect-reset")
+            .action(
+                ActionButton::ghost("bisect-reset", fl!("bisect-reset"))
                     .small()
-                    .ghost()
-                    .label(fl!("bisect-reset"))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.bisect(crate::bisect::Step::Reset, None, window, cx)
                     })),
@@ -1401,6 +1439,40 @@ impl Drop for RepoView {
     fn drop(&mut self) {
         close_in_background(Arc::clone(&self.handle.backend), &self.info);
     }
+}
+
+/// Deletes `branch` and says so with an Undo that makes it again where it pointed.
+fn delete_with_undo(
+    handle: RepoHandle,
+    branch: tenon_model::BranchInfo,
+    window: &mut Window,
+    cx: &mut gpui_kit::App,
+) {
+    let operation = Operation::DeleteBranch {
+        name: branch.name.clone(),
+        force: true,
+    };
+    let task = handle.run(operation, window, cx);
+    window
+        .spawn(cx, async move |cx| {
+            if !task.await {
+                return;
+            }
+            let _ = cx.update(|window, cx| {
+                let toast =
+                    super::toast::success(fl!("branch-deleted", name = branch.name.as_str()))
+                        .action(fl!("toast-undo"), move |window, cx| {
+                            let operation = Operation::CreateBranch {
+                                name: branch.name.clone(),
+                                start: Some(branch.target.to_string()),
+                                checkout: false,
+                            };
+                            handle.run(operation, window, cx).detach();
+                        });
+                window.push_notification(toast, cx);
+            });
+        })
+        .detach();
 }
 
 /// Closing waits for an in-flight refresh, so keep it off the UI thread.
@@ -1440,19 +1512,22 @@ impl Render for RepoView {
                 .child(div().flex_1().min_h_0().child(content))
                 .into_any_element();
             let sidebar = self.render_sidebar(window, cx).into_any_element();
-            super::split::horizontal(
-                super::split::Horizontal {
-                    id: "repo-sidebar",
-                    width,
-                    min_rems: SIDEBAR_MIN_REMS,
-                    max_rems: SIDEBAR_MAX_REMS,
-                },
-                sidebar,
-                content,
-                |this: &mut Self, width| this.sidebar_dragged = Some(width),
-                cx,
-            )
-            .into_any_element()
+            let view = cx.weak_entity();
+            Split::horizontal("repo-sidebar", sidebar, content)
+                .size(SplitSize::Rems(width))
+                .min_first(SIDEBAR_MIN_REMS)
+                .max_first(SIDEBAR_MAX_REMS)
+                // As before the kit: the content keeps no width of its own.
+                .min_second(0.)
+                .on_resize(move |size, _, cx| {
+                    if let SplitSize::Rems(width) = size {
+                        let _ = view.update(cx, |this, cx| {
+                            this.sidebar_dragged = Some(width);
+                            cx.notify();
+                        });
+                    }
+                })
+                .into_any_element()
         };
         let worktree_band = self.render_worktree_band(cx);
         let rail = self.render_rail(cx);
@@ -1467,16 +1542,13 @@ impl Render for RepoView {
                 h_flex()
                     .flex_1()
                     .min_h_0()
-                    .child(rail)
+                    .children(rail)
                     .child(div().flex_1().min_w_0().h_full().child(body)),
             )
             .when_some(self.drop_menu.as_ref(), |this, (position, menu, _)| {
                 this.child(
                     gpui_kit::deferred(
-                        gpui_kit::anchored()
-                            .position(*position)
-                            .snap_to_window_with_margin(gpui_kit::px(8.))
-                            .child(menu.clone()),
+                        tenon_kit::menu::Floating::at(*position).child(menu.clone()),
                     )
                     .with_priority(1),
                 )
@@ -1583,24 +1655,4 @@ pub(super) fn linux_path(path: &str) -> Option<String> {
         tenon_backend::Location::Wsl { path, .. } => Some(path),
         tenon_backend::Location::Local(_) => None,
     }
-}
-
-/// How far a branch is from its upstream in one direction: an arrow and a count on a quiet
-/// chip, in `success` (ahead) or `warning` (behind).
-pub(in crate::ui) fn sync_chip(
-    icon: Ph,
-    n: u32,
-    color: gpui_kit::Hsla,
-    theme: &gpui_kit::component::theme::Theme,
-) -> impl IntoElement {
-    h_flex()
-        .flex_none()
-        .gap_0p5()
-        .px_1()
-        .rounded(theme.radius)
-        .bg(theme.muted)
-        .text_xs()
-        .text_color(color)
-        .child(Icon::new(icon).size_3())
-        .child(n.to_string())
 }

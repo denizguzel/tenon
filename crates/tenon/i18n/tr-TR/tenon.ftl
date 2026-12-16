@@ -219,8 +219,10 @@ menu-repository = Repo
 menu-fetch = Fetch
 menu-pull = Pull
 menu-pull-options = Seçeneklerle pull…
-menu-push = Push…
-menu-stash = Değişiklikleri stash'le…
+menu-push-options = Seçeneklerle push…
+menu-push = Push
+menu-stash = Değişiklikleri stash'le
+menu-stash-message = Mesajla stash'le…
 menu-bar-new-branch = Yeni branch…
 menu-lfs = Git LFS
 menu-lfs-fetch = Fetch
@@ -268,7 +270,8 @@ toolbar-cancel-tooltip = İptal etmek için tıklayın
 header-fetch = Fetch
 header-pull = Pull
 header-push = Push
-header-sync-menu = Seçenekli pull ve stash
+header-publish = Yayınla
+header-publish-tooltip = Bu dalı { $remote } deposuna gönder ve oradan takip et
 branch-card-switch = Branch değiştir
 head-detached-short = Ayrık HEAD: { $commit }
 progress-fetching = Fetch yapılıyor…
@@ -329,8 +332,8 @@ sidebar-none-gone = Upstream'i silinmiş branch yok.
 menu-select-merged = Merge edilmiş branch'leri seç
 menu-select-gone = Upstream'i silinmiş branch'leri seç
 bulk-push-branches = { $count ->
-    [one] 1 branch'i push et…
-   *[other] { $count } branch'i push et…
+    [one] 1 branch'i push et
+   *[other] { $count } branch'i push et
 }
 bulk-fast-forward = { $count ->
     [one] 1 branch'i upstream'ine fast-forward et
@@ -393,7 +396,7 @@ menu-merge-into-head = '{ $name }' branch'ini '{ $head }' branch'ine merge et…
 menu-rebase-onto = '{ $head }' branch'ini '{ $name }' üzerine rebase et
 menu-delete = Sil…
 menu-branch-pull = Pull…
-menu-branch-push = Push et: '{ $remote }'…
+menu-branch-push = Push et: '{ $remote }'
 menu-branch-pull-request = Pull request oluştur
 branch-mark-pinned = Listenin en üstüne sabitle
 branch-mark-filtered = Filtrele: Tüm Commit'ler yalnızca filtrelenen dalları gösterir
@@ -417,6 +420,10 @@ branch-delete-title = Branch'i sil
 branch-delete-description = Bu branch silinsin mi: { $name }? Başka hiçbir branch'te olmayan commit'ler kaybolabilir.
 branch-delete-remote-description = Bu branch remote repodan silinsin mi: { $name }?
 branch-delete-ok = Sil
+branch-deleted = { $name } silindi
+toast-undo = Geri al
+toast-pull = Pull
+toast-stash-and-switch = Stash'le ve geç
 stash-title = Değişiklikleri stash'le
 stash-ok = Stash'le
 
@@ -436,8 +443,8 @@ preferences-folders = Kaynak klasörler
 preferences-folders-empty = Henüz klasör yok.
 preferences-folders-remove = Listeden kaldır
 preferences-folders-add = Klasör ekle…
-preferences-folders-description = Komut paleti (Ctrl+K) bu klasörlerdeki repoları listeler.
-preferences-folders-description-macos = Komut paleti (⌘K) bu klasörlerdeki repoları listeler.
+preferences-folders-description = Bu klasörlerdeki repolar komut paletinde (Ctrl+K) listelenir.
+preferences-folders-description-macos = Bu klasörlerdeki repolar komut paletinde (⌘K) listelenir.
 update-check = Güncellemeleri denetle
 update-none = Tenon güncel.
 update-package-managed = Tenon paket yöneticisiyle kurulmuş; güncellemeleri sistem güncellemeleriyle gelir.
@@ -462,21 +469,21 @@ preferences-fetch-minutes = { $minutes ->
     [one] Her dakika
    *[other] { $minutes } dakikada bir
 }
-preferences-save = Kaydet
-preferences-saved = Tercihler kaydedildi
 preferences-tab-general = Genel
 preferences-tab-appearance = Görünüm
 preferences-tab-git = Git
 preferences-tab-integrations = Entegrasyonlar
-preferences-general-hint = Dil, arka planda fetch ve depolarınızın bulunduğu klasörler.
-preferences-appearance-hint = Tema, yazı tipleri, diff'ler ve avatarlar.
-preferences-git-hint = Git programı, commit sırası ve commit'lerde kullanılan kimlik.
-preferences-integrations-hint = Özel komutlar ve kendi sunucunuzdaki servisler.
-preferences-change-signs = + ve − işaretlerini göster
+preferences-general-hint = Dil ve repolar.
+preferences-appearance-hint = Tema, yerleşim, kod ve avatarlar.
+preferences-git-hint = Kimliğiniz, pull ve git programı.
+preferences-integrations-hint = Özel komutlar ve hosting servisleri.
+preferences-change-signs = + ve − işaretleri
+preferences-change-signs-description = Eklenen ve silinen satırların başında, renklere ek olarak gösterilir.
 preferences-avatars = Avatarlar
-preferences-gravatar = Resimleri Gravatar'dan (e-postanın hash'i gönderilir), GitHub gizli adresleri için GitHub'dan yükle
+preferences-gravatar = Resimleri Gravatar'dan yükle
+preferences-gravatar-description = Yazarın e-postasının hash'i gönderilir. GitHub'ın gizli adresleri için resim GitHub'dan gelir.
 preferences-avatar-style = Varsayılan avatar
-preferences-avatar-style-description = Gravatar kapalıysa ya da yazarın Gravatar resmi yoksa gösterilir. Üretilen stiller DiceBear'dan gelir (e-postanın hash'i gönderilir); Baş harfler hiçbir şey indirmez.
+preferences-avatar-style-description = Gravatar kapalıyken ya da yazarın Gravatar resmi yokken kullanılır. Üretilen stiller e-postanın hash'iyle DiceBear'dan indirilir; Baş harfler hiçbir şey indirmez.
 avatar-style-initials = Baş harfler (indirme yok)
 avatar-style-glass = Cam
 avatar-style-shapes = Şekiller
@@ -487,15 +494,16 @@ avatar-style-notionists = Notionists
 avatar-style-lorelei = Lorelei
 avatar-style-bottts = Robotlar
 avatar-style-fun-emoji = Emoji
-preferences-sidebar = Kenar çubuğu
-preferences-sidebar-counts = Bölümlerin yanında öğe sayısını göster
+preferences-sidebar-counts = Kenar çubuğu sayıları
+preferences-sidebar-counts-description = Her bölümde kaç öğe olduğunu gösterir.
 preferences-commit-order = Commit sırası
 preferences-git-program = Git programı
-preferences-git-program-description = Windows diskindeki depolar için. Boş bırakılırsa PATH'teki git ya da Git for Windows'un kurulduğu yerdeki git kullanılır. WSL'deki depolar WSL'nin kendi git'ini kullanır.
-preferences-git-program-description-macos = Boş bırakılırsa PATH'teki git (Homebrew ya da Xcode Command Line Tools) kullanılır.
-preferences-git-program-description-linux = Boş bırakılırsa PATH'teki git kullanılır.
+preferences-git-program-description = Windows diskindeki repolar için kullanılır. Boşsa PATH'teki git ya da Git for Windows'un klasöründeki git bulunur. WSL'deki repolar WSL'in kendi git'ini kullanır.
+preferences-git-program-description-macos = Boşsa PATH'teki git bulunur (Homebrew ya da Xcode Command Line Tools).
+preferences-git-program-description-linux = Boşsa PATH'teki git bulunur.
 preferences-git-program-placeholder = Otomatik bul
 preferences-git-program-browse = Gözat…
+preferences-program = Program
 preferences-git-program-pick = git.exe seçin
 git-status-checking = git aranıyor…
 git-status-path = PATH'teki Git { $version }.
@@ -523,20 +531,20 @@ git-winget-started = winget kendi penceresinde çalışıyor. Pencere kapanınca
 git-winget-failed = winget başlatılamadı. Git'i git-scm.com adresinden indirin.
 preferences-pull = Pull
 preferences-pull-mode = Pull yöntemi
-preferences-pull-mode-description = Pull'un remote dalın commit'lerini nasıl getireceği.
 preferences-pull-merge = Merge
 preferences-pull-rebase = Rebase
-preferences-pull-autostash = Yerel değişiklikleri stash'le
-preferences-pull-autostash-description = Commit edilmemiş değişiklikleri pull'dan önce stash'ler, sonra geri uygular.
+preferences-pull-autostash = Pull'dan önce stash'le
+preferences-pull-autostash-description = Commit edilmemiş değişiklikleri kenara alır, pull'dan sonra geri uygular.
 preferences-order-date = Tarihe göre
-preferences-order-topological = Branch'ler bir arada (topolojik)
+preferences-order-topological = Topolojik
+preferences-commit-order-description = Topolojik sıralama, bir branch'in commit'lerini bir arada tutar.
 preferences-windows = Windows
 preferences-windows-macos = macOS
 preferences-windows-linux = Linux
-preferences-identity = Global kimlik
-preferences-identity-description = user.name ve user.email; kendi kimliği tanımlı olmayan repolardaki commit'lerde kullanılır. Windows'un ve her WSL dağıtımının kendi kimliği vardır.
-preferences-identity-description-macos = user.name ve user.email; kendi kimliği tanımlı olmayan repolardaki commit'lerde kullanılır.
-preferences-identity-description-linux = user.name ve user.email; kendi kimliği tanımlı olmayan repolardaki commit'lerde kullanılır.
+preferences-identity = Kimlik
+preferences-identity-description = Kendi kimliği tanımlı olmayan repolardaki commit'lerde kullanılır (user.name ve user.email). Windows'un ve her WSL dağıtımının kendi kimliği vardır.
+preferences-identity-description-macos = Kendi kimliği tanımlı olmayan repolardaki commit'lerde kullanılır (user.name ve user.email).
+preferences-identity-description-linux = Kendi kimliği tanımlı olmayan repolardaki commit'lerde kullanılır (user.name ve user.email).
 preferences-identity-failed = Git kimliği kaydedilemedi
 avatar-shuffle = Başka avatar
 avatar-shuffle-tooltip = Başka bir avatar için tıklayın
@@ -585,7 +593,6 @@ diff-discard-hunk = Hunk'ı at…
 diff-stage-lines = Seçili satırları stage'le
 diff-unstage-lines = Seçili satırları stage'den çıkar
 diff-discard-lines = Seçili satırları at
-diff-select-lines-first = Önce diff'te satırları seçin.
 diff-discard-hunk-title = Hunk'ı at
 diff-discard-hunk-description = Bu hunk çalışma ağacından atılsın mı? Bu işlem geri alınamaz.
 diff-discard-lines-title = Satırları at
@@ -608,6 +615,7 @@ commit-subject-placeholder = Başlık
 commit-description-placeholder = Açıklama
 commit-amend = Son commit'i düzelt
 commit-button = Commit
+commit-all-button = Hepsini commit'le ({ $count })
 commit-tooltip = Commit (Ctrl+Enter)
 commit-tooltip-macos = Commit (⌘↩)
 commit-disabled-no-subject = Önce bir başlık girin.
@@ -622,6 +630,8 @@ changes-staged-empty = Stage'de bir şey yok
 ## History
 
 history-search-placeholder = Commit ara (mesaj, yazar, SHA)
+history-filters-show = Filtreleri göster
+history-filters-hide = Filtreleri gizle
 history-uncommitted = Commit edilmemiş değişiklikler ({ $count })
 history-empty-title = Henüz commit yok
 history-empty-description = İlk commit'ten sonra geçmiş burada görünür.
@@ -789,7 +799,6 @@ image-mode-difference = Fark
 image-zoom-in = Yakınlaştır
 image-zoom-out = Uzaklaştır
 image-zoom-fit = Sığdır
-image-zoom-percent = %{ $percent }
 image-zoom-toggle = Bölmeye sığdırma ile gerçek boyut arasında geçiş yap (Ctrl + tekerlek yakınlaştırır)
 image-zoom-toggle-macos = Bölmeye sığdırma ile gerçek boyut arasında geçiş yap (⌘ + kaydırma yakınlaştırır)
 image-play = Animasyonu oynat
@@ -931,16 +940,35 @@ diff-ignore-whitespace = Boşlukları yok say
 diff-less-context = Daha az bağlam satırı
 diff-more-context = Daha fazla bağlam satırı
 diff-entire-file = Tüm dosyayı göster
-diff-view = Görünüm
 diff-unified = Tek sütun
-diff-context-lines = { $count ->
-    [one] 1 bağlam satırı
-   *[other] { $count } bağlam satırı
+diff-options = Seçenekler
+diff-options-title = Diff seçenekleri
+diff-options-scope = Tüm diff'lere uygulanır
+diff-options-saved = Tercihlerinle kaydedilir
+diff-options-reset = Sıfırla
+diff-ignore-whitespace-hint = Yalnızca boşluk ve sekme değişikliklerini gizler
+diff-entire-file-hint = Yalnızca değişiklikleri ve çevresini değil, tüm dosyayı gösterir
+diff-wrap-lines-hint = Uzun satırlar bir sonraki satırda devam eder
+diff-context-label = Bağlam satırları
+diff-context-hint = Her değişikliğin çevresindeki değişmemiş satırlar
+diff-context-hint-entire = Tüm dosya gösterilirken kullanılmaz
+diff-layout = Düzen
+diff-change-position = { $current } / { $total }
+diff-change-position-label = Değişiklik { $current } / { $total }
+diff-more-actions = Dosya işlemleri
+diff-stage-file = Dosyayı stage'le
+diff-unstage-file = Dosyayı stage'den çıkar
+diff-stage-lines-count = { $count ->
+    [one] 1 satırı stage'le
+   *[other] { $count } satırı stage'le
+}
+diff-unstage-lines-count = { $count ->
+    [one] 1 satırı stage'den çıkar
+   *[other] { $count } satırı stage'den çıkar
 }
 
 ## Repository settings
 
-repo-settings-title = Repo ayarları
 repo-settings-name = Kullanıcı adı
 repo-settings-email = E-posta
 repo-settings-identity-description = Yalnızca bu repodaki commit'lerde kullanılır. Global git kimliğini kullanmak için boş bırakın.
@@ -964,7 +992,7 @@ preferences-commands-placeholder = Geçen hafta = log --oneline --since="1 week 
 preferences-commands-description = Her satıra bir tane: bir ad, "=", ardından git argümanları. ${"{"}branch{"}"} geçerli branch, ${"{"}head{"}"} geçerli commit'tir. Komut paletinden (Ctrl+K) çalıştırılır.
 preferences-commands-description-macos = Her satıra bir tane: bir ad, "=", ardından git argümanları. ${"{"}branch{"}"} geçerli branch, ${"{"}head{"}"} geçerli commit'tir. Komut paletinden (⌘K) çalıştırılır.
 preferences-hosting = Hosting servisleri
-preferences-hosting-description = Şirket içi GitLab ya da Bitbucket Server gibi kendi sunucularını ekle; böylece Tarayıcıda aç ve Pull request oluştur doğru sayfaları açar. Web adresini yalnızca site https://host adresinde değilse doldur.
+preferences-hosting-description = Şirket içi GitLab ya da Bitbucket Server gibi kendi sunucularınız; böylece Tarayıcıda aç ve Pull request oluştur doğru sayfaları açar. Web adresini yalnızca site https://host adresinde değilse doldurun.
 preferences-hosting-host = Host
 preferences-hosting-host-placeholder = git.example.com
 preferences-hosting-kind = Servis
@@ -1153,7 +1181,7 @@ compare-worktree-title = { $commit } → çalışma ağacı
 compare-same = Fark yok.
 menu-commit-compare-selected = { $commit } ile karşılaştır
 compare-commits-title = { $commit } → { $other }
-preferences-diff = Farklar
+preferences-diff = Kod ve diff'ler
 preferences-syntax-highlight = Sözdizimi renklendirme
 preferences-code-font-size = Kod yazı boyutu
 time-am = ÖÖ
@@ -1175,7 +1203,7 @@ date-day-month = { $day } { $month ->
    *[12] Ara
 }
 preferences-date-format = Tarih ve saat
-changes-menu-stash = Stash'le…
+changes-menu-stash = Stash'le
 menu-remote-edit = Düzenle…
 remote-edit-title = Remote'u düzenle
 remote-edit-ok = Kaydet
@@ -1744,9 +1772,6 @@ rail-references = Ref'ler
 rail-worktrees = Worktree
 rail-worktrees-tooltip = Worktree'lere genel bakış
 rail-terminal = Terminal
-rail-preferences = Tercihler
-rail-preferences-tooltip = Tercihler (Ctrl+,)
-rail-preferences-tooltip-macos = Tercihler (⌘,)
 
 ## The toolbar's branch picker and sync buttons
 header-branch-tooltip = Branch değiştir, yeni branch oluştur ya da git-flow branch'i başlat
@@ -1828,16 +1853,19 @@ ai-sent-assistant = Önceki yanıt
 ## AI commit messages: the commit box
 ai-button = Yapay zekâyla commit mesajı
 ai-button-tooltip = Yapay zekâyla commit mesajı ({ $shortcut })
+ai-write = Yaz
+ai-more = Başka yazma yolları
+ai-esc-stops = Esc durdurur
+ai-chip-options = Başka seçenekler
+ai-chip-rewrite = Bu deponun üslubuyla yeniden yaz
 ai-shortcut = Ctrl+Shift+M
 ai-shortcut-macos = ⌘⇧M
 ai-stop = Durdur
 ai-stop-tooltip = Yazmayı durdur ({ $shortcut })
-ai-menu-generate = Yaz
 ai-menu-candidates = Üç seçenek
 ai-menu-shorter = Daha kısa
 ai-menu-more-detail = Daha ayrıntılı
 ai-menu-rephrase = Benimkini yeniden yaz
-ai-menu-undo = Kendi metnimi geri getir
 ai-menu-sent = Neler gönderildi
 ai-menu-settings = Yapay zekâ ayarları…
 ai-writing = Mesaj { $provider } ile yazılıyor…
@@ -1876,23 +1904,67 @@ ai-consent-instructions = Talimatlarınız ve izin verirseniz reponun talimat do
 ai-consent-never = Takip edilmeyen ve stage'lenmemiş dosyalar asla gönderilmez. Her mesajdan sonra altındaki satır tam olarak neyin gönderildiğini gösterir. Tenon her sağlayıcı için bir kez sorar.
 ai-consent-allow = İzin ver ve devam et
 ai-sent-title = Neler gönderildi
-ai-sent-hint = { $provider } servisine, aşağıda olduğu gibi.
-ai-sent-hint-model = { $provider } servisine ({ $model }), aşağıda olduğu gibi.
-ai-sent-rules = Uygulanan kurallar
-ai-sent-rule-staged = Yalnızca stage'lenmiş değişiklikler
-ai-sent-rule-staged-why = Takip edilmeyen ve stage'lenmemiş dosyalar asla gönderilmez.
-ai-sent-rule-masking = Gizli bilgiler maskelendi
-ai-sent-rule-masking-why = Her zaman açık: gizli bilgiye benzeyen değerler gönderilmeden önce [masked: …] ile değiştirilir.
-ai-sent-masked-why = Maskelendi: { $kind }
-ai-sent-nothing-removed = Dışarıda bırakılan dosya ya da maskelenen değer yok.
+ai-sent-fact-model = { $provider } ({ $model })
+ai-sent-fact-tokens = ~{ $tokens } token
+ai-sent-fact-characters = { $count ->
+        [one] { $count } karakter
+       *[other] { $count } karakter
+    }
+ai-sent-staged = { $count ->
+        [one] Yalnızca stage'lenmiş değişiklikler gönderildi ({ $count } dosya).
+       *[other] Yalnızca stage'lenmiş değişiklikler gönderildi ({ $count } dosya).
+    }
+ai-sent-staged-why = Takip edilmeyen ve stage'lenmemiş dosyalar asla gönderilmez.
+ai-sent-none-left-out = Dışarıda bırakılan dosya yok.
+ai-sent-left-out = { $count ->
+        [one] { $count } dosya dışarıda bırakıldı ya da küçültüldü: { $kinds }.
+       *[other] { $count } dosya dışarıda bırakıldı ya da küçültüldü: { $kinds }.
+    }
+ai-sent-left-out-why = Bu dosyaların diff'i isteğe ya hiç girmedi ya da yalnızca bir kısmı girdi.
+ai-sent-no-secrets = Gizli bilgiye benzeyen bir değer bulunmadı.
+ai-sent-no-secrets-why = Maskeleme her zaman açık.
+ai-sent-masked = { $count ->
+        [one] { $count } değer gönderilmeden önce maskelendi.
+       *[other] { $count } değer gönderilmeden önce maskelendi.
+    }
+ai-sent-masked-why = Her biri istekte [masked: …] ile değiştirildi; gerçek değerler bilgisayarınızdan hiç çıkmadı.
+ai-sent-show = Göster
+ai-sent-kind-never-send = gönderilmeyecekler kuralı
+ai-sent-kind-binary = ikili dosya
+ai-sent-kind-lockfile = kilit dosyası
+ai-sent-kind-generated = üretilmiş dosya
+ai-sent-kind-truncated = sığması için kesildi
+ai-sent-kind-over-budget = boyut sınırını aştı
+ai-sent-request = İstek, gönderildiği sırayla
+ai-sent-section-style = Repo stili
+ai-sent-section-recent = Son mesajlar
+ai-sent-section-repo-instructions = Repo talimatları
+ai-sent-section-user-instructions = Talimatlarınız
+ai-sent-section-diff = Stage'lenmiş diff
+ai-sent-section-task = Görev
+ai-sent-section-follow-up = Ek istek
+ai-sent-section-left-out = Dışarıda bırakılanlar
+ai-sent-section-masked = Maskelenenler
+ai-sent-section-tokens = ~{ $tokens } token
+ai-sent-section-not-sent = istekte yok
+ai-sent-copy-section = Bu bölümü kopyala
+ai-sent-copied = Kopyalandı
+ai-sent-copied-characters = { $count ->
+        [one] { $count } karakter panoya kopyalandı
+       *[other] { $count } karakter panoya kopyalandı
+    }
+ai-sent-diff-cut = Diff sığması için kesildi.
+ai-sent-diff-cut-why = { $limit } token sınırının ~{ $used } kadarı kullanıldı; sığmayanlar kesildi ya da Dışarıda bırakılanlar altında listelendi.
+ai-sent-file-cut = Kesildi
+ai-sent-lines-shown = { $total } satırın ilk { $shown } satırı gösteriliyor. Tamamı için bölümü kopyalayın.
+ai-sent-no-diff-text = Diff metni gönderilmedi, yalnızca dosya adları ve satır sayıları gitti.
 ai-sent-copy = İsteği kopyala
 
 ## Preferences > AI
 preferences-tab-ai = Yapay zekâ
-preferences-ai-hint = Seçtiğiniz bir modelin yazdığı commit mesajları. Siz açana kadar kapalı.
 preferences-ai-enabled = Commit mesajlarını yapay zekâyla yaz
 preferences-ai-enabled-description = Bir sağlayıcı seçip değişikliklerinizin oraya gönderilmesine izin verene kadar hiçbir şey gönderilmez.
-preferences-ai-show-button = Commit kutusunda yapay zekâ düğmesini göster
+preferences-ai-show-button = Commit kutusundaki yapay zekâ düğmesi
 preferences-ai-show-button-description = Ctrl+Shift+M her durumda bir mesaj yazar.
 preferences-ai-show-button-description-macos = ⌘⇧M her durumda bir mesaj yazar.
 preferences-ai-provider = Sağlayıcı
@@ -1945,7 +2017,7 @@ preferences-ai-never-send-description = Her satıra bir kalıp; .gitignore satı
 preferences-ai-never-send-placeholder = secrets/**
 preferences-ai-names-only = Diff'i olmadan yalnızca adı geçenler
 preferences-ai-names-only-description = Kilit dosyaları, üretilmiş ya da küçültülmüş dosyalar ve ikili dosyalar: model bunların değiştiğini öğrenir, nasıl değiştiğini değil.
-preferences-ai-off-remotes = Şu remote'lara sahip repolarda kapalı
+preferences-ai-off-remotes = Şu remote'larda kapalı
 preferences-ai-off-remotes-description = Her satıra bir tane. Adresi bu metni içeren remote eşleşir; * herhangi bir metin yerine geçer.
 preferences-ai-off-remotes-placeholder = git.example.com
 preferences-ai-instructions = Talimatlar
@@ -1958,14 +2030,87 @@ preferences-ai-this-repo = Bu repo: { $name }
 preferences-ai-repo-on = Bu repoda yapay zekâyı kullan
 preferences-ai-instructions-repo = Bu reponun talimatları
 preferences-ai-instructions-repo-description = Bütün repolar için olanlardan sonra eklenir.
-preferences-ai-disclosure = Açıklama
-preferences-ai-assisted-by = Assisted-by satırı ekle
-preferences-ai-assisted-by-description = Açıkken yazılan mesajlar "Assisted-by: Claude Code:haiku" gibi bir satırla biter; katkıda bulunanlardan yapay zekâ yardımını belirtmelerini isteyen projeler için.
-preferences-ai-cost = Maliyet
-preferences-ai-limit = Aylık esnek sınır (USD)
-preferences-ai-limit-description = Bu ayın tahmini maliyeti sınırın %80'ine ulaşınca Tenon uyarır. İstekler engellenmez.
+preferences-ai-assisted-by = Assisted-by satırı
+preferences-ai-assisted-by-description = Yazılan mesajları "Assisted-by: Claude Code:haiku" gibi bir satırla bitirir; katkıda bulunanlardan yapay zekâ yardımını belirtmelerini isteyen projeler için.
+preferences-ai-limit = Aylık sınır (USD)
+preferences-ai-limit-description = Bu ayın tahmini maliyeti sınırın %80'ine ulaşınca Tenon uyarır. İstekler hiçbir zaman engellenmez.
 preferences-ai-limit-placeholder = Yok
 preferences-ai-usage-title = Bu ay
 preferences-ai-usage-none = Henüz istek yok.
 preferences-ai-usage = { $requests } istek için { $cost } (bilinen fiyatı olmayan { $unpriced } istek).
 preferences-ai-prices = Claude API'nin { $date } tarihli liste fiyatlarından tahmin edilir; CLI abonelikleri ve diğer sunucular için maliyet gösterilmez.
+
+# Preferences: search, restart strip, counts and the repository tab
+preferences-search = Ayarlarda ara
+preferences-search-show = Göster
+preferences-search-none = “{ $query }” ile eşleşen ayar yok.
+preferences-language-pending = Tenon yeniden başlayınca dil değişir: { $language }.
+preferences-language-pending-system = Tenon yeniden başlayınca sistem diline geçer.
+preferences-restart-to = Tenon yeniden başlayınca dil değişir: { $language }. Açık sekmeler geri gelir.
+preferences-restart-system = Tenon yeniden başlayınca sistem diline geçer. Açık sekmeler geri gelir.
+preferences-restart-now = Şimdi yeniden başlat
+preferences-restart-failed = Tenon yeniden başlatılamadı. Dili değiştirmek için kapatıp yeniden açın.
+preferences-repositories = Repolar
+preferences-layout = Yerleşim
+preferences-history = Geçmiş
+preferences-nav-repository = Bu repo
+preferences-applies-at-once = Değişiklikler hemen uygulanır
+preferences-search-results = Arama sonuçları
+preferences-ai-hint = Dil modeliyle yazılan commit mesajları.
+preferences-ai-month-value = { $count } mesaj · { $cost }
+preferences-folders-count = { $count ->
+        [0] Yok
+       *[other] { $count } klasör
+    }
+preferences-code-font-smaller = Kod yazı tipini küçült
+preferences-code-font-larger = Kod yazı tipini büyüt
+preferences-identity-repo-link = Yalnızca { $name } için ayarla
+preferences-commands-count = { $count ->
+        [0] Yok
+       *[other] { $count } komut
+    }
+preferences-hosting-count = { $count ->
+        [0] Yok
+       *[other] { $count } sunucu
+    }
+preferences-commands-summary = Komut paletinden çalıştırdığınız git komutları.
+preferences-hosting-summary = Tarayıcıda aç ve pull request'ler için kendi sunucularınız.
+preferences-hosting-empty = Henüz sunucu yok.
+preferences-repo-hint = Yalnızca bu repo için. Diğer sekmelerdeki ayarların önüne geçer.
+preferences-repo-identity = Kimlik
+preferences-repo-git-config = Git yapılandırması
+preferences-repo-config-count = { $count ->
+        [0] Yok
+       *[other] { $count } giriş
+    }
+preferences-ai-status-on = { $provider } ile yazılıyor, model: { $model }.
+preferences-ai-status-on-default = { $provider } ile yazılıyor.
+preferences-ai-status-no-provider = Açık, ama henüz sağlayıcı seçilmedi.
+preferences-ai-provider-none = Yok
+preferences-ai-provider-value = { $provider } · { $model }
+preferences-ai-what = Ne gönderilir
+preferences-ai-how = Yazım
+preferences-ai-privacy-summary = Yalnızca stage'lenmiş değişiklikler, gizli bilgiler maskeli, { $count } kalıp asla gönderilmez.
+preferences-ai-patterns-count = { $count ->
+        [0] Yok
+       *[other] { $count } kalıp
+    }
+preferences-ai-lines-count = { $count ->
+        [0] Yok
+       *[other] { $count } satır
+    }
+preferences-ai-always = Her zaman
+preferences-ai-look-again = Yeniden ara
+preferences-ai-found = Bulundu
+
+image-swipe-position = Kaydırma konumu
+image-opacity = Yeni sürümün saydamlığı
+palette-empty = Eşleşme yok
+palette-loading = Commit'ler yükleniyor…
+rebase-drag = Sürüklemek için tut
+header-sync-more = Diğer eşitleme işlemleri
+preferences-views = Görünüm değiştirici
+preferences-views-hint = Yerel Değişiklikler, Geçmiş ve Referanslar arasında nereden geçileceği.
+preferences-views-toolbar = Araç çubuğu
+preferences-views-sidebar = Kenar çubuğu
+preferences-views-rail = Ray

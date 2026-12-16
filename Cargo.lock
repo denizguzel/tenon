@@ -8504,7 +8504,9 @@ dependencies = [
  "tempfile",
  "tenon-ai",
  "tenon-backend",
+ "tenon-kit",
  "tenon-model",
+ "tenon-test-support",
  "tenon-watch",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
@@ -8595,6 +8597,16 @@ dependencies = [
  "tenon-git",
  "tenon-model",
  "tenon-test-support",
+]
+
+[[package]]
+name = "tenon-kit"
+version = "0.14.2"
+dependencies = [
+ "gpui-kit",
+ "serde",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]

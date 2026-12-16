@@ -1,0 +1,29 @@
+[package]
+name = "tenon-kit"
+description = "Tenon's UI kit on top of gpui-kit: icons, theme and reviewed components."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Not the workspace's gpui-kit: without `tree-sitter-languages` the kit and its gallery build
+# light on their own; in the app, feature unification adds the grammars.
+gpui-kit = { version = "1.0" }
+serde.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[features]
+# gpui-kit's driver (`gpui_kit::driver`), so scripts can drive the gallery like the app's
+# window. Dev builds only; see the `driver` feature of crates/tenon.
+driver = ["gpui-kit/driver"]
+
+[[bin]]
+name = "tenon-kit-gallery"
+path = "src/bin/gallery/main.rs"
+
+[lints]
+workspace = true

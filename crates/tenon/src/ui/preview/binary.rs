@@ -7,11 +7,17 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::{ActiveTheme as _, h_flex, scroll::Scrollbar, v_flex};
+use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::{
-    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle, div,
-    prelude::FluentBuilder as _, px, rems, uniform_list,
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle, div, px, uniform_list,
+};
+use tenon_kit::controls::{Segment, Segmented};
+use tenon_kit::feedback::EmptyState;
+use tenon_kit::layout::with_scrollbar;
+use tenon_kit::preview::hex::{self, ROW_BYTES};
+use tenon_kit::preview::{
+    Delta, FactRow, HexRow, PreviewCard, PreviewFrame, SummaryBar, Transition,
 };
 use tenon_model::{DiffSides, FileDiff};
 
@@ -19,10 +25,7 @@ use super::data::{Kind as LineKind, Line, change_list};
 use crate::i18n::fl;
 use crate::preview::binary::{self, EntryChange, FontInfo, Kind, PdfInfo};
 use crate::preview::media::{self, Container, MediaInfo};
-use crate::ui::theme::TenonColors;
-
-/// Bytes per hex row.
-const ROW_BYTES: usize = 16;
+use crate::ui::icons::Ph;
 
 /// Files with more hex rows than this show only the rows that differ at first.
 const LONG_HEX_ROWS: usize = 64;
@@ -202,16 +205,7 @@ pub(super) fn load(diff: &FileDiff, sides: DiffSides) -> Option<BinaryPreview> {
         }
     });
     let changed_rows = match (&old, &new) {
-        (Some(old), Some(new)) => {
-            let rows = old.len().max(new.len()).div_ceil(ROW_BYTES);
-            (0..rows)
-                .filter(|row| {
-                    let range = row * ROW_BYTES..(row + 1) * ROW_BYTES;
-                    old.get(range.start..range.end.min(old.len()))
-                        != new.get(range.start..range.end.min(new.len()))
-                })
-                .collect()
-        }
+        (Some(old), Some(new)) => hex::changed_rows(old, new),
         _ => Vec::new(),
     };
     Some(BinaryPreview {
@@ -241,7 +235,6 @@ fn line(kind: LineKind, name: String, old: Option<u64>, new: Option<u64>) -> Lin
 
 /// The binary file's card and its tabs.
 pub(super) fn render(view: &BinaryView, cx: &App) -> AnyElement {
-    let theme = cx.theme();
     let tabs = view.tabs();
     let tab = view
         .tab
@@ -249,28 +242,36 @@ pub(super) fn render(view: &BinaryView, cx: &App) -> AnyElement {
         .filter(|tab| tabs.contains(tab))
         .or_else(|| tabs.first().copied());
     let body = match tab {
-        Some(Tab::Contents) => contents(view, cx),
+        Some(Tab::Contents) => contents(view),
         Some(Tab::Sample) => sample(view, cx),
-        Some(Tab::Hex) => hex(view, cx),
+        Some(Tab::Hex) => hex(view),
         None => div().into_any_element(),
     };
+    let choice = Rc::clone(&view.tab);
+    let order = tabs.clone();
+    let labels = tabs.iter().map(|tab| {
+        Segment::new(match tab {
+            Tab::Contents => fl!("binary-contents"),
+            Tab::Sample => fl!("binary-sample"),
+            Tab::Hex => fl!("binary-hex"),
+        })
+    });
     v_flex()
         .size_full()
         .min_h_0()
+        .child(card(view))
         .child(
-            v_flex()
-                .flex_none()
-                .px_4()
-                .py_3()
-                .gap_1p5()
-                .border_b_1()
-                .border_color(theme.border)
-                .child(card(view, cx))
-                .when(tabs.len() > 1, |card| {
-                    card.child(div().pt_1().child(tab_switch(view, &tabs, tab, cx)))
-                }),
+            PreviewFrame::new("binary-preview")
+                .modes(labels)
+                .mode(tab.and_then(|tab| tabs.iter().position(|each| *each == tab)))
+                .on_change(move |index, window, _| {
+                    if let Some(tab) = order.get(index) {
+                        choice.set(Some(*tab));
+                        window.refresh();
+                    }
+                })
+                .body(body),
         )
-        .child(v_flex().flex_1().min_h_0().size_full().child(body))
         .into_any_element()
 }
 
@@ -300,59 +301,33 @@ fn kind_name(preview: &BinaryPreview) -> String {
 }
 
 /// What the file is, its size before and after, and what its kind says about it.
-fn card(view: &BinaryView, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let colors = TenonColors::get(cx);
+fn card(view: &BinaryView) -> AnyElement {
     let preview = &view.preview;
     let size = |side: &Option<Arc<Vec<u8>>>| side.as_ref().map(|bytes| bytes.len() as u64);
     let (old, new) = (size(&preview.old), size(&preview.new));
-    let muted = theme.muted_foreground;
-    let arrow = || div().text_color(muted).child("→");
-    let mut sizes = h_flex().gap_2().text_sm();
-    match (old, new) {
-        (Some(old), Some(new)) => {
-            sizes = sizes
-                .child(crate::text::file_size(old))
-                .child(arrow())
-                .child(crate::text::file_size(new));
-            if old != new {
-                let (sign, by, color) = if new > old {
-                    ("+", new - old, colors.added)
-                } else {
-                    ("−", old - new, colors.deleted)
-                };
-                #[allow(clippy::cast_precision_loss)] // A rounded percentage.
-                let percent = by as f64 / old.max(1) as f64 * 100.0;
-                sizes = sizes.child(div().text_color(color).child(fl!(
-                    "binary-size-change",
-                    change = format!("{sign}{}", crate::text::file_size(by)),
-                    percent = format!("{sign}{percent:.0}")
-                )));
-            }
-        }
-        (Some(size), None) | (None, Some(size)) => {
-            sizes = sizes.child(crate::text::file_size(size));
-        }
-        (None, None) => {}
+    let shown = |size: u64| SharedString::from(crate::text::file_size(size));
+    let mut sizes = Transition::new(old.map(shown), new.map(shown));
+    if let (Some(old), Some(new)) = (old, new)
+        && old != new
+    {
+        let (sign, by, delta) = if new > old {
+            ("+", new - old, Delta::Up)
+        } else {
+            ("−", old - new, Delta::Down)
+        };
+        #[allow(clippy::cast_precision_loss)] // A rounded percentage.
+        let percent = by as f64 / old.max(1) as f64 * 100.0;
+        sizes = sizes.delta(
+            fl!(
+                "binary-size-change",
+                change = format!("{sign}{}", crate::text::file_size(by)),
+                percent = format!("{sign}{percent:.0}")
+            ),
+            delta,
+        );
     }
-    let detail = |label: String, value: AnyElement| {
-        h_flex()
-            .gap_2()
-            .text_sm()
-            .child(div().text_color(muted).child(label))
-            .child(value)
-    };
-    let changed = |old: Option<String>, new: Option<String>| -> AnyElement {
-        match (old, new) {
-            (Some(old), Some(new)) if old != new => h_flex()
-                .gap_2()
-                .child(old)
-                .child(arrow())
-                .child(new)
-                .into_any_element(),
-            (_, Some(value)) | (Some(value), None) => div().child(value).into_any_element(),
-            (None, None) => div().into_any_element(),
-        }
+    let detail = |label: String, old: Option<String>, new: Option<String>| {
+        FactRow::new(label).value(Transition::new(old.map(Into::into), new.map(Into::into)))
     };
     let mut details = Vec::new();
     if let Some((old, new)) = &preview.pdf {
@@ -360,15 +335,13 @@ fn card(view: &BinaryView, cx: &App) -> AnyElement {
         if pages(old).is_some() || pages(new).is_some() {
             details.push(detail(
                 fl!("binary-pages"),
-                changed(
-                    pages(old).map(|pages| pages.to_string()),
-                    pages(new).map(|pages| pages.to_string()),
-                ),
+                pages(old).map(|pages| pages.to_string()),
+                pages(new).map(|pages| pages.to_string()),
             ));
         }
         let title = |info: &Option<PdfInfo>| info.as_ref().and_then(|info| info.title.clone());
         if title(old).is_some() || title(new).is_some() {
-            details.push(detail(fl!("binary-title"), changed(title(old), title(new))));
+            details.push(detail(fl!("binary-title"), title(old), title(new)));
         }
         let version = |info: &Option<PdfInfo>| {
             info.as_ref()
@@ -378,7 +351,8 @@ fn card(view: &BinaryView, cx: &App) -> AnyElement {
         if version(old).is_some() || version(new).is_some() {
             details.push(detail(
                 fl!("binary-pdf-version"),
-                changed(version(old), version(new)),
+                version(old),
+                version(new),
             ));
         }
     }
@@ -387,45 +361,48 @@ fn card(view: &BinaryView, cx: &App) -> AnyElement {
         let name = |font: &FontInfo| format!("{} {}", font.family, font.style).trim().to_owned();
         details.push(detail(
             fl!("binary-font-family"),
-            changed(old.map(name), Some(name(font))),
+            old.map(name),
+            Some(name(font)),
         ));
         if old.and_then(|old| old.version.as_ref()).is_some() || font.version.is_some() {
             details.push(detail(
                 fl!("binary-font-version"),
-                changed(
-                    old.and_then(|old| old.version.clone()),
-                    font.version.clone(),
-                ),
+                old.and_then(|old| old.version.clone()),
+                font.version.clone(),
             ));
         }
         details.push(detail(
             fl!("binary-font-glyphs"),
-            changed(
-                old.map(|old| old.glyphs.to_string()),
-                Some(font.glyphs.to_string()),
-            ),
+            old.map(|old| old.glyphs.to_string()),
+            Some(font.glyphs.to_string()),
         ));
     }
     if let Some(media) = &preview.media {
         media_details(media, (old, new), &mut |label, old, new| {
-            details.push(detail(label, changed(old, new)));
+            details.push(detail(label, old, new));
         });
     }
-    v_flex()
-        .gap_1p5()
-        .child(
-            h_flex()
-                .gap_3()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                        .child(kind_name(preview)),
-                )
-                .child(sizes),
-        )
-        .children(details)
+    PreviewCard::new("binary-card", kind_name(preview))
+        .icon(kind_icon(preview))
+        .summary(sizes)
+        .rows(details)
         .into_any_element()
+}
+
+/// The icon of the card's tile.
+fn kind_icon(preview: &BinaryPreview) -> Ph {
+    if let Some(media) = &preview.media {
+        return match media.latest().is_some_and(|info| info.video.is_some()) {
+            true => Ph::Play,
+            false => Ph::Package,
+        };
+    }
+    match preview.kind {
+        Kind::Pdf => Ph::FileText,
+        Kind::Font | Kind::WebFont => Ph::TextAa,
+        Kind::Zip | Kind::Tar | Kind::Gzip | Kind::SevenZip | Kind::Rar => Ph::Archive,
+        _ => Ph::Package,
+    }
 }
 
 /// The facts an audio or video file's headers give, each as its old and new text;
@@ -503,37 +480,8 @@ fn decimal(value: f64, places: usize) -> String {
     }
 }
 
-fn tab_switch(view: &BinaryView, tabs: &[Tab], current: Option<Tab>, cx: &App) -> AnyElement {
-    crate::ui::style::segmented(cx)
-        .h(rems(1.625))
-        .children(tabs.iter().map(|tab| {
-            let (id, label) = match tab {
-                Tab::Contents => ("binary-tab-contents", fl!("binary-contents")),
-                Tab::Sample => ("binary-tab-sample", fl!("binary-sample")),
-                Tab::Hex => ("binary-tab-hex", fl!("binary-hex")),
-            };
-            let (choice, tab) = (Rc::clone(&view.tab), *tab);
-            crate::ui::style::segment(
-                div()
-                    .id(id)
-                    .flex()
-                    .items_center()
-                    .on_click(move |_, window, _| {
-                        choice.set(Some(tab));
-                        window.refresh();
-                    }),
-                Some(tab) == current,
-                cx,
-            )
-            .text_xs()
-            .px_2()
-            .child(label)
-        }))
-        .into_any_element()
-}
-
 /// An archive's added, removed and changed files.
-fn contents(view: &BinaryView, cx: &App) -> AnyElement {
+fn contents(view: &BinaryView) -> AnyElement {
     let Some(Entries {
         lines,
         counts: (added, changed, removed),
@@ -542,7 +490,8 @@ fn contents(view: &BinaryView, cx: &App) -> AnyElement {
         return div().into_any_element();
     };
     if lines.is_empty() {
-        return crate::ui::style::centered_text(fl!("binary-same-contents"), cx.theme());
+        return EmptyState::line("binary-same-contents", fl!("binary-same-contents"))
+            .into_any_element();
     }
     let summary = fl!(
         "preview-change-counts",
@@ -550,14 +499,7 @@ fn contents(view: &BinaryView, cx: &App) -> AnyElement {
         changed = changed,
         removed = removed
     );
-    change_list(
-        "binary-entries",
-        lines,
-        &view.entries_scroll,
-        summary,
-        None,
-        cx,
-    )
+    change_list("binary-entries", lines, &view.entries_scroll, summary, None)
 }
 
 /// The font's letters, set in the font itself.
@@ -573,7 +515,8 @@ fn sample(view: &BinaryView, cx: &App) -> AnyElement {
         .iter()
         .any(|family| family.as_ref().eq_ignore_ascii_case(&font.family));
     if ours {
-        return crate::ui::style::centered_text(fl!("binary-font-in-use"), theme);
+        return EmptyState::line("binary-font-in-use", fl!("binary-font-in-use"))
+            .into_any_element();
     }
     if view.font_added.get().is_none() {
         let added = cx
@@ -583,7 +526,8 @@ fn sample(view: &BinaryView, cx: &App) -> AnyElement {
         view.font_added.set(Some(added));
     }
     if view.font_added.get() != Some(true) {
-        return crate::ui::style::centered_text(fl!("binary-font-unreadable"), theme);
+        return EmptyState::line("binary-font-unreadable", fl!("binary-font-unreadable"))
+            .into_any_element();
     }
     let family = SharedString::from(font.family.clone());
     let line = |size: f32, text: String| {
@@ -616,9 +560,7 @@ fn sample(view: &BinaryView, cx: &App) -> AnyElement {
 }
 
 /// The bytes of both versions side by side, the differing ones marked.
-fn hex(view: &BinaryView, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let colors = TenonColors::get(cx);
+fn hex(view: &BinaryView) -> AnyElement {
     let preview = &view.preview;
     let (old, new) = (preview.old.clone(), preview.new.clone());
     let both = old.is_some() && new.is_some();
@@ -629,9 +571,6 @@ fn hex(view: &BinaryView, cx: &App) -> AnyElement {
     } else {
         view.rows()
     };
-    let mono = theme.mono_font_family.clone();
-    let (muted, border) = (theme.muted_foreground, theme.border);
-    let (old_mark, new_mark) = (colors.deleted.opacity(0.28), colors.added.opacity(0.28));
     let list = uniform_list("binary-hex", count, move |range, _, _| {
         range
             .filter_map(|index| {
@@ -640,72 +579,15 @@ fn hex(view: &BinaryView, cx: &App) -> AnyElement {
                 } else {
                     index
                 };
-                let start = row * ROW_BYTES;
-                let slice = |side: &Option<Arc<Vec<u8>>>| -> Option<Vec<u8>> {
-                    let bytes = side.as_ref()?;
-                    (start < bytes.len())
-                        .then(|| bytes[start..(start + ROW_BYTES).min(bytes.len())].to_vec())
-                };
-                let (before, after) = (slice(&old), slice(&new));
-                let side = |bytes: &Option<Vec<u8>>, other: &Option<Vec<u8>>, mark: Hsla| {
-                    let differs = |at: usize| {
-                        both && bytes.as_ref().and_then(|b| b.get(at))
-                            != other.as_ref().and_then(|b| b.get(at))
-                    };
-                    let hex = (0..ROW_BYTES).map(|at| {
-                        let text = bytes
-                            .as_ref()
-                            .and_then(|b| b.get(at))
-                            .map_or(String::new(), |byte| format!("{byte:02x}"));
-                        div()
-                            .w(rems(1.45))
-                            .when(at == 8, |cell| cell.ml(rems(0.5)))
-                            .when(differs(at) && !text.is_empty(), |cell| cell.bg(mark))
-                            .child(text)
-                    });
-                    let ascii = (0..ROW_BYTES).map(|at| {
-                        let text =
-                            bytes
-                                .as_ref()
-                                .and_then(|b| b.get(at))
-                                .map_or(String::new(), |byte| {
-                                    if byte.is_ascii_graphic() || *byte == b' ' {
-                                        (*byte as char).to_string()
-                                    } else {
-                                        "·".into()
-                                    }
-                                });
-                        div()
-                            .w(rems(0.6))
-                            .when(differs(at) && !text.is_empty(), |cell| cell.bg(mark))
-                            .child(text)
-                    });
-                    h_flex()
-                        .gap_4()
-                        .child(h_flex().children(hex))
-                        .child(h_flex().text_color(muted).children(ascii))
-                };
-                Some(
-                    h_flex()
-                        .h(rems(1.5))
-                        .px_4()
-                        .gap_6()
-                        .font_family(mono.clone())
-                        .text_xs()
-                        .child(
-                            div()
-                                .w(rems(5.))
-                                .text_color(muted)
-                                .child(format!("{start:08x}")),
-                        )
-                        .when(old.is_some(), |row| {
-                            row.child(side(&before, &after, old_mark))
-                        })
-                        .when(both, |row| row.child(div().w(px(1.)).h_full().bg(border)))
-                        .when(new.is_some(), |row| {
-                            row.child(side(&after, &before, new_mark))
-                        }),
-                )
+                fn bytes(side: &Option<Arc<Vec<u8>>>, row: usize) -> Option<&[u8]> {
+                    side.as_ref().map(|bytes| hex::row_bytes(bytes, row))
+                }
+                Some(HexRow::compare(
+                    ("binary-hex-row", row),
+                    row * ROW_BYTES,
+                    bytes(&old, row),
+                    bytes(&new, row),
+                ))
             })
             .collect()
     })
@@ -722,59 +604,36 @@ fn hex(view: &BinaryView, cx: &App) -> AnyElement {
         fl!(
             "binary-differing-rows",
             count = differing,
-            offset = format!("0x{:x}", preview.changed_rows[0] * ROW_BYTES)
+            offset = hex::offset_label(preview.changed_rows[0])
         )
     };
-    let switch = both.then(|| {
-        let options = [
-            (false, "binary-all-rows", fl!("preview-all-rows")),
-            (true, "binary-changed-rows", fl!("preview-changed-rows")),
-        ];
-        crate::ui::style::segmented(cx)
-            .h(rems(1.5))
-            .children(options.into_iter().map(|(value, id, label)| {
-                let choice = Rc::clone(&view.only_changed);
-                crate::ui::style::segment(
-                    div()
-                        .id(id)
-                        .flex()
-                        .items_center()
-                        .on_click(move |_, window, _| {
-                            choice.set(Some(value));
-                            window.refresh();
-                        }),
-                    value == only_changed,
-                    cx,
-                )
-                .text_xs()
-                .px_2()
-                .child(label)
-            }))
-    });
+    let mut bar = SummaryBar::new(summary);
+    if both {
+        let choice = Rc::clone(&view.only_changed);
+        bar = bar.trailing(
+            Segmented::new(
+                "binary-rows-switch",
+                [
+                    Segment::new(fl!("preview-all-rows")),
+                    Segment::new(fl!("preview-changed-rows")),
+                ],
+            )
+            .small()
+            .selected(usize::from(only_changed))
+            .on_change(move |index, window, _| {
+                choice.set(Some(index == 1));
+                window.refresh();
+            }),
+        );
+    }
     v_flex()
         .size_full()
         .min_h_0()
-        .child(
-            h_flex()
-                .flex_none()
-                .px_4()
-                .py_1p5()
-                .gap_2()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .border_b_1()
-                .border_color(theme.border)
-                .child(summary)
-                .child(div().flex_1())
-                .children(switch),
-        )
-        .child(
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .child(list)
-                .child(Scrollbar::new(&view.hex_scroll)),
-        )
+        .child(bar)
+        .child(div().flex_1().min_h_0().child(with_scrollbar(
+            "binary-hex-scroll",
+            list,
+            &view.hex_scroll,
+        )))
         .into_any_element()
 }

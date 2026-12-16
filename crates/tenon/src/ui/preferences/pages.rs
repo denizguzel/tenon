@@ -1,741 +1,660 @@
-//! The sections of the Preferences dialog: the navigation on the left and the cards of rows
-//! of General, Appearance, Git and Integrations.
+//! The General, Appearance, Git and Integrations tabs, and their subpages (source folders,
+//! the git program, custom commands, hosting services).
 
-use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    input::{Input, InputState, Textarea, TextareaState},
+    ActiveTheme as _, Sizable as _, h_flex,
+    input::{Input, Textarea},
     select::Select,
     switch::Switch,
     tooltip::Tooltip,
-    v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, div,
+    AnyElement, App, ClickEvent, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Rems, Role, StatefulInteractiveElement as _, Styled as _, div,
     prelude::FluentBuilder as _, px, rems,
 };
-
-use crate::i18n::fl;
-use crate::ui::icons::Ph;
+use tenon_kit::controls::{ActionButton, Link, Segment, Segmented, Stepper};
+use tenon_kit::foundations::text;
+use tenon_kit::foundations::tokens::width;
+use tenon_kit::list::{EditRow, PathRow, Place};
+use tenon_kit::setting::{GroupRow, SettingRow, SettingsGroup, SettingsPage};
+use tenon_kit::theme::CODE_FONT_SIZE_RANGE;
 
 use super::{
-    Choice, Draft, Environment, Folders, HostRows, THEMES, add_folder, host_row, pick_git,
-    sections, selected,
+    APPEARANCE, Choice, Environment, GENERAL, GIT, INTEGRATIONS_TAB, Preferences, REPO_TAB, Sub,
+    THEMES, add_folder, language_label, pick_git,
 };
+use crate::i18n::{fl, fl_os};
+use crate::settings::ViewSwitcher;
+use crate::ui::icons::{LOCAL_LOGO, Ph};
 
-/// The hosting service rows: host, kind and web address, each with a remove button, and
-/// an Add button below.
-fn host_rows(rows: &Entity<HostRows>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let list = rows.read(cx);
-    let mut column = v_flex().gap_1p5();
-    if !list.0.is_empty() {
-        column = column.child(
-            h_flex()
-                .gap_2()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(div().flex_1().child(fl!("preferences-hosting-host")))
-                .child(div().w(rems(11.)).child(fl!("preferences-hosting-kind")))
-                .child(div().flex_1().child(fl!("preferences-hosting-web")))
-                .child(div().w(rems(1.75))),
-        );
-    }
-    for (ix, row) in list.0.iter().enumerate() {
-        let remove = {
-            let rows = rows.clone();
-            Button::new(("pref-host-remove", ix))
-                .icon(Ph::Trash)
-                .ghost()
-                .small()
-                .accessibility_label(fl!("preferences-hosting-remove"))
-                .tooltip(fl!("preferences-hosting-remove"))
-                .on_click(move |_, _, cx| {
-                    rows.update(cx, |rows, cx| {
-                        if ix < rows.0.len() {
-                            rows.0.remove(ix);
-                        }
-                        cx.notify();
-                    });
-                })
-        };
-        column = column.child(
-            h_flex()
-                .gap_2()
-                .child(div().flex_1().child(Input::new(&row.host).small()))
-                .child(
-                    div()
-                        .w(rems(11.))
-                        .child(Select::new(&row.kind).small().id(("pref-host-kind", ix))),
-                )
-                .child(div().flex_1().child(Input::new(&row.web).small()))
-                .child(remove),
-        );
-    }
-    let add = {
-        let rows = rows.clone();
-        Button::new("pref-host-add")
-            .icon(Ph::Plus)
-            .label(fl!("preferences-hosting-add"))
-            .outline()
-            .small()
-            .on_click(move |_, window, cx| {
-                let row = host_row(None, window, cx);
-                rows.update(cx, |rows, cx| {
-                    rows.0.push(row);
-                    cx.notify();
-                });
-            })
-    };
-    column.child(h_flex().child(add)).into_any_element()
+/// The widths of a row's controls, sized to what they show.
+pub(super) const SHORT: Rems = rems(9.);
+pub(super) const MEDIUM: Rems = rems(11.5);
+pub(super) const LONG: Rems = rems(14.);
+const FIELD: Rems = rems(13.);
+
+/// A select of `width` for the right side of a row.
+pub(super) fn select(state: &Entity<Choice>, id: &'static str, width: Rems) -> impl IntoElement {
+    div().w(width).child(Select::new(state).small().id(id))
 }
 
-pub(super) fn section_hint(tab: usize) -> String {
-    match tab {
-        0 => fl!("preferences-general-hint"),
-        1 => fl!("preferences-appearance-hint"),
-        2 => fl!("preferences-git-hint"),
-        3 => fl!("preferences-integrations-hint"),
-        _ => fl!("preferences-ai-hint"),
-    }
+/// A one-line input for the right side of a row.
+pub(super) fn input(state: &Entity<gpui_kit::component::input::InputState>) -> impl IntoElement {
+    div().w(FIELD).child(Input::new(state).small())
 }
 
-/// The navigation on the left: one row per section, the selected one on a tint of the
-/// accent.
-pub(super) fn navigation(
-    draft: &Entity<Draft>,
-    tab: usize,
-    focus: &FocusHandle,
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    // As tall as the body, so its divider runs from top to bottom.
-    let mut nav = v_flex()
-        .track_focus(focus)
-        .flex_none()
-        .h_full()
-        .w(rems(11.))
-        .pr_3()
-        .gap_0p5()
-        .border_r_1()
-        .border_color(theme.border);
-    for (ix, (icon, label)) in sections().into_iter().enumerate() {
-        let selected = ix == tab;
-        let draft = draft.clone();
-        nav = nav.child(
-            h_flex()
-                .id(("pref-section", ix))
-                .test_support()
-                .role(Role::Tab)
-                .aria_label(label.clone())
-                .aria_selected(selected)
-                .h_8()
-                .px_2()
-                .gap_2()
-                .rounded(theme.radius)
-                .text_sm()
-                .cursor_pointer()
-                .when(selected, |this| {
-                    this.bg(theme.primary.opacity(0.12))
-                        .font_medium()
-                        .text_color(theme.foreground)
-                })
-                .when(!selected, |this| {
-                    this.text_color(theme.muted_foreground)
-                        .hover(|this| this.bg(theme.muted).text_color(theme.foreground))
-                })
-                .child(Icon::new(icon).size_4().text_color(if selected {
-                    theme.primary
-                } else {
-                    theme.muted_foreground
-                }))
-                .child(label)
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    draft.update(cx, |draft, cx| {
-                        draft.tab = ix;
-                        cx.notify();
-                    });
-                }),
-        );
-    }
-    nav.into_any_element()
-}
-
-/// A titled card of settings rows, separated by hairlines.
-pub(super) fn group(title: Option<String>, rows: Vec<AnyElement>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let mut card = v_flex()
-        .rounded(theme.radius_lg)
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.muted.opacity(0.3));
-    for (ix, row) in rows.into_iter().enumerate() {
-        card = card.child(
-            div()
-                .when(ix > 0, |this| this.border_t_1().border_color(theme.border))
-                .child(row),
-        );
-    }
-    v_flex()
-        .gap_2()
-        .children(title.map(|title| {
-            div()
-                .px_1()
-                .text_xs()
-                .font_medium()
-                .text_color(theme.muted_foreground)
-                .child(title)
-        }))
-        .child(card)
-        .into_any_element()
-}
-
-/// The name of a setting with an optional description under it.
-fn caption(label: String, description: Option<String>, cx: &App) -> gpui_kit::Div {
-    v_flex()
-        .gap_0p5()
-        .child(div().text_sm().child(label))
-        .children(description.map(|text| {
-            div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(text)
-        }))
-}
-
-/// A setting with its control on the right.
-pub(super) fn row(
-    label: String,
-    description: Option<String>,
-    control: impl IntoElement,
-    cx: &App,
-) -> AnyElement {
-    h_flex()
-        .px_4()
-        .py_3()
-        .gap_6()
-        .justify_between()
-        .child(caption(label, description, cx).flex_1().min_w_0())
-        .child(div().flex_none().child(control))
-        .into_any_element()
-}
-
-/// A setting whose control needs the whole width, under its name.
-pub(super) fn wide_row(
-    label: String,
-    description: Option<String>,
-    control: impl IntoElement,
-    cx: &App,
-) -> AnyElement {
-    v_flex()
-        .px_4()
-        .py_3()
-        .gap_2()
-        .child(caption(label, description, cx))
-        .child(control)
-        .into_any_element()
-}
-
-/// A select of the usual width for the right side of a row.
-fn select(state: &Entity<Choice>, id: &'static str) -> impl IntoElement {
-    div().w(rems(14.)).child(Select::new(state).small().id(id))
-}
-
-/// A switch bound to one of the draft's flags.
-fn switch(
-    draft: &Entity<Draft>,
-    id: &'static str,
-    checked: bool,
-    set: fn(&mut Draft, bool),
-) -> Switch {
-    let draft = draft.clone();
-    Switch::new(id)
-        .checked(checked)
-        .on_click(move |checked, _, cx| {
-            draft.update(cx, |draft, cx| {
-                set(draft, *checked);
-                cx.notify();
-            });
-        })
-}
-
-pub(super) fn general_page(
-    language: &Entity<Choice>,
-    folders: &Entity<Folders>,
-    fetch: &Entity<Choice>,
-    cx: &App,
-) -> Vec<AnyElement> {
-    vec![
-        group(
-            None,
-            vec![
-                row(
-                    fl!("preferences-language"),
-                    Some(fl!("preferences-language-restart")),
-                    select(language, "pref-language"),
-                    cx,
-                ),
-                row(
-                    fl!("preferences-fetch"),
-                    None,
-                    select(fetch, "pref-fetch"),
-                    cx,
-                ),
-            ],
-            cx,
+/// The name of the place a global identity or a folder belongs to: the platform, or a WSL
+/// distribution, with its logo.
+fn place(distro: Option<&str>) -> (Ph, String) {
+    match distro {
+        None => (
+            LOCAL_LOGO,
+            fl_os!(
+                "preferences-windows",
+                "preferences-windows-macos",
+                "preferences-windows-linux"
+            ),
         ),
-        group(
-            None,
-            vec![wide_row(
-                fl!("preferences-folders"),
-                Some(crate::i18n::fl_os!(
+        Some(distro) => (Ph::FaLinux, fl!("location-wsl", distro = distro)),
+    }
+}
+
+impl Preferences {
+    /// A switch bound to one of the view's flags; it applies at once.
+    pub(super) fn switch(
+        id: &'static str,
+        label: String,
+        checked: bool,
+        set: fn(&mut Self, bool),
+        cx: &Context<Self>,
+    ) -> Switch {
+        Switch::new(id)
+            .checked(checked)
+            .accessibility_label(label)
+            .on_click(cx.listener(move |this, checked: &bool, window, cx| {
+                set(this, *checked);
+                this.changed(window, cx);
+            }))
+    }
+
+    /// A row with a switch bound to one of the view's flags. A click anywhere on the row
+    /// flips it, and applies at once like the switch does.
+    pub(super) fn toggle_row(
+        row_id: &'static str,
+        switch_id: &'static str,
+        title: String,
+        checked: bool,
+        set: fn(&mut Self, bool),
+        cx: &Context<Self>,
+    ) -> SettingRow {
+        SettingRow::new(row_id, title.clone())
+            .control(Self::switch(switch_id, title, checked, set, cx))
+            .on_toggle(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                set(this, !checked);
+                this.changed(window, cx);
+            }))
+    }
+
+    pub(super) fn general_page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
+        let warning = cx.theme().warning;
+        let language = SettingRow::new("pref-language", fl!("preferences-language"));
+        let language = match self.pending_language(cx) {
+            Some(pending) => {
+                let text = match pending.as_deref() {
+                    None => fl!("preferences-language-pending-system"),
+                    Some(locale) => fl!(
+                        "preferences-language-pending",
+                        language = language_label(Some(locale))
+                    ),
+                };
+                language.rich_description(div().text_color(warning).child(text))
+            }
+            None => language.description(fl!("preferences-language-restart")),
+        };
+        SettingsPage::new()
+            .title(self.tab_title(GENERAL))
+            .hint(fl!("preferences-general-hint"))
+            .child(SettingsGroup::new().row(language.control(select(
+                &self.language,
+                "pref-language-select",
+                SHORT,
+            ))))
+            .child(
+                SettingsGroup::new()
+                    .title(fl!("preferences-repositories"))
+                    .row(
+                        SettingRow::new("pref-fetch", fl!("preferences-fetch")).control(select(
+                            &self.fetch,
+                            "pref-fetch-select",
+                            MEDIUM,
+                        )),
+                    )
+                    .row(
+                        SettingRow::new("pref-folders", fl!("preferences-folders"))
+                            .description(fl_os!(
+                                "preferences-folders-description",
+                                "preferences-folders-description-macos"
+                            ))
+                            .value(fl!("preferences-folders-count", count = self.folders.len()))
+                            .on_click(Self::open_sub(Sub::Folders, cx)),
+                    ),
+            )
+    }
+
+    /// The source folders, one per row with where it lives and a remove button, and Add
+    /// folder under them.
+    pub(super) fn folders_page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
+        let mut rows: Vec<GroupRow> = Vec::new();
+        if self.folders.is_empty() {
+            rows.push(GroupRow::custom(text::muted(
+                fl!("preferences-folders-empty"),
+                cx,
+            )));
+        }
+        for (ix, path) in self.folders.iter().enumerate() {
+            let (logo, name, shown) = match tenon_backend::locate(path) {
+                tenon_backend::Location::Wsl { distro, path } => {
+                    let (logo, name) = place(Some(&distro));
+                    (logo, name, path)
+                }
+                tenon_backend::Location::Local(path) => {
+                    let (logo, name) = place(None);
+                    (logo, name, path)
+                }
+            };
+            let remove = cx.listener(move |this, _: &ClickEvent, window, cx| {
+                if ix < this.folders.len() {
+                    this.folders.remove(ix);
+                }
+                this.changed(window, cx);
+            });
+            rows.push(GroupRow::bare(
+                PathRow::new(("pref-folder", ix), shown)
+                    .place(Place::new(logo, name))
+                    .on_remove(fl!("preferences-folders-remove"), remove),
+            ));
+        }
+        let view = cx.weak_entity();
+        SettingsPage::new()
+            .child(self.subpage_header(
+                Sub::Folders,
+                Some(fl_os!(
                     "preferences-folders-description",
                     "preferences-folders-description-macos"
                 )),
-                folder_list(folders, cx),
                 cx,
-            )],
-            cx,
-        ),
-    ]
-}
-
-/// The source folders, one per line with where it lives and a remove button, and an Add
-/// button that picks another with the system's dialog.
-fn folder_list(folders: &Entity<Folders>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    // Rows between hairlines, inside the setting's card rather than a card of their own.
-    let mut list = v_flex().border_y_1().border_color(theme.border);
-    let paths = &folders.read(cx).0;
-    if paths.is_empty() {
-        list = list.child(
-            div()
-                .px_3()
-                .py_2()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(fl!("preferences-folders-empty")),
-        );
-    }
-    for (ix, path) in paths.iter().enumerate() {
-        let (icon, place, shown) = match tenon_backend::locate(path) {
-            tenon_backend::Location::Wsl { distro, path } => (Ph::FaLinux, distro, path),
-            tenon_backend::Location::Local(path) => (
-                crate::ui::icons::LOCAL_LOGO,
-                crate::i18n::fl_os!(
-                    "preferences-windows",
-                    "preferences-windows-macos",
-                    "preferences-windows-linux"
+            ))
+            .child(
+                SettingsGroup::new().rows(rows).footer(
+                    ActionButton::new("pref-folders-add", fl!("preferences-folders-add"))
+                        .small()
+                        .icon(Ph::Plus)
+                        .on_click(move |_, window, cx| add_folder(view.clone(), window, cx)),
                 ),
-                path,
-            ),
-        };
-        let remove = {
-            let folders = folders.clone();
-            Button::new(("pref-folder-remove", ix))
-                .icon(Ph::X)
-                .ghost()
-                .xsmall()
-                .accessibility_label(fl!("preferences-folders-remove"))
-                .tooltip(fl!("preferences-folders-remove"))
-                .on_click(move |_, _, cx| {
-                    folders.update(cx, |folders, cx| {
-                        if ix < folders.0.len() {
-                            folders.0.remove(ix);
-                        }
-                        cx.notify();
-                    });
-                })
-        };
-        list = list.child(
-            h_flex()
-                .h_8()
-                .pl_3()
-                .pr_1()
-                .gap_2()
-                .when(ix > 0, |this| this.border_t_1().border_color(theme.border))
-                .child(
-                    Icon::new(Ph::Folder)
-                        .size_4()
-                        .text_color(theme.muted_foreground),
-                )
-                .child(div().flex_1().min_w_0().truncate().text_sm().child(shown))
-                .child(
-                    h_flex()
-                        .flex_none()
-                        .h_5()
-                        .px_1p5()
-                        .gap_1()
-                        .rounded(theme.radius)
-                        .bg(theme.muted)
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(Icon::new(icon).size_3())
-                        .child(place),
-                )
-                .child(remove),
-        );
+            )
     }
-    let add = {
-        let folders = folders.clone();
-        Button::new("pref-folders-add")
-            .icon(Ph::Plus)
-            .label(fl!("preferences-folders-add"))
-            .outline()
-            .small()
-            .on_click(move |_, window, cx| add_folder(&folders, window, cx))
-    };
-    v_flex()
-        .gap_2()
-        .child(list)
-        .child(h_flex().child(add))
-        .into_any_element()
-}
 
-/// The name and email the avatar preview shows: the first environment's global identity,
-/// or a stand-in while it is empty.
-pub(super) fn identity(environments: &[Environment], cx: &App) -> (String, String) {
-    let value = |state: Option<&Entity<InputState>>| {
-        state
-            .map(|state| state.read(cx).value().trim().to_owned())
-            .filter(|value| !value.is_empty())
-    };
-    let first = environments.first();
-    (
-        value(first.map(|e| &e.name)).unwrap_or_else(|| "Tenon".to_owned()),
-        value(first.map(|e| &e.email)).unwrap_or_else(|| "tenon@example.com".to_owned()),
-    )
-}
-
-/// The avatar `name` <`email`> would get with the choices in the dialog; a generated one
-/// gives way to another when clicked.
-fn avatar_preview(
-    draft: &Entity<Draft>,
-    avatar_style: &Entity<Choice>,
-    (name, email): (String, String),
-    cx: &mut App,
-) -> AnyElement {
-    let gravatar = draft.read(cx).gravatar;
-    let style = selected(avatar_style, cx)
-        .and_then(|ix| crate::avatar::AvatarStyle::ALL.get(ix).copied())
-        .unwrap_or_default();
-    let (picture, generated) =
-        crate::ui::avatars::preview(&name, &email, gravatar, style, px(32.), cx);
-    let preview = div().id("pref-avatar-preview").flex_none().child(picture);
-    if !generated {
-        return preview.into_any_element();
-    }
-    let tooltip = fl!("avatar-shuffle-tooltip");
-    preview
-        .role(Role::Button)
-        .aria_label(fl!("avatar-shuffle-tooltip"))
-        .cursor_pointer()
-        .rounded(px(32. * 0.3))
-        .hover(|this| this.opacity(0.8))
-        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-        .on_click(move |_: &ClickEvent, _, cx| crate::ui::avatars::shuffle(&email, cx))
-        .into_any_element()
-}
-
-pub(super) fn appearance_page(
-    draft: &Entity<Draft>,
-    font_size: &Entity<Choice>,
-    [date_style, clock_style, avatar_style]: [&Entity<Choice>; 3],
-    identity: (String, String),
-    cx: &mut App,
-) -> Vec<AnyElement> {
-    let preview = avatar_preview(draft, avatar_style, identity, cx);
-    let view = draft.read(cx);
-    let options = [
-        (Ph::Monitor, fl!("theme-system")),
-        (Ph::Sun, fl!("theme-light")),
-        (Ph::Moon, fl!("theme-dark")),
-    ];
-    let mut themes = crate::ui::style::segmented(cx);
-    for (ix, (icon, label)) in options.into_iter().enumerate() {
-        let selected = ix == view.theme;
-        let draft = draft.clone();
-        themes = themes.child(
-            h_flex()
-                .id(("pref-theme", ix))
-                .test_support()
-                .role(Role::Button)
-                .aria_label(label.clone())
-                .aria_selected(selected)
-                .map(|this| crate::ui::style::segment(this, selected, cx))
-                .child(Icon::new(icon).size_3p5())
-                .child(label)
-                .on_click(move |_: &ClickEvent, window, cx| {
-                    draft.update(cx, |draft, cx| {
-                        draft.theme = ix;
-                        cx.notify();
-                    });
-                    crate::ui::theme::set_preference(THEMES[ix], Some(window), cx);
-                }),
-        );
-    }
-    vec![
-        group(
-            None,
-            vec![
-                row(fl!("preferences-theme"), None, themes, cx),
-                row(
-                    fl!("preferences-code-font-size"),
-                    None,
-                    select(font_size, "pref-font-size"),
-                    cx,
+    pub(super) fn appearance_page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
+        let themes = [
+            (Ph::Monitor, fl!("theme-system")),
+            (Ph::Sun, fl!("theme-light")),
+            (Ph::Moon, fl!("theme-dark")),
+        ];
+        let theme = Segmented::new(
+            "pref-theme",
+            themes
+                .into_iter()
+                .map(|(icon, label)| Segment::new(label).icon(icon)),
+        )
+        .small()
+        .selected(self.theme)
+        .on_change(Self::handler(cx, |this, ix: usize, window, cx| {
+            this.theme = ix.min(THEMES.len() - 1);
+            crate::ui::theme::set_preference(THEMES[this.theme], Some(window), cx);
+            this.changed(window, cx);
+        }));
+        let font_size = Stepper::new(
+            "pref-font-size",
+            i32::try_from(self.code_font_size).unwrap_or(i32::MAX),
+            fl!("preferences-code-font-smaller"),
+            fl!("preferences-code-font-larger"),
+        )
+        .value_label(fl!("preferences-code-font-size"))
+        .range(
+            i32::try_from(CODE_FONT_SIZE_RANGE.0).unwrap_or(0),
+            i32::try_from(CODE_FONT_SIZE_RANGE.1).unwrap_or(i32::MAX),
+        )
+        .on_change(Self::handler(cx, |this, size: i32, window, cx| {
+            this.code_font_size = u32::try_from(size).unwrap_or(this.code_font_size);
+            this.changed(window, cx);
+        }));
+        let date = h_flex()
+            .gap_2()
+            .child(
+                div()
+                    .w(width::FIELD_NARROW)
+                    .child(Select::new(&self.date_style).small().id("pref-date-style")),
+            )
+            .child(
+                div().w(width::FIELD_NARROW).child(
+                    Select::new(&self.clock_style)
+                        .small()
+                        .id("pref-clock-style"),
                 ),
-                row(
-                    fl!("preferences-date-format"),
-                    None,
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            div()
-                                .w(rems(9.))
-                                .child(Select::new(date_style).small().id("pref-date-style")),
+            );
+        let views = Segmented::new(
+            "pref-views",
+            [
+                Segment::new(fl!("preferences-views-toolbar")),
+                Segment::new(fl!("preferences-views-sidebar")),
+                Segment::new(fl!("preferences-views-rail")),
+            ],
+        )
+        .small()
+        .selected(
+            ViewSwitcher::ALL
+                .iter()
+                .position(|switcher| *switcher == self.view_switcher),
+        )
+        .on_change(Self::handler(cx, |this, ix: usize, window, cx| {
+            if let Some(switcher) = ViewSwitcher::ALL.get(ix).copied() {
+                this.view_switcher = switcher;
+                this.changed(window, cx);
+            }
+        }));
+        let order = Segmented::new(
+            "pref-order",
+            [
+                Segment::new(fl!("preferences-order-date")),
+                Segment::new(fl!("preferences-order-topological")),
+            ],
+        )
+        .small()
+        .selected(usize::from(self.topological))
+        .on_change(Self::handler(cx, |this, ix: usize, window, cx| {
+            this.topological = ix == 1;
+            this.changed(window, cx);
+        }));
+        let preview = self.avatar_preview(cx);
+        SettingsPage::new()
+            .title(self.tab_title(APPEARANCE))
+            .hint(fl!("preferences-appearance-hint"))
+            .child(
+                SettingsGroup::new().row(
+                    SettingRow::new("pref-theme-row", fl!("preferences-theme")).control(theme),
+                ),
+            )
+            .child(
+                SettingsGroup::new()
+                    .title(fl!("preferences-layout"))
+                    .row(
+                        SettingRow::new("pref-views-row", fl!("preferences-views"))
+                            .description(fl!("preferences-views-hint"))
+                            .control(views),
+                    )
+                    .row(
+                        Self::toggle_row(
+                            "pref-counts-row",
+                            "pref-sidebar-counts",
+                            fl!("preferences-sidebar-counts"),
+                            self.sidebar_counts,
+                            |this, on| this.sidebar_counts = on,
+                            cx,
                         )
-                        .child(
-                            div()
-                                .w(rems(7.))
-                                .child(Select::new(clock_style).small().id("pref-clock-style")),
-                        ),
-                    cx,
-                ),
-            ],
-            cx,
-        ),
-        group(
-            Some(fl!("preferences-diff")),
-            vec![
-                row(
-                    fl!("preferences-syntax-highlight"),
-                    None,
-                    switch(draft, "pref-syntax", view.syntax_highlight, |draft, on| {
-                        draft.syntax_highlight = on
-                    }),
-                    cx,
-                ),
-                row(
-                    fl!("preferences-change-signs"),
-                    None,
-                    switch(draft, "pref-signs", view.change_signs, |draft, on| {
-                        draft.change_signs = on
-                    }),
-                    cx,
-                ),
-            ],
-            cx,
-        ),
-        group(
-            Some(fl!("preferences-avatars")),
-            vec![
-                row(
-                    fl!("preferences-gravatar"),
-                    None,
-                    switch(draft, "pref-gravatar", view.gravatar, |draft, on| {
-                        draft.gravatar = on
-                    }),
-                    cx,
-                ),
-                row(
-                    fl!("preferences-avatar-style"),
-                    Some(fl!("preferences-avatar-style-description")),
-                    h_flex()
-                        .gap_3()
-                        .child(preview)
-                        .child(select(avatar_style, "pref-avatar-style")),
-                    cx,
-                ),
-            ],
-            cx,
-        ),
-        group(
-            Some(fl!("preferences-sidebar")),
-            vec![row(
-                fl!("preferences-sidebar-counts"),
-                None,
-                switch(
-                    draft,
-                    "pref-sidebar-counts",
-                    view.sidebar_counts,
-                    |draft, on| draft.sidebar_counts = on,
-                ),
-                cx,
-            )],
-            cx,
-        ),
-    ]
-}
+                        .description(fl!("preferences-sidebar-counts-description")),
+                    ),
+            )
+            .child(
+                SettingsGroup::new()
+                    .title(fl!("preferences-diff"))
+                    .row(
+                        SettingRow::new("pref-font", fl!("preferences-code-font-size"))
+                            .control(font_size),
+                    )
+                    .row(Self::toggle_row(
+                        "pref-syntax-row",
+                        "pref-syntax",
+                        fl!("preferences-syntax-highlight"),
+                        self.syntax_highlight,
+                        |this, on| this.syntax_highlight = on,
+                        cx,
+                    ))
+                    .row(
+                        Self::toggle_row(
+                            "pref-signs-row",
+                            "pref-signs",
+                            fl!("preferences-change-signs"),
+                            self.change_signs,
+                            |this, on| this.change_signs = on,
+                            cx,
+                        )
+                        .description(fl!("preferences-change-signs-description")),
+                    ),
+            )
+            .child(
+                SettingsGroup::new()
+                    .title(fl!("preferences-history"))
+                    .row(
+                        SettingRow::new("pref-order-row", fl!("preferences-commit-order"))
+                            .description(fl!("preferences-commit-order-description"))
+                            .control(order),
+                    )
+                    .row(
+                        SettingRow::new("pref-date", fl!("preferences-date-format")).control(date),
+                    ),
+            )
+            .child(
+                SettingsGroup::new()
+                    .title(fl!("preferences-avatars"))
+                    .row(
+                        Self::toggle_row(
+                            "pref-gravatar-row",
+                            "pref-gravatar",
+                            fl!("preferences-gravatar"),
+                            self.gravatar,
+                            |this, on| this.gravatar = on,
+                            cx,
+                        )
+                        .description(fl!("preferences-gravatar-description")),
+                    )
+                    .row(
+                        SettingRow::new("pref-avatar-row", fl!("preferences-avatar-style"))
+                            .description(fl!("preferences-avatar-style-description"))
+                            .control(h_flex().gap_3().child(preview).child(select(
+                                &self.avatar_style,
+                                "pref-avatar-style",
+                                LONG,
+                            ))),
+                    ),
+            )
+    }
 
-pub(super) fn git_page(
-    draft: &Entity<Draft>,
-    order: &Entity<Choice>,
-    pull_mode: &Entity<Choice>,
-    (git_program, git_status): (&Entity<InputState>, String),
-    environments: &[Environment],
-    cx: &App,
-) -> Vec<AnyElement> {
-    let theme = cx.theme();
-    let autostash = draft.read(cx).autostash;
-    let browse = {
-        let input = git_program.clone();
-        Button::new("pref-git-browse")
+    /// The name and email the avatar preview shows: the first environment's global identity,
+    /// or a stand-in while it is empty.
+    fn preview_identity(&self, cx: &App) -> (String, String) {
+        let value = |state: Option<&Entity<gpui_kit::component::input::InputState>>| {
+            state
+                .map(|state| state.read(cx).value().trim().to_owned())
+                .filter(|value| !value.is_empty())
+        };
+        let first = self.environments.first();
+        (
+            value(first.map(|e| &e.name)).unwrap_or_else(|| "Tenon".to_owned()),
+            value(first.map(|e| &e.email)).unwrap_or_else(|| "tenon@example.com".to_owned()),
+        )
+    }
+
+    /// The avatar the identity would get with the choices made here; a generated one gives
+    /// way to another when clicked.
+    fn avatar_preview(&self, cx: &mut Context<Self>) -> AnyElement {
+        let (name, email) = self.preview_identity(cx);
+        let style = self.selected_avatar_style(cx);
+        let size = 32.;
+        let (picture, generated) =
+            crate::ui::avatars::preview(&name, &email, self.gravatar, style, px(size), cx);
+        let preview = div().id("pref-avatar-preview").flex_none().child(picture);
+        if !generated {
+            return preview.into_any_element();
+        }
+        let tooltip = fl!("avatar-shuffle-tooltip");
+        preview
+            .role(Role::Button)
+            .aria_label(fl!("avatar-shuffle-tooltip"))
+            .cursor_pointer()
+            .rounded(px(size * 0.3))
+            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            .on_click(move |_: &ClickEvent, _, cx| crate::ui::avatars::shuffle(&email, cx))
+            .into_any_element()
+    }
+
+    pub(super) fn git_page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
+        let status = self
+            .workspace
+            .upgrade()
+            .map(|workspace| workspace.read(cx).git.status_text())
+            .unwrap_or_default();
+        let program = self.git_program.read(cx).value().trim().to_owned();
+        let program = if program.is_empty() {
+            fl!("preferences-git-program-placeholder")
+        } else {
+            program
+        };
+        let pull = Segmented::new(
+            "pref-pull-mode",
+            [
+                Segment::new(fl!("preferences-pull-merge")),
+                Segment::new(fl!("preferences-pull-rebase")),
+            ],
+        )
+        .small()
+        .selected(usize::from(self.rebase))
+        .on_change(Self::handler(cx, |this, ix: usize, window, cx| {
+            this.rebase = ix == 1;
+            this.changed(window, cx);
+        }));
+        SettingsPage::new()
+            .title(self.tab_title(GIT))
+            .hint(fl!("preferences-git-hint"))
+            .child(self.identity_group(cx))
+            .child(
+                SettingsGroup::new()
+                    .title(fl!("preferences-pull"))
+                    .row(
+                        SettingRow::new("pref-pull-row", fl!("preferences-pull-mode"))
+                            .control(pull),
+                    )
+                    .row(
+                        Self::toggle_row(
+                            "pref-autostash-row",
+                            "pref-autostash",
+                            fl!("preferences-pull-autostash"),
+                            self.autostash,
+                            |this, on| this.autostash = on,
+                            cx,
+                        )
+                        .description(fl!("preferences-pull-autostash-description")),
+                    ),
+            )
+            .child(
+                SettingsGroup::new().title(fl!("preferences-program")).row(
+                    SettingRow::new("pref-git-program", fl!("preferences-git-program"))
+                        .description(status)
+                        .value(program)
+                        .on_click(Self::open_sub(Sub::GitProgram, cx)),
+                ),
+            )
+    }
+
+    /// The global identity of one environment at a time; a segmented switch picks Windows
+    /// or a WSL distribution when there is more than one.
+    fn identity_group(&self, cx: &mut Context<Self>) -> SettingsGroup {
+        let ix = self
+            .environment
+            .min(self.environments.len().saturating_sub(1));
+        let mut group = SettingsGroup::new().title(fl!("preferences-identity"));
+        if self.environments.len() > 1 {
+            let places = self.environments.iter().map(|environment| {
+                let (logo, name) = place(environment.distro.as_deref());
+                Segment::new(name).icon(logo)
+            });
+            group = group.trailing(
+                Segmented::new("pref-identity-place", places)
+                    .small()
+                    .selected(ix)
+                    .on_change(Self::handler(cx, |this, ix: usize, _, cx| {
+                        this.environment = ix;
+                        cx.notify();
+                    })),
+            );
+        }
+        let Some(environment) = self.environments.get(ix) else {
+            return group;
+        };
+        let description = fl_os!(
+            "preferences-identity-description",
+            "preferences-identity-description-macos",
+            "preferences-identity-description-linux"
+        );
+        let footer = h_flex()
+            .flex_wrap()
+            .gap_x_1()
+            .child(div().w_full().child(description))
+            .when(self.repo.is_some(), |this| {
+                this.child(
+                    Link::new(
+                        "pref-identity-repo",
+                        fl!("preferences-identity-repo-link", name = self.repo_name()),
+                    )
+                    .chevron()
+                    .on_click(Self::go_to(REPO_TAB, Vec::new(), cx)),
+                )
+            });
+        group
+            .row(identity_row("pref-identity-name", environment, true))
+            .row(identity_row("pref-identity-email", environment, false))
+            .footer(footer)
+    }
+
+    /// The git program: its path with Browse, the git found, and what an empty field means.
+    pub(super) fn git_program_page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
+        let status = self
+            .workspace
+            .upgrade()
+            .map(|workspace| workspace.read(cx).git.status_text())
+            .unwrap_or_default();
+        let view = cx.weak_entity();
+        let browse = ActionButton::new("pref-git-browse", fl!("preferences-git-program-browse"))
             .small()
-            .outline()
-            .label(fl!("preferences-git-program-browse"))
-            .on_click(move |_, window, cx| pick_git(&input, window, cx))
-    };
-    let mut page = vec![
-        group(
-            None,
-            vec![
-                wide_row(
-                    fl!("preferences-git-program"),
-                    Some(crate::i18n::fl_os!(
+            .on_click(move |_, window, cx| pick_git(view.clone(), window, cx));
+        SettingsPage::new()
+            .child(self.subpage_header(Sub::GitProgram, None, cx))
+            .child(
+                SettingsGroup::new()
+                    .row(GroupRow::custom(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(Input::new(&self.git_program).small()),
+                            )
+                            .child(browse),
+                    ))
+                    .row(GroupRow::custom(text::caption(status, cx)))
+                    .footer(fl_os!(
                         "preferences-git-program-description",
                         "preferences-git-program-description-macos",
                         "preferences-git-program-description-linux"
                     )),
-                    v_flex()
-                        .gap_1p5()
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .child(div().flex_1().child(Input::new(git_program).small()))
-                                .child(browse),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(git_status),
-                        ),
-                    cx,
-                ),
-                row(
-                    fl!("preferences-commit-order"),
-                    None,
-                    select(order, "pref-order"),
-                    cx,
-                ),
-            ],
-            cx,
-        ),
-        group(
-            Some(fl!("preferences-pull")),
-            vec![
-                row(
-                    fl!("preferences-pull-mode"),
-                    Some(fl!("preferences-pull-mode-description")),
-                    select(pull_mode, "pref-pull-mode"),
-                    cx,
-                ),
-                row(
-                    fl!("preferences-pull-autostash"),
-                    Some(fl!("preferences-pull-autostash-description")),
-                    switch(draft, "pref-autostash", autostash, |draft, on| {
-                        draft.autostash = on
-                    }),
-                    cx,
-                ),
-            ],
-            cx,
-        ),
-        caption(
-            fl!("preferences-identity"),
-            Some(crate::i18n::fl_os!(
-                "preferences-identity-description",
-                "preferences-identity-description-macos",
-                "preferences-identity-description-linux"
-            )),
-            cx,
-        )
-        .px_1()
-        .into_any_element(),
-    ];
-    for environment in environments {
-        let (icon, place) = match &environment.distro {
-            None => (
-                crate::ui::icons::LOCAL_LOGO,
-                crate::i18n::fl_os!(
-                    "preferences-windows",
-                    "preferences-windows-macos",
-                    "preferences-windows-linux"
-                ),
-            ),
-            Some(distro) => (Ph::FaLinux, fl!("location-wsl", distro = distro.as_str())),
-        };
-        let input =
-            |state: &Entity<InputState>| div().w(rems(18.)).child(Input::new(state).small());
-        page.push(
-            v_flex()
-                .gap_2()
-                .child(
-                    h_flex()
-                        .px_1()
-                        .gap_1p5()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(theme.muted_foreground)
-                        .child(Icon::new(icon).size_3p5())
-                        .child(place),
-                )
-                .child(group(
-                    None,
-                    vec![
-                        row(
-                            fl!("repo-settings-name"),
-                            None,
-                            input(&environment.name),
-                            cx,
-                        ),
-                        row(
-                            fl!("repo-settings-email"),
-                            None,
-                            input(&environment.email),
-                            cx,
-                        ),
-                    ],
-                    cx,
-                ))
-                .into_any_element(),
-        );
+            )
     }
-    page
+
+    pub(super) fn integrations_page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
+        let commands = crate::custom::parse_lines(&self.commands.read(cx).value()).len();
+        SettingsPage::new()
+            .title(self.tab_title(INTEGRATIONS_TAB))
+            .hint(fl!("preferences-integrations-hint"))
+            .child(
+                SettingsGroup::new()
+                    .row(
+                        SettingRow::new("pref-commands", fl!("preferences-commands"))
+                            .description(fl!("preferences-commands-summary"))
+                            .value(fl!("preferences-commands-count", count = commands))
+                            .on_click(Self::open_sub(Sub::Commands, cx)),
+                    )
+                    .row(
+                        SettingRow::new("pref-hosting", fl!("preferences-hosting"))
+                            .description(fl!("preferences-hosting-summary"))
+                            .value(fl!("preferences-hosting-count", count = self.hosting.len()))
+                            .on_click(Self::open_sub(Sub::Hosting, cx)),
+                    ),
+            )
+    }
+
+    pub(super) fn commands_page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
+        SettingsPage::new()
+            .child(self.subpage_header(Sub::Commands, None, cx))
+            .child(
+                SettingsGroup::new()
+                    .row(GroupRow::custom(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .py_1()
+                            .child(Textarea::new(&self.commands).small()),
+                    ))
+                    .footer(fl_os!(
+                        "preferences-commands-description",
+                        "preferences-commands-description-macos"
+                    )),
+            )
+    }
+
+    /// The hosting service rows: host, kind and web address, each with a remove button,
+    /// and Add server under them.
+    pub(super) fn hosting_page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
+        let mut rows: Vec<GroupRow> = Vec::new();
+        if !self.hosting.is_empty() {
+            rows.push(GroupRow::custom(
+                EditRow::header("pref-host-header")
+                    .field(fl!("preferences-hosting-host"))
+                    .fixed_field(width::SELECT, fl!("preferences-hosting-kind"))
+                    .field(fl!("preferences-hosting-web")),
+            ));
+        }
+        for (ix, row) in self.hosting.iter().enumerate() {
+            let host = row.host.read(cx).value();
+            rows.push(GroupRow::custom(
+                EditRow::new(("pref-host", ix), host)
+                    .field(Input::new(&row.host).small())
+                    .fixed_field(
+                        width::SELECT,
+                        Select::new(&row.kind).small().id(("pref-host-kind", ix)),
+                    )
+                    .field(Input::new(&row.web).small())
+                    .on_remove(
+                        fl!("preferences-hosting-remove"),
+                        cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            if ix < this.hosting.len() {
+                                this.hosting.remove(ix);
+                            }
+                            this.changed(window, cx);
+                        }),
+                    ),
+            ));
+        }
+        let add = ActionButton::new("pref-host-add", fl!("preferences-hosting-add"))
+            .small()
+            .icon(Ph::Plus)
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_host(window, cx)));
+        let mut group = SettingsGroup::new().rows(rows).footer(add);
+        if self.hosting.is_empty() {
+            // A group without rows draws nothing, Add server included.
+            group = group.row(GroupRow::custom(text::muted(
+                fl!("preferences-hosting-empty"),
+                cx,
+            )));
+        }
+        SettingsPage::new()
+            .child(self.subpage_header(
+                Sub::Hosting,
+                Some(fl!("preferences-hosting-description")),
+                cx,
+            ))
+            .child(group)
+    }
 }
 
-pub(super) fn integrations_page(
-    commands: &Entity<TextareaState>,
-    hosting: &Entity<HostRows>,
-    cx: &App,
-) -> Vec<AnyElement> {
-    vec![
-        group(
-            None,
-            vec![wide_row(
-                fl!("preferences-commands"),
-                Some(crate::i18n::fl_os!(
-                    "preferences-commands-description",
-                    "preferences-commands-description-macos"
-                )),
-                Textarea::new(commands).small(),
-                cx,
-            )],
-            cx,
-        ),
-        group(
-            None,
-            vec![wide_row(
-                fl!("preferences-hosting"),
-                Some(fl!("preferences-hosting-description")),
-                host_rows(hosting, cx),
-                cx,
-            )],
-            cx,
-        ),
-    ]
+/// The name or email of an environment's global identity.
+fn identity_row(id: &'static str, environment: &Environment, name: bool) -> SettingRow {
+    let (title, state) = if name {
+        (fl!("repo-settings-name"), &environment.name)
+    } else {
+        (fl!("repo-settings-email"), &environment.email)
+    };
+    SettingRow::new(id, title).control(input(state))
 }

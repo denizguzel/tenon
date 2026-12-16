@@ -1,20 +1,19 @@
-//! Notifications with the icon centered on the first line of text. The kit places a
-//! notification's icon at a fixed offset, which misses the text at our font size and
-//! zoom; these draw the icon and the text themselves.
+//! Notifications: gpui-kit's notification list keeps the plumbing (the queue, the timers,
+//! the motion, the close button and the card); what a notification says is drawn here in
+//! the look of tenon-kit's `feedback::Toast`: its `ToastBody` (the kind's icon centered on
+//! the first line, a bold title and the message) without a second card.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, StyledExt as _, WindowExt as _, h_flex, notification::Notification,
-    v_flex,
-};
+use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::{
-    AnyElement, Bounds, EntityId, IntoElement as _, MouseMoveEvent, ParentElement as _, Pixels,
-    SharedString, Styled as _, canvas, div, prelude::FluentBuilder as _, px,
+    AnyElement, Bounds, EntityId, IntoElement as _, MouseMoveEvent, Pixels, SharedString,
+    Styled as _, canvas, prelude::FluentBuilder as _, px,
 };
-
-use super::icons::Ph;
+use tenon_kit::controls::ActionButton;
+use tenon_kit::feedback::{Kind, ToastBody};
 
 thread_local! {
     static STACK: RefCell<Stack> = RefCell::default();
@@ -85,20 +84,17 @@ fn measure(id: EntityId, full: bool) -> AnyElement {
     .into_any_element()
 }
 
-#[derive(Clone, Copy)]
-enum Kind {
-    Success,
-    Warning,
-    Error,
-}
-
 /// A notification being built; turns into a [`Notification`] when pushed.
 pub(super) struct Toast {
     kind: Kind,
     title: Option<SharedString>,
     message: SharedString,
     autohide: bool,
+    actions: Vec<(SharedString, ToastAction)>,
 }
+
+/// What a notification's button does; the notification closes after it.
+type ToastAction = Rc<dyn Fn(&mut gpui_kit::Window, &mut gpui_kit::App)>;
 
 pub(super) fn success(message: impl Into<SharedString>) -> Toast {
     Toast::new(Kind::Success, message)
@@ -109,7 +105,7 @@ pub(super) fn warning(message: impl Into<SharedString>) -> Toast {
 }
 
 pub(super) fn error(message: impl Into<SharedString>) -> Toast {
-    Toast::new(Kind::Error, message)
+    Toast::new(Kind::Danger, message)
 }
 
 /// A failed operation: what went wrong as the title, why and what to do below. Stopping
@@ -127,7 +123,7 @@ pub(super) fn failure(error: &tenon_model::Error) -> Toast {
     let kind = if conflicts {
         Kind::Warning
     } else {
-        Kind::Error
+        Kind::Danger
     };
     Toast::new(kind, text).title(title).autohide(false)
 }
@@ -139,7 +135,20 @@ impl Toast {
             title: None,
             message: message.into(),
             autohide: true,
+            actions: Vec::new(),
         }
+    }
+
+    /// A button under the message ("Undo", "Pull"); clicking it closes the notification.
+    /// Like gpui-kit's own, a notification with a button stays until it is used or closed.
+    pub(super) fn action(
+        mut self,
+        label: impl Into<SharedString>,
+        handler: impl Fn(&mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
+    ) -> Self {
+        self.actions.push((label.into(), Rc::new(handler)));
+        self.autohide = false;
+        self
     }
 
     pub(super) fn title(mut self, title: impl Into<SharedString>) -> Self {
@@ -160,11 +169,13 @@ impl From<Toast> for Notification {
             title,
             message,
             autohide,
+            actions,
         } = toast;
         Notification::new()
             .autohide(autohide)
             .content(move |_, window, cx| {
                 let me = cx.entity_id();
+                let notification = cx.entity();
                 let ids: Vec<EntityId> = window
                     .notifications(cx)
                     .iter()
@@ -183,39 +194,38 @@ impl From<Toast> for Notification {
                         })
                     })
                     .flatten();
-                let theme = cx.theme();
-                let (icon, color) = match kind {
-                    Kind::Success => (Ph::CheckCircle, theme.success),
-                    Kind::Warning => (Ph::Warning, theme.warning),
-                    Kind::Error => (Ph::XCircle, theme.danger),
-                };
-                h_flex()
-                    .relative()
-                    .items_start()
-                    .gap_3()
+                let body = ToastBody::new(kind)
                     .pr_4()
-                    // A zero-width space gives the icon's box the height of a text line,
-                    // so the icon sits in the middle of the first line.
-                    .child(
-                        h_flex()
-                            .flex_none()
-                            .text_sm()
-                            .child(Icon::new(icon).size_4().text_color(color))
-                            .child("\u{200b}"),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .text_sm()
-                            .when_some(title.clone(), |this, title| {
-                                this.child(div().font_semibold().child(title))
-                            })
-                            .when(!message.is_empty(), |this| this.child(message.clone())),
-                    )
-                    .when_some(squeeze, |this, height| this.h(height).overflow_hidden())
-                    .child(measure(me, squeeze.is_none()))
+                    .when_some(title.clone(), |body, title| body.title(title))
+                    .when(!message.is_empty(), |body| body.message(message.clone()));
+                with_actions(body, &actions, &notification)
+                    .when_some(squeeze, |body, height| body.h(height).overflow_hidden())
+                    .overlay(measure(me, squeeze.is_none()))
                     .into_any_element()
             })
     }
+}
+
+/// Adds a notification's buttons to its body.
+fn with_actions(
+    body: ToastBody,
+    actions: &[(SharedString, ToastAction)],
+    notification: &gpui_kit::Entity<Notification>,
+) -> ToastBody {
+    actions
+        .iter()
+        .enumerate()
+        .fold(body, |body, (ix, (label, handler))| {
+            let (handler, notification) = (handler.clone(), notification.clone());
+            body.action(
+                ActionButton::new(("toast-action", ix), label.clone())
+                    .small()
+                    .on_click(move |_, window, cx| {
+                        handler(window, cx);
+                        notification.update(cx, |notification, cx| {
+                            notification.dismiss(window, cx);
+                        });
+                    }),
+            )
+        })
 }

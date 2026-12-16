@@ -9,16 +9,16 @@ use std::rc::Rc;
 
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
-    command::{Command, CommandGroup, CommandItem, CommandState},
-    h_flex,
+    WindowExt as _,
+    input::{Input, InputEvent, InputState},
     kbd::Kbd,
-    v_flex,
 };
 use gpui_kit::{
-    Action, AnyElement, App, AppContext as _, Focusable as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, WeakEntity, Window, div,
+    Action, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, KeyContext, KeyDownEvent, Keystroke, ParentElement as _, Point, Render,
+    ScrollHandle, SharedString, Styled as _, Subscription, WeakEntity, Window, div,
 };
+use tenon_kit::menu::{PaletteFrame, PaletteRow, PaletteSection, subsequence_ranges};
 
 use super::repo::RepoHandle;
 use super::repo_view::repo_title;
@@ -110,53 +110,17 @@ fn command_action(command: PaletteCommand) -> Option<Box<dyn Action>> {
     })
 }
 
-/// A palette row: an icon, the label, an optional muted detail (a repository's folder)
-/// and, at the end, the command's shortcut.
-fn row(
-    icon: Ph,
-    label: SharedString,
-    detail: Option<SharedString>,
-    action: Option<Rc<dyn Action>>,
-    long_label: bool,
-) -> impl Fn(&mut Window, &mut App) -> AnyElement + 'static {
-    move |window, cx| {
-        let theme = cx.theme();
-        let shortcut = action
-            .as_ref()
-            .and_then(|action| Kbd::binding_for_action(action.as_ref(), Some("Workspace"), window));
-        h_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_2()
-            .child(
-                Icon::new(icon)
-                    .size_4()
-                    .flex_none()
-                    .text_color(theme.muted_foreground),
-            )
-            .child(if long_label {
-                div().min_w_0().truncate().child(label.clone())
-            } else {
-                div().flex_none().child(label.clone())
-            })
-            .children(detail.clone().map(|detail| {
-                let detail = div()
-                    .min_w_0()
-                    .truncate()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(detail);
-                // Next to a long label (a commit's subject) the detail keeps its size.
-                if long_label {
-                    detail.flex_none()
-                } else {
-                    detail
-                }
-            }))
-            .child(div().flex_1())
-            .children(shortcut)
-            .into_any_element()
-    }
+/// The shortcut written for the platform ("Ctrl+Shift+N") of the action's key binding.
+fn shortcut_text(action: &dyn Action, window: &Window) -> Option<SharedString> {
+    let context = KeyContext::parse("Workspace").ok()?;
+    let binding = window.highest_precedence_binding_for_action_in_context(action, context)?;
+    let key = binding.keystrokes().first()?;
+    let stroke = Keystroke {
+        modifiers: *key.modifiers(),
+        key: key.key().into(),
+        key_char: None,
+    };
+    Some(Kbd::format(&stroke).into())
 }
 
 /// Where a repository's palette row says it lives: its environment's logo and its parent
@@ -643,10 +607,12 @@ pub(super) fn open(
         context,
         commits: RefCell::new(None),
     });
-    let state = cx.new(|cx| CommandState::new(window, cx));
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(fl!("palette-placeholder")));
+    let view =
+        cx.new(|cx| PaletteView::new(input.clone(), Rc::clone(&data), workspace, window, cx));
 
     // The newest commits for `#` and `@`, read in the background; the palette is usable
-    // meanwhile and shows a spinner when a prefix needs them.
+    // meanwhile and says so when a prefix needs them.
     if let Some(handle) = handle {
         let task = handle.call(cx, |backend, repo| {
             backend.log(
@@ -658,15 +624,12 @@ pub(super) fn open(
             )
         });
         let data = Rc::clone(&data);
-        let state = state.clone();
+        let view = view.clone();
         window
             .spawn(cx, async move |cx| {
                 let commits = task.await.map(|page| page.commits).unwrap_or_default();
                 *data.commits.borrow_mut() = Some(commits);
-                let _ = cx.update(|window, cx| {
-                    state.update(cx, |state, cx| state.set_loading(false, window, cx));
-                    window.refresh();
-                });
+                let _ = cx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
             })
             .detach();
     }
@@ -676,111 +639,198 @@ pub(super) fn open(
     let top = window.viewport_size().height * 0.18;
     let window_rem = window.rem_size();
     window.open_dialog(cx, move |dialog, _, _| {
-        let state = state.clone();
-        let workspace = workspace.clone();
+        let view = view.clone();
+        let input = input.clone();
         let focus_on_mount = Rc::clone(&focus_on_mount);
-        let data = Rc::clone(&data);
+        // The frame draws the palette's own surface, so the dialog's is made invisible.
         dialog
             .close_button(false)
             .p_0()
             .w(window_rem * 40.)
             .margin_top(top)
+            .bg(gpui_kit::transparent_black())
+            .border_0()
+            .shadow(Vec::new())
             .content(move |content, window, cx| {
                 if focus_on_mount.replace(false) {
-                    let state = state.clone();
+                    let input = input.clone();
                     window.defer(cx, move |window, cx| {
-                        state.read(cx).focus_handle(cx).focus(window, cx);
+                        input.read(cx).focus_handle(cx).focus(window, cx);
                     });
                 }
-                let query = state.read(cx).query(cx);
-                let waiting = data.commits.borrow().is_none()
-                    && data.context.is_some()
-                    && matches!(
-                        palette_query::parse(&query).scope,
-                        Scope::Commits | Scope::Authors
-                    );
-                if waiting != state.read(cx).is_loading() {
-                    let state = state.clone();
-                    window.defer(cx, move |window, cx| {
-                        state.update(cx, |state, cx| state.set_loading(waiting, window, cx));
-                    });
-                }
-                let mut shown = sections(&data, &query);
-                let at_rest = query.trim().is_empty();
-                let workspace = workspace.clone();
-                let theme = cx.theme().clone();
-                let mut palette = Command::new(&state)
-                    .large()
-                    .bordered(false)
-                    .rounded(theme.radius_lg)
-                    .filterable(false)
-                    .placeholder(fl!("palette-placeholder"))
-                    .on_query(|_, window, _| window.refresh())
-                    .footer(move |_, _, _| {
-                        let keys = h_flex()
-                            .h_8()
-                            .px_3()
-                            .gap_4()
-                            .child(fl!("palette-hint-move"))
-                            .child(fl!("palette-hint-run"))
-                            .child(fl!("palette-hint-close"));
-                        let prefixes = at_rest.then(|| {
-                            h_flex()
-                                .h_8()
-                                .px_3()
-                                .border_b_1()
-                                .border_color(theme.border)
-                                .child(fl!("palette-hint-prefixes"))
-                        });
-                        v_flex()
-                            .border_t_1()
-                            .border_color(theme.border)
-                            .bg(theme.muted.opacity(0.5))
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .children(prefixes)
-                            .child(keys)
-                    });
-                let mut entries: Vec<Vec<Entry>> = Vec::new();
-                for Section { label, rows } in shown.drain(..) {
-                    let mut group_entries = Vec::new();
-                    let mut items = Vec::new();
-                    for candidate in rows {
-                        let Candidate {
-                            entry,
-                            icon,
-                            label,
-                            detail,
-                            keywords,
-                            action,
-                            long_label,
-                        } = candidate;
-                        group_entries.push(entry);
-                        items.push(
-                            CommandItem::new()
-                                .label(label.clone())
-                                .keywords(keywords)
-                                .child(row(icon, label, detail, action, long_label)),
-                        );
-                    }
-                    entries.push(group_entries);
-                    palette = palette.group(CommandGroup::new().label(label).items(items));
-                }
-                content.child(palette.on_confirm(move |index, window, cx| {
-                    let Some(entry) = entries
-                        .get(index.section)
-                        .and_then(|group| group.get(index.row))
-                        .cloned()
-                    else {
-                        return;
-                    };
-                    window.close_dialog(cx);
-                    let _ = workspace.update(cx, |workspace, cx| {
-                        workspace.palette(entry, window, cx);
-                    });
-                }))
+                content.child(view.clone())
             })
     });
+}
+
+/// The palette's view: the query field, the rows it finds and the selected one. The
+/// selection, its keys and the prefixes are the app's; the look is the kit's
+/// `PaletteFrame`.
+struct PaletteView {
+    input: Entity<InputState>,
+    data: Rc<Data>,
+    workspace: WeakEntity<Workspace>,
+    /// What each row (over all sections) does, as of the last draw.
+    entries: Vec<Entry>,
+    selected: usize,
+    /// The results' scroll position.
+    scroll: ScrollHandle,
+    /// Whether the next draw has to bring the selected row into view.
+    reveal: bool,
+    _subscription: Subscription,
+}
+
+impl PaletteView {
+    fn new(
+        input: Entity<InputState>,
+        data: Rc<Data>,
+        workspace: WeakEntity<Workspace>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let _subscription = cx.subscribe_in(
+            &input,
+            window,
+            |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => {
+                    this.selected = 0;
+                    this.scroll.set_offset(Point::default());
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } => this.confirm(this.selected, window, cx),
+                _ => {}
+            },
+        );
+        Self {
+            input,
+            data,
+            workspace,
+            entries: Vec::new(),
+            selected: 0,
+            scroll: ScrollHandle::new(),
+            reveal: false,
+            _subscription,
+        }
+    }
+
+    /// Moves the selection by `delta` rows, around the ends.
+    fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let count = self.entries.len();
+        if count == 0 {
+            return;
+        }
+        self.selected = (self.selected as isize + delta).rem_euclid(count as isize) as usize;
+        self.reveal = true;
+        cx.notify();
+    }
+
+    /// Runs the row's entry and closes the palette.
+    fn confirm(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(entry) = self.entries.get(index).cloned() else {
+            return;
+        };
+        window.close_dialog(cx);
+        let _ = self.workspace.update(cx, |workspace, cx| {
+            workspace.palette(entry, window, cx);
+        });
+    }
+}
+
+impl Render for PaletteView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let query = self.input.read(cx).value().to_string();
+        let parsed = palette_query::parse(&query);
+        let text = parsed.text.to_owned();
+        let waiting = self.data.commits.borrow().is_none()
+            && self.data.context.is_some()
+            && matches!(parsed.scope, Scope::Commits | Scope::Authors);
+        let at_rest = query.trim().is_empty();
+        let shown = sections(&self.data, &query);
+
+        let total: usize = shown.iter().map(|section| section.rows.len()).sum();
+        self.selected = self.selected.min(total.saturating_sub(1));
+        let reveal = std::mem::take(&mut self.reveal);
+
+        let mut entries = Vec::with_capacity(total);
+        let mut frame = PaletteFrame::new(
+            Input::new(&self.input)
+                .id("palette-input")
+                .appearance(false)
+                .cleanable(false),
+        )
+        .scroll(&self.scroll)
+        .empty(if waiting {
+            fl!("palette-loading")
+        } else {
+            fl!("palette-empty")
+        });
+        if reveal {
+            frame = frame.reveal(self.selected);
+        }
+        let mut flat = 0;
+        for Section { label, rows } in shown {
+            let mut section = PaletteSection::new(label);
+            for candidate in rows {
+                let index = flat;
+                flat += 1;
+                let Candidate {
+                    entry,
+                    icon,
+                    label,
+                    detail,
+                    action,
+                    long_label,
+                    ..
+                } = candidate;
+                let open = matches!(entry, Entry::Open(_));
+                let mut row = PaletteRow::new(("palette-row", index), label.clone())
+                    .highlights(subsequence_ranges(&label, &text))
+                    .long_title(long_label)
+                    .selected(index == self.selected)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.selected = index;
+                        this.confirm(index, window, cx);
+                    }));
+                row = if open { row.logo(icon) } else { row.icon(icon) };
+                if let Some(detail) = detail {
+                    row = row.detail(detail);
+                }
+                if let Some(shortcut) = action
+                    .as_ref()
+                    .and_then(|action| shortcut_text(action.as_ref(), window))
+                {
+                    row = row.shortcut(shortcut);
+                }
+                section = section.row(row);
+                entries.push(entry);
+            }
+            frame = frame.section(section);
+        }
+        self.entries = entries;
+        if at_rest {
+            frame = frame.hint_line(fl!("palette-hint-prefixes"));
+        }
+        let frame = frame
+            .hint(fl!("palette-hint-move"))
+            .hint(fl!("palette-hint-run"))
+            .hint(fl!("palette-hint-close"));
+
+        div()
+            .key_context("Palette")
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                let modifiers = event.keystroke.modifiers;
+                if modifiers.control || modifiers.alt || modifiers.platform {
+                    return;
+                }
+                match event.keystroke.key.as_str() {
+                    "up" => this.step(-1, cx),
+                    "down" => this.step(1, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .child(frame)
+    }
 }
 
 #[cfg(test)]

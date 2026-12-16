@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tenon_model::{CommitContext, ContextChange, ContextFile, Convention, LeftOut};
 
-use crate::provider::{AssistantTurn, Effort, Request, Turn, UserBlock};
+use crate::provider::{AssistantTurn, Effort, Request, SectionKind, Turn, UserBlock};
 
 /// The system prompt of every commit message request (the same for every repository, so
 /// it is cached).
@@ -120,17 +120,17 @@ pub enum FollowUp {
 /// The request for a commit message.
 pub fn commit_request(prompt: &CommitPrompt<'_>, ask: CommitAsk) -> Request {
     let ctx = prompt.context;
-    let mut stable = String::new();
-    stable.push_str(&repository_style(ctx));
+    let mut stable = repository_style(ctx);
     let preferences = preferences(prompt.style);
     if !prompt.instructions.trim().is_empty() || !preferences.is_empty() {
-        stable.push_str("\n<user_instructions>\n");
+        let mut text = String::from("\n<user_instructions>\n");
         if !prompt.instructions.trim().is_empty() {
-            stable.push_str(prompt.instructions.trim());
-            stable.push('\n');
+            text.push_str(prompt.instructions.trim());
+            text.push('\n');
         }
-        stable.push_str(&preferences);
-        stable.push_str("</user_instructions>\n");
+        text.push_str(&preferences);
+        text.push_str("</user_instructions>\n");
+        stable.push((SectionKind::UserInstructions, text));
     }
 
     let mut change = String::new();
@@ -206,9 +206,9 @@ pub fn commit_request(prompt: &CommitPrompt<'_>, ask: CommitAsk) -> Request {
     Request {
         system: COMMIT_SYSTEM_PROMPT.to_owned(),
         turns: vec![Turn::User(vec![
-            UserBlock::cached(stable),
-            UserBlock::cached(change),
-            UserBlock::new(task),
+            UserBlock::from_parts(true, stable),
+            UserBlock::cached(change).section(SectionKind::Change),
+            UserBlock::new(task).section(SectionKind::Task),
         ])],
         max_output_tokens: if candidates.is_some() { 8192 } else { 4096 },
         effort: prompt.effort,
@@ -245,7 +245,9 @@ pub fn follow_up_request(
     };
     let mut turns = previous.turns.clone();
     turns.push(Turn::Assistant(answer.clone()));
-    turns.push(Turn::User(vec![UserBlock::cached(text)]));
+    turns.push(Turn::User(vec![
+        UserBlock::cached(text).section(SectionKind::FollowUp),
+    ]));
     Request {
         system: previous.system.clone(),
         turns,
@@ -279,35 +281,92 @@ pub fn candidates_schema(count: u8) -> Value {
     })
 }
 
+/// A stretch of a request and what it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestSection {
+    pub kind: SectionKind,
+    /// The text exactly as it is part of the request.
+    pub text: String,
+}
+
+/// A request section by section, in the order it is sent: the system prompt, then every
+/// turn's blocks split by [`UserBlock::parts`] (a block that is not split is one section
+/// of kind [`SectionKind::Other`]) and earlier answers as [`SectionKind::Answer`]. The
+/// texts of one user block, joined, are that block's text, so nothing is added or left
+/// out; the providers put the blocks together themselves.
+pub fn request_sections(request: &Request) -> Vec<RequestSection> {
+    let mut sections = vec![RequestSection {
+        kind: SectionKind::System,
+        text: request.system.clone(),
+    }];
+    for turn in &request.turns {
+        match turn {
+            Turn::User(blocks) => {
+                for block in blocks {
+                    if block.parts.is_empty() {
+                        sections.push(RequestSection {
+                            kind: SectionKind::Other,
+                            text: block.text.clone(),
+                        });
+                        continue;
+                    }
+                    let mut start = 0;
+                    for part in &block.parts {
+                        let end = (start + part.len).min(block.text.len());
+                        if let Some(text) = block.text.get(start..end) {
+                            sections.push(RequestSection {
+                                kind: part.kind,
+                                text: text.to_owned(),
+                            });
+                        }
+                        start = end;
+                    }
+                }
+            }
+            Turn::Assistant(answer) => sections.push(RequestSection {
+                kind: SectionKind::Answer,
+                text: answer.text.clone(),
+            }),
+        }
+    }
+    sections
+}
+
 /// A rough token count (bytes / 3, erring high), for budgets and "this model sees ~N
 /// tokens" hints.
 pub fn estimate_tokens(text: &str) -> u32 {
     u32::try_from(text.len().div_ceil(3)).unwrap_or(u32::MAX)
 }
 
-fn repository_style(ctx: &CommitContext) -> String {
-    let mut out = String::from("<repository_style>\n");
+/// The parts of `<repository_style>`: the convention, the recent messages, and the
+/// repository's instruction files (which also hold the closing tag, or the recent messages
+/// do when there are no files).
+fn repository_style(ctx: &CommitContext) -> Vec<(SectionKind, String)> {
+    let mut style = String::from("<repository_style>\n");
     match &ctx.convention {
-        Convention::Free => out.push_str("convention: none detected\n"),
-        Convention::Gitmoji => out.push_str("convention: subjects start with an emoji (gitmoji)\n"),
+        Convention::Free => style.push_str("convention: none detected\n"),
+        Convention::Gitmoji => {
+            style.push_str("convention: subjects start with an emoji (gitmoji)\n");
+        }
         Convention::Conventional { types, scopes } => {
-            out.push_str("convention: Conventional Commits");
+            style.push_str("convention: Conventional Commits");
             if !types.is_empty() {
-                out.push_str(&format!("; types seen: {}", types.join(", ")));
+                style.push_str(&format!("; types seen: {}", types.join(", ")));
             }
             if !scopes.is_empty() {
-                out.push_str(&format!("; scopes seen: {}", scopes.join(", ")));
+                style.push_str(&format!("; scopes seen: {}", scopes.join(", ")));
             }
-            out.push('\n');
+            style.push('\n');
         }
     }
+    let mut recent = String::new();
     if ctx.recent_messages.is_empty() {
-        out.push_str("<recent_messages>\n(none yet)\n</recent_messages>\n");
+        recent.push_str("<recent_messages>\n(none yet)\n</recent_messages>\n");
     } else {
-        out.push_str("<recent_messages>\nsubjects, newest first:\n");
+        recent.push_str("<recent_messages>\nsubjects, newest first:\n");
         for message in ctx.recent_messages.iter().take(MAX_SUBJECTS) {
             let subject = message.lines().next().unwrap_or_default().trim();
-            out.push_str(&format!("- {subject}\n"));
+            recent.push_str(&format!("- {subject}\n"));
         }
         let with_body: Vec<&String> = ctx
             .recent_messages
@@ -316,22 +375,32 @@ fn repository_style(ctx: &CommitContext) -> String {
             .take(MAX_FULL_EXAMPLES)
             .collect();
         if !with_body.is_empty() {
-            out.push_str("messages with a body:\n");
+            recent.push_str("messages with a body:\n");
             for message in with_body {
-                out.push_str(&format!("<message>\n{}\n</message>\n", message.trim()));
+                recent.push_str(&format!("<message>\n{}\n</message>\n", message.trim()));
             }
         }
-        out.push_str("</recent_messages>\n");
+        recent.push_str("</recent_messages>\n");
     }
+    let mut instructions = String::new();
     for instruction in &ctx.instructions {
-        out.push_str(&format!(
+        instructions.push_str(&format!(
             "<repository_instructions source=\"{}\">\n{}\n</repository_instructions>\n",
             instruction.source,
             instruction.text.trim()
         ));
     }
-    out.push_str("</repository_style>\n");
-    out
+    let closing = "</repository_style>\n";
+    let mut parts = vec![(SectionKind::Style, style)];
+    if instructions.is_empty() {
+        recent.push_str(closing);
+        parts.push((SectionKind::RecentMessages, recent));
+    } else {
+        parts.push((SectionKind::RecentMessages, recent));
+        instructions.push_str(closing);
+        parts.push((SectionKind::RepoInstructions, instructions));
+    }
+    parts
 }
 
 fn preferences(style: &CommitStyle) -> String {
@@ -388,4 +457,154 @@ fn file_line(file: &ContextFile) -> String {
         line.push_str(&format!(" ({why})"));
     }
     line
+}
+
+#[cfg(test)]
+mod tests {
+    use tenon_model::RepoInstruction;
+
+    use super::*;
+    use crate::openai::{OpenAiPreset, OpenAiProvider};
+
+    fn context(with_instructions: bool) -> CommitContext {
+        CommitContext {
+            branch: Some("fix/OAT-142-refresh".into()),
+            issue_key: Some("OAT-142".into()),
+            files: vec![ContextFile {
+                path: "src/a.rs".into(),
+                old_path: None,
+                change: ContextChange::Modified,
+                added_lines: 1,
+                removed_lines: 1,
+                left_out: None,
+            }],
+            diff: "diff --git a/src/a.rs b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n".into(),
+            recent_messages: vec![
+                "fix(auth): retry once\n\nThe second try works.".into(),
+                "docs: describe it".into(),
+            ],
+            convention: Convention::Conventional {
+                types: vec!["fix".into(), "docs".into()],
+                scopes: vec!["auth".into()],
+            },
+            instructions: if with_instructions {
+                vec![RepoInstruction {
+                    source: ".github/commit-instructions.md".into(),
+                    text: "Keep it short.".into(),
+                }]
+            } else {
+                Vec::new()
+            },
+            ..CommitContext::default()
+        }
+    }
+
+    fn request(with_instructions: bool, instructions: &str) -> Request {
+        let context = context(with_instructions);
+        let style = CommitStyle::default();
+        commit_request(
+            &CommitPrompt {
+                context: &context,
+                instructions,
+                note: "make it brief",
+                style: &style,
+                effort: None,
+            },
+            CommitAsk::Generate,
+        )
+    }
+
+    #[test]
+    fn sections_are_exactly_the_text_that_is_sent() {
+        for (with_files, instructions) in [
+            (false, ""),
+            (true, ""),
+            (true, "Write in Turkish."),
+            (false, "x"),
+        ] {
+            let request = request(with_files, instructions);
+            let sections = request_sections(&request);
+            assert_eq!(sections[0].kind, SectionKind::System);
+            assert_eq!(sections[0].text, request.system);
+            let Turn::User(blocks) = &request.turns[0] else {
+                panic!("a user turn");
+            };
+            // The user message the OpenAI-compatible providers send: the blocks joined by a
+            // blank line. The sections regroup to the same text.
+            let provider = OpenAiProvider::new(OpenAiPreset::Ollama.base_url(), None, "m");
+            let body = provider.request_body(&request);
+            let sent = body["messages"][1]["content"].as_str().unwrap_or_default();
+            let mut rebuilt = Vec::new();
+            let mut rest = sections[1..].iter();
+            for block in blocks {
+                let mut text = String::new();
+                while text.len() < block.text.len() {
+                    text.push_str(&rest.next().expect("a section").text);
+                }
+                assert_eq!(text, block.text);
+                rebuilt.push(text);
+            }
+            assert!(rest.next().is_none());
+            assert_eq!(rebuilt.join("\n\n"), sent);
+        }
+    }
+
+    #[test]
+    fn sections_follow_the_request_in_order() {
+        let sections = request_sections(&request(true, "Write in Turkish."));
+        let kinds: Vec<SectionKind> = sections.iter().map(|s| s.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                SectionKind::System,
+                SectionKind::Style,
+                SectionKind::RecentMessages,
+                SectionKind::RepoInstructions,
+                SectionKind::UserInstructions,
+                SectionKind::Change,
+                SectionKind::Task,
+            ]
+        );
+        assert!(sections[1].text.contains("types seen: fix, docs"));
+        assert!(sections[2].text.starts_with("<recent_messages>"));
+        assert!(sections[3].text.ends_with("</repository_style>\n"));
+        assert!(
+            sections[5]
+                .text
+                .contains("<branch>fix/OAT-142-refresh</branch>")
+        );
+        assert!(sections[6].text.contains("<developer_note>\nmake it brief"));
+
+        // Without instruction files the closing tag ends the recent messages.
+        let kinds: Vec<SectionKind> = request_sections(&request(false, ""))
+            .iter()
+            .map(|s| s.kind)
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                SectionKind::System,
+                SectionKind::Style,
+                SectionKind::RecentMessages,
+                SectionKind::Change,
+                SectionKind::Task,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_follow_up_adds_the_answer_and_its_ask() {
+        let first = request(false, "");
+        let answer = AssistantTurn {
+            text: "fix: a".into(),
+            raw: None,
+        };
+        let next = follow_up_request(&first, &answer, &FollowUp::Shorter);
+        let kinds: Vec<SectionKind> = request_sections(&next).iter().map(|s| s.kind).collect();
+        assert_eq!(
+            &kinds[kinds.len() - 2..],
+            [SectionKind::Answer, SectionKind::FollowUp]
+        );
+        assert_eq!(request_sections(&first).len() + 2, kinds.len());
+    }
 }

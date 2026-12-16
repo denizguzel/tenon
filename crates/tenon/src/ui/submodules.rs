@@ -6,10 +6,10 @@ use std::rc::Rc;
 
 use gpui_kit::component::{
     WindowExt as _,
-    form::Form,
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
 };
-use gpui_kit::{App, AppContext as _, Axis, Entity, Focusable as _, ParentElement as _, Window};
+use gpui_kit::{App, AppContext as _, Entity, Focusable as _, ParentElement as _, Window};
+use tenon_kit::form::{FormGrid, FormRow, TextInput};
 use tenon_model::Operation;
 
 use super::icons::Ph;
@@ -67,17 +67,25 @@ pub(super) fn open_add(view: Entity<RepoView>, window: &mut Window, cx: &mut App
             ))
             .w(super::dialogs::width(cx))
             .child(
-                Form::new()
-                    .label_layout(Axis::Vertical)
-                    .child(super::dialogs::labeled(fl!("clone-url")).child(Input::new(&url)))
-                    .child(
-                        super::dialogs::labeled(fl!("submodule-path"))
-                            .child(Input::new(&path))
-                            .description(fl!("submodule-path-description")),
+                FormGrid::new()
+                    .cell(FormRow::new(fl!("clone-url")).child(TextInput::new(
+                        "submodule-url",
+                        &url,
+                        fl!("clone-url"),
+                    )))
+                    .cell(
+                        FormRow::new(fl!("submodule-path"))
+                            .hint(fl!("submodule-path-description"))
+                            .child(
+                                TextInput::new("submodule-path", &path, fl!("submodule-path"))
+                                    .mono(true),
+                            ),
                     )
-                    .child(
-                        super::dialogs::labeled(fl!("submodule-branch")).child(Input::new(&branch)),
-                    ),
+                    .cell(FormRow::new(fl!("submodule-branch")).child(TextInput::new(
+                        "submodule-branch",
+                        &branch,
+                        fl!("submodule-branch"),
+                    ))),
             )
             .footer(super::dialogs::footer(
                 fl!("submodule-add-ok"),

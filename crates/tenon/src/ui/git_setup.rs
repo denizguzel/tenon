@@ -5,16 +5,14 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    h_flex, v_flex,
-};
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, IntoElement, ParentElement as _, Styled as _, Task, Window,
     div,
 };
 use tenon_backend::git_program::{self, Detection, MIN_VERSION};
+use tenon_kit::controls::ActionButton;
+use tenon_kit::feedback::{Kind, Notice};
 
 use super::icons::Ph;
 use super::workspace::Workspace;
@@ -197,102 +195,63 @@ impl Workspace {
                 None,
             ),
         };
-        let theme = cx.theme().clone();
-        let mut buttons = h_flex().gap_2().flex_wrap();
+        let mut notice = Notice::new("git-notice", Kind::Warning, title).body(body);
         if let Some(update) = winget {
             // winget is only on Windows; elsewhere the download page explains the options.
             if cfg!(windows) {
-                buttons = buttons.child(
-                    Button::new("git-winget")
-                        .small()
-                        .primary()
-                        .icon(Ph::DownloadSimple)
-                        .label(if update {
+                notice = notice.action(
+                    ActionButton::primary(
+                        "git-winget",
+                        if update {
                             fl!("git-update-winget")
                         } else {
                             fl!("git-install-winget")
-                        })
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            this.run_winget(update, window, cx)
-                        })),
+                        },
+                    )
+                    .small()
+                    .icon(Ph::DownloadSimple)
+                    .on_click(cx.listener(
+                        move |this, _: &ClickEvent, window, cx| this.run_winget(update, window, cx),
+                    )),
                 );
             }
-            buttons = buttons.child(
-                Button::new("git-download")
+            notice = notice.action(
+                ActionButton::outline("git-download", fl!("git-download"))
                     .small()
-                    .outline()
                     .icon(Ph::ArrowSquareOut)
-                    .label(fl!("git-download"))
                     .on_click(|_, _, cx| cx.open_url(DOWNLOAD_URL)),
             );
         }
-        buttons = buttons
-            .child(
-                Button::new("git-set-path")
+        notice = notice
+            .action(
+                ActionButton::outline("git-set-path", fl!("git-set-path"))
                     .small()
-                    .outline()
-                    .label(fl!("git-set-path"))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.open_preferences_at(GIT_TAB, window, cx)
                     })),
             )
-            .child(
-                Button::new("git-check")
+            .action(
+                ActionButton::ghost("git-check", fl!("git-check-again"))
                     .small()
-                    .ghost()
                     .icon(Ph::ArrowClockwise)
-                    .label(fl!("git-check-again"))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.detect_git(true, window, cx)
                     })),
             )
-            .child(
-                Button::new("git-not-now")
+            .action(
+                ActionButton::ghost("git-not-now", fl!("git-not-now"))
                     .small()
-                    .ghost()
-                    .label(fl!("git-not-now"))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.git.dismissed = true;
                         cx.notify();
                     })),
             );
         Some(
-            h_flex()
+            div()
                 .flex_none()
-                .items_start()
                 .m_3()
                 .mb_0()
-                .p_3()
-                .gap_3()
-                .rounded(theme.radius)
-                .border_1()
-                .border_color(theme.warning.opacity(0.5))
-                .bg(theme.warning.opacity(0.08))
-                .child(
-                    Icon::new(Ph::Warning)
-                        .size_5()
-                        .flex_none()
-                        .text_color(theme.warning),
-                )
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                .child(title),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child(body),
-                        )
-                        .child(buttons.pt_1()),
-                )
+                .child(notice)
                 .into_any_element(),
         )
     }

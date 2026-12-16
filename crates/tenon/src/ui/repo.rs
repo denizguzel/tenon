@@ -53,9 +53,33 @@ impl RepoHandle {
         window: &Window,
         cx: &App,
     ) -> Task<bool> {
+        let done = text::operation_done(&operation);
+        self.run_and_say(op, operation, done, window, cx)
+    }
+
+    /// Like [`Self::run_with_id`] without the notification on success, for operations
+    /// whose button already shows them running and ending (Fetch, Pull and Push).
+    pub(super) fn run_quietly(
+        &self,
+        op: OpId,
+        operation: Operation,
+        window: &Window,
+        cx: &App,
+    ) -> Task<bool> {
+        self.run_and_say(op, operation, None, window, cx)
+    }
+
+    fn run_and_say(
+        &self,
+        op: OpId,
+        operation: Operation,
+        done: Option<String>,
+        window: &Window,
+        cx: &App,
+    ) -> Task<bool> {
         let backend = Arc::clone(&self.backend);
         let id = self.id;
-        let done = text::operation_done(&operation);
+        let (repo, attempted) = (self.clone(), operation.clone());
         let result = cx
             .background_executor()
             .spawn(async move { backend.run(id, op, operation) });
@@ -73,7 +97,12 @@ impl RepoHandle {
                 if error.kind != ErrorKind::Cancelled {
                     tracing::warn!("operation failed: {error}");
                     let _ = cx.update(|window, cx| {
-                        window.push_notification(super::toast::failure(&error), cx);
+                        let toast = super::toast::failure(&error);
+                        let toast = match recovery(&error, &attempted, repo) {
+                            Some((label, fix)) => toast.action(label, fix),
+                            None => toast,
+                        };
+                        window.push_notification(toast, cx);
                     });
                 }
                 false
@@ -104,6 +133,65 @@ impl RepoHandle {
             })
             .detach();
     }
+}
+
+/// What the failure notification offers to do about `error`, the button's label and
+/// what it runs: Pull when a push was rejected, stashing the changes in the way and
+/// switching when a checkout was refused because of them.
+fn recovery(
+    error: &tenon_model::Error,
+    attempted: &Operation,
+    repo: RepoHandle,
+) -> Option<(String, impl Fn(&mut Window, &mut App) + 'static)> {
+    use tenon_model::GitFailure;
+    let ErrorKind::GitFailed { reason, .. } = &error.kind else {
+        return None;
+    };
+    enum Fix {
+        Pull,
+        StashAndSwitch(String),
+    }
+    let fix = match (reason, attempted) {
+        (GitFailure::Rejected, Operation::Push { .. }) => Fix::Pull,
+        (
+            GitFailure::LocalChanges { .. } | GitFailure::UntrackedFiles { .. },
+            Operation::Checkout { target },
+        ) => Fix::StashAndSwitch(target.clone()),
+        _ => return None,
+    };
+    let label = match &fix {
+        Fix::Pull => crate::i18n::fl!("toast-pull"),
+        Fix::StashAndSwitch(_) => crate::i18n::fl!("toast-stash-and-switch"),
+    };
+    Some(
+        (label, move |window: &mut Window, cx: &mut App| match &fix {
+            Fix::Pull => window.dispatch_action(Box::new(super::app_menu::Pull), cx),
+            // The changes stay in the stash, to be applied where they belong.
+            Fix::StashAndSwitch(target) => {
+                let stash = repo.run(
+                    Operation::StashSave {
+                        message: None,
+                        include_untracked: true,
+                        staged_only: false,
+                        paths: Vec::new(),
+                    },
+                    window,
+                    cx,
+                );
+                let (repo, target) = (repo.clone(), target.clone());
+                window
+                    .spawn(cx, async move |cx| {
+                        if stash.await {
+                            let _ = cx.update(|window, cx| {
+                                repo.run(Operation::Checkout { target }, window, cx)
+                                    .detach();
+                            });
+                        }
+                    })
+                    .detach();
+            }
+        }),
+    )
 }
 
 /// Ids are unique per process, which makes them unique per backend connection too.

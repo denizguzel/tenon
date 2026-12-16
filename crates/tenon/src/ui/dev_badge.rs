@@ -5,16 +5,10 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    menu::{DropdownMenu as _, PopupMenuItem},
-};
-use gpui_kit::{
-    Context, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Styled as _,
-    div, prelude::FluentBuilder as _, px,
-};
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::{Context, IntoElement, prelude::FluentBuilder as _};
+use tenon_kit::chrome::DevBadge;
+use tenon_kit::menu::{Menu, MenuItem};
 
 use super::workspace::Workspace;
 use crate::i18n::fl;
@@ -88,7 +82,6 @@ impl Workspace {
     /// "dev · branch · commit" with a dot in the warning color: outlined rather than
     /// filled, so it does not look like a button that wants attention.
     pub(super) fn render_dev_badge(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
         let settings_dir = self.dev_settings_dir();
         let label = match (BRANCH, COMMIT) {
             (Some(branch), Some(commit)) => {
@@ -96,81 +89,52 @@ impl Workspace {
             }
             _ => fl!("dev-badge"),
         };
-        let this = cx.entity();
-        div()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                Button::new("dev-badge")
-                    .ghost()
-                    .xsmall()
-                    .border_1()
-                    .border_color(theme.warning.opacity(0.5))
-                    .text_color(theme.warning)
-                    .child(
-                        h_flex()
-                            .gap_1p5()
-                            .child(div().size(px(6.)).rounded_full().bg(theme.warning))
-                            .child(label.clone()),
-                    )
-                    .accessibility_label(label)
-                    .tooltip(info_lines(settings_dir.as_ref()).join("\n"))
-                    .dropdown_menu(move |menu, _, _| {
-                        let settings = settings_dir.clone();
-                        let info = info_lines(settings_dir.as_ref()).join("\n");
-                        let restart = this.clone();
-                        menu.when_some(settings, |menu, dir| {
-                            menu.item(
-                                PopupMenuItem::new(fl!("dev-menu-open-settings"))
-                                    .on_click(move |_, _, cx| cx.open_with_system(&dir)),
-                            )
-                        })
-                        .item(PopupMenuItem::new(fl!("dev-menu-open-logs")).on_click(
-                            |_, window, cx| {
-                                window
-                                    .dispatch_action(Box::new(super::app_menu::OpenLogFolder), cx);
-                            },
-                        ))
-                        .separator()
-                        .item(PopupMenuItem::new(fl!("dev-menu-copy-info")).on_click(
-                            move |_, window, cx| {
-                                super::copy_to_clipboard(info.clone(), window, cx);
-                            },
-                        ))
-                        // Not while the driver reads standard input (the Windows dev
-                        // loop): the new process would inherit that pipe from this one
-                        // (Windows passes inheritable handles on), keeping the relay of
-                        // scripts/dev/driver.py waiting on a window it cannot drive.
-                        // scripts/dev/run-tenon.sh starts it again there.
-                        .when(
-                            driver_transport().as_deref() != Some("stdin"),
-                            |menu| {
-                                menu.separator().item(
-                                    PopupMenuItem::new(fl!("dev-menu-restart")).on_click(
-                                        move |_, window, cx| {
-                                            let restart = restart.clone();
-                                            // A moment later, so the click finishes first (and a
-                                            // driver client gets its answer).
-                                            window
-                                                .spawn(cx, async move |cx| {
-                                                    cx.background_executor()
-                                                        .timer(std::time::Duration::from_millis(
-                                                            200,
-                                                        ))
-                                                        .await;
-                                                    let _ = cx.update(|window, cx| {
-                                                        restart.update(cx, |this, cx| {
-                                                            this.restart_dev(window, cx)
-                                                        })
-                                                    });
-                                                })
-                                                .detach();
-                                        },
-                                    ),
-                                )
-                            },
-                        )
-                    }),
+        let info = info_lines(settings_dir.as_ref()).join("\n");
+        let restart = cx.entity();
+        let copied = info.clone();
+        let menu = Menu::new()
+            .when_some(settings_dir, |menu, dir| {
+                menu.item(
+                    MenuItem::new(fl!("dev-menu-open-settings"))
+                        .on_click(move |_, _, cx| cx.open_with_system(&dir)),
+                )
+            })
+            .item(
+                MenuItem::new(fl!("dev-menu-open-logs")).on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(super::app_menu::OpenLogFolder), cx);
+                }),
             )
+            .separator()
+            .item(
+                MenuItem::new(fl!("dev-menu-copy-info")).on_click(move |_, window, cx| {
+                    super::copy_to_clipboard(copied.clone(), window, cx);
+                }),
+            )
+            // Not while the driver reads standard input (the Windows dev loop): the new
+            // process would inherit that pipe from this one (Windows passes inheritable
+            // handles on), keeping the relay of scripts/dev/driver.py waiting on a window it
+            // cannot drive. scripts/dev/run-tenon.sh starts it again there.
+            .when(driver_transport().as_deref() != Some("stdin"), |menu| {
+                menu.separator()
+                    .item(
+                        MenuItem::new(fl!("dev-menu-restart")).on_click(move |_, window, cx| {
+                            let restart = restart.clone();
+                            // A moment later, so the click finishes first (and a driver client
+                            // gets its answer).
+                            window
+                                .spawn(cx, async move |cx| {
+                                    cx.background_executor()
+                                        .timer(std::time::Duration::from_millis(200))
+                                        .await;
+                                    let _ = cx.update(|window, cx| {
+                                        restart.update(cx, |this, cx| this.restart_dev(window, cx))
+                                    });
+                                })
+                                .detach();
+                        }),
+                    )
+            });
+        DevBadge::new("dev-badge", label).tooltip(info).menu(menu)
     }
 
     /// Starts this executable again with the same arguments and environment, then quits.

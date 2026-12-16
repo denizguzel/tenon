@@ -180,8 +180,8 @@ be cancelled.
 
 **Worktrees**<br>
 Check out a branch in a folder of its own and switch to it in the same tab or open it
-in another, live like any other repository. The sidebar lists every worktree: create, move, lock, remove, and forget the
-ones whose folder is gone.
+in another, live like any other repository. The sidebar lists every worktree: create,
+move, lock, remove, and forget the ones whose folder is gone.
 
 **Made for working with coding agents**<br>
 The Worktrees overview shows every worktree at a glance and live: branch, changed files,

@@ -2,26 +2,14 @@
 //! popover listing each task with its repository, progress and Cancel. The tasks
 //! themselves come from `ui/tasks.rs`.
 
-use std::rc::Rc;
-
-use gpui_kit::TestSupportExt as _;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    popover::Popover,
-    progress::{Progress, ProgressCircle},
-    v_flex,
-};
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
-    WeakEntity, div, prelude::FluentBuilder as _, rems,
+    AnyElement, App, ClickEvent, Context, ElementId, IntoElement as _, SharedString, Task,
+    WeakEntity, Window,
 };
+use tenon_kit::chrome::{TaskList, TaskPill, TaskRow};
 
 use super::Workspace;
 use crate::i18n::fl;
-use crate::ui::icons::Ph;
 use crate::ui::tasks::{self, TaskInfo};
 
 /// A task as its popover row shows it, with the name of its repository's tab.
@@ -87,192 +75,76 @@ impl Workspace {
             }
             (count, None) => fl!("tasks-pill", count = count),
         };
-        let theme = cx.theme().clone();
-        let indicator = if summary.count == 0 {
-            Icon::new(Ph::CheckCircle)
-                .size_3p5()
-                .text_color(theme.success)
-                .into_any_element()
-        } else {
-            ProgressCircle::new("tasks-ring")
-                .color(theme.primary)
-                .value(summary.percent.map_or(0., f32::from))
-                .loading(summary.percent.is_none())
-                .size_3p5()
-                .into_any_element()
-        };
-        let rows: Rc<Vec<Row>> = Rc::new(
-            running
-                .into_iter()
-                .map(|task| {
-                    let tab = task.repo.as_ref().and_then(|repo| {
-                        self.tabs
-                            .iter()
-                            .find(|tab| tab.path == repo.path.as_ref())
-                            .map(|tab| (tab.title.clone(), repo.path.clone()))
-                    });
-                    Row { task, tab }
-                })
-                .collect(),
-        );
         // Weak: the popover's state keeps its open-change callback.
         let workspace = cx.weak_entity();
+        let list = running.into_iter().fold(
+            TaskList::new(fl!("tasks-title"), fl!("tasks-empty")),
+            |list, task| {
+                let tab = task.repo.as_ref().and_then(|repo| {
+                    self.tabs
+                        .iter()
+                        .find(|tab| tab.path == repo.path.as_ref())
+                        .map(|tab| (tab.title.clone(), repo.path.clone()))
+                });
+                list.row(task_row(Row { task, tab }, &workspace))
+            },
+        );
         let on_change = workspace.clone();
-        let popover = Popover::new("tasks-popover")
-            .anchor(gpui_kit::Anchor::TopRight)
-            .open(self.tasks_open)
-            .on_open_change(move |open, _, cx| {
-                let _ = on_change.update(cx, |this, cx| this.set_tasks_open(*open, cx));
-            })
-            .trigger(
-                Button::new("tasks-pill")
-                    .ghost()
-                    .xsmall()
-                    .accessibility_label(label.clone())
-                    .tooltip(fl!("tasks-tooltip"))
-                    .child(h_flex().gap_1p5().text_xs().child(indicator).child(label)),
-            )
-            .p_0()
-            .content(move |_, _, cx| render_list(&rows, &workspace, cx));
         Some(
-            div()
-                // The title bar is the window's drag region; the pill is not.
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(popover)
+            TaskPill::new("tasks-pill", label)
+                .progress(summary.percent)
+                .idle(summary.count == 0)
+                .tooltip(fl!("tasks-tooltip"))
+                .open(self.tasks_open)
+                .on_open_change(move |open, _, cx| {
+                    let _ = on_change.update(cx, |this, cx| this.set_tasks_open(open, cx));
+                })
+                .list(list)
                 .into_any_element(),
         )
     }
 }
 
-/// The popover: a header, then one row per task, or a line saying nothing runs.
-fn render_list(rows: &[Row], workspace: &WeakEntity<Workspace>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    v_flex()
-        .w(rems(24.))
-        .child(
-            h_flex()
-                .h_8()
-                .px_3()
-                .text_xs()
-                .font_medium()
-                .text_color(theme.muted_foreground)
-                .child(fl!("tasks-title")),
-        )
-        .when(rows.is_empty(), |this| {
-            this.child(
-                div()
-                    .px_3()
-                    .pb_3()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(fl!("tasks-empty")),
+/// One task's row in the list: its repository links to the repository's tab.
+fn task_row(row: Row, workspace: &WeakEntity<Workspace>) -> TaskRow {
+    let Row { task, tab } = row;
+    let id = task.id;
+    let mut item = TaskRow::new(
+        ElementId::NamedInteger("task".into(), id),
+        task.title.clone(),
+    );
+    if let Some(icon) = task.icon {
+        item = item.icon(icon);
+    }
+    item = match tab {
+        Some((title, path)) => {
+            let workspace = workspace.clone();
+            item.repo(
+                title,
+                Some(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    let _ = workspace.update(cx, |this, cx| {
+                        this.show_task_tab(&path, cx);
+                        this.set_tasks_open(false, cx);
+                    });
+                }),
             )
-        })
-        .children(
-            rows.iter()
-                .map(|row| render_row(row, workspace, cx).into_any_element()),
-        )
-        .into_any_element()
-}
-
-fn render_row(row: &Row, workspace: &WeakEntity<Workspace>, cx: &App) -> impl IntoElement + use<> {
-    let theme = cx.theme();
-    let task = &row.task;
-    let id = task.id as usize;
-    let percent = task.progress.percent();
-    let repo = row
-        .tab
-        .clone()
-        .map(|(title, path)| (title, Some(path)))
-        .or_else(|| task.repo.as_ref().map(|repo| (repo.name.clone(), None)));
-    let cancel = task.cancel.clone().map(|cancel| {
-        Button::new(ElementId::NamedInteger("task-cancel".into(), id as u64))
-            .ghost()
-            .xsmall()
-            .icon(Ph::X)
-            .accessibility_label(fl!("tasks-cancel"))
-            .tooltip(fl!("tasks-cancel"))
-            .on_click(move |_, window, cx| cancel(window, cx))
-    });
-    v_flex()
-        .id(ElementId::NamedInteger("task".into(), id as u64))
-        .test_support()
-        .role(Role::Group)
-        .aria_label(task.title.clone())
-        .px_3()
-        .py_2()
-        .gap_1()
-        .border_t_1()
-        .border_color(theme.border)
-        .child(
-            h_flex()
-                .gap_1p5()
-                .text_sm()
-                .when_some(task.icon, |this, icon| {
-                    this.child(
-                        Icon::new(icon)
-                            .size_3p5()
-                            .text_color(theme.muted_foreground),
-                    )
-                })
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_medium()
-                        .child(task.title.clone()),
-                )
-                .when_some(percent, |this, percent| {
-                    this.child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(fl!("tasks-percent", percent = u32::from(percent))),
-                    )
-                })
-                .children(cancel),
-        )
-        .when(repo.is_some() || task.detail.is_some(), |this| {
-            this.child(
-                h_flex()
-                    .gap_2()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .when_some(repo, |this, (name, path)| {
-                        let link = div()
-                            .id(ElementId::NamedInteger("task-repo".into(), id as u64))
-                            .flex_none()
-                            .max_w(rems(12.))
-                            .truncate()
-                            .child(name);
-                        this.child(match path {
-                            Some(path) => {
-                                let workspace = workspace.clone();
-                                link.text_color(theme.link)
-                                    .cursor_pointer()
-                                    .hover(|this| this.underline())
-                                    .on_click(move |_, _, cx| {
-                                        let _ = workspace.update(cx, |this, cx| {
-                                            this.show_task_tab(&path, cx);
-                                            this.set_tasks_open(false, cx);
-                                        });
-                                    })
-                                    .into_any_element()
-                            }
-                            None => link.into_any_element(),
-                        })
-                    })
-                    .when_some(task.detail.clone(), |this, detail| {
-                        this.child(div().flex_1().min_w_0().truncate().child(detail))
-                    }),
-            )
-        })
-        .child(
-            Progress::new(ElementId::NamedInteger("task-progress".into(), id as u64))
-                .xsmall()
-                .color(theme.primary)
-                .value(percent.map_or(0., f32::from))
-                .loading(percent.is_none()),
-        )
+        }
+        None => match &task.repo {
+            Some(repo) => item.repo(
+                repo.name.clone(),
+                None::<fn(&ClickEvent, &mut Window, &mut App)>,
+            ),
+            None => item,
+        },
+    };
+    if let Some(detail) = task.detail.clone() {
+        item = item.detail(detail);
+    }
+    if let Some(percent) = task.progress.percent() {
+        item = item.progress(percent, fl!("tasks-percent", percent = u32::from(percent)));
+    }
+    if let Some(cancel) = task.cancel.clone() {
+        item = item.cancel(fl!("tasks-cancel"), move |_, window, cx| cancel(window, cx));
+    }
+    item
 }

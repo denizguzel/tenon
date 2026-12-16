@@ -2,23 +2,23 @@
 //! It shows what the merge would do (from `Backend::merge_preview`) before anything runs,
 //! and the git command the choices make.
 
-use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::IndexPath;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
-    checkbox::Checkbox,
-    form::{Field, Form},
-    h_flex,
-    input::{Textarea, TextareaState},
-    select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState},
+    ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex,
+    input::TextareaState,
+    select::{SearchableVec, SelectEvent, SelectItem, SelectState},
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Render, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    prelude::FluentBuilder as _,
 };
 use tenon_backend::git_commands::command_lines;
+use tenon_kit::controls::{Segment, Segmented};
+use tenon_kit::form::{
+    CheckRow, Choice, ChoiceWidth, FormGrid, FormRow, TextArea, Validation, ValidationMessage,
+};
 use tenon_model::{MergeMode, MergePreview, MergeRelation, Operation, RefsSnapshot};
 
 use super::icons::Ph;
@@ -335,32 +335,18 @@ impl MergeForm {
 
     /// The line that says what the merge would do.
     fn preview_line(&self, cx: &App) -> AnyElement {
-        let theme = cx.theme();
-        let (icon, color, text) = match &self.preview {
-            Preview::Loading => (
-                Ph::SpinnerGap,
-                theme.muted_foreground,
-                fl!("merge-preview-loading"),
-            ),
-            Preview::Failed => (
-                Ph::Warning,
-                theme.muted_foreground,
-                fl!("merge-preview-failed"),
-            ),
+        let (level, text) = match &self.preview {
+            Preview::Loading => (Validation::Hint, fl!("merge-preview-loading")),
+            Preview::Failed => (Validation::Hint, fl!("merge-preview-failed")),
             Preview::Ready(preview) => {
                 let (commits, files) = (preview.commits, preview.files);
                 match preview.relation {
-                    MergeRelation::UpToDate => (
-                        Ph::CheckCircle,
-                        theme.muted_foreground,
-                        fl!("merge-preview-up-to-date"),
-                    ),
+                    MergeRelation::UpToDate => (Validation::Hint, fl!("merge-preview-up-to-date")),
                     MergeRelation::Unrelated => {
-                        (Ph::Warning, theme.warning, fl!("merge-preview-unrelated"))
+                        (Validation::Warning, fl!("merge-preview-unrelated"))
                     }
                     MergeRelation::FastForward => (
-                        Ph::CheckCircle,
-                        theme.success,
+                        Validation::Valid,
                         fl!(
                             "merge-preview-fast-forward",
                             commits = commits,
@@ -369,13 +355,11 @@ impl MergeForm {
                     ),
                     MergeRelation::Diverged => match &preview.conflicts {
                         Some(conflicts) if conflicts.is_empty() => (
-                            Ph::CheckCircle,
-                            theme.success,
+                            Validation::Valid,
                             fl!("merge-preview-clean", commits = commits, files = files),
                         ),
                         Some(_) => (
-                            Ph::Warning,
-                            theme.warning,
+                            Validation::Warning,
                             fl!(
                                 "merge-preview-conflicting",
                                 commits = commits,
@@ -383,22 +367,17 @@ impl MergeForm {
                             ),
                         ),
                         None => (
-                            Ph::Info,
-                            theme.muted_foreground,
+                            Validation::Hint,
                             fl!("merge-preview-counts", commits = commits, files = files),
                         ),
                     },
                 }
             }
         };
-        let mut column = v_flex().w_full().gap_2().child(
-            h_flex()
-                .gap_2()
-                .items_center()
-                .text_sm()
-                .child(Icon::new(icon).small().text_color(color))
-                .child(text),
-        );
+        let mut column = v_flex()
+            .w_full()
+            .gap_2()
+            .child(ValidationMessage::new(level, text));
         if let Preview::Ready(MergePreview {
             conflicts: Some(conflicts),
             ..
@@ -417,36 +396,31 @@ impl MergeForm {
 
     /// The segmented switch of the modes and what the chosen one does.
     fn mode_field(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut switch = super::style::segmented(cx);
-        for (ix, mode) in MODES.into_iter().enumerate() {
-            let label = mode_label(mode);
-            let selected = mode == self.mode;
-            switch = switch.child(
-                h_flex()
-                    .id(("merge-mode", ix))
-                    .test_support()
-                    .role(Role::Button)
-                    .aria_label(label.clone())
-                    .aria_selected(selected)
-                    .map(|this| super::style::segment(this, selected, cx))
-                    .child(label)
-                    .on_click(cx.listener(move |form, _: &ClickEvent, window, cx| {
-                        form.set_mode(mode, window, cx);
-                    })),
-            );
-        }
+        let entity = cx.entity();
+        let selected = MODES.iter().position(|mode| *mode == self.mode);
+        let switch = Segmented::new(
+            "merge-mode",
+            MODES.into_iter().map(|mode| Segment::new(mode_label(mode))),
+        )
+        .selected(selected)
+        .full_width(true)
+        .on_change(move |ix, window, cx| {
+            if let Some(&mode) = MODES.get(ix) {
+                entity.update(cx, |form, cx| form.set_mode(mode, window, cx));
+            }
+        });
         let impossible = self.mode == MergeMode::FastForwardOnly
             && self.relation() == Some(MergeRelation::Diverged);
-        let (description, color) = if impossible {
-            (fl!("merge-mode-ff-only-impossible"), cx.theme().warning)
+        let description = if impossible {
+            ValidationMessage::warning(fl!("merge-mode-ff-only-impossible"))
         } else {
-            (mode_description(self.mode), cx.theme().muted_foreground)
+            ValidationMessage::hint(mode_description(self.mode))
         };
         v_flex()
             .w_full()
             .gap_1p5()
             .child(switch)
-            .child(div().text_xs().text_color(color).child(description))
+            .child(description)
             .into_any_element()
     }
 }
@@ -473,60 +447,58 @@ impl Render for MergeForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let relation = self.relation();
         let command = self.operation(cx).as_ref().and_then(command_lines);
-        let picker = Select::new(&self.picker)
-            .id("merge-target")
-            .w_full()
+        let picker = Choice::new("merge-target", &self.picker, fl!("merge-what"))
+            .width(ChoiceWidth::Full)
             .placeholder(fl!("merge-pick"))
-            .search_placeholder(fl!("merge-search"))
-            .accessibility_label(fl!("merge-what"));
-        Form::new()
-            .label_layout(gpui_kit::Axis::Vertical)
-            .child(
-                super::dialogs::labeled(fl!("merge-what")).child(
+            .search_placeholder(fl!("merge-search"));
+        let commit_entity = cx.entity();
+        let log_entity = cx.entity();
+        let preview = self.rev.is_some().then(|| self.preview_line(cx));
+        let mode = self.mode_field(cx);
+        FormGrid::new()
+            .cell(
+                FormRow::new(fl!("merge-what")).child(
                     div()
                         .w_full()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(picker),
                 ),
             )
-            .when(self.rev.is_some(), |form| {
-                form.child(Field::new().child(self.preview_line(cx)))
+            .when_some(preview, |grid, preview| grid.cell(preview))
+            .cell(FormRow::new(fl!("merge-mode")).child(mode))
+            .when(writes_commit(self.mode, relation), |grid| {
+                grid.cell(FormRow::new(fl!("merge-message")).child(TextArea::new(
+                    "merge-message",
+                    &self.message,
+                    fl!("merge-message"),
+                )))
             })
-            .child(super::dialogs::labeled(fl!("merge-mode")).child(self.mode_field(cx)))
-            .when(writes_commit(self.mode, relation), |form| {
-                form.child(
-                    super::dialogs::labeled(fl!("merge-message"))
-                        .child(Textarea::new(&self.message)),
-                )
-            })
-            .when(offers_commit(self.mode, relation), |form| {
-                form.child(
-                    Field::new().child(
-                        Checkbox::new("merge-commit")
-                            .label(fl!("merge-commit-now"))
-                            .checked(self.commit)
-                            .on_click(cx.listener(|form, checked: &bool, _, cx| {
-                                form.commit = *checked;
+            .when(offers_commit(self.mode, relation), |grid| {
+                grid.cell(
+                    CheckRow::new("merge-commit", fl!("merge-commit-now"))
+                        .checked(self.commit)
+                        .on_change(move |checked, _, cx| {
+                            commit_entity.update(cx, |form, cx| {
+                                form.commit = checked;
                                 cx.notify();
-                            })),
-                    ),
+                            });
+                        }),
                 )
             })
-            .when(offers_log(self.mode, relation), |form| {
-                form.child(
-                    Field::new().child(
-                        Checkbox::new("merge-log")
-                            .label(fl!("merge-log"))
-                            .checked(self.log)
-                            .on_click(cx.listener(|form, checked: &bool, _, cx| {
-                                form.log = *checked;
+            .when(offers_log(self.mode, relation), |grid| {
+                grid.cell(
+                    CheckRow::new("merge-log", fl!("merge-log"))
+                        .checked(self.log)
+                        .on_change(move |checked, _, cx| {
+                            log_entity.update(cx, |form, cx| {
+                                form.log = checked;
                                 cx.notify();
-                            })),
-                    ),
+                            });
+                        }),
                 )
             })
-            .when_some(command, |form, lines| {
-                form.child(Field::new().child(super::dialogs::will_run(lines, cx)))
+            .when_some(command, |grid, lines| {
+                grid.cell(super::dialogs::will_run(lines, cx))
             })
     }
 }

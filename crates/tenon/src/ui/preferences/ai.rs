@@ -1,31 +1,33 @@
-//! Preferences > AI: turning AI commit messages on, the provider (installed CLIs first,
-//! then the Claude API with a key, then any OpenAI-compatible server), every privacy rule,
-//! instructions, the `Assisted-by:` trailer and cost. API keys go to the system keychain
-//! as soon as they are saved and are never shown back.
+//! Preferences > AI: the status card (on or off, this month's use, the open repository),
+//! then where messages come from (the provider: installed CLIs first, then the Claude API
+//! with a key, then any OpenAI-compatible server), what is sent (every privacy rule, the
+//! remotes AI stays off for) and how messages are written (instructions, the
+//! `Assisted-by:` trailer, the monthly soft limit). API keys go to the system keychain as
+//! soon as they are saved and are never shown back.
 
 use std::collections::BTreeSet;
 
-use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _,
-    button::{Button, ButtonVariants as _},
-    h_flex,
+    Disableable as _, Sizable as _, h_flex,
     input::{Input, InputState, Textarea, TextareaState},
-    menu::{DropdownMenu as _, PopupMenuItem},
     switch::Switch,
-    v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, rems,
+    App, AppContext as _, ClickEvent, Context, Entity, IntoElement, ParentElement as _,
+    Styled as _, Window, div,
 };
 use tenon_ai::{ApiKey, Cancel, CliInfo, KeyAccount, KeySource, ModelInfo, OpenAiPreset};
 use tenon_backend::commit_context_rules as rules;
+use tenon_kit::controls::{ActionButton, Link};
+use tenon_kit::foundations::tokens::width;
+use tenon_kit::foundations::{Badge, Chip, Tone, text};
+use tenon_kit::list::{ChoiceList, ChoiceRow};
+use tenon_kit::menu::{DropdownButton, Menu, MenuItem};
+use tenon_kit::setting::{GroupRow, LockedValue, SettingRow, SettingsGroup, SettingsPage, WideRow};
 
-use super::pages::{group, row, wide_row};
+use super::{AI_TAB, Preferences, REPO_TAB, Sub};
 use crate::ai::{AiSettings, ProviderChoice};
-use crate::i18n::fl;
+use crate::i18n::{fl, fl_os};
 use crate::ui::icons::Ph;
 
 /// Whether a key is stored, as far as Tenon may tell (never the key itself).
@@ -47,6 +49,9 @@ enum Models {
     Failed(String),
 }
 
+/// A provider choice: the provider, its name, a detail and whether it was found here.
+type ProviderEntry = (ProviderChoice, String, String, bool);
+
 /// The AI choices being edited that are not kept in an input.
 pub(super) struct AiDraft {
     enabled: bool,
@@ -56,7 +61,7 @@ pub(super) struct AiDraft {
     consented: BTreeSet<String>,
     read_repo_instructions: bool,
     assisted_by: bool,
-    repo_off: bool,
+    pub(super) repo_off: bool,
     /// The CLIs found on this machine; `None` while looking.
     detected: Option<Vec<CliInfo>>,
     claude_key: KeyStatus,
@@ -64,10 +69,10 @@ pub(super) struct AiDraft {
     models: Models,
 }
 
-/// Everything Preferences > AI edits.
+/// Everything Preferences > AI edits. The view observes `draft` and applies its changes.
 #[derive(Clone)]
 pub(super) struct AiForm {
-    draft: Entity<AiDraft>,
+    pub(super) draft: Entity<AiDraft>,
     /// The model each provider other than OpenAI-compatible servers is asked for.
     models: Vec<(ProviderChoice, Entity<InputState>)>,
     claude_key: Entity<InputState>,
@@ -76,7 +81,7 @@ pub(super) struct AiForm {
     never_send: Entity<TextareaState>,
     off_remotes: Entity<TextareaState>,
     instructions: Entity<TextareaState>,
-    repo_instructions: Entity<TextareaState>,
+    pub(super) repo_instructions: Entity<TextareaState>,
     limit: Entity<InputState>,
     /// The repository of the active tab, whose own settings show.
     repo: Option<String>,
@@ -105,7 +110,7 @@ fn textarea(
 ) -> Entity<TextareaState> {
     cx.new(|cx| {
         TextareaState::new(window, cx)
-            .auto_grow(2, 8)
+            .auto_grow(4, 12)
             .placeholder(placeholder)
             .default_value(value)
     })
@@ -207,6 +212,25 @@ impl AiForm {
         form.check_key(KeyAccount::Anthropic, window, cx);
         form.check_key(tenon_ai::key_account_for(&settings.base_url), window, cx);
         form
+    }
+
+    /// The one-line inputs whose text is a setting (not the keys, which have Save).
+    pub(super) fn inputs(&self) -> Vec<Entity<InputState>> {
+        self.models
+            .iter()
+            .map(|(_, state)| state.clone())
+            .chain([self.base_url.clone(), self.limit.clone()])
+            .collect()
+    }
+
+    /// The text areas, each a setting.
+    pub(super) fn textareas(&self) -> Vec<Entity<TextareaState>> {
+        vec![
+            self.never_send.clone(),
+            self.off_remotes.clone(),
+            self.instructions.clone(),
+            self.repo_instructions.clone(),
+        ]
     }
 
     /// Looks for the CLIs in the background.
@@ -375,8 +399,12 @@ impl AiForm {
                 settings.instructions = instructions;
             });
         }
-        settings.monthly_limit_usd = self
-            .limit
+        settings.monthly_limit_usd = self.limit_value(cx);
+        settings
+    }
+
+    fn limit_value(&self, cx: &App) -> Option<f64> {
+        self.limit
             .read(cx)
             .value()
             .trim()
@@ -384,8 +412,7 @@ impl AiForm {
             .replace(',', ".")
             .parse::<f64>()
             .ok()
-            .filter(|limit| limit.is_finite() && *limit > 0.0);
-        settings
+            .filter(|limit| limit.is_finite() && *limit > 0.0)
     }
 
     /// Saves what the dialog shows, keeping the usage counted meanwhile.
@@ -395,6 +422,114 @@ impl AiForm {
             *settings = values.clone();
             settings.usage = usage;
         });
+    }
+
+    /// Changes the draft; the view applies it.
+    fn edit(&self, cx: &mut App, change: impl FnOnce(&mut AiDraft)) {
+        self.draft.update(cx, |draft, cx| {
+            change(draft);
+            cx.notify();
+        });
+    }
+
+    /// The model `provider` is asked for: the one named here, or its default.
+    fn model_of(&self, provider: ProviderChoice, cx: &App) -> Option<String> {
+        let named = match provider {
+            ProviderChoice::OpenAiCompatible => self.draft.read(cx).openai_model.clone(),
+            provider => self
+                .models
+                .iter()
+                .find(|(p, _)| *p == provider)
+                .map(|(_, state)| state.read(cx).value().to_string())
+                .unwrap_or_default(),
+        };
+        Some(named.trim().to_owned())
+            .filter(|named| !named.is_empty())
+            .or_else(|| provider.default_model().map(str::to_owned))
+    }
+
+    /// How many lines of `textarea` hold something.
+    fn line_count(textarea: &Entity<TextareaState>, cx: &App) -> usize {
+        lines(&textarea.read(cx).value()).len()
+    }
+
+    /// A switch bound to one of the draft's flags.
+    fn switch(
+        &self,
+        id: &'static str,
+        label: String,
+        checked: bool,
+        set: fn(&mut AiDraft, bool),
+    ) -> Switch {
+        let form = self.clone();
+        Switch::new(id)
+            .checked(checked)
+            .accessibility_label(label)
+            .on_click(move |checked, _, cx| form.edit(cx, |draft| set(draft, *checked)))
+    }
+
+    /// The provider choices: CLIs found here first, then the Claude API, then
+    /// OpenAI-compatible servers, as (provider, name, detail, found here); and the CLIs not
+    /// found.
+    fn provider_entries(&self, cx: &App) -> (Vec<ProviderEntry>, Vec<ProviderChoice>) {
+        let draft = self.draft.read(cx);
+        let mut entries = Vec::new();
+        let mut missing = Vec::new();
+        if let Some(found) = &draft.detected {
+            for kind in tenon_ai::CliKind::ALL {
+                let provider = ProviderChoice::from_cli(kind);
+                match found.iter().find(|info| info.kind == kind) {
+                    Some(info) => {
+                        let detail = match &info.version {
+                            Some(version) => fl!(
+                                "preferences-ai-cli-found-version",
+                                version = version.as_str(),
+                                path = info.program.display().to_string()
+                            ),
+                            None => fl!(
+                                "preferences-ai-cli-found",
+                                path = info.program.display().to_string()
+                            ),
+                        };
+                        entries.push((
+                            provider,
+                            crate::ui::ai::provider_name(provider),
+                            detail,
+                            true,
+                        ));
+                    }
+                    None => missing.push(provider),
+                }
+            }
+        }
+        entries.push((
+            ProviderChoice::ClaudeApi,
+            fl!("preferences-ai-claude-api"),
+            fl!("preferences-ai-claude-api-detail"),
+            false,
+        ));
+        entries.push((
+            ProviderChoice::OpenAiCompatible,
+            fl!("preferences-ai-openai"),
+            fl!("preferences-ai-openai-detail"),
+            false,
+        ));
+        // A CLI chosen earlier stays listed even when it is no longer found.
+        if let Some(chosen) = draft.provider
+            && missing.contains(&chosen)
+        {
+            missing.retain(|p| *p != chosen);
+            entries.insert(
+                0,
+                (
+                    chosen,
+                    crate::ui::ai::provider_name(chosen),
+                    fl!("preferences-ai-cli-missing"),
+                    false,
+                ),
+            );
+        }
+        (entries, missing)
     }
 }
 
@@ -416,182 +551,14 @@ fn lines(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// A switch bound to one of the draft's flags.
-fn switch(form: &AiForm, id: &'static str, checked: bool, set: fn(&mut AiDraft, bool)) -> Switch {
-    let draft = form.draft.clone();
-    Switch::new(id)
-        .checked(checked)
-        .on_click(move |checked, _, cx| {
-            draft.update(cx, |draft, cx| {
-                set(draft, *checked);
-                cx.notify();
-            });
-        })
-}
-
-/// A setting that only explains a rule, without a control.
-fn info_row(label: String, description: String, cx: &App) -> AnyElement {
-    row(label, Some(description), div(), cx)
-}
-
-/// Patterns as small monospaced chips.
-fn chips(items: impl IntoIterator<Item = String>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    h_flex()
-        .flex_wrap()
-        .gap_1()
-        .children(items.into_iter().map(|item| {
-            div()
-                .px_1p5()
-                .rounded(theme.radius)
-                .bg(theme.muted)
-                .text_xs()
-                .font_family(theme.mono_font_family.clone())
-                .text_color(theme.muted_foreground)
-                .child(item)
-        }))
-        .into_any_element()
-}
-
-/// The provider choices: CLIs found here first, then the Claude API, then OpenAI-compatible
-/// servers; CLIs not found are named at the end.
-fn provider_list(form: &AiForm, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let draft = form.draft.read(cx);
-    let mut entries: Vec<(ProviderChoice, String, String)> = Vec::new();
-    let mut missing = Vec::new();
-    match &draft.detected {
-        None => {}
-        Some(found) => {
-            for kind in tenon_ai::CliKind::ALL {
-                let provider = ProviderChoice::from_cli(kind);
-                match found.iter().find(|info| info.kind == kind) {
-                    Some(info) => {
-                        let detail = match &info.version {
-                            Some(version) => fl!(
-                                "preferences-ai-cli-found-version",
-                                version = version.as_str(),
-                                path = info.program.display().to_string()
-                            ),
-                            None => fl!(
-                                "preferences-ai-cli-found",
-                                path = info.program.display().to_string()
-                            ),
-                        };
-                        entries.push((provider, crate::ui::ai::provider_name(provider), detail));
-                    }
-                    None => missing.push(provider),
-                }
-            }
-        }
-    }
-    entries.push((
-        ProviderChoice::ClaudeApi,
-        fl!("preferences-ai-claude-api"),
-        fl!("preferences-ai-claude-api-detail"),
-    ));
-    entries.push((
-        ProviderChoice::OpenAiCompatible,
-        fl!("preferences-ai-openai"),
-        fl!("preferences-ai-openai-detail"),
-    ));
-    // A CLI chosen earlier stays listed even when it is no longer found.
-    if let Some(chosen) = draft.provider
-        && missing.contains(&chosen)
-    {
-        missing.retain(|p| *p != chosen);
-        entries.insert(
-            0,
-            (
-                chosen,
-                crate::ui::ai::provider_name(chosen),
-                fl!("preferences-ai-cli-missing"),
-            ),
-        );
-    }
-    let mut list = v_flex().gap_0p5();
-    if draft.detected.is_none() {
-        list = list.child(
-            div()
-                .px_2()
-                .py_1()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(fl!("preferences-ai-detecting")),
-        );
-    }
-    for (ix, (provider, name, detail)) in entries.into_iter().enumerate() {
-        let selected = draft.provider == Some(provider);
-        let target = form.draft.clone();
-        list = list.child(
-            h_flex()
-                .id(("pref-ai-provider", ix))
-                .test_support()
-                .role(Role::RadioButton)
-                .aria_label(name.clone())
-                .aria_selected(selected)
-                .px_2()
-                .py_1p5()
-                .gap_3()
-                .rounded(theme.radius)
-                .cursor_pointer()
-                .when(selected, |this| this.bg(theme.primary.opacity(0.10)))
-                .when(!selected, |this| this.hover(|this| this.bg(theme.muted)))
-                .child(radio(selected, cx))
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().text_sm().child(name))
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .truncate()
-                                .child(detail),
-                        ),
-                )
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    target.update(cx, |draft, cx| {
-                        draft.provider = Some(provider);
-                        cx.notify();
-                    });
-                }),
-        );
-    }
-    if !missing.is_empty() {
-        let names = missing
-            .iter()
-            .map(|p| crate::ui::ai::provider_name(*p))
-            .collect::<Vec<_>>()
-            .join(", ");
-        list = list.child(
-            div()
-                .px_2()
-                .pt_1()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(fl!("preferences-ai-cli-not-found", names = names)),
-        );
-    }
-    list.into_any_element()
-}
-
-/// A radio button's circle.
-fn radio(selected: bool, cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-    div()
-        .flex_none()
-        .size_4()
-        .rounded_full()
-        .border_1()
-        .border_color(if selected { theme.primary } else { theme.input })
-        .flex()
-        .items_center()
-        .justify_center()
-        .when(selected, |this| {
-            this.child(div().size_2().rounded_full().bg(theme.primary))
-        })
+/// Patterns as chips that wrap.
+fn chips(id: &'static str, items: impl IntoIterator<Item = String>) -> impl IntoElement {
+    h_flex().flex_wrap().gap_1().children(
+        items
+            .into_iter()
+            .enumerate()
+            .map(|(ix, item)| Chip::new((id, ix), item)),
+    )
 }
 
 fn key_status_text(status: &KeyStatus) -> String {
@@ -606,446 +573,677 @@ fn key_status_text(status: &KeyStatus) -> String {
     }
 }
 
-/// The key's input with Save and Remove; the status says whether one is stored.
-fn key_row(form: &AiForm, anthropic: bool, cx: &App) -> AnyElement {
-    let draft = form.draft.read(cx);
-    let (state, status, label) = if anthropic {
-        (
-            &form.claude_key,
-            &draft.claude_key,
-            fl!("preferences-ai-key"),
-        )
-    } else {
-        (
-            &form.openai_key,
-            &draft.openai_key,
-            fl!("preferences-ai-key-optional"),
-        )
-    };
-    let stored = matches!(status, KeyStatus::Keychain);
-    let save = {
-        let form = form.clone();
-        Button::new(if anthropic {
-            "pref-ai-key-save"
-        } else {
-            "pref-ai-openai-key-save"
-        })
-        .small()
-        .outline()
-        .label(fl!("preferences-ai-key-save"))
-        .on_click(move |_, window, cx| form.save_key(anthropic, false, window, cx))
-    };
-    let remove = stored.then(|| {
-        let form = form.clone();
-        Button::new(if anthropic {
-            "pref-ai-key-remove"
-        } else {
-            "pref-ai-openai-key-remove"
-        })
-        .small()
-        .ghost()
-        .label(fl!("preferences-ai-key-remove"))
-        .on_click(move |_, window, cx| form.save_key(anthropic, true, window, cx))
-    });
-    wide_row(
-        label,
-        Some(key_status_text(status)),
-        h_flex()
-            .gap_2()
-            .child(
-                div()
-                    .flex_1()
-                    .child(Input::new(state).small().mask_toggle()),
-            )
-            .child(save)
-            .children(remove),
-        cx,
-    )
-}
-
-fn model_input(form: &AiForm, provider: ProviderChoice, cx: &App) -> AnyElement {
-    let state = form
-        .models
-        .iter()
-        .find(|(p, _)| *p == provider)
-        .map(|(_, state)| state.clone());
-    let default = provider.default_model().unwrap_or_default();
-    let description = match provider.cli() {
-        Some(kind) => fl!(
-            "preferences-ai-model-cli",
-            model = default,
-            program = kind.program_name()
-        ),
-        None => {
-            let cost = tenon_ai::price(default).map(|price| {
-                // A typical commit message: ~6k tokens in, ~500 out.
-                crate::ai::cost_text(price.input * 0.006 + price.output * 0.0005)
-            });
-            match cost {
-                Some(cost) => fl!("preferences-ai-model-api", model = default, cost = cost),
-                None => fl!("preferences-ai-model-default", model = default),
-            }
-        }
-    };
-    row(
-        fl!("preferences-ai-model"),
-        Some(description),
+/// A text area as the only content of a group's row.
+fn text_area_row(state: &Entity<TextareaState>) -> GroupRow {
+    GroupRow::custom(
         div()
-            .w(rems(14.))
-            .children(state.map(|state| Input::new(&state).small())),
-        cx,
+            .flex_1()
+            .min_w_0()
+            .py_1()
+            .child(Textarea::new(state).small()),
     )
 }
 
-/// The server's address with presets, its optional key and its model, picked from the
-/// models the server lists.
-fn openai_rows(form: &AiForm, cx: &App) -> Vec<AnyElement> {
-    let presets = {
-        let base_url = form.base_url.clone();
-        Button::new("pref-ai-presets")
-            .small()
-            .outline()
-            .label(fl!("preferences-ai-presets"))
-            .dropdown_menu(move |menu, _, _| {
-                OpenAiPreset::ALL.into_iter().fold(menu, |menu, preset| {
-                    let base_url = base_url.clone();
-                    let name = crate::ai::preset_name(preset.base_url()).unwrap_or_default();
-                    menu.item(
-                        PopupMenuItem::new(format!("{name}  {}", preset.base_url())).on_click(
-                            move |_, window, cx| {
-                                base_url.update(cx, |input, cx| {
-                                    input.set_value(preset.base_url(), window, cx)
-                                });
-                            },
-                        ),
+impl Preferences {
+    pub(super) fn ai_page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
+        let form = self.ai.clone();
+        let draft = form.draft.read(cx);
+        let on = draft.enabled;
+        let (provider, show_button, assisted_by) =
+            (draft.provider, draft.show_button, draft.assisted_by);
+
+        let description = if !on {
+            fl!("preferences-ai-enabled-description")
+        } else {
+            match provider {
+                None => fl!("preferences-ai-status-no-provider"),
+                Some(provider) => match form.model_of(provider, cx) {
+                    Some(model) => fl!(
+                        "preferences-ai-status-on",
+                        provider = crate::ui::ai::provider_name(provider),
+                        model = model
+                    ),
+                    None => fl!(
+                        "preferences-ai-status-on-default",
+                        provider = crate::ui::ai::provider_name(provider)
+                    ),
+                },
+            }
+        };
+        let month = crate::ui::ai::settings(cx)
+            .usage
+            .month(tenon_ai::YearMonth::now());
+        let this_month = fl!(
+            "preferences-ai-month-value",
+            count = month.requests,
+            cost = crate::ai::cost_text(month.cost_usd)
+        );
+
+        let provider_value = match provider {
+            None => fl!("preferences-ai-provider-none"),
+            Some(provider) => match form.model_of(provider, cx) {
+                Some(model) => fl!(
+                    "preferences-ai-provider-value",
+                    provider = crate::ui::ai::provider_name(provider),
+                    model = model
+                ),
+                None => crate::ui::ai::provider_name(provider),
+            },
+        };
+        let patterns = rules::NEVER_SEND.len() + AiForm::line_count(&form.never_send, cx);
+        let remotes = AiForm::line_count(&form.off_remotes, cx);
+        let instructions = AiForm::line_count(&form.instructions, cx);
+        let limit = form
+            .limit_value(cx)
+            .map(crate::ai::cost_text)
+            .unwrap_or_else(|| fl!("preferences-ai-limit-placeholder"));
+
+        let enabled = {
+            let toggle = form.clone();
+            SettingRow::new("pref-ai-enabled-row", fl!("preferences-ai-enabled"))
+                .description(description)
+                .control(form.switch(
+                    "pref-ai-enabled",
+                    fl!("preferences-ai-enabled"),
+                    on,
+                    |d, on| d.enabled = on,
+                ))
+                .on_toggle(move |_, _, cx| toggle.edit(cx, |d| d.enabled = !on))
+        };
+        let button = {
+            let toggle = form.clone();
+            SettingRow::new("pref-ai-button-row", fl!("preferences-ai-show-button"))
+                .description(fl_os!(
+                    "preferences-ai-show-button-description",
+                    "preferences-ai-show-button-description-macos"
+                ))
+                .disabled(!on)
+                .control(
+                    form.switch(
+                        "pref-ai-button",
+                        fl!("preferences-ai-show-button"),
+                        show_button,
+                        |d, on| d.show_button = on,
                     )
-                })
-            })
-    };
-    let draft = form.draft.read(cx);
-    let load = {
-        let form = form.clone();
-        Button::new("pref-ai-load-models")
+                    .disabled(!on),
+                )
+                .on_toggle(move |_, _, cx| toggle.edit(cx, |d| d.show_button = !show_button))
+        };
+        let trailer = {
+            let toggle = form.clone();
+            SettingRow::new("pref-ai-assisted-row", fl!("preferences-ai-assisted-by"))
+                .description(fl!("preferences-ai-assisted-by-description"))
+                .disabled(!on)
+                .control(
+                    form.switch(
+                        "pref-ai-assisted-by",
+                        fl!("preferences-ai-assisted-by"),
+                        assisted_by,
+                        |d, on| d.assisted_by = on,
+                    )
+                    .disabled(!on),
+                )
+                .on_toggle(move |_, _, cx| toggle.edit(cx, |d| d.assisted_by = !assisted_by))
+        };
+
+        SettingsPage::new()
+            .title(self.tab_title(AI_TAB))
+            .hint(fl!("preferences-ai-hint"))
+            .child(
+                SettingsGroup::new()
+                    .row(enabled)
+                    .row(
+                        SettingRow::new("pref-ai-month", fl!("preferences-ai-usage-title"))
+                            .value(this_month)
+                            .disabled(!on)
+                            .on_click(Self::open_sub(Sub::AiLimit, cx)),
+                    )
+                    .row(
+                        SettingRow::new("pref-ai-provider", fl!("preferences-ai-provider"))
+                            .value(provider_value)
+                            .disabled(!on)
+                            .on_click(Self::open_sub(Sub::AiProvider, cx)),
+                    )
+                    .row(button),
+            )
+            .child(
+                SettingsGroup::new()
+                    .title(fl!("preferences-ai-what"))
+                    .dimmed(!on)
+                    .row(
+                        SettingRow::new("pref-ai-privacy", fl!("preferences-ai-privacy"))
+                            .description(fl!("preferences-ai-privacy-summary", count = patterns))
+                            .disabled(!on)
+                            .on_click(Self::open_sub(Sub::AiPrivacy, cx)),
+                    )
+                    .row(
+                        SettingRow::new("pref-ai-remotes", fl!("preferences-ai-off-remotes"))
+                            .value(fl!("preferences-ai-patterns-count", count = remotes))
+                            .disabled(!on)
+                            .on_click(Self::open_sub(Sub::AiRemotes, cx)),
+                    ),
+            )
+            .child(
+                SettingsGroup::new()
+                    .title(fl!("preferences-ai-how"))
+                    .dimmed(!on)
+                    .row(
+                        SettingRow::new("pref-ai-instructions", fl!("preferences-ai-instructions"))
+                            .value(fl!("preferences-ai-lines-count", count = instructions))
+                            .disabled(!on)
+                            .on_click(Self::open_sub(Sub::AiInstructions, cx)),
+                    )
+                    .row(trailer)
+                    .row(
+                        SettingRow::new("pref-ai-limit", fl!("preferences-ai-limit"))
+                            .value(limit)
+                            .disabled(!on)
+                            .on_click(Self::open_sub(Sub::AiLimit, cx)),
+                    ),
+            )
+    }
+
+    /// The providers as radio rows, and the chosen one's key, model and consent.
+    pub(super) fn ai_provider_page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
+        let form = self.ai.clone();
+        let (entries, missing) = form.provider_entries(cx);
+        let draft = form.draft.read(cx);
+        let (chosen, detecting) = (draft.provider, draft.detected.is_none());
+        let providers: Vec<ProviderChoice> = entries.iter().map(|entry| entry.0).collect();
+        let mut list = ChoiceList::new("pref-ai-providers")
+            .divided(true)
+            .selected(providers.iter().position(|p| Some(*p) == chosen))
+            .on_change({
+                let form = form.clone();
+                move |ix, _, cx| {
+                    if let Some(provider) = providers.get(ix).copied() {
+                        form.edit(cx, |draft| draft.provider = Some(provider));
+                    }
+                }
+            });
+        for (_, name, detail, found) in entries {
+            let row = ChoiceRow::new(name).description(detail);
+            list = list.row(if found {
+                row.trailing(Badge::new(fl!("preferences-ai-found")).tone(Tone::Success))
+            } else {
+                row
+            });
+        }
+        let footer = if detecting {
+            Some(
+                div()
+                    .child(fl!("preferences-ai-detecting"))
+                    .into_any_element(),
+            )
+        } else if missing.is_empty() {
+            None
+        } else {
+            let names = missing
+                .iter()
+                .map(|p| crate::ui::ai::provider_name(*p))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let again = {
+                let form = form.clone();
+                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    form.edit(cx, |draft| draft.detected = None);
+                    form.detect(window, cx);
+                }
+            };
+            Some(
+                h_flex()
+                    .flex_wrap()
+                    .gap_x_1()
+                    .child(fl!("preferences-ai-cli-not-found", names = names))
+                    .child(
+                        Link::new("pref-ai-look-again", fl!("preferences-ai-look-again"))
+                            .on_click(again),
+                    )
+                    .into_any_element(),
+            )
+        };
+        let mut providers_group = SettingsGroup::new().row(GroupRow::bare(list));
+        if let Some(footer) = footer {
+            providers_group = providers_group.footer(footer);
+        }
+        let mut page = SettingsPage::new()
+            .child(self.subpage_header(Sub::AiProvider, None, cx))
+            .child(providers_group);
+        if let Some(provider) = chosen {
+            page = page.child(self.provider_group(provider, cx));
+        }
+        page
+    }
+
+    /// The chosen provider's settings: key, server and model, and whether changes may be
+    /// sent there.
+    fn provider_group(&self, provider: ProviderChoice, cx: &mut Context<Self>) -> SettingsGroup {
+        let form = &self.ai;
+        let mut group = SettingsGroup::new().title(crate::ui::ai::provider_name(provider));
+        group = match provider {
+            ProviderChoice::ClaudeApi => group
+                .row(self.key_row(true, cx))
+                .row(self.model_row(provider)),
+            ProviderChoice::OpenAiCompatible => {
+                let (server, key, model) = self.openai_rows(cx);
+                group.row(server).row(key).row(model)
+            }
+            cli => group.row(self.model_row(cli)).row(
+                SettingRow::new("pref-ai-sign-in", fl!("preferences-ai-cli-sign-in")).description(
+                    fl!(
+                        "preferences-ai-cli-sign-in-description",
+                        program = crate::ui::ai::provider_name(cli)
+                    ),
+                ),
+            ),
+        };
+        group.row(consent_row(form, provider, cx))
+    }
+
+    /// The key's input with Save and Remove; the description says whether one is stored.
+    fn key_row(&self, anthropic: bool, cx: &mut Context<Self>) -> WideRow {
+        let form = &self.ai;
+        let draft = form.draft.read(cx);
+        let (state, status, label, id) = if anthropic {
+            (
+                &form.claude_key,
+                &draft.claude_key,
+                fl!("preferences-ai-key"),
+                "pref-ai-key",
+            )
+        } else {
+            (
+                &form.openai_key,
+                &draft.openai_key,
+                fl!("preferences-ai-key-optional"),
+                "pref-ai-openai-key",
+            )
+        };
+        let stored = matches!(status, KeyStatus::Keychain);
+        let save = {
+            let form = form.clone();
+            ActionButton::new(
+                if anthropic {
+                    "pref-ai-key-save"
+                } else {
+                    "pref-ai-openai-key-save"
+                },
+                fl!("preferences-ai-key-save"),
+            )
             .small()
-            .outline()
-            .icon(Ph::ArrowClockwise)
-            .label(fl!("preferences-ai-load-models"))
-            .loading(matches!(draft.models, Models::Loading))
-            .on_click(move |_, window, cx| form.load_models(window, cx))
-    };
-    let chosen = draft.openai_model.trim().to_owned();
-    let listed = match &draft.models {
-        Models::Loaded(models) => Some(models.clone()),
-        _ => None,
-    };
-    let picker = {
-        let target = form.draft.clone();
-        Button::new("pref-ai-model-pick")
+            .on_click(move |_, window, cx| form.save_key(anthropic, false, window, cx))
+        };
+        let remove = stored.then(|| {
+            let form = form.clone();
+            ActionButton::ghost(
+                if anthropic {
+                    "pref-ai-key-remove"
+                } else {
+                    "pref-ai-openai-key-remove"
+                },
+                fl!("preferences-ai-key-remove"),
+            )
             .small()
-            .outline()
+            .on_click(move |_, window, cx| form.save_key(anthropic, true, window, cx))
+        });
+        WideRow::new(id, label)
+            .description(key_status_text(status))
+            .control(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(state).small().mask_toggle()),
+                    )
+                    .child(save)
+                    .children(remove),
+            )
+    }
+
+    /// The model a provider other than an OpenAI-compatible server is asked for.
+    fn model_row(&self, provider: ProviderChoice) -> SettingRow {
+        let state = self
+            .ai
+            .models
+            .iter()
+            .find(|(p, _)| *p == provider)
+            .map(|(_, state)| state.clone());
+        let default = provider.default_model().unwrap_or_default();
+        let description = match provider.cli() {
+            Some(kind) => fl!(
+                "preferences-ai-model-cli",
+                model = default,
+                program = kind.program_name()
+            ),
+            None => {
+                let cost = tenon_ai::price(default).map(|price| {
+                    // A typical commit message: ~6k tokens in, ~500 out.
+                    crate::ai::cost_text(price.input * 0.006 + price.output * 0.0005)
+                });
+                match cost {
+                    Some(cost) => fl!("preferences-ai-model-api", model = default, cost = cost),
+                    None => fl!("preferences-ai-model-default", model = default),
+                }
+            }
+        };
+        let row =
+            SettingRow::new("pref-ai-model", fl!("preferences-ai-model")).description(description);
+        match state {
+            Some(state) => row.control(super::pages::input(&state)),
+            None => row,
+        }
+    }
+
+    /// The server's address with presets, its optional key, and its model picked from the
+    /// models the server lists.
+    fn openai_rows(&self, cx: &mut Context<Self>) -> (WideRow, WideRow, SettingRow) {
+        let presets = Menu::new().items(OpenAiPreset::ALL.into_iter().map(|preset| {
+            let name = crate::ai::preset_name(preset.base_url()).unwrap_or_default();
+            MenuItem::new(format!("{name}  {}", preset.base_url())).on_click(cx.listener(
+                move |this, _: &ClickEvent, window, cx| {
+                    this.ai.base_url.update(cx, |input, cx| {
+                        input.set_value(preset.base_url(), window, cx)
+                    });
+                    this.changed(window, cx);
+                },
+            ))
+        }));
+        let server = WideRow::new("pref-ai-server", fl!("preferences-ai-server"))
+            .description(fl!("preferences-ai-server-description"))
+            .control(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&self.ai.base_url).small()),
+                    )
+                    .child(
+                        DropdownButton::new("pref-ai-presets", presets)
+                            .small()
+                            .label(fl!("preferences-ai-presets")),
+                    ),
+            );
+        let key = self.key_row(false, cx);
+
+        let form = self.ai.clone();
+        let draft = form.draft.read(cx);
+        let chosen = draft.openai_model.trim().to_owned();
+        let load = {
+            let form = form.clone();
+            ActionButton::new("pref-ai-load-models", fl!("preferences-ai-load-models"))
+                .small()
+                .icon(Ph::ArrowClockwise)
+                .loading(matches!(draft.models, Models::Loading))
+                .on_click(move |_, window, cx| form.load_models(window, cx))
+        };
+        let menu = match &draft.models {
+            Models::Loaded(models) if models.is_empty() => {
+                Menu::new().item(MenuItem::new(fl!("preferences-ai-models-none")).disabled(true))
+            }
+            Models::Loaded(models) => Menu::new().items(models.iter().map(|model| {
+                let label = match &model.details {
+                    Some(details) => format!("{}  ({details})", model.id),
+                    None => model.id.clone(),
+                };
+                let (form, id) = (form.clone(), model.id.clone());
+                MenuItem::new(label)
+                    .checked(model.id == chosen)
+                    .on_click(move |_, _, cx| {
+                        let id = id.clone();
+                        form.edit(cx, |draft| draft.openai_model = id);
+                    })
+            })),
+            _ => Menu::new().item(MenuItem::new(fl!("preferences-ai-models-first")).disabled(true)),
+        };
+        let picker = DropdownButton::new("pref-ai-model-pick", menu)
+            .small()
             .label(if chosen.is_empty() {
                 fl!("preferences-ai-pick-model")
             } else {
-                chosen.clone()
-            })
-            .dropdown_menu(move |menu, _, _| match &listed {
-                None => {
-                    menu.item(PopupMenuItem::new(fl!("preferences-ai-models-first")).disabled(true))
-                }
-                Some(models) if models.is_empty() => {
-                    menu.item(PopupMenuItem::new(fl!("preferences-ai-models-none")).disabled(true))
-                }
-                Some(models) => models.iter().fold(menu, |menu, model| {
-                    let label = match &model.details {
-                        Some(details) => format!("{}  ({details})", model.id),
-                        None => model.id.clone(),
-                    };
-                    let (target, id) = (target.clone(), model.id.clone());
-                    menu.item(PopupMenuItem::new(label).checked(id == chosen).on_click(
-                        move |_, _, cx| {
-                            target.update(cx, |draft, cx| {
-                                draft.openai_model = id.clone();
-                                cx.notify();
-                            });
-                        },
+                chosen
+            });
+        let note = match &draft.models {
+            Models::Failed(error) => error.clone(),
+            Models::Loaded(models) => fl!("preferences-ai-models-loaded", count = models.len()),
+            _ => fl!("preferences-ai-model-openai"),
+        };
+        let model = SettingRow::new("pref-ai-openai-model", fl!("preferences-ai-model"))
+            .description(note)
+            .control(h_flex().gap_2().child(load).child(picker));
+        (server, key, model)
+    }
+
+    /// Every privacy rule: what always holds, what is never sent, what is named only.
+    pub(super) fn ai_privacy_page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
+        let always = |id: &'static str| {
+            LockedValue::new(id, fl!("preferences-ai-always")).icon(Ph::LockSimple)
+        };
+        let exceptions = rules::NEVER_SEND_EXCEPTIONS.join(", ");
+        SettingsPage::new()
+            .child(self.subpage_header(Sub::AiPrivacy, None, cx))
+            .child(
+                SettingsGroup::new()
+                    .row(
+                        SettingRow::new("pref-ai-staged-only", fl!("preferences-ai-staged-only"))
+                            .description(fl!("preferences-ai-staged-only-description"))
+                            .control(always("pref-ai-staged-always")),
+                    )
+                    .row(
+                        SettingRow::new("pref-ai-masking", fl!("preferences-ai-masking"))
+                            .description(fl!("preferences-ai-masking-description"))
+                            .control(always("pref-ai-masking-always")),
+                    ),
+            )
+            .child(
+                SettingsGroup::new()
+                    .row(
+                        WideRow::new(
+                            "pref-ai-never-built-in",
+                            fl!("preferences-ai-never-send-built-in"),
+                        )
+                        .description(fl!(
+                            "preferences-ai-never-send-built-in-description",
+                            exceptions = exceptions
+                        ))
+                        .control(chips(
+                            "pref-ai-never-chip",
+                            rules::NEVER_SEND.iter().map(|p| (*p).to_owned()),
+                        )),
+                    )
+                    .row(
+                        WideRow::new("pref-ai-never-send", fl!("preferences-ai-never-send"))
+                            .description(fl!("preferences-ai-never-send-description"))
+                            .control(Textarea::new(&self.ai.never_send).small()),
+                    ),
+            )
+            .child(
+                SettingsGroup::new().row(
+                    WideRow::new("pref-ai-names-only", fl!("preferences-ai-names-only"))
+                        .description(fl!("preferences-ai-names-only-description"))
+                        .control(chips(
+                            "pref-ai-names-chip",
+                            rules::LOCKFILES
+                                .iter()
+                                .chain(rules::GENERATED_NAMES)
+                                .map(|p| (*p).to_owned()),
+                        )),
+                ),
+            )
+    }
+
+    pub(super) fn ai_remotes_page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
+        SettingsPage::new()
+            .child(self.subpage_header(Sub::AiRemotes, None, cx))
+            .child(
+                SettingsGroup::new()
+                    .row(text_area_row(&self.ai.off_remotes))
+                    .footer(fl!("preferences-ai-off-remotes-description")),
+            )
+    }
+
+    /// The instructions for every repository, the repository's own files, and the way to
+    /// the open repository's instructions.
+    pub(super) fn ai_instructions_page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
+        let form = self.ai.clone();
+        let read_files = form.draft.read(cx).read_repo_instructions;
+        let mut page = SettingsPage::new()
+            .child(self.subpage_header(Sub::AiInstructions, None, cx))
+            .child(
+                SettingsGroup::new()
+                    .title(fl!("preferences-ai-instructions-global"))
+                    .row(text_area_row(&form.instructions))
+                    .footer(fl!("preferences-ai-instructions-global-description")),
+            )
+            .child(
+                SettingsGroup::new().row(
+                    SettingRow::new("pref-ai-repo-files-row", fl!("preferences-ai-repo-files"))
+                        .description(fl!(
+                            "preferences-ai-repo-files-description",
+                            files = rules::INSTRUCTION_FILES.join(", ")
+                        ))
+                        .control(form.switch(
+                            "pref-ai-repo-files",
+                            fl!("preferences-ai-repo-files"),
+                            read_files,
+                            |d, on| d.read_repo_instructions = on,
+                        ))
+                        .on_toggle({
+                            let toggle = form.clone();
+                            move |_, _, cx| {
+                                toggle.edit(cx, |d| d.read_repo_instructions = !read_files)
+                            }
+                        }),
+                ),
+            );
+        if self.repo.is_some() {
+            let count = AiForm::line_count(&form.repo_instructions, cx);
+            page = page.child(
+                SettingsGroup::new().row(
+                    SettingRow::new(
+                        "pref-ai-repo-instructions",
+                        fl!("preferences-ai-instructions-repo"),
+                    )
+                    .description(fl!("preferences-ai-this-repo", name = self.repo_name()))
+                    .value(fl!("preferences-ai-lines-count", count = count))
+                    .on_click(Self::go_to(
+                        REPO_TAB,
+                        vec![Sub::RepoInstructions],
+                        cx,
+                    )),
+                ),
+            );
+        }
+        page
+    }
+
+    /// The monthly soft limit and this month's estimated cost.
+    pub(super) fn ai_limit_page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
+        let month = crate::ui::ai::settings(cx)
+            .usage
+            .month(tenon_ai::YearMonth::now());
+        let spent = if month.requests == 0 {
+            fl!("preferences-ai-usage-none")
+        } else {
+            fl!(
+                "preferences-ai-usage",
+                cost = crate::ai::cost_text(month.cost_usd),
+                requests = month.requests,
+                unpriced = month.unpriced_requests
+            )
+        };
+        SettingsPage::new()
+            .child(self.subpage_header(Sub::AiLimit, None, cx))
+            .child(
+                SettingsGroup::new().row(
+                    SettingRow::new("pref-ai-limit-row", fl!("preferences-ai-limit"))
+                        .description(fl!("preferences-ai-limit-description"))
+                        .control(
+                            div()
+                                .w(width::FIELD_NARROW)
+                                .child(Input::new(&self.ai.limit).small()),
+                        ),
+                ),
+            )
+            .child(
+                SettingsGroup::new()
+                    .title(fl!("preferences-ai-usage-title"))
+                    .row(GroupRow::custom(text::body(spent)))
+                    .footer(fl!(
+                        "preferences-ai-prices",
+                        date = tenon_ai::PRICES_CHECKED
+                    )),
+            )
+    }
+
+    /// AI in the open repository: on or off, and its own instructions.
+    pub(super) fn repo_ai_group(&self, cx: &mut Context<Self>) -> SettingsGroup {
+        let form = &self.ai;
+        let repo_off = form.draft.read(cx).repo_off;
+        let count = AiForm::line_count(&form.repo_instructions, cx);
+        let toggle = form.clone();
+        SettingsGroup::new()
+            .title(fl!("preferences-tab-ai"))
+            .row(
+                SettingRow::new("pref-ai-repo-on-row", fl!("preferences-ai-repo-on"))
+                    .control(form.switch(
+                        "pref-ai-repo-on",
+                        fl!("preferences-ai-repo-on"),
+                        !repo_off,
+                        |d, on| d.repo_off = !on,
                     ))
-                }),
-            })
-    };
-    let models_note = match &draft.models {
-        Models::Failed(error) => error.clone(),
-        Models::Loaded(models) => fl!("preferences-ai-models-loaded", count = models.len()),
-        _ => fl!("preferences-ai-model-openai"),
-    };
-    vec![
-        wide_row(
-            fl!("preferences-ai-server"),
-            Some(fl!("preferences-ai-server-description")),
-            h_flex()
-                .gap_2()
-                .child(div().flex_1().child(Input::new(&form.base_url).small()))
-                .child(presets),
-            cx,
-        ),
-        key_row(form, false, cx),
-        row(
-            fl!("preferences-ai-model"),
-            Some(models_note),
-            h_flex().gap_2().child(load).child(picker),
-            cx,
-        ),
-    ]
+                    .on_toggle(move |_, _, cx| toggle.edit(cx, |d| d.repo_off = !repo_off)),
+            )
+            .row(
+                SettingRow::new(
+                    "pref-repo-instructions",
+                    fl!("preferences-ai-instructions-repo"),
+                )
+                .description(fl!("preferences-ai-instructions-repo-description"))
+                .value(fl!("preferences-ai-lines-count", count = count))
+                .on_click(Self::open_sub(Sub::RepoInstructions, cx)),
+            )
+    }
+
+    pub(super) fn repo_instructions_page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
+        SettingsPage::new()
+            .child(self.subpage_header(Sub::RepoInstructions, None, cx))
+            .child(
+                SettingsGroup::new()
+                    .row(text_area_row(&self.ai.repo_instructions))
+                    .footer(fl!("preferences-ai-instructions-repo-description")),
+            )
+    }
 }
 
 /// Whether changes may be sent to the chosen provider, with Revoke.
-fn consent_row(form: &AiForm, provider: ProviderChoice, cx: &App) -> AnyElement {
+fn consent_row(form: &AiForm, provider: ProviderChoice, cx: &App) -> SettingRow {
     let draft = form.draft.read(cx);
     let mut probe = form.base.clone();
     probe.base_url = form.base_url.read(cx).value().trim().to_owned();
     let id = probe.consent_id(provider);
     let given = draft.consented.contains(&id);
-    let revoke = given.then(|| {
-        let target = form.draft.clone();
-        Button::new("pref-ai-revoke")
-            .small()
-            .ghost()
-            .label(fl!("preferences-ai-consent-revoke"))
-            .on_click(move |_, _, cx| {
-                let id = id.clone();
-                target.update(cx, |draft, cx| {
-                    draft.consented.remove(&id);
-                    cx.notify();
-                });
-            })
-    });
-    row(
-        fl!("preferences-ai-consent"),
-        Some(if given {
+    let row =
+        SettingRow::new("pref-ai-consent", fl!("preferences-ai-consent")).description(if given {
             fl!("preferences-ai-consent-given")
         } else {
             fl!("preferences-ai-consent-ask")
-        }),
-        div().children(revoke),
-        cx,
-    )
-}
-
-/// The cards of Preferences > AI.
-pub(super) fn page(form: &AiForm, cx: &App) -> Vec<AnyElement> {
-    let draft = form.draft.read(cx);
-    let mut page = vec![group(
-        None,
-        vec![
-            row(
-                fl!("preferences-ai-enabled"),
-                Some(fl!("preferences-ai-enabled-description")),
-                switch(form, "pref-ai-enabled", draft.enabled, |d, on| {
-                    d.enabled = on
-                }),
-                cx,
-            ),
-            row(
-                fl!("preferences-ai-show-button"),
-                Some(crate::i18n::fl_os!(
-                    "preferences-ai-show-button-description",
-                    "preferences-ai-show-button-description-macos"
-                )),
-                switch(form, "pref-ai-button", draft.show_button, |d, on| {
-                    d.show_button = on
-                }),
-                cx,
-            ),
-        ],
-        cx,
-    )];
-
-    page.push(group(
-        Some(fl!("preferences-ai-provider")),
-        vec![
-            div()
-                .p_1()
-                .child(provider_list(form, cx))
-                .into_any_element(),
-        ],
-        cx,
-    ));
-
-    if let Some(provider) = draft.provider {
-        let mut rows = match provider {
-            ProviderChoice::ClaudeApi => {
-                vec![key_row(form, true, cx), model_input(form, provider, cx)]
-            }
-            ProviderChoice::OpenAiCompatible => openai_rows(form, cx),
-            cli => vec![
-                model_input(form, cli, cx),
-                info_row(
-                    fl!("preferences-ai-cli-sign-in"),
-                    fl!(
-                        "preferences-ai-cli-sign-in-description",
-                        program = crate::ui::ai::provider_name(cli)
-                    ),
-                    cx,
-                ),
-            ],
-        };
-        rows.push(consent_row(form, provider, cx));
-        page.push(group(
-            Some(crate::ui::ai::provider_name(provider)),
-            rows,
-            cx,
-        ));
+        });
+    if !given {
+        return row;
     }
-
-    let exceptions = rules::NEVER_SEND_EXCEPTIONS.join(", ");
-    page.push(group(
-        Some(fl!("preferences-ai-privacy")),
-        vec![
-            info_row(
-                fl!("preferences-ai-staged-only"),
-                fl!("preferences-ai-staged-only-description"),
-                cx,
-            ),
-            info_row(
-                fl!("preferences-ai-masking"),
-                fl!("preferences-ai-masking-description"),
-                cx,
-            ),
-            wide_row(
-                fl!("preferences-ai-never-send-built-in"),
-                Some(fl!(
-                    "preferences-ai-never-send-built-in-description",
-                    exceptions = exceptions
-                )),
-                chips(rules::NEVER_SEND.iter().map(|p| (*p).to_owned()), cx),
-                cx,
-            ),
-            wide_row(
-                fl!("preferences-ai-never-send"),
-                Some(fl!("preferences-ai-never-send-description")),
-                Textarea::new(&form.never_send).small(),
-                cx,
-            ),
-            wide_row(
-                fl!("preferences-ai-names-only"),
-                Some(fl!("preferences-ai-names-only-description")),
-                chips(
-                    rules::LOCKFILES
-                        .iter()
-                        .chain(rules::GENERATED_NAMES)
-                        .map(|p| (*p).to_owned()),
-                    cx,
-                ),
-                cx,
-            ),
-            wide_row(
-                fl!("preferences-ai-off-remotes"),
-                Some(fl!("preferences-ai-off-remotes-description")),
-                Textarea::new(&form.off_remotes).small(),
-                cx,
-            ),
-        ],
-        cx,
-    ));
-
-    page.push(group(
-        Some(fl!("preferences-ai-instructions")),
-        vec![
-            wide_row(
-                fl!("preferences-ai-instructions-global"),
-                Some(fl!("preferences-ai-instructions-global-description")),
-                Textarea::new(&form.instructions).small(),
-                cx,
-            ),
-            row(
-                fl!("preferences-ai-repo-files"),
-                Some(fl!(
-                    "preferences-ai-repo-files-description",
-                    files = rules::INSTRUCTION_FILES.join(", ")
-                )),
-                switch(
-                    form,
-                    "pref-ai-repo-files",
-                    draft.read_repo_instructions,
-                    |d, on| d.read_repo_instructions = on,
-                ),
-                cx,
-            ),
-        ],
-        cx,
-    ));
-
-    if let Some(repo) = &form.repo {
-        let name = repo
-            .trim_end_matches(['/', '\\'])
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or(repo)
-            .to_owned();
-        page.push(group(
-            Some(fl!("preferences-ai-this-repo", name = name)),
-            vec![
-                row(
-                    fl!("preferences-ai-repo-on"),
-                    Some(repo.clone()),
-                    switch(form, "pref-ai-repo-on", !draft.repo_off, |d, on| {
-                        d.repo_off = !on
-                    }),
-                    cx,
-                ),
-                wide_row(
-                    fl!("preferences-ai-instructions-repo"),
-                    Some(fl!("preferences-ai-instructions-repo-description")),
-                    Textarea::new(&form.repo_instructions).small(),
-                    cx,
-                ),
-            ],
-            cx,
-        ));
-    }
-
-    page.push(group(
-        Some(fl!("preferences-ai-disclosure")),
-        vec![row(
-            fl!("preferences-ai-assisted-by"),
-            Some(fl!("preferences-ai-assisted-by-description")),
-            switch(form, "pref-ai-assisted-by", draft.assisted_by, |d, on| {
-                d.assisted_by = on
+    let form = form.clone();
+    row.control(
+        ActionButton::new("pref-ai-revoke", fl!("preferences-ai-consent-revoke"))
+            .small()
+            .on_click(move |_, _, cx| {
+                let id = id.clone();
+                form.edit(cx, |draft| {
+                    draft.consented.remove(&id);
+                });
             }),
-            cx,
-        )],
-        cx,
-    ));
-
-    let month = form.base.usage.month(tenon_ai::YearMonth::now());
-    let spent = if month.requests == 0 {
-        fl!("preferences-ai-usage-none")
-    } else {
-        fl!(
-            "preferences-ai-usage",
-            cost = crate::ai::cost_text(month.cost_usd),
-            requests = month.requests,
-            unpriced = month.unpriced_requests
-        )
-    };
-    page.push(group(
-        Some(fl!("preferences-ai-cost")),
-        vec![
-            row(
-                fl!("preferences-ai-limit"),
-                Some(fl!("preferences-ai-limit-description")),
-                div().w(rems(8.)).child(Input::new(&form.limit).small()),
-                cx,
-            ),
-            info_row(
-                fl!("preferences-ai-usage-title"),
-                format!(
-                    "{spent} {}",
-                    fl!("preferences-ai-prices", date = tenon_ai::PRICES_CHECKED)
-                ),
-                cx,
-            ),
-        ],
-        cx,
-    ));
-    page
+    )
 }

@@ -2,20 +2,19 @@
 //! Rebase and everything that can be done with the commit itself.
 
 use crate::ui::icons::Ph;
-use gpui_kit::component::{
-    Icon,
-    menu::{PopupMenu, PopupMenuItem},
-};
+use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::{App, Context, Entity, Window, prelude::FluentBuilder as _};
+use tenon_kit::menu::{Menu, MenuItem};
 use tenon_model::{CommitId, Operation, ResetMode};
 
 use super::{CopyCommitInfo, HistoryView, Selected, dialogs};
 use crate::commits;
 use crate::i18n::fl;
 
-/// The context menu of the commit `id`.
+/// The context menu of the commit `id`: the submenus of its refs (the sidebar's menus),
+/// then the commit's own items, as one kit [`Menu`].
 pub(super) fn commit_menu(
-    menu: PopupMenu,
+    popup: PopupMenu,
     id: CommitId,
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
@@ -27,18 +26,13 @@ pub(super) fn commit_menu(
     let rebase_menu = rebase_submenu(view, &id, cx);
     let head = crate::ui::repo_view::head_name(view.read(cx).refs.as_ref());
     let is_head_commit = view.read(cx).head_commit.as_ref() == Some(&id);
-    let menu = ref_submenus(menu, view, &id, window, cx);
-    let (rebase_view, rebase_id) = (view.clone(), id.clone());
-    menu.item(new_branch_item(view, &id))
+    let menu = ref_submenus(view, &id, cx)
+        .item(new_branch_item(view, &id))
         .item(new_tag_item(view, &id))
         .submenu_with_icon(
-            Some(Icon::new(Ph::List)),
+            Ph::List,
             fl!("menu-commit-interactive-rebase-submenu"),
-            window,
-            cx,
-            move |sub, _, _| {
-                rebase_menu(sub.item(interactive_rebase_item(&rebase_view, &rebase_id)))
-            },
+            rebase_menu(Menu::new().item(interactive_rebase_item(view, &id))),
         )
         .separator()
         .item(operation_item(
@@ -96,15 +90,11 @@ pub(super) fn commit_menu(
         // Moving the branch last, on its own: it can throw work away.
         .separator()
         .submenu_with_icon(
-            Some(Icon::new(Ph::ArrowUUpLeft)),
+            Ph::ArrowUUpLeft,
             fl!("menu-commit-reset", head = head.as_str()),
-            window,
-            cx,
-            {
-                let (view, id) = (view.clone(), id.clone());
-                move |sub, _, _| reset_items(sub, &view, &id)
-            },
-        )
+            reset_items(view, &id),
+        );
+    menu.build(popup, window, cx)
 }
 
 /// An item that runs `operation` (every item has an icon, like the ref submenus).
@@ -113,9 +103,9 @@ fn operation_item(
     icon: Ph,
     label: String,
     operation: Operation,
-) -> PopupMenuItem {
+) -> MenuItem {
     let view = view.clone();
-    PopupMenuItem::new(label)
+    MenuItem::new(label)
         .icon(icon)
         .on_click(move |_, window, cx| {
             view.read(cx).run(operation.clone(), window, cx);
@@ -123,9 +113,9 @@ fn operation_item(
 }
 
 /// "Merge into the current branch…": opens the Merge dialog with this commit picked.
-fn merge_item(view: &Entity<HistoryView>, id: &CommitId, head: &str) -> PopupMenuItem {
+fn merge_item(view: &Entity<HistoryView>, id: &CommitId, head: &str) -> MenuItem {
     let (view, id) = (view.clone(), id.clone());
-    PopupMenuItem::new(fl!("menu-commit-merge", head = head))
+    MenuItem::new(fl!("menu-commit-merge", head = head))
         .icon(Ph::GitMerge)
         .on_click(move |_, window, cx| {
             let history = view.read(cx);
@@ -135,9 +125,9 @@ fn merge_item(view: &Entity<HistoryView>, id: &CommitId, head: &str) -> PopupMen
         })
 }
 
-fn new_branch_item(view: &Entity<HistoryView>, id: &CommitId) -> PopupMenuItem {
+fn new_branch_item(view: &Entity<HistoryView>, id: &CommitId) -> MenuItem {
     let (view, id) = (view.clone(), id.clone());
-    PopupMenuItem::new(fl!("menu-commit-new-branch"))
+    MenuItem::new(fl!("menu-commit-new-branch"))
         .icon(Ph::GitBranch)
         .on_click(move |_, window, cx| {
             let history = view.read(cx);
@@ -146,10 +136,10 @@ fn new_branch_item(view: &Entity<HistoryView>, id: &CommitId) -> PopupMenuItem {
         })
 }
 
-fn new_tag_item(view: &Entity<HistoryView>, id: &CommitId) -> PopupMenuItem {
+fn new_tag_item(view: &Entity<HistoryView>, id: &CommitId) -> MenuItem {
     let (view, id) = (view.clone(), id.clone());
     let short = id.short(7).to_owned();
-    PopupMenuItem::new(fl!("menu-commit-new-tag"))
+    MenuItem::new(fl!("menu-commit-new-tag"))
         .icon(Ph::Tag)
         .on_click(move |_, window, cx| {
             let history = view.read(cx);
@@ -166,9 +156,9 @@ fn new_tag_item(view: &Entity<HistoryView>, id: &CommitId) -> PopupMenuItem {
 }
 
 /// The item that opens the Interactive Rebase dialog at `id`.
-fn interactive_rebase_item(view: &Entity<HistoryView>, id: &CommitId) -> PopupMenuItem {
+fn interactive_rebase_item(view: &Entity<HistoryView>, id: &CommitId) -> MenuItem {
     let (view, id) = (view.clone(), id.clone());
-    PopupMenuItem::new(fl!("menu-commit-interactive-rebase"))
+    MenuItem::new(fl!("menu-commit-interactive-rebase"))
         .icon(Ph::List)
         .on_click(move |_, window, cx| {
             let repo = view.read(cx).repo.clone();
@@ -176,9 +166,9 @@ fn interactive_rebase_item(view: &Entity<HistoryView>, id: &CommitId) -> PopupMe
         })
 }
 
-fn save_patch_item(view: &Entity<HistoryView>, id: &CommitId) -> PopupMenuItem {
+fn save_patch_item(view: &Entity<HistoryView>, id: &CommitId) -> MenuItem {
     let (view, id) = (view.clone(), id.clone());
-    PopupMenuItem::new(fl!("menu-commit-save-patch"))
+    MenuItem::new(fl!("menu-commit-save-patch"))
         .icon(Ph::DownloadSimple)
         .on_click(move |_, window, cx| {
             let repo = view.read(cx).repo.clone();
@@ -192,9 +182,9 @@ fn compare_item(
     id: &CommitId,
     label: String,
     with: super::super::compare::CompareWith,
-) -> PopupMenuItem {
+) -> MenuItem {
     let (view, id) = (view.clone(), id.clone());
-    PopupMenuItem::new(label)
+    MenuItem::new(label)
         .icon(Ph::GitDiff)
         .on_click(move |_, window, cx| {
             let repo = view.read(cx).repo.clone();
@@ -204,11 +194,7 @@ fn compare_item(
 
 /// Compare with the selected commit (or, after the right click selected this row, the
 /// previously selected one), when it is another commit.
-fn compare_selected_item(
-    view: &Entity<HistoryView>,
-    id: &CommitId,
-    cx: &App,
-) -> Option<PopupMenuItem> {
+fn compare_selected_item(view: &Entity<HistoryView>, id: &CommitId, cx: &App) -> Option<MenuItem> {
     let history = view.read(cx);
     let other = [&history.selected, &history.previous]
         .into_iter()
@@ -225,11 +211,7 @@ fn compare_selected_item(
 }
 
 /// Opens the commit's page on the hosting service of `origin` (or the first remote).
-fn open_in_browser_item(
-    view: &Entity<HistoryView>,
-    id: &CommitId,
-    cx: &App,
-) -> Option<PopupMenuItem> {
+fn open_in_browser_item(view: &Entity<HistoryView>, id: &CommitId, cx: &App) -> Option<MenuItem> {
     let url = view.read(cx).refs.as_ref().and_then(|refs| {
         let remote = refs
             .remotes
@@ -243,24 +225,24 @@ fn open_in_browser_item(
         )
     })?;
     Some(
-        PopupMenuItem::new(fl!("menu-commit-open-in-browser"))
+        MenuItem::new(fl!("menu-commit-open-in-browser"))
             .icon(Ph::ArrowSquareOut)
             .on_click(move |_, _, cx| cx.open_url(&url)),
     )
 }
 
-fn copy_sha_item(id: &CommitId) -> PopupMenuItem {
+fn copy_sha_item(id: &CommitId) -> MenuItem {
     let id = id.clone();
-    PopupMenuItem::new(fl!("menu-commit-copy-sha"))
+    MenuItem::new(fl!("menu-commit-copy-sha"))
         .icon(Ph::Copy)
         .on_click(move |_, window, cx| {
             super::super::copy_to_clipboard(id.0.clone(), window, cx);
         })
 }
 
-fn copy_info_item(view: &Entity<HistoryView>, id: &CommitId) -> PopupMenuItem {
+fn copy_info_item(view: &Entity<HistoryView>, id: &CommitId) -> MenuItem {
     let (view, id) = (view.clone(), id.clone());
-    PopupMenuItem::new(fl!("menu-commit-copy-info"))
+    MenuItem::new(fl!("menu-commit-copy-info"))
         .icon(Ph::Copy)
         .action(Box::new(CopyCommitInfo))
         .on_click(move |_, window, cx| {
@@ -270,9 +252,9 @@ fn copy_info_item(view: &Entity<HistoryView>, id: &CommitId) -> PopupMenuItem {
         })
 }
 
-fn copy_message_item(view: &Entity<HistoryView>, id: &CommitId) -> PopupMenuItem {
+fn copy_message_item(view: &Entity<HistoryView>, id: &CommitId) -> MenuItem {
     let (view, id) = (view.clone(), id.clone());
-    PopupMenuItem::new(fl!("menu-commit-copy-message"))
+    MenuItem::new(fl!("menu-commit-copy-message"))
         .icon(Ph::Copy)
         .on_click(move |_, window, cx| {
             if let Some(message) = view.read(cx).message_of(&id) {
@@ -282,10 +264,10 @@ fn copy_message_item(view: &Entity<HistoryView>, id: &CommitId) -> PopupMenuItem
 }
 
 /// The "mark as good" and "mark as bad" items of a running bisect.
-fn bisect_items(view: &Entity<HistoryView>, id: &CommitId) -> (PopupMenuItem, PopupMenuItem) {
+fn bisect_items(view: &Entity<HistoryView>, id: &CommitId) -> (MenuItem, MenuItem) {
     let item = |label: String, step: crate::bisect::Step| {
         let (view, id) = (view.clone(), id.clone());
-        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+        MenuItem::new(label).on_click(move |_, window, cx| {
             let handle = view.read(cx).repo.clone();
             crate::ui::repo_view::run_bisect(
                 handle,
@@ -305,11 +287,16 @@ fn bisect_items(view: &Entity<HistoryView>, id: &CommitId) -> (PopupMenuItem, Po
 }
 
 /// The Soft, Mixed and Hard items of the Reset submenu, the last one in danger colors.
-fn reset_items(menu: PopupMenu, view: &Entity<HistoryView>, id: &CommitId) -> PopupMenu {
+fn reset_items(view: &Entity<HistoryView>, id: &CommitId) -> Menu {
     let short = id.short(7).to_owned();
     let item = |label: String, mode: ResetMode| {
         let (view, id, short) = (view.clone(), id.clone(), short.clone());
-        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+        let item = if mode == ResetMode::Hard {
+            MenuItem::danger(label)
+        } else {
+            MenuItem::new(label)
+        };
+        item.on_click(move |_, window, cx| {
             let operation = Operation::Reset {
                 target: id.0.clone(),
                 mode,
@@ -330,19 +317,16 @@ fn reset_items(menu: PopupMenu, view: &Entity<HistoryView>, id: &CommitId) -> Po
             }
         })
     };
-    menu.item(item(fl!("menu-commit-reset-soft"), ResetMode::Soft))
+    Menu::new()
+        .item(item(fl!("menu-commit-reset-soft"), ResetMode::Soft))
         .item(item(fl!("menu-commit-reset-mixed"), ResetMode::Mixed))
         .separator()
-        .item(item(fl!("menu-commit-reset-hard"), ResetMode::Hard).danger())
+        .item(item(fl!("menu-commit-reset-hard"), ResetMode::Hard))
 }
 
-fn ref_submenus(
-    mut menu: PopupMenu,
-    view: &Entity<HistoryView>,
-    id: &CommitId,
-    window: &mut Window,
-    cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
+/// One submenu per ref on the commit, then a separator; empty when it has none.
+fn ref_submenus(view: &Entity<HistoryView>, id: &CommitId, cx: &App) -> Menu {
+    let mut menu = Menu::new();
     let history = view.read(cx);
     let Some(repo_view) = history.repo_view.upgrade() else {
         return menu;
@@ -377,23 +361,12 @@ fn ref_submenus(
             commits::RefKind::Stash => Vec::new(),
         };
         for (kind, name) in names {
-            let repo_view = repo_view.clone();
             any = true;
             match kind {
                 commits::RefKind::Branch => {
                     let is_head = head_branch.as_deref() == Some(name.as_str());
-                    let icon = Some(gpui_kit::component::Icon::new(Ph::GitBranch));
-                    menu = menu.submenu_with_icon(
-                        icon,
-                        name.clone(),
-                        window,
-                        cx,
-                        move |sub, window, cx| {
-                            crate::ui::repo_view::branch_menu(
-                                sub, &repo_view, &name, is_head, window, cx,
-                            )
-                        },
-                    );
+                    let sub = crate::ui::repo_view::branch_menu(&repo_view, &name, is_head, cx);
+                    menu = menu.submenu_with_icon(Ph::GitBranch, name, sub);
                 }
                 commits::RefKind::Remote => {
                     let Some(branch) = refs
@@ -404,26 +377,13 @@ fn ref_submenus(
                         continue;
                     };
                     let (remote, branch) = (branch.remote.clone(), branch.name.clone());
-                    let icon = Some(gpui_kit::component::Icon::new(Ph::Cloud));
-                    menu = menu.submenu_with_icon(
-                        icon,
-                        name.clone(),
-                        window,
-                        cx,
-                        move |sub, _, cx| {
-                            crate::ui::repo_view::remote_branch_menu(
-                                sub, &repo_view, &remote, &branch, cx,
-                            )
-                        },
-                    );
+                    let sub =
+                        crate::ui::repo_view::remote_branch_menu(&repo_view, &remote, &branch, cx);
+                    menu = menu.submenu_with_icon(Ph::Cloud, name, sub);
                 }
                 _ => {
-                    let remotes = remotes.clone();
-                    let icon = Some(gpui_kit::component::Icon::new(Ph::Tag));
-                    menu =
-                        menu.submenu_with_icon(icon, name.clone(), window, cx, move |sub, _, _| {
-                            crate::ui::repo_view::tag_menu(sub, &repo_view, &name, &remotes)
-                        });
+                    let sub = crate::ui::repo_view::tag_menu(&repo_view, &name, &remotes);
+                    menu = menu.submenu_with_icon(Ph::Tag, name, sub);
                 }
             }
         }
@@ -438,7 +398,7 @@ fn rebase_submenu(
     view: &Entity<HistoryView>,
     id: &CommitId,
     cx: &App,
-) -> impl Fn(PopupMenu) -> PopupMenu + 'static {
+) -> impl Fn(Menu) -> Menu + 'static {
     let history = view.read(cx);
     let parents = |id: &CommitId| {
         history
@@ -467,7 +427,7 @@ fn rebase_submenu(
     let is_head = history.head_commit.as_ref() == Some(id);
     let view = view.clone();
     let id = id.clone();
-    move |menu: PopupMenu| {
+    move |menu: Menu| {
         let Some(parent) = parent.clone() else {
             return menu;
         };
@@ -477,35 +437,39 @@ fn rebase_submenu(
             let id = id.clone();
             let parent = parent.clone();
             let grandparent = grandparent.clone();
-            PopupMenuItem::new(label)
-                .disabled(!enabled)
-                .on_click(move |_, window, cx| {
-                    let history = view.read(cx);
-                    let repo = history.repo.clone();
-                    let message = history.message_of(&id).unwrap_or_default();
-                    if quick == crate::ui::rebase::Quick::Reword && is_head {
-                        // `HEAD`'s message changes in place, with local changes around.
-                        dialogs::prompt_message(
-                            window,
-                            cx,
-                            fl!("commit-reword-title"),
-                            message,
-                            fl!("commit-reword-ok"),
-                            move |message, window, cx| {
-                                repo.run(Operation::RewordHead { message }, window, cx)
-                                    .detach();
-                            },
-                        );
-                        return;
-                    }
-                    let target = crate::ui::rebase::QuickTarget {
-                        commit: id.clone(),
-                        parent: parent.clone(),
-                        grandparent: grandparent.clone().flatten(),
+            // Dropping a commit throws its work away: in danger colors.
+            let item = if quick == crate::ui::rebase::Quick::Drop {
+                MenuItem::danger(label)
+            } else {
+                MenuItem::new(label)
+            };
+            item.disabled(!enabled).on_click(move |_, window, cx| {
+                let history = view.read(cx);
+                let repo = history.repo.clone();
+                let message = history.message_of(&id).unwrap_or_default();
+                if quick == crate::ui::rebase::Quick::Reword && is_head {
+                    // `HEAD`'s message changes in place, with local changes around.
+                    dialogs::prompt_message(
+                        window,
+                        cx,
+                        fl!("commit-reword-title"),
                         message,
-                    };
-                    crate::ui::rebase::quick(repo, target, quick, window, cx);
-                })
+                        fl!("commit-reword-ok"),
+                        move |message, window, cx| {
+                            repo.run(Operation::RewordHead { message }, window, cx)
+                                .detach();
+                        },
+                    );
+                    return;
+                }
+                let target = crate::ui::rebase::QuickTarget {
+                    commit: id.clone(),
+                    parent: parent.clone(),
+                    grandparent: grandparent.clone().flatten(),
+                    message,
+                };
+                crate::ui::rebase::quick(repo, target, quick, window, cx);
+            })
         };
         use crate::ui::rebase::Quick;
         menu.separator()
@@ -522,6 +486,6 @@ fn rebase_submenu(
                 melds,
             ))
             .separator()
-            .item(item(fl!("menu-commit-quick-drop"), Quick::Drop, true).danger())
+            .item(item(fl!("menu-commit-quick-drop"), Quick::Drop, true))
     }
 }

@@ -3,16 +3,13 @@
 
 use std::collections::HashMap;
 
-use crate::ui::icons::Ph;
-use gpui_kit::component::{
-    Disableable as _, Sizable as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    menu::{PopupMenu, PopupMenuItem},
-};
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, IntoElement, ParentElement as _,
-    Styled as _, Window, div, prelude::FluentBuilder as _,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, IntoElement, Window,
+    prelude::FluentBuilder as _,
 };
+use tenon_kit::code::{ConflictHeader, ConflictProgress};
+use tenon_kit::menu::{Menu, MenuItem};
 use tenon_model::{ConflictResolution, FileContent, Operation};
 
 use super::menus::path_items;
@@ -20,7 +17,6 @@ use super::{DiffPane, LoadedConflict, LocalChangesView, OpaqueReason};
 use crate::changes::Section;
 use crate::i18n::fl;
 use crate::ui::merge_view;
-use crate::ui::theme::TenonColors;
 
 impl LocalChangesView {
     pub(super) fn conflict_loaded(
@@ -248,7 +244,6 @@ impl LocalChangesView {
         resolved: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let colors = TenonColors::get(cx);
         let ready = match &self.diff {
             DiffPane::Conflict(loaded) => loaded
                 .view
@@ -263,87 +258,64 @@ impl LocalChangesView {
         } else {
             Some(fl!("conflict-summary", count = count, resolved = resolved))
         };
-        let whole_file = |id: &'static str,
-                          label: String,
-                          tooltip: String,
-                          side: ConflictResolution,
-                          path: String,
-                          cx: &mut Context<Self>| {
-            Button::new(id)
-                .ghost()
-                .xsmall()
-                .label(label)
-                .tooltip(tooltip)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.resolve_files(vec![path.clone()], side.clone(), window, cx);
-                }))
+        let progress = if ready {
+            ConflictProgress::Done
+        } else {
+            ConflictProgress::Open
         };
-        crate::ui::style::pane_bar(cx)
-            .child(div().min_w_0().truncate().text_sm().child(path.clone()))
-            .children(summary.map(|summary| {
-                div()
-                    .flex_none()
-                    .text_xs()
-                    .text_color(if ready { colors.added } else { colors.conflict })
-                    .child(summary)
-            }))
-            .when(count > 0, |this| {
-                let step = |id: &'static str, icon: Ph, tooltip: String, forward: bool| {
-                    Button::new(id)
-                        .icon(icon)
-                        .ghost()
-                        .xsmall()
-                        .accessibility_label(tooltip.clone())
-                        .tooltip(tooltip)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            if let DiffPane::Conflict(LoadedConflict {
-                                view: Some(view), ..
-                            }) = &this.diff
-                            {
-                                view.update(cx, |view, cx| view.go(forward, cx));
-                            }
-                        }))
-                };
-                this.child(step(
-                    "merge-previous",
-                    Ph::ArrowUp,
-                    fl!("merge-previous"),
-                    false,
-                ))
-                .child(step("merge-next", Ph::ArrowDown, fl!("merge-next"), true))
+        fn step(
+            forward: bool,
+            cx: &mut Context<LocalChangesView>,
+        ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+            cx.listener(move |this, _: &ClickEvent, _, cx| {
+                if let DiffPane::Conflict(LoadedConflict {
+                    view: Some(view), ..
+                }) = &this.diff
+                {
+                    view.update(cx, |view, cx| view.go(forward, cx));
+                }
             })
-            .child(div().flex_1())
-            .child(whole_file(
-                "take-ours",
+        }
+        fn whole_file(
+            side: ConflictResolution,
+            path: String,
+            cx: &mut Context<LocalChangesView>,
+        ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+            cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.resolve_files(vec![path.clone()], side.clone(), window, cx);
+            })
+        }
+        ConflictHeader::new("conflict-header", path.clone())
+            .when_some(summary, |header, summary| {
+                header.progress(summary, progress)
+            })
+            .when(count > 0, |header| {
+                header
+                    .on_previous(fl!("merge-previous"), step(false, cx))
+                    .on_next(fl!("merge-next"), step(true, cx))
+            })
+            .on_take_ours(
                 fl!("conflict-take-ours"),
                 fl!("conflict-take-ours-tooltip"),
-                ConflictResolution::Ours,
-                path.clone(),
-                cx,
-            ))
-            .child(whole_file(
-                "take-theirs",
+                whole_file(ConflictResolution::Ours, path.clone(), cx),
+            )
+            .on_take_theirs(
                 fl!("conflict-take-theirs"),
                 fl!("conflict-take-theirs-tooltip"),
-                ConflictResolution::Theirs,
-                path.clone(),
-                cx,
-            ))
-            .when(editable, |this| {
-                this.child(
-                    Button::new("mark-resolved")
-                        .primary()
-                        .xsmall()
-                        .label(fl!("conflict-mark-resolved"))
-                        .disabled(!ready)
-                        .tooltip(if ready {
-                            fl!("conflict-mark-resolved-tooltip")
-                        } else {
-                            fl!("conflict-resolve-all-first")
-                        })
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            this.mark_resolved(path.clone(), window, cx);
-                        })),
+                whole_file(ConflictResolution::Theirs, path.clone(), cx),
+            )
+            .when(editable, |header| {
+                header.on_mark_resolved(
+                    fl!("conflict-mark-resolved"),
+                    ready,
+                    if ready {
+                        fl!("conflict-mark-resolved-tooltip")
+                    } else {
+                        fl!("conflict-resolve-all-first")
+                    },
+                    cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.mark_resolved(path.clone(), window, cx);
+                    }),
                 )
             })
             .into_any_element()
@@ -351,15 +323,10 @@ impl LocalChangesView {
 }
 
 /// The menu of a conflicted file row: whole-file choices instead of staging.
-pub(super) fn conflict_menu(
-    menu: PopupMenu,
-    view: &Entity<LocalChangesView>,
-    section: Section,
-    path: &str,
-) -> PopupMenu {
+pub(super) fn conflict_menu(view: &Entity<LocalChangesView>, section: Section, path: &str) -> Menu {
     let choice = |label: String, resolution: ConflictResolution| {
         let (view, path) = (view.clone(), path.to_owned());
-        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+        MenuItem::new(label).on_click(move |_, window, cx| {
             view.update(cx, |this, cx| {
                 let paths = this.targets(section, &path);
                 this.resolve_files(paths, resolution.clone(), window, cx);
@@ -368,7 +335,7 @@ pub(super) fn conflict_menu(
     };
     let mark = {
         let (view, path) = (view.clone(), path.to_owned());
-        PopupMenuItem::new(fl!("conflict-mark-resolved")).on_click(move |_, window, cx| {
+        MenuItem::new(fl!("conflict-mark-resolved")).on_click(move |_, window, cx| {
             view.update(cx, |this, cx| {
                 for path in this.targets(section, &path) {
                     this.mark_resolved(path, window, cx);
@@ -377,7 +344,8 @@ pub(super) fn conflict_menu(
         })
     };
     let (copy, explorer) = path_items(view, path);
-    menu.item(choice(fl!("conflict-take-ours"), ConflictResolution::Ours))
+    Menu::new()
+        .item(choice(fl!("conflict-take-ours"), ConflictResolution::Ours))
         .item(choice(
             fl!("conflict-take-theirs"),
             ConflictResolution::Theirs,

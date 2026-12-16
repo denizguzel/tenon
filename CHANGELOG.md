@@ -4,6 +4,52 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.15.0 — 2026-12-16
+
+### New
+
+- **A new look throughout.** Every view, dialog and menu is built from one set of
+  components, so spacing, buttons, lists and colors match everywhere.
+- **Preferences, redone.** A fixed-size window with the sections in a list on the left
+  (search at its top, this repository's settings below a divider) and compact rows on
+  the right; long sections scroll inside it. Settings were regrouped and reworded, and a
+  click anywhere on a row with a switch flips it.
+- **Choose how views are switched.** Preferences > Appearance > View switcher: tabs in
+  the toolbar, rows at the top of the sidebar (the default), or an icon rail.
+- **Writing commit messages with AI.** A Write button beside Commit; after a message is
+  written, Shorter, More detail, Other options and Undo sit right under it, and a
+  message you typed yourself can be rewritten in the repository's style. Three options
+  shows every option at once. Esc stops a message being written.
+- **"What was sent", clearer.** One line with the model, size and time, what was kept
+  back as plain sentences with counts, and the request in sections you can fold, each
+  with its size and its own copy button.
+- **A new diff header.** Named Stage file / Discard… buttons (or Stage N lines with a
+  selection), the change you are on ("2 / 5"), Unified / Side by side, and an Options
+  panel with switches for whitespace, the entire file and wrapping, and a context lines
+  stepper. A ··· menu holds file history, blame, open and copy path.
+- **Fewer steps.** Push pushes at once (Publish for a branch without an upstream; the
+  dialog is still in the Sync menu as Push with options…). Stash stashes without
+  asking. Commit all commits every change when nothing is staged. Double-clicking a
+  stash applies it. Deleting a merged branch asks nothing and offers Undo.
+- **Notifications that help.** A rejected push offers Pull; a checkout blocked by local
+  changes offers Stash and switch.
+
+### Changes
+
+- Fetch, Pull, Push and Checkpoint sit on the left of the toolbar, next to the branch.
+- History's filter chips are hidden until you open them with the funnel at the end of
+  the search box; a dot on it shows when filters still narrow the list.
+- Dates are shown as day/month/year by default (a format you picked stays).
+- Fetch, pull and push no longer show a notification when they succeed.
+
+### Fixes
+
+- Menus open next to the button or the pointer that opened them, flipping up or left
+  near the window's edges, instead of covering the button.
+- Keyboard shortcuts in menus are there as soon as the menu opens.
+- Rewrite in this repository's style works while Amend is on.
+- The change count on the rail's Local Changes icon is no longer cut off.
+
 ## 0.14.2 — 2026-12-15
 
 ### Fixes
