@@ -4,6 +4,14 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.15.1 — 2026-12-16
+
+### Fixes
+
+- **Right-click menus in the sidebar are back.** A right click on a branch, remote
+  branch, tag, stash, submodule or worktree opened its menu only on the last row of its
+  kind; it now opens on every row, as does the menu for several picked refs.
+
 ## 0.15.0 — 2026-12-16
 
 ### New
