@@ -8,6 +8,7 @@
 //! (above when there is no room), never over it. Escape, a press outside and an item click
 //! close it as with any `PopupMenu`; focus goes back to where it was.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::base::POPUP_PRIORITY;
@@ -83,15 +84,13 @@ struct Shared {
     menu: Option<Entity<PopupMenu>>,
     /// What the menu hangs from: a point for a press, the element's bounds for the keyboard.
     target: Bounds<Pixels>,
-    /// Where this trigger was last painted.
-    bounds: Bounds<Pixels>,
     subscription: Option<Subscription>,
 }
 
 fn open(
     shared: &Entity<Shared>,
     builder: &Rc<MenuBuilder>,
-    target: impl FnOnce(Bounds<Pixels>) -> Bounds<Pixels>,
+    target: Bounds<Pixels>,
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
@@ -116,7 +115,6 @@ fn open(
     if menu.read(cx).is_empty() {
         return false;
     }
-    let target = target(shared.read(cx).bounds);
     let subscription = window.subscribe(&menu, cx, {
         let shared = shared.downgrade();
         let menu = menu.downgrade();
@@ -149,23 +147,28 @@ impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> Ren
     for ContextMenu<E>
 {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // Rows drawn from one call site share this state (their wrappers have no id), so
+        // where each one was painted is kept by the row itself: a right press opens the
+        // menu of the row under the pointer, not of the last row painted.
         let shared = window.use_keyed_state(self.id, cx, |_, _| Shared::default());
+        let painted_at = Rc::new(Cell::new(Bounds::default()));
         let builder = self.builder;
         let mut element = self.element;
 
         element.interactivity().on_mouse_down(MouseButton::Right, {
             let shared = shared.clone();
             let builder = builder.clone();
+            let painted_at = painted_at.clone();
             // Registered before the children paint, so the innermost trigger sees the press
             // first; one with nothing to offer lets it reach the one around it.
             move |event, window, cx| {
                 let at = event.position;
-                let hit = shared.read(cx).bounds.contains(&at);
+                let hit = painted_at.get().contains(&at);
                 if hit
                     && open(
                         &shared,
                         &builder,
-                        |_| Bounds::new(at, Size::new(px(0.), px(0.))),
+                        Bounds::new(at, Size::new(px(0.), px(0.))),
                         window,
                         cx,
                     )
@@ -177,8 +180,9 @@ impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> Ren
         element.interactivity().on_action({
             let shared = shared.clone();
             let builder = builder.clone();
+            let painted_at = painted_at.clone();
             move |_: &ShowContextMenu, window, cx| {
-                if !open(&shared, &builder, |bounds| bounds, window, cx) {
+                if !open(&shared, &builder, painted_at.get(), window, cx) {
                     cx.propagate();
                 }
             }
@@ -188,7 +192,7 @@ impl<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static> Ren
         element.child(
             canvas(
                 move |bounds, window, cx| {
-                    painted.update(cx, |shared, _| shared.bounds = bounds);
+                    painted_at.set(bounds);
                     let shared = painted.read(cx);
                     // A trigger shared by rows of one call site draws the menu only in the
                     // row it was opened on.
