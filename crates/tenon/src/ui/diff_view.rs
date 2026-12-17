@@ -106,6 +106,10 @@ fn file_header(file: &DiffFile, state: &Entity<DiffState>, _: &App) -> AnyElemen
         file.path().to_string(),
     )
     .bare(true)
+    .on_copy(fl!("file-header-copy-path"), {
+        let path = file.path().to_string();
+        move |_, window, cx| crate::ui::copy_to_clipboard(path.clone(), window, cx)
+    })
     .on_toggle({
         let key = key.clone();
         move |_, _, cx| {

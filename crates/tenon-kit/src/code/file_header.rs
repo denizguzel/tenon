@@ -10,6 +10,7 @@ use gpui_kit::{
 };
 
 use crate::chrome::ToolbarSeparator;
+use crate::controls::IconButton;
 use crate::foundations::tokens::{height, icon};
 use crate::foundations::{FileStatus, StatusLetter};
 use crate::icons::Ph;
@@ -57,6 +58,7 @@ impl RenderOnce for DiffStats {
 /// The bar above a file's diff: an optional fold caret, the status letter, the path with
 /// its folder muted and its name strong (a rename shows `old → new`), the line counts, a
 /// note (Binary, Mode changed) and the actions at the end, in groups split by hairlines.
+/// [`FileHeader::on_copy`] puts a small copy button right after the path.
 ///
 /// `h_7` like a pane header, `background`, a hairline below. In a diff of several files the
 /// header of the file at the top is pinned there ([`FileHeader::pinned`], placed with
@@ -74,6 +76,7 @@ pub struct FileHeader {
     bare: bool,
     groups: Vec<AnyElement>,
     on_toggle: Option<ClickHandler>,
+    on_copy: Option<(SharedString, ClickHandler)>,
 }
 
 impl FileHeader {
@@ -91,6 +94,7 @@ impl FileHeader {
             bare: false,
             groups: Vec::new(),
             on_toggle: None,
+            on_copy: None,
         }
     }
 
@@ -142,6 +146,17 @@ impl FileHeader {
     /// hairline.
     pub fn action_group(mut self, group: impl IntoElement) -> Self {
         self.groups.push(group.into_any_element());
+        self
+    }
+
+    /// A small copy button right after the path; `label` is its tooltip ("Copy path").
+    /// Its click does not fold the file.
+    pub fn on_copy(
+        mut self,
+        label: impl Into<SharedString>,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_copy = Some((label.into(), Rc::new(handler)));
         self
     }
 
@@ -208,6 +223,16 @@ impl RenderOnce for FileHeader {
             .cloned();
         let bare = self.bare;
         let groups = self.groups.len();
+        let copy = self.on_copy.map(|(label, handler)| {
+            IconButton::new(
+                ElementId::Name(format!("{}-copy", self.id).into()),
+                Ph::Copy,
+                label,
+            )
+            .icon_color(muted)
+            .stop_propagation()
+            .on_click(move |event, window, cx| handler(event, window, cx))
+        });
         let mut actions = h_flex().flex_none().gap_1();
         for (ix, group) in self.groups.into_iter().enumerate() {
             if ix > 0 {
@@ -260,6 +285,7 @@ impl RenderOnce for FileHeader {
                             .child(div().flex_none().text_color(muted).child("\u{2192}"))
                     })
                     .child(path_element(&self.path, cx))
+                    .children(copy)
                     .when_some(self.stats, |this, (added, removed)| {
                         this.child(DiffStats::new(added, removed))
                     })

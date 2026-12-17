@@ -715,7 +715,11 @@ impl LocalChangesView {
                 on_discard,
             });
         }
+        let copied = path.to_string();
         let mut header = FileHeader::new("local-changes-file", path)
+            .on_copy(fl!("file-header-copy-path"), move |_, window, cx| {
+                crate::ui::copy_to_clipboard(copied.clone(), window, cx)
+            })
             .when_some(status, |header, status| header.status(status))
             .when_some(counts, |header, (added, removed)| {
                 header.stats(added, removed)

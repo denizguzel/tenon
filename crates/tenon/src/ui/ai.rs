@@ -3,6 +3,7 @@
 //! sent" view. The commit box's part is `local_changes/ai.rs`; Preferences > AI is
 //! `preferences/ai.rs`.
 
+use crate::ui::toast::ToastExt as _;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -151,7 +152,7 @@ pub(super) fn explain_blocked(blocked: &Blocked, window: &mut Window, cx: &mut A
         // Answered with the consent dialog instead.
         Blocked::NoConsent(_) => return,
     };
-    window.push_notification(super::toast::warning(text).title(title), cx);
+    window.push_toast(super::toast::warning(text).title(title), cx);
 }
 
 /// What a generation sent, for the "What was sent" view.

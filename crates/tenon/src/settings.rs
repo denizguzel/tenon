@@ -108,7 +108,7 @@ pub(crate) struct PaneSizes {
 }
 
 /// How the Start page shows a repository: a name of its own instead of the folder's, a
-/// color, and the group it is listed in; and whether its tab is pinned.
+/// color, and the group it is listed in; and whether its tab is pinned or compact.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct RepoLabel {
@@ -117,12 +117,18 @@ pub(crate) struct RepoLabel {
     pub(crate) group: Option<String>,
     /// Its tab is pinned: drawn small at the start of the tab strip, outside any group.
     pub(crate) pinned: bool,
+    /// Its tab is compact: drawn small like a pinned one, but where it is and in its group.
+    pub(crate) compact: bool,
 }
 
 #[cfg_attr(not(gui), allow(dead_code))]
 impl RepoLabel {
     pub(crate) fn is_empty(&self) -> bool {
-        self.name.is_none() && self.color.is_none() && self.group.is_none() && !self.pinned
+        self.name.is_none()
+            && self.color.is_none()
+            && self.group.is_none()
+            && !self.pinned
+            && !self.compact
     }
 }
 
@@ -178,8 +184,9 @@ pub(crate) struct ViewOptions {
     pub(crate) first_parent: bool,
     /// The commit list shows only the current branch.
     pub(crate) active_branch_only: bool,
-    /// All Commits leaves out the strip of top authors over the commit list.
-    pub(crate) author_strip_hidden: bool,
+    /// All Commits shows the strip of top authors over the commit list (off until asked
+    /// for).
+    pub(crate) author_strip_shown: bool,
     /// All Commits shows the filter chips under the search box (hidden until the funnel
     /// button shows them).
     pub(crate) filters_shown: bool,

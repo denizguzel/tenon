@@ -3,6 +3,7 @@
 //! git's global `user.name` and `user.email` next to a preview of a commit made with them.
 //! Also the drawing itself, which the empty Start page shows at its edges.
 
+use crate::ui::toast::ToastExt as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -190,8 +191,7 @@ impl WelcomeView {
                         .await;
                     if let Err(error) = result {
                         let _ = cx.update(|window, cx| {
-                            use gpui_kit::component::WindowExt as _;
-                            window.push_notification(
+                            window.push_toast(
                                 super::toast::error(crate::text::error(&error))
                                     .title(fl!("preferences-identity-failed")),
                                 cx,

@@ -1,18 +1,21 @@
 //! What a notification draws: one [`Toast`] card and the [`ToastStack`] that layers
-//! several. The app keeps the plumbing (queue, timers, hover state); these only draw.
+//! several. The app keeps the plumbing (queue, timers, merging repeats, whether the stack
+//! is open); these only draw.
 
 use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::Refineable as _;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ElementId, InteractiveElement as _, IntoElement, ParentElement,
-    Rems, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled,
-    TestSupportExt as _, Window, div, prelude::FluentBuilder as _, rems,
+    Animation, AnimationExt as _, AnyElement, App, BoxShadow, ClickEvent, ElementId,
+    InteractiveElement as _, IntoElement, ParentElement, Pixels, Rems, RenderOnce, Role,
+    SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, TestSupportExt as _,
+    Window, div, prelude::FluentBuilder as _, px, rems,
 };
 
 use super::Kind;
 use crate::controls::{IconButton, Link};
 use crate::dialog::CodeBlock;
 use crate::foundations::tokens::{icon, width};
+use crate::layout::ScrollArea;
 
 // The stack's own geometry stays here: no other component peeks.
 /// How much of each toast behind the newest shows above it.
@@ -21,6 +24,24 @@ const PEEK: Rems = rems(0.5);
 const PEEK_INSET: Rems = rems(0.5);
 /// How many toasts show behind the newest while the stack is collapsed.
 pub const MAX_PEEKING: usize = 2;
+/// How many lines of its message the toast in front of a closed stack shows; the rest is
+/// in the open stack (or its details).
+pub const FRONT_MESSAGE_LINES: usize = 3;
+/// The open stack's header.
+const HEADER_HEIGHT: Rems = rems(2.25);
+/// How long a toast takes to come in, and to go.
+pub const ENTER_DURATION: std::time::Duration = std::time::Duration::from_millis(400);
+pub const EXIT_DURATION: std::time::Duration = std::time::Duration::from_millis(200);
+/// How far below its place a new toast starts, and where a leaving one goes.
+const ENTER_OFFSET: f32 = 96.;
+/// The same for a toast that comes to the front from behind, and for the open list's rows.
+const SHIFT_OFFSET: f32 = 12.;
+
+/// CSS's `ease`, the curve gpui-kit's own notifications move by. A steeper ease-out spends
+/// the motion in its first frames, so a short exit would hardly be seen.
+fn easing() -> impl Fn(f32) -> f32 {
+    gpui_kit::base::animation::cubic_bezier(0.25, 0.1, 0.25, 1.)
+}
 
 type HoverHandler = Box<dyn Fn(&bool, &mut Window, &mut App)>;
 type Handler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -36,6 +57,11 @@ pub struct Toast {
     details: Option<Details>,
     actions: Vec<AnyElement>,
     close: Option<(SharedString, Handler)>,
+    repeat: usize,
+    message_lines: Option<usize>,
+    flat: bool,
+    arriving: bool,
+    leaving: bool,
 }
 
 struct Details {
@@ -56,7 +82,46 @@ impl Toast {
             details: None,
             actions: Vec::new(),
             close: None,
+            repeat: 1,
+            message_lines: None,
+            flat: false,
+            arriving: true,
+            leaving: false,
         }
+    }
+
+    /// Just pushed (the default): in front of a [`ToastStack`] it slides in from below.
+    /// One that comes to the front from behind (the one before it went) only settles in.
+    pub fn arriving(mut self, arriving: bool) -> Self {
+        self.arriving = arriving;
+        self
+    }
+
+    /// On its way out: a [`ToastStack`] slides it down and fades it in
+    /// [`EXIT_DURATION`]; the app drops it after that.
+    pub fn leaving(mut self, leaving: bool) -> Self {
+        self.leaving = leaving;
+        self
+    }
+
+    /// How many times the same notification came: from 2 on, a `×n` chip follows the
+    /// first line. The app merges repeats into one toast instead of stacking copies.
+    pub fn repeat(mut self, count: usize) -> Self {
+        self.repeat = count;
+        self
+    }
+
+    /// Shows at most `lines` lines of the message, the last one ending in an ellipsis.
+    pub fn message_lines(mut self, lines: usize) -> Self {
+        self.message_lines = Some(lines);
+        self
+    }
+
+    /// Without its own card (border, fill, shadow): a row of the open [`ToastStack`],
+    /// which draws one card around them all.
+    pub fn flat(mut self, flat: bool) -> Self {
+        self.flat = flat;
+        self
     }
 
     /// The bold first line: what went wrong or happened.
@@ -138,6 +203,8 @@ pub struct ToastBody {
     children: Vec<AnyElement>,
     actions: Vec<AnyElement>,
     overlay: Vec<AnyElement>,
+    repeat: usize,
+    message_lines: Option<usize>,
     style: StyleRefinement,
 }
 
@@ -150,8 +217,22 @@ impl ToastBody {
             children: Vec::new(),
             actions: Vec::new(),
             overlay: Vec::new(),
+            repeat: 1,
+            message_lines: None,
             style: StyleRefinement::default(),
         }
+    }
+
+    /// See [`Toast::repeat`].
+    pub fn repeat(mut self, count: usize) -> Self {
+        self.repeat = count;
+        self
+    }
+
+    /// See [`Toast::message_lines`].
+    pub fn message_lines(mut self, lines: usize) -> Self {
+        self.message_lines = Some(lines);
+        self
     }
 
     /// The bold first line.
@@ -195,7 +276,33 @@ impl ParentElement for ToastBody {
 
 impl RenderOnce for ToastBody {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let color = self.kind.color(cx.theme());
+        let theme = cx.theme();
+        let color = self.kind.color(theme);
+        let chip = (self.repeat > 1).then(|| repeat_chip(self.repeat, cx));
+        let message_lines = self.message_lines;
+        let message = self.message.map(|message| {
+            div()
+                .when_some(message_lines, |text, lines| {
+                    text.line_clamp(lines).text_ellipsis()
+                })
+                .child(message)
+                .into_any_element()
+        });
+        // The chip goes on the first line, the title's or else the message's.
+        let (first, rest) = match (self.title, message) {
+            (Some(title), message) => (
+                Some(div().font_semibold().child(title).into_any_element()),
+                message,
+            ),
+            (None, message) => (message, None),
+        };
+        let first = first.map(|first| {
+            h_flex()
+                .items_start()
+                .gap_1p5()
+                .child(div().flex_1().min_w_0().child(first))
+                .children(chip)
+        });
         let mut body = h_flex();
         body.style().refine(&self.style);
         body.relative()
@@ -220,10 +327,8 @@ impl RenderOnce for ToastBody {
                     .min_w_0()
                     .gap_1()
                     .text_sm()
-                    .when_some(self.title, |col, title| {
-                        col.child(div().font_semibold().child(title))
-                    })
-                    .when_some(self.message, |col, message| col.child(message))
+                    .children(first)
+                    .children(rest)
                     .children(self.children)
                     .when(!self.actions.is_empty(), |col| {
                         col.child(h_flex().flex_wrap().gap_2().pt_1().children(self.actions))
@@ -233,11 +338,27 @@ impl RenderOnce for ToastBody {
     }
 }
 
+/// The `×n` of a toast that came `count` times.
+fn repeat_chip(count: usize, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    div()
+        .flex_none()
+        .px_1p5()
+        .rounded_full()
+        .bg(theme.muted)
+        .text_xs()
+        .font_medium()
+        .text_color(theme.muted_foreground)
+        .child(format!("\u{00d7}{count}"))
+        .into_any_element()
+}
+
 impl RenderOnce for Toast {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let label = self.title.clone().or_else(|| self.message.clone());
         let id = self.id.clone();
+        let flat = self.flat;
         h_flex()
             .id(self.id)
             .test_support()
@@ -248,16 +369,20 @@ impl RenderOnce for Toast {
             .items_start()
             .p_3()
             .when(self.close.is_some(), |card| card.pr_8())
-            .rounded(theme.radius_lg)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.popover)
             .text_color(theme.popover_foreground)
-            .shadow_lg()
+            .when(!flat, |card| {
+                card.rounded(theme.radius_lg)
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.popover)
+                    .shadow_lg()
+            })
             .child(
                 ToastBody::new(self.kind)
                     .flex_1()
                     .min_w_0()
+                    .repeat(self.repeat)
+                    .when_some(self.message_lines, |body, lines| body.message_lines(lines))
                     .when_some(self.title, |body, title| body.title(title))
                     .when_some(self.message, |body, message| body.message(message))
                     .when(!self.actions.is_empty(), |body| {
@@ -298,45 +423,105 @@ impl RenderOnce for Toast {
     }
 }
 
-/// How the stack lays out `count` toasts: the indices that show and the depth of each
-/// (0 for the newest, in front). Collapsed, only the newest and up to
-/// [`MAX_PEEKING`] behind it show; expanded, every one does, all at depth 0.
-pub fn layers(count: usize, expanded: bool) -> Vec<(usize, usize)> {
-    if expanded {
-        return (0..count).map(|ix| (ix, 0)).collect();
-    }
+/// How the closed stack lays out `count` toasts: the indices that show and the depth of
+/// each (0 for the newest, in front): the newest and up to [`MAX_PEEKING`] behind it,
+/// however many there are.
+pub fn layers(count: usize) -> Vec<(usize, usize)> {
     let first = count.saturating_sub(MAX_PEEKING + 1);
     (first..count).map(|ix| (ix, count - 1 - ix)).collect()
 }
 
-/// Notifications layered like a deck: the newest in front at the bottom with the top
-/// edges of the ones before it showing above, each a little narrower. Expanded (the
-/// pointer is over it), every toast shows in full with a gap.
+/// Notifications in a corner of the window, in two states the app switches between.
+///
+/// - Closed (the default): a deck as tall as one toast whatever their number. The newest
+///   is in front (its message cut to [`FRONT_MESSAGE_LINES`] lines) with the top edges of
+///   up to [`MAX_PEEKING`] before it showing above. From two toasts on, a bar above the
+///   deck says how many there are ([`Self::summary`]) with "show all" and "clear all"; a
+///   click on a peeking edge opens the stack too. Hovering changes nothing here: the app
+///   pauses the timers meanwhile ([`Self::on_hover`]).
+/// - Open: one card listing every toast, newest first, under a header with the count,
+///   "clear all" and a button that closes it. Past [`Self::max_height`] the list scrolls
+///   inside the card, so the stack never runs off the window.
 #[derive(IntoElement)]
 pub struct ToastStack {
     id: ElementId,
     toasts: Vec<Toast>,
     expanded: bool,
+    max_height: Option<Pixels>,
+    summary: Option<SharedString>,
+    expand: Option<(SharedString, Handler)>,
+    collapse: Option<(SharedString, Handler)>,
+    clear: Option<(SharedString, Handler)>,
     on_hover: Option<HoverHandler>,
 }
 
 impl ToastStack {
-    /// `toasts`, oldest first (the last one is in front).
+    /// `toasts`, oldest first (the last one is the newest).
     pub fn new(id: impl Into<ElementId>, toasts: Vec<Toast>) -> Self {
         Self {
             id: id.into(),
             toasts,
             expanded: false,
+            max_height: None,
+            summary: None,
+            expand: None,
+            collapse: None,
+            clear: None,
             on_hover: None,
         }
     }
 
+    /// Open: every toast in one scrolling card.
     pub fn expanded(mut self, expanded: bool) -> Self {
         self.expanded = expanded;
         self
     }
 
-    /// Called when the pointer enters or leaves, so the app can expand the stack.
+    /// The most the stack may take, usually the window's height less its margins. The
+    /// open stack's list scrolls past it.
+    pub fn max_height(mut self, height: Pixels) -> Self {
+        self.max_height = Some(height);
+        self
+    }
+
+    /// How many there are, in words ("5 notifications"): the closed stack's bar and the
+    /// open stack's header.
+    pub fn summary(mut self, summary: impl Into<SharedString>) -> Self {
+        self.summary = Some(summary.into());
+        self
+    }
+
+    /// The closed stack's "show all" link (also a click on a peeking edge).
+    pub fn on_expand(
+        mut self,
+        label: impl Into<SharedString>,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.expand = Some((label.into(), Box::new(handler)));
+        self
+    }
+
+    /// The open stack's close button; `label` is its tooltip.
+    pub fn on_collapse(
+        mut self,
+        label: impl Into<SharedString>,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.collapse = Some((label.into(), Box::new(handler)));
+        self
+    }
+
+    /// "Clear all", in both states.
+    pub fn on_clear(
+        mut self,
+        label: impl Into<SharedString>,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.clear = Some((label.into(), Box::new(handler)));
+        self
+    }
+
+    /// Called when the pointer enters or leaves, so the app can hold the timers.
     pub fn on_hover(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_hover = Some(Box::new(handler));
         self
@@ -344,34 +529,251 @@ impl ToastStack {
 }
 
 impl RenderOnce for ToastStack {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let plan = layers(self.toasts.len(), self.expanded);
-        let mut toasts: Vec<Option<Toast>> = self.toasts.into_iter().map(Some).collect();
-        let expanded = self.expanded;
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let id = self.id.clone();
+        let on_hover = self.on_hover.take();
+        let max_height = self.max_height;
+        let content = if self.toasts.is_empty() {
+            None
+        } else if self.expanded {
+            Some(open_stack(id.clone(), self, window, cx))
+        } else {
+            Some(closed_stack(id.clone(), self, cx))
+        };
         v_flex()
-            .id(self.id)
+            .id(id)
             .test_support()
             .role(Role::Group)
             .w(width::TOAST)
             .max_w_full()
-            .when(expanded, |col| col.gap_2())
-            .when_some(self.on_hover, |col, handler| {
-                col.on_hover(move |hovered, window, cx| handler(hovered, window, cx))
+            .when_some(max_height, |stack, height| stack.max_h(height))
+            .when_some(on_hover, |stack, handler| {
+                stack.on_hover(move |hovered, window, cx| handler(hovered, window, cx))
             })
-            .children(plan.into_iter().filter_map(|(ix, depth)| {
-                let toast = toasts.get_mut(ix)?.take()?;
-                Some(if depth == 0 {
-                    toast.into_any_element()
-                } else {
-                    div()
-                        .h(PEEK)
-                        .mx(PEEK_INSET * depth as f32)
-                        .overflow_hidden()
-                        .child(toast)
-                        .into_any_element()
-                })
-            }))
+            .children(content)
     }
+}
+
+/// A link in the stack's bar or header.
+fn stack_link(id: ElementId, (label, handler): (SharedString, Handler)) -> Link {
+    Link::new(id, label).on_click(move |event, window, cx| handler(event, window, cx))
+}
+
+/// The front toast of a closed stack in a card of its own that moves: a new one slides
+/// up from below and fades in, one coming forward from behind settles in from just above
+/// its place, a leaving one slides down and fades out. The card's shadow fades with it,
+/// as the cube of its opacity: GPUI has no group opacity, so a half clear card would
+/// show its own shadow through as a dark slab.
+fn moving_card(toast: Toast, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let (leaving, arriving) = (toast.leaving, toast.arriving);
+    // The motion plays once when the card comes to the front (and again as it leaves);
+    // whether it arrived or came forward only picks where it starts from.
+    let motion: ElementId = (toast.id.clone(), if leaving { "leave" } else { "front" }).into();
+    let offset = if arriving || leaving {
+        ENTER_OFFSET
+    } else {
+        -SHIFT_OFFSET
+    };
+    div()
+        .relative()
+        .w_full()
+        // Clicks on a card stay with it, not with what lies under the stack.
+        .occlude()
+        .rounded(theme.radius_lg)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.popover)
+        .child(toast.flat(true))
+        .with_animation(
+            motion,
+            Animation::new(if leaving {
+                EXIT_DURATION
+            } else {
+                ENTER_DURATION
+            })
+            .with_easing(easing()),
+            move |card, delta| {
+                let shown = if leaving { 1. - delta } else { delta };
+                card.opacity(shown)
+                    .top(px(offset * (1. - shown)))
+                    .shadow(card_shadow(shown.powi(3)))
+            },
+        )
+        .into_any_element()
+}
+
+/// Whether an open stack's row is leaving, and the id its motion goes by.
+fn row_motion(toast: &Toast) -> (bool, ElementId) {
+    let phase = if toast.leaving {
+        "row-leave"
+    } else {
+        "row-enter"
+    };
+    (toast.leaving, (toast.id.clone(), phase).into())
+}
+
+/// `shadow_lg`, its ink scaled by `strength` (0 to 1).
+fn card_shadow(strength: f32) -> Vec<BoxShadow> {
+    let ink = gpui_kit::hsla(0., 0., 0., 0.1 * strength);
+    vec![
+        BoxShadow::new(px(0.), px(10.), ink)
+            .blur_radius(px(15.))
+            .spread_radius(px(-3.)),
+        BoxShadow::new(px(0.), px(4.), ink)
+            .blur_radius(px(6.))
+            .spread_radius(px(-4.)),
+    ]
+}
+
+fn closed_stack(id: ElementId, this: ToastStack, cx: &mut App) -> AnyElement {
+    let theme = cx.theme();
+    let count = this.toasts.len();
+    let plan = layers(count);
+    let mut toasts: Vec<Option<Toast>> = this.toasts.into_iter().map(Some).collect();
+    let (expand_label, expand_handler) = match this.expand {
+        Some((label, handler)) => (Some(label), Some(std::rc::Rc::new(handler))),
+        None => (None, None),
+    };
+    // The bar above the deck, once there is more than one.
+    let bar = (count > 1).then(|| {
+        h_flex().justify_end().pb_1p5().child(
+            h_flex()
+                .h_6()
+                .px_2p5()
+                .occlude()
+                .gap_2()
+                .rounded_full()
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.popover)
+                .shadow_sm()
+                .text_xs()
+                .when_some(this.summary.clone(), |bar, summary| {
+                    bar.child(div().text_color(theme.muted_foreground).child(summary))
+                })
+                .when_some(
+                    expand_label.clone().zip(expand_handler.clone()),
+                    |bar, (label, handler)| {
+                        bar.child(
+                            Link::new((id.clone(), "show-all"), label)
+                                .on_click(move |event, window, cx| handler(event, window, cx)),
+                        )
+                    },
+                )
+                .when_some(this.clear, |bar, clear| {
+                    bar.child(stack_link((id.clone(), "clear-all").into(), clear))
+                }),
+        )
+    });
+    v_flex()
+        .w_full()
+        .children(bar)
+        .children(plan.into_iter().filter_map(|(ix, depth)| {
+            let toast = toasts.get_mut(ix)?.take()?;
+            Some(if depth == 0 {
+                moving_card(toast.message_lines(FRONT_MESSAGE_LINES), cx)
+            } else {
+                let handler = expand_handler.clone();
+                div()
+                    .id((id.clone(), format!("peek-{ix}")))
+                    .h(PEEK)
+                    .mx(PEEK_INSET * depth as f32)
+                    .occlude()
+                    .overflow_hidden()
+                    .when_some(handler, |peek, handler| {
+                        peek.cursor_pointer()
+                            .on_click(move |event, window, cx| handler(event, window, cx))
+                    })
+                    .child(toast)
+                    .into_any_element()
+            })
+        }))
+        .into_any_element()
+}
+
+fn open_stack(id: ElementId, this: ToastStack, window: &mut Window, cx: &mut App) -> AnyElement {
+    let theme = cx.theme();
+    let header_height = HEADER_HEIGHT.to_pixels(window.rem_size());
+    // The card's two borders and the header's hairline.
+    let list_max = this
+        .max_height
+        .map(|height| (height - header_height - gpui_kit::px(3.)).max(header_height));
+    let count = this.toasts.len();
+    let rows = this
+        .toasts
+        .into_iter()
+        .rev()
+        .enumerate()
+        .map(|(ix, toast)| {
+            let (leaving, motion) = row_motion(&toast);
+            div()
+                .relative()
+                .when(ix > 0, |row| row.border_t_1().border_color(theme.border))
+                .child(toast.flat(true))
+                .with_animation(
+                    motion,
+                    Animation::new(if leaving {
+                        EXIT_DURATION
+                    } else {
+                        ENTER_DURATION
+                    })
+                    .with_easing(easing()),
+                    move |row, delta| {
+                        let shown = if leaving { 1. - delta } else { delta };
+                        row.opacity(shown).top(px(SHIFT_OFFSET * (1. - shown)))
+                    },
+                )
+        });
+    let header = h_flex()
+        .flex_none()
+        .h(HEADER_HEIGHT)
+        .pl_3()
+        .pr_1()
+        .gap_2()
+        .border_b_1()
+        .border_color(theme.border)
+        .text_xs()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_semibold()
+                .text_color(theme.muted_foreground)
+                .children(
+                    this.summary
+                        .clone()
+                        .or_else(|| Some(count.to_string().into())),
+                ),
+        )
+        .when_some(this.clear, |header, clear| {
+            header.child(stack_link((id.clone(), "clear-all").into(), clear))
+        })
+        .when_some(this.collapse, |header, (label, handler)| {
+            header.child(
+                IconButton::new((id.clone(), "collapse"), crate::icons::Ph::CaretDown, label)
+                    .on_click(move |event, window, cx| handler(event, window, cx)),
+            )
+        });
+    v_flex()
+        .w_full()
+        .occlude()
+        .when_some(this.max_height, |card, height| card.max_h(height))
+        .rounded(theme.radius_lg)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.popover)
+        .shadow_lg()
+        .overflow_hidden()
+        .child(header)
+        .child(
+            ScrollArea::new((id.clone(), "list"))
+                .fit()
+                .when_some(list_max, |list, max| list.max_h(max))
+                .children(rows),
+        )
+        .into_any_element()
 }
 
 #[cfg(test)]
@@ -379,15 +781,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn collapsed_stack_shows_newest_and_a_few_behind() {
-        assert_eq!(layers(0, false), vec![]);
-        assert_eq!(layers(1, false), vec![(0, 0)]);
-        assert_eq!(layers(2, false), vec![(0, 1), (1, 0)]);
-        assert_eq!(layers(5, false), vec![(2, 2), (3, 1), (4, 0)]);
-    }
-
-    #[test]
-    fn expanded_stack_shows_all_in_full() {
-        assert_eq!(layers(3, true), vec![(0, 0), (1, 0), (2, 0)]);
+    fn closed_stack_shows_newest_and_a_few_behind() {
+        assert_eq!(layers(0), vec![]);
+        assert_eq!(layers(1), vec![(0, 0)]);
+        assert_eq!(layers(2), vec![(0, 1), (1, 0)]);
+        assert_eq!(layers(5), vec![(2, 2), (3, 1), (4, 0)]);
+        assert_eq!(layers(40).len(), MAX_PEEKING + 1);
     }
 }

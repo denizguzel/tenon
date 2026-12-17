@@ -1,10 +1,10 @@
 //! A handle to one open repository, shared by the views that show it, and the helpers they
 //! use to call the backend off the UI thread.
 
+use crate::ui::toast::ToastExt as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::{App, SharedString, Task, Window};
 use tenon_backend::Backend;
 use tenon_model::{ErrorKind, OpId, Operation, RepoId, Result};
@@ -88,7 +88,7 @@ impl RepoHandle {
                 // Say so when nothing else in the window would show that it worked.
                 if let Some(done) = done {
                     let _ = cx.update(|window, cx| {
-                        window.push_notification(super::toast::success(done), cx);
+                        window.push_toast(super::toast::success(done), cx);
                     });
                 }
                 true
@@ -102,7 +102,7 @@ impl RepoHandle {
                             Some((label, fix)) => toast.action(label, fix),
                             None => toast,
                         };
-                        window.push_notification(toast, cx);
+                        window.push_toast(toast, cx);
                     });
                 }
                 false

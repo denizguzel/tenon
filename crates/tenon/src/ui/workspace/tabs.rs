@@ -434,7 +434,7 @@ impl Workspace {
 
 /// The group of the repository at `path` (none for the Start page, and none for a
 /// pinned tab, which stays out of the groups).
-fn tab_group(path: &str, cx: &gpui_kit::App) -> Option<String> {
+pub(super) fn tab_group(path: &str, cx: &gpui_kit::App) -> Option<String> {
     if path.is_empty() {
         return None;
     }

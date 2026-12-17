@@ -10,6 +10,7 @@
 //! text when its field loses focus or takes Enter, and whatever is left when the dialog
 //! closes. Only the language waits for a restart, which a strip at the bottom offers.
 
+use crate::ui::toast::ToastExt as _;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
@@ -826,8 +827,7 @@ impl Preferences {
             Ok(()) => cx.quit(),
             Err(error) => {
                 tracing::warn!("restarting for the new language failed: {error}");
-                window
-                    .push_notification(super::toast::error(fl!("preferences-restart-failed")), cx);
+                window.push_toast(super::toast::error(fl!("preferences-restart-failed")), cx);
             }
         }
     }
@@ -1160,7 +1160,7 @@ fn save_identity(
                 .await;
             if let Err(error) = result {
                 let _ = cx.update(|window, cx| {
-                    window.push_notification(
+                    window.push_toast(
                         super::toast::error(crate::text::error(&error))
                             .title(fl!("preferences-identity-failed")),
                         cx,

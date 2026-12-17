@@ -19,8 +19,8 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, EventEmitter, FocusHandle,
     Hsla, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, actions, div,
-    prelude::FluentBuilder as _, px,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window,
+    actions, div, prelude::FluentBuilder as _, px,
 };
 use tenon_backend::Router;
 use tenon_kit::controls::{ActionButton, IconButton, SearchField, Segment, Segmented};
@@ -221,8 +221,66 @@ enum Line {
         depth: usize,
         recent: bool,
     },
-    /// A folder between a source folder and the repositories in it.
-    Folder { name: String, depth: usize },
+    /// A folder between a source folder and the repositories in it, folded by a click.
+    Folder {
+        name: String,
+        depth: usize,
+        /// What remembers whether it is folded (see [`subfolder_key`]).
+        key: String,
+        /// How many repositories it holds, at any depth.
+        count: usize,
+    },
+}
+
+impl Line {
+    fn depth(&self) -> usize {
+        match self {
+            Line::Repo { depth, .. } | Line::Folder { depth, .. } => *depth,
+        }
+    }
+}
+
+/// What remembers whether the folder `parts` (from the source folder down) is folded.
+fn subfolder_key(folder: &str, parts: &[String]) -> String {
+    format!("subfolder:{folder}/{}", parts.join("/"))
+}
+
+/// The repositories of the source folder `folder` under the folders between, each folder
+/// once before what it holds.
+fn folder_lines(folder: &str, repos: &[String], recent: &[String]) -> Vec<Line> {
+    let rows = crate::repo_scan::tree(folder, repos);
+    let row_depth = |row: &crate::repo_scan::Row| match row {
+        crate::repo_scan::Row::Folder { depth, .. } | crate::repo_scan::Row::Repo { depth, .. } => {
+            *depth
+        }
+    };
+    let mut parts: Vec<String> = Vec::new();
+    let mut lines = Vec::with_capacity(rows.len());
+    for (ix, row) in rows.iter().enumerate() {
+        match row {
+            crate::repo_scan::Row::Folder { name, depth } => {
+                parts.truncate(*depth);
+                parts.push(name.clone());
+                let count = rows[ix + 1..]
+                    .iter()
+                    .take_while(|inner| row_depth(inner) > *depth)
+                    .filter(|inner| matches!(inner, crate::repo_scan::Row::Repo { .. }))
+                    .count();
+                lines.push(Line::Folder {
+                    name: name.clone(),
+                    depth: *depth,
+                    key: subfolder_key(folder, &parts),
+                    count,
+                });
+            }
+            crate::repo_scan::Row::Repo { path, depth } => lines.push(Line::Repo {
+                recent: recent.contains(path),
+                path: path.clone(),
+                depth: *depth,
+            }),
+        }
+    }
+    lines
 }
 
 enum Load<T> {
@@ -256,8 +314,13 @@ pub(super) struct StartView {
     section: Section,
     sort: Sort,
     filter: gpui_kit::Entity<InputState>,
-    /// The blocks folded by their header, by [`Block::key`].
+    /// The blocks folded by their header, by [`Block::key`], and the folders folded in
+    /// them, by [`subfolder_key`].
     collapsed: std::collections::HashSet<String>,
+    /// The list's scrolling, to bring a folder picked on the left to the top.
+    list_scroll: ScrollHandle,
+    /// The folder (by [`subfolder_key`]) to scroll to the top once the list is drawn.
+    reveal: Option<String>,
     /// The selected repository's overview and statistics are shown in place of the list.
     details: bool,
     /// The source folders are being looked through.
@@ -304,6 +367,8 @@ impl StartView {
             sort: Sort::Recent,
             filter,
             collapsed: Default::default(),
+            list_scroll: ScrollHandle::new(),
+            reveal: None,
             details: false,
             scanning: false,
             focus: cx.focus_handle(),
@@ -611,6 +676,38 @@ impl StartView {
                         },
                     )),
                 );
+                // The folders right inside it: a click brings one to the top of the list.
+                for (sub_ix, line) in folder_lines(folder, repos, &[]).into_iter().enumerate() {
+                    let Line::Folder {
+                        name,
+                        depth: 0,
+                        key,
+                        count,
+                    } = line
+                    else {
+                        continue;
+                    };
+                    let source = folder.clone();
+                    nav = nav.child(
+                        div().pl(px_rems(16.)).child(
+                            item(
+                                ElementId::NamedInteger(
+                                    "start-nav-subfolder".into(),
+                                    (ix * 10_000 + sub_ix) as u64,
+                                ),
+                                Ph::Folder,
+                                name,
+                                Some(count),
+                                false,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _: &ClickEvent, _, cx| {
+                                    this.reveal_subfolder(source.clone(), key.clone(), cx)
+                                },
+                            )),
+                        ),
+                    );
+                }
             }
         }
         nav = nav
@@ -664,7 +761,40 @@ impl StartView {
     fn set_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.section = section;
         self.details = false;
+        self.list_scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
         cx.notify();
+    }
+
+    /// Shows the source folder `folder` with its folder `key` unfolded at the top of the
+    /// list. The folders show only while the list is in its own order, unfiltered.
+    fn reveal_subfolder(&mut self, folder: String, key: String, cx: &mut Context<Self>) {
+        self.set_section(Section::Folder(folder.clone()), cx);
+        self.collapsed.remove(&format!("folder:{folder}"));
+        self.collapsed.remove(&key);
+        self.reveal = Some(key);
+    }
+
+    /// `lines` without what the folded folders among them hold.
+    fn unfolded(&self, lines: Vec<Line>) -> Vec<Line> {
+        let mut folded_at: Option<usize> = None;
+        lines
+            .into_iter()
+            .filter(|line| {
+                let depth = line.depth();
+                if let Some(folded) = folded_at {
+                    if depth > folded {
+                        return false;
+                    }
+                    folded_at = None;
+                }
+                if let Line::Folder { key, .. } = line
+                    && self.collapsed.contains(key)
+                {
+                    folded_at = Some(depth);
+                }
+                true
+            })
+            .collect()
     }
 
     /// Shows the overview and statistics of `path` in place of the list.
@@ -828,12 +958,19 @@ impl StartView {
         // listed again under its repository.
         let rows: std::collections::HashSet<String> = self.all_paths().into_iter().collect();
         let blocks = self.blocks(cx);
-        let mut body = v_flex().pb_3();
+        // The rows are the scrolled area's direct children, so one can be scrolled to.
+        let mut body: Vec<AnyElement> = Vec::new();
+        let mut revealed = None;
         if blocks.is_empty() {
-            body = body.child(div().h(px_rems(120.)).child(EmptyState::line(
-                "start-no-matches",
-                fl!("start-no-matches"),
-            )));
+            body.push(
+                div()
+                    .h(px_rems(120.))
+                    .child(EmptyState::line(
+                        "start-no-matches",
+                        fl!("start-no-matches"),
+                    ))
+                    .into_any_element(),
+            );
         }
         for (block_ix, block) in blocks.into_iter().enumerate() {
             let collapsed = self.collapsed.contains(&block.key);
@@ -844,43 +981,64 @@ impl StartView {
                 .count();
             let key = block.key.clone();
             let place = block.folder.as_deref().map(place_icon);
-            body = body.child(
-                div().mt_1().child(
-                    TreeRow::new(
-                        ElementId::NamedInteger("start-block".into(), block_ix as u64),
-                        block.title.clone(),
-                    )
-                    .folder(!collapsed)
-                    .chevron(true)
-                    .count(count)
-                    .when_some(place, |row, place| {
-                        row.trailing(Icon::new(place).size(icon::BADGE))
-                    })
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        if !this.collapsed.remove(&key) {
-                            this.collapsed.insert(key.clone());
-                        }
-                        cx.notify();
-                    }))
-                    .when_some(block.drop_group.clone(), |row, group| {
-                        row.drop_target_for::<DraggedRepo>(move |drag, _, cx| {
-                            let group = group.clone();
-                            super::update_repo_label(&drag.path, cx, |label| label.group = group);
+            body.push(
+                div()
+                    .mt_1()
+                    .child(
+                        TreeRow::new(
+                            ElementId::NamedInteger("start-block".into(), block_ix as u64),
+                            block.title.clone(),
+                        )
+                        .folder(!collapsed)
+                        .chevron(true)
+                        .count(count)
+                        .when_some(place, |row, place| {
+                            row.trailing(Icon::new(place).size(icon::BADGE))
                         })
-                    }),
-                ),
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.toggle_collapsed(&key, cx);
+                        }))
+                        .when_some(
+                            block.drop_group.clone(),
+                            |row, group| {
+                                row.drop_target_for::<DraggedRepo>(move |drag, _, cx| {
+                                    let group = group.clone();
+                                    super::update_repo_label(&drag.path, cx, |label| {
+                                        label.group = group
+                                    });
+                                })
+                            },
+                        ),
+                    )
+                    .into_any_element(),
             );
             if collapsed {
                 continue;
             }
-            for (ix, line) in block.lines.into_iter().enumerate() {
+            let lines = self.unfolded(block.lines);
+            for (ix, line) in lines.into_iter().enumerate() {
                 match line {
-                    Line::Folder { name, depth } => {
-                        body = body.child(
+                    Line::Folder {
+                        name,
+                        depth,
+                        key,
+                        count,
+                    } => {
+                        let open = !self.collapsed.contains(&key);
+                        if self.reveal.as_deref() == Some(key.as_str()) {
+                            revealed = Some(body.len());
+                        }
+                        body.push(
                             TreeRow::new(("start-folder", block_ix * 10_000 + ix), name)
-                                .folder(true)
+                                .folder(open)
+                                .chevron(true)
                                 .muted(true)
-                                .level(depth + 1),
+                                .count(count)
+                                .level(depth + 1)
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    this.toggle_collapsed(&key, cx);
+                                }))
+                                .into_any_element(),
                         );
                     }
                     Line::Repo {
@@ -889,21 +1047,32 @@ impl StartView {
                         recent,
                     } => {
                         let id = ("start-row", block_ix * 10_000 + ix);
-                        body = body
-                            .child(self.repo_row(
-                                id,
-                                &path,
-                                depth,
-                                recent,
-                                block.drop_group.clone(),
-                                cx,
-                            ))
-                            .children(self.worktree_rows(id, &path, depth, &rows, cx));
+                        body.push(
+                            self.repo_row(id, &path, depth, recent, block.drop_group.clone(), cx)
+                                .into_any_element(),
+                        );
+                        body.extend(self.worktree_rows(id, &path, depth, &rows, cx));
                     }
                 }
             }
         }
-        ScrollArea::new("start-list").child(body)
+        if self.reveal.take().is_some()
+            && let Some(ix) = revealed
+        {
+            self.list_scroll.scroll_to_top_of_item(ix);
+        }
+        ScrollArea::new("start-list")
+            .track(&self.list_scroll)
+            .pb_3()
+            .children(body)
+    }
+
+    /// Folds or unfolds the block or folder `key`.
+    fn toggle_collapsed(&mut self, key: &str, cx: &mut Context<Self>) {
+        if !self.collapsed.remove(key) {
+            self.collapsed.insert(key.to_owned());
+        }
+        cx.notify();
     }
 
     /// The groups with their repositories (recent ones and those in the source folders),
@@ -1000,19 +1169,7 @@ impl StartView {
                 // The folders between a source folder and its repositories only help
                 // while nothing is filtered out.
                 let lines = if query.is_empty() && self.sort == Sort::Recent {
-                    crate::repo_scan::tree(folder, repos)
-                        .into_iter()
-                        .map(|row| match row {
-                            crate::repo_scan::Row::Folder { name, depth } => {
-                                Line::Folder { name, depth }
-                            }
-                            crate::repo_scan::Row::Repo { path, depth } => Line::Repo {
-                                recent: self.recent.contains(&path),
-                                path,
-                                depth,
-                            },
-                        })
-                        .collect()
+                    folder_lines(folder, repos, &self.recent)
                 } else {
                     repo_lines(repos.clone())
                 };
@@ -1039,7 +1196,7 @@ impl StartView {
         self.blocks(cx)
             .into_iter()
             .filter(|block| !self.collapsed.contains(&block.key))
-            .flat_map(|block| block.lines)
+            .flat_map(|block| self.unfolded(block.lines))
             .filter_map(|line| match line {
                 Line::Repo { path, .. } => Some(path),
                 Line::Folder { .. } => None,

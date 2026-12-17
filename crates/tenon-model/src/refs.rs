@@ -171,7 +171,7 @@ pub struct RefDetails {
     pub stashes: Vec<RefSummary>,
     /// Worktrees by path; the commit is the one checked out there.
     pub worktrees: Vec<RefSummary>,
-    /// Local branches that `git branch -d` would delete: merged into `HEAD`, and neither
-    /// checked out in a worktree nor the default branch.
+    /// Local branches that `git branch -d` would delete: merged into `HEAD` and behind it,
+    /// and neither checked out in a worktree nor the default branch.
     pub merged_branches: Vec<String>,
 }

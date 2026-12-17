@@ -177,6 +177,8 @@ tab-menu-close-others = Close other tabs
 tab-menu-close-right = Close tabs to the right
 tab-group-collapse = Collapse group
 tab-group-expand = Expand group
+tab-group-compact = Compact tabs
+tab-group-show-titles = Show tab titles
 tab-group-rename = Rename group…
 tab-group-rename-title = Rename group
 tab-group-rename-description = Every repository in the group moves to the new name.
@@ -795,6 +797,7 @@ changes-menu-stage = Stage
 changes-menu-unstage = Unstage
 changes-menu-discard = Discard changes…
 changes-menu-copy-path = Copy path
+file-header-copy-path = Copy path
 changes-menu-show-in-explorer = Show in Explorer
 changes-menu-show-in-explorer-macos = Show in Finder
 changes-menu-show-in-explorer-linux = Show in the file manager
@@ -1824,6 +1827,8 @@ header-push-tooltip = { $count ->
 ## Pinned tabs and tabs that could not open
 tab-menu-pin = Pin tab
 tab-menu-unpin = Unpin tab
+tab-menu-compact = Compact tab
+tab-menu-expand = Show tab title
 tab-menu-close-unopened = Close tabs that could not open
 
 ## Language model providers and their failures
@@ -2168,3 +2173,12 @@ preferences-views-hint = Where you switch between Local Changes, History and Ref
 preferences-views-toolbar = Toolbar
 preferences-views-sidebar = Sidebar
 preferences-views-rail = Rail
+
+## The notification stack
+toasts-count = { $count ->
+        [one] 1 notification
+       *[other] { $count } notifications
+    }
+toasts-show-all = Show all
+toasts-clear-all = Clear all
+toasts-collapse = Collapse

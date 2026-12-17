@@ -126,6 +126,8 @@ pub(super) struct Workspace {
     /// The key of the tab last scrolled into view, so a newly active tab is revealed once.
     revealed_tab: Option<u64>,
     focus_handle: FocusHandle,
+    /// The notifications, in the bottom right corner above everything else.
+    toasts: Entity<super::toast::Toasts>,
     /// Source folders and the repositories found in them, refreshed whenever Command palette
     /// or the Start page opens.
     found: Vec<(String, Vec<String>)>,
@@ -235,6 +237,7 @@ impl Workspace {
             tab_scroll: ScrollHandle::new(),
             revealed_tab: None,
             focus_handle,
+            toasts: cx.new(|cx| super::toast::Toasts::new(window, cx)),
             found: Vec::new(),
             updates: Updates::default(),
             git: Default::default(),
@@ -471,6 +474,8 @@ impl Render for Workspace {
             // mistaken for the installed Tenon.
             .when(!crate::update::RELEASE_BUILD, |this| this.child(DevStripe));
         let root = root.child(chrome::title_bar_guard());
+        // Above the dialogs, which gpui-kit defers at 10 and up.
+        let root = root.child(gpui_kit::deferred(self.toasts.clone()).with_priority(100));
         // Folders dropped onto the window open as repositories.
         let root = root.on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| {
             for path in dropped.paths().iter().filter(|path| path.is_dir()) {

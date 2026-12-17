@@ -143,6 +143,17 @@ fn file_headers(_: &mut Window, cx: &mut App) -> AnyElement {
             ),
         )
         .variant(
+            "With a copy button",
+            framed(
+                None,
+                header("fh-copy")
+                    .status(FileStatus::Modified)
+                    .stats(24, 7)
+                    .on_copy("Copy path", |_, _, _| {}),
+                cx,
+            ),
+        )
+        .variant(
             "Added",
             framed(
                 None,

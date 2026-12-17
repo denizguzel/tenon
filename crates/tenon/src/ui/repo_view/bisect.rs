@@ -1,7 +1,7 @@
 //! `git bisect run` from the bisect band: ask for the command that decides each step, run
 //! it as a write operation (cancellable, through the WSL agent too) and say what it found.
 
-use gpui_kit::component::WindowExt as _;
+use crate::ui::toast::ToastExt as _;
 use gpui_kit::{ClickEvent, Context, IntoElement, Window};
 use tenon_kit::controls::ActionButton;
 use tenon_kit::feedback::{Banner, Kind};
@@ -85,24 +85,24 @@ impl RepoView {
                             |window, cx| match log.map(|log| crate::bisect::outcome(&log)) {
                                 Ok(crate::bisect::Outcome::Found { commit, subject }) => {
                                     let toast = super::bisect_found(&history, commit, subject, cx);
-                                    window.push_notification(toast, cx);
+                                    window.push_toast(toast, cx);
                                 }
                                 Ok(_) => {
                                     tracing::warn!("bisect run ended without a first bad commit")
                                 }
-                                Err(error) => window.push_notification(toast::failure(&error), cx),
+                                Err(error) => window.push_toast(toast::failure(&error), cx),
                             },
                         );
                 }
                 Err(error) if error.kind == ErrorKind::Cancelled => {
                     let _ = cx.update(|window, cx| {
-                        window.push_notification(toast::warning(fl!("bisect-run-cancelled")), cx);
+                        window.push_toast(toast::warning(fl!("bisect-run-cancelled")), cx);
                     });
                 }
                 Err(error) => {
                     tracing::warn!("bisect run failed: {error}");
                     let _ = cx.update(|window, cx| {
-                        window.push_notification(toast::failure(&error), cx);
+                        window.push_toast(toast::failure(&error), cx);
                     });
                 }
             }

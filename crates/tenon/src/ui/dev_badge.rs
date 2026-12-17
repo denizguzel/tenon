@@ -3,9 +3,9 @@
 //! time; the commit ends in `*` when the checkout had uncommitted changes), details on
 //! hover and a menu of developer shortcuts.
 
+use crate::ui::toast::ToastExt as _;
 use std::path::PathBuf;
 
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::{Context, IntoElement, prelude::FluentBuilder as _};
 use tenon_kit::chrome::DevBadge;
 use tenon_kit::menu::{Menu, MenuItem};
@@ -150,7 +150,7 @@ impl Workspace {
             Ok(_) => cx.quit(),
             Err(error) => {
                 tracing::warn!("restarting failed: {error}");
-                window.push_notification(super::toast::error(error.to_string()), cx);
+                window.push_toast(super::toast::error(error.to_string()), cx);
             }
         }
     }

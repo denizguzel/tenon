@@ -150,13 +150,13 @@ pub(super) fn copy_to_clipboard(
     window: &mut gpui_kit::Window,
     cx: &mut gpui_kit::App,
 ) {
-    use gpui_kit::component::{WindowExt as _, notification::Notification};
-    struct Copied;
+    use toast::ToastExt as _;
     let shown = crate::text::shorten_middle(text.lines().next().unwrap_or_default(), 52);
     cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
-    window.push_notification(
-        Notification::from(toast::success(shown).title(crate::i18n::fl!("copied-to-clipboard")))
-            .id::<Copied>(),
+    window.push_toast(
+        toast::success(shown)
+            .title(crate::i18n::fl!("copied-to-clipboard"))
+            .key("copied"),
         cx,
     );
 }
@@ -168,11 +168,11 @@ pub(super) fn launch(
     window: &mut gpui_kit::Window,
     cx: &mut gpui_kit::App,
 ) {
-    use gpui_kit::component::WindowExt as _;
+    use toast::ToastExt as _;
     if let Err(error) = command.spawn() {
         let program = command.get_program().to_string_lossy().into_owned();
         tracing::warn!("cannot start {program}: {error}");
-        window.push_notification(
+        window.push_toast(
             toast::error(error.to_string())
                 .title(crate::i18n::fl!("launch-failed", program = program)),
             cx,

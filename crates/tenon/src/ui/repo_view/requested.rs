@@ -1,7 +1,7 @@
 //! Showing what a command line asked for: a commit in History, or the changes between
 //! two commits (or a commit and the working tree). See `crate::handoff`.
 
-use gpui_kit::component::WindowExt as _;
+use crate::ui::toast::ToastExt as _;
 use gpui_kit::{Context, Window};
 use tenon_model::CommitId;
 
@@ -56,7 +56,7 @@ impl RepoView {
                 let mut ids = match resolved {
                     Ok(ids) => ids.into_iter(),
                     Err(revision) => {
-                        window.push_notification(
+                        window.push_toast(
                             toast::error(fl!("requested-unknown-revision", revision = revision)),
                             cx,
                         );

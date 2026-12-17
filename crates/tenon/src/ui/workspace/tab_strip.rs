@@ -116,7 +116,7 @@ impl Workspace {
     /// Tab `ix`: where it lives, its title and its trailing slot, its group's underline and
     /// its context menu. It activates on a click, closes on a middle click and is dragged to
     /// move. Tabs are as wide as their whole title and never shrink: when they do not fit,
-    /// the strip scrolls. A pinned tab is only its badge.
+    /// the strip scrolls. A pinned or compact tab is only its badge.
     fn render_tab(
         &self,
         ix: usize,
@@ -127,7 +127,8 @@ impl Workspace {
     ) -> impl IntoElement {
         let tab = &self.tabs[ix];
         let (workspace, key) = (cx.entity(), tab.key);
-        let pinned = label.pinned && !tab.path.is_empty();
+        // Pinned and compact tabs both show only their badge.
+        let small = (label.pinned || label.compact) && !tab.path.is_empty();
         let tab_color = label
             .color
             .map(|color| crate::ui::start::label_color(color, cx));
@@ -148,10 +149,10 @@ impl Workspace {
             TabState::Failed(_) => TabStatus::Failed,
             _ => TabStatus::Ready,
         };
-        // The full path as opened; the title is only the folder name. A pinned tab, which
-        // shows no title, names it first.
+        // The full path as opened; the title is only the folder name. A pinned or compact
+        // tab, which shows no title, names it first.
         let full_path = (!tab.path.is_empty()).then(|| {
-            SharedString::from(if pinned {
+            SharedString::from(if small {
                 format!("{title}\n{}", tab.path)
             } else {
                 tab.path.clone()
@@ -223,7 +224,7 @@ impl Workspace {
         if label.group.is_some() {
             item = item.group(group_color);
         }
-        if pinned {
+        if small {
             item = item.badge(crate::ui::start::tab_badge(&tab.path, &tab.title, cx));
         }
         item
@@ -272,6 +273,7 @@ fn tab_menu(workspace: &Entity<Workspace>, key: u64, cx: &App) -> Menu {
         })
     };
     let pinned = super::tabs::is_pinned(&path, cx);
+    let compact = !path.is_empty() && crate::ui::repo_label(&path, cx).compact;
     let any_failed = this
         .tabs
         .iter()
@@ -291,6 +293,22 @@ fn tab_menu(workspace: &Entity<Workspace>, key: u64, cx: &App) -> Menu {
                     pin_workspace.update(cx, |this, cx| this.toggle_pin(key, cx))
                 }),
             )
+            // A pinned tab is small already.
+            .when(!pinned, |menu| {
+                let compact_path = path.clone();
+                menu.item(
+                    MenuItem::new(if compact {
+                        fl!("tab-menu-expand")
+                    } else {
+                        fl!("tab-menu-compact")
+                    })
+                    .on_click(move |_, _, cx| {
+                        crate::ui::update_repo_label(&compact_path, cx, |label| {
+                            label.compact = !label.compact
+                        })
+                    }),
+                )
+            })
             .separator()
             .item(copy(fl!("tab-menu-copy-path"), path.clone()));
         if let Some(linux) = linux_path(&path) {
@@ -504,10 +522,33 @@ fn group_menu(workspace: &Entity<Workspace>, name: &str, cx: &App) -> Menu {
         };
     let (color_workspace, color_name) = (workspace.clone(), name.to_owned());
     let ungroup_name = name.to_owned();
+    // The group's tabs, to make them all compact or show their titles again.
+    let paths: Vec<String> = workspace
+        .read(cx)
+        .tabs
+        .iter()
+        .filter(|tab| super::tabs::tab_group(&tab.path, cx).as_deref() == Some(name))
+        .map(|tab| tab.path.clone())
+        .collect();
+    let all_compact = paths
+        .iter()
+        .all(|path| crate::ui::repo_label(path, cx).compact);
     Menu::new()
         .item(item(fl!("tab-group-rename"), |this, name, window, cx| {
             this.ask_to_rename_group(name.to_owned(), window, cx)
         }))
+        .item(
+            MenuItem::new(if all_compact {
+                fl!("tab-group-show-titles")
+            } else {
+                fl!("tab-group-compact")
+            })
+            .on_click(move |_, _, cx| {
+                for path in &paths {
+                    crate::ui::update_repo_label(path, cx, |label| label.compact = !all_compact);
+                }
+            }),
+        )
         // The color submenu is the Start page's.
         .append(crate::ui::start::color_menu(
             current,

@@ -1,7 +1,7 @@
 //! The checkpoint: the worktree's files saved at some moment, and what changed since.
 //! Made for looking over what a coding agent (or anybody else) did in between.
 
-use gpui_kit::component::WindowExt as _;
+use crate::ui::toast::ToastExt as _;
 use gpui_kit::{AnyElement, Context, IntoElement, Window};
 use tenon_kit::chrome::DropdownTrigger;
 use tenon_kit::foundations::Tone;
@@ -100,9 +100,9 @@ impl RepoView {
                         };
                         this.checkpoint = checkpoint;
                         this.count_checkpoint_changes(cx);
-                        window.push_notification(toast::success(message).autohide(true), cx);
+                        window.push_toast(toast::success(message).autohide(true), cx);
                     }
-                    Err(error) => window.push_notification(toast::failure(&error), cx),
+                    Err(error) => window.push_toast(toast::failure(&error), cx),
                 }
                 cx.notify();
             });
@@ -126,7 +126,7 @@ impl RepoView {
             let result = task.await;
             let _ = cx.update(|window, cx| match result {
                 Ok(now) => compare::open(repo, commit, CompareWith::Checkpoint(now), window, cx),
-                Err(error) => window.push_notification(toast::failure(&error), cx),
+                Err(error) => window.push_toast(toast::failure(&error), cx),
             });
         })
         .detach();

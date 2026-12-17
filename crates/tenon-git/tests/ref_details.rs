@@ -14,6 +14,10 @@ fn details_list_commits_and_merged_branches() {
     git(dir, &["branch", "done"]);
     // Merged but checked out in another worktree: kept.
     git(dir, &["branch", "busy"]);
+    write(dir, "a.txt", "two\n");
+    commit_all(dir, "more");
+    // On master's own commit: in step, not merged.
+    git(dir, &["branch", "level"]);
     let wt = dir.join("wt");
     git(
         dir,

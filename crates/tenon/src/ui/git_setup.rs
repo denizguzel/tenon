@@ -3,9 +3,9 @@
 //! old), and installing Git for Windows with winget. WSL repositories use the git inside
 //! WSL and never need this.
 
+use crate::ui::toast::ToastExt as _;
 use std::path::PathBuf;
 
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, IntoElement, ParentElement as _, Styled as _, Task, Window,
     div,
@@ -128,7 +128,7 @@ impl Workspace {
             Some(_) => super::toast::warning(self.git.status_text()),
         };
         self.git.announce = false;
-        window.push_notification(toast, cx);
+        window.push_toast(toast, cx);
     }
 
     /// Runs winget in a console window of its own to install (or update) Git for Windows,
@@ -141,7 +141,7 @@ impl Workspace {
         );
         match winget_console(&script) {
             Ok(mut child) => {
-                window.push_notification(
+                window.push_toast(
                     super::toast::success(fl!("git-winget-started")).autohide(true),
                     cx,
                 );
@@ -157,7 +157,7 @@ impl Workspace {
             }
             Err(err) => {
                 tracing::warn!("cannot start winget: {err}");
-                window.push_notification(super::toast::error(fl!("git-winget-failed")), cx);
+                window.push_toast(super::toast::error(fl!("git-winget-failed")), cx);
             }
         }
     }

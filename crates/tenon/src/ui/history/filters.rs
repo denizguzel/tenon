@@ -428,7 +428,7 @@ impl HistoryView {
     /// which opens the Author panel. A chip picks or drops its author in the Author chip.
     /// The counts cover every branch, whatever the log shows.
     pub(super) fn render_author_strip(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.view.author_strip_hidden {
+        if !self.view.author_strip_shown {
             return None;
         }
         if !self.author_strip.requested {
@@ -454,7 +454,7 @@ impl HistoryView {
                             .icon(Ph::EyeSlash)
                             .on_click(|_, _, cx| {
                                 crate::ui::update_view_options(cx, |view| {
-                                    view.author_strip_hidden = true;
+                                    view.author_strip_shown = false;
                                 });
                             }),
                     )
@@ -680,10 +680,10 @@ impl HistoryView {
                         "history-authors-strip-toggle",
                         fl!("history-authors-show"),
                         None,
-                        !self.view.author_strip_hidden,
+                        self.view.author_strip_shown,
                         |_, _, cx| {
                             crate::ui::update_view_options(cx, |view| {
-                                view.author_strip_hidden = !view.author_strip_hidden;
+                                view.author_strip_shown = !view.author_strip_shown;
                             });
                         },
                         cx,

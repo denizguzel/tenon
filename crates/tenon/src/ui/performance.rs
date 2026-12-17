@@ -2,6 +2,7 @@
 //! shows the timings, the repository's sizes and what could make it faster, with a click
 //! to apply a suggestion and a button that copies everything as text.
 
+use crate::ui::toast::ToastExt as _;
 use std::collections::HashSet;
 
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
@@ -133,13 +134,13 @@ impl Performance {
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(_) => {
                     this.applied.insert(ix);
-                    window.push_notification(
+                    window.push_toast(
                         super::toast::success(fl!("perf-applied", title = tip.title())),
                         cx,
                     );
                     cx.notify();
                 }
-                Err(error) => window.push_notification(
+                Err(error) => window.push_toast(
                     super::toast::error(text::error(&error)).title(fl!("perf-apply-failed")),
                     cx,
                 ),

@@ -1,8 +1,9 @@
 //! Stories of `tenon_kit::feedback`.
 
-use gpui_kit::component::{h_flex, switch::Switch, v_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, switch::Switch, v_flex};
 use gpui_kit::{
-    AnyElement, App, ClickEvent, IntoElement, ParentElement as _, Styled as _, Window, div, rems,
+    AnyElement, App, ClickEvent, IntoElement, ParentElement as _, Styled as _, Window, div, px,
+    rems,
 };
 use tenon_kit::controls::{ActionButton, Link};
 use tenon_kit::feedback::{
@@ -578,9 +579,73 @@ fn toast(_: &mut Window, _: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-fn stack_of(id: &'static str, expanded: bool) -> ToastStack {
-    ToastStack::new(
-        id,
+/// The height of the window corner a stack scenario is drawn in.
+const CORNER_HEIGHT: f32 = 400.;
+
+/// `stack` in the bottom right corner of a window `CORNER_HEIGHT` tall, as the app places
+/// it: whatever it holds has to stay inside.
+fn corner(stack: ToastStack, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    div()
+        .relative()
+        .w_full()
+        .h(px(CORNER_HEIGHT))
+        .rounded(theme.radius_lg)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.sidebar)
+        .overflow_hidden()
+        .child(
+            div()
+                .absolute()
+                .bottom_3()
+                .right_3()
+                .child(stack.max_height(px(CORNER_HEIGHT - 24.))),
+        )
+        .into_any_element()
+}
+
+/// A stack with the app's links and labels; `summary` says how many there are.
+fn stack(id: &'static str, toasts: Vec<Toast>, expanded: bool) -> ToastStack {
+    let summary = format!("{} notifications", toasts.len());
+    ToastStack::new(id, toasts)
+        .expanded(expanded)
+        .summary(summary)
+        .on_expand("Show all", |_, _, _| {})
+        .on_collapse("Collapse", |_, _, _| {})
+        .on_clear("Clear all", |_, _, _| {})
+}
+
+/// `count` failures in a row, as a fetch of every remote or a bulk delete can leave.
+fn failures_in_a_row(count: usize) -> Vec<Toast> {
+    let samples = [
+        (
+            "Push failed",
+            "The remote has newer commits. Pull first, then push again.",
+        ),
+        ("Fetch failed", "Could not resolve host: github.com."),
+        (
+            "Could not delete feature/login",
+            "The branch is not fully merged.",
+        ),
+        (
+            "Checkout failed",
+            "Your local changes would be overwritten.",
+        ),
+    ];
+    (0..count)
+        .map(|ix| {
+            let (title, message) = samples[ix % samples.len()];
+            Toast::new(("fail", ix), Kind::Danger)
+                .title(title)
+                .message(message)
+                .on_close("Close", |_, _, _| {})
+        })
+        .collect()
+}
+
+fn toasts(_: &mut Window, cx: &mut App) -> AnyElement {
+    let three = || {
         vec![
             sample_toast("s1", Kind::Success, "Fetched", "origin, 3 new commits"),
             sample_toast(
@@ -595,28 +660,107 @@ fn stack_of(id: &'static str, expanded: bool) -> ToastStack {
                 "Push failed",
                 "The remote has newer commits.",
             ),
-            sample_toast(
-                "s4",
-                Kind::Info,
-                "Update available",
-                "Version 0.15 is ready.",
-            ),
+        ]
+    };
+    let long = sample_toast(
+        "long",
+        Kind::Danger,
+        "Pull failed",
+        "Your local changes to the following files would be overwritten by merge: \
+         src/app/core/services/customer.service.ts, src/app/core/services/order.service.ts, \
+         src/app/shared/components/table/table.component.ts and 14 more. Commit or stash \
+         them before you pull.",
+    )
+    .details(
+        "Show details",
+        "Hide details",
+        [
+            "error: Your local changes would be overwritten by merge:",
+            "\tsrc/app/core/services/customer.service.ts",
         ],
-    )
-    .expanded(expanded)
-}
-
-fn toasts(_: &mut Window, _: &mut App) -> AnyElement {
-    specimen(
-        "Stack of four",
-        "Collapsed, the newest is in front and the top edges of two before it peek; expanded (pointer over it), all show.",
-        h_flex()
-            .gap_8()
-            .items_start()
-            .child(stack_of("stack-collapsed", false))
-            .child(stack_of("stack-expanded", true)),
-    )
-    .into_any_element()
+    );
+    let repeated = vec![
+        sample_toast("r1", Kind::Success, "Fetched", "origin, 3 new commits"),
+        sample_toast(
+            "r2",
+            Kind::Danger,
+            "Fetch failed",
+            "Could not resolve host: github.com.",
+        )
+        .repeat(4),
+    ];
+    let update = vec![
+        sample_toast("u1", Kind::Success, "Fetched", "origin, 3 new commits"),
+        sample_toast(
+            "u2",
+            Kind::Info,
+            "Update available",
+            "Version 0.16 is ready.",
+        )
+        .action(ActionButton::primary("u-restart", "Restart").small())
+        .action(ActionButton::ghost("u-later", "Later").small()),
+    ];
+    let closed = variants()
+        .columns(2)
+        .variant(
+            "One notification: just the card",
+            corner(
+                stack(
+                    "c-one",
+                    vec![sample_toast(
+                        "o1",
+                        Kind::Success,
+                        "Fetched",
+                        "origin, 3 new commits",
+                    )],
+                    false,
+                ),
+                cx,
+            ),
+        )
+        .variant(
+            "Three: the newest in front, two edges behind, a bar with the count",
+            corner(stack("c-three", three(), false), cx),
+        )
+        .variant(
+            "Twelve failures in a row: still one card tall",
+            corner(stack("c-twelve", failures_in_a_row(12), false), cx),
+        )
+        .variant(
+            "The same failure four times: one card with \u{00d7}4",
+            corner(stack("c-repeat", repeated, false), cx),
+        )
+        .variant(
+            "A long message: three lines in front, the rest in the open stack",
+            corner(stack("c-long", vec![long], false), cx),
+        )
+        .variant(
+            "Actions on the newest",
+            corner(stack("c-update", update, false), cx),
+        );
+    let open = variants()
+        .columns(2)
+        .variant(
+            "Open, three: they fit",
+            corner(stack("o-three", three(), true), cx),
+        )
+        .variant(
+            "Open, twelve: the list scrolls inside the card",
+            corner(stack("o-twelve", failures_in_a_row(12), true), cx),
+        );
+    v_flex()
+        .w_full()
+        .child(specimen(
+            "Closed",
+            "The default. However many toasts there are, the stack is one card tall: the newest in front, the top edges of up to two before it, and from two on a bar with the count, Show all and Clear all. Hovering only holds the timers; it opens nothing.",
+            closed,
+        ))
+        .child(specimen(
+            "Open",
+            "Show all (or a click on an edge behind) lists every toast in one card, newest first, under a header with the count, Clear all and Collapse. Past the room the window leaves, the list scrolls inside the card.",
+            open,
+        ))
+        .into_any_element()
 }
 
 fn failures(_: &mut Window, _: &mut App) -> AnyElement {

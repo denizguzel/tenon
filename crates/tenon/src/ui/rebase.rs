@@ -2,6 +2,7 @@
 //! (pick, reword, edit, squash, fixup, drop), reorderable, then run in one go.
 
 use crate::ui::icons::Ph;
+use crate::ui::toast::ToastExt as _;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, input::TextareaState, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
@@ -97,10 +98,10 @@ pub(super) fn open(repo: RepoHandle, onto: CommitId, window: &mut Window, cx: &m
             let result = task.await;
             let _ = cx.update(|window, cx| match result {
                 Ok(commits) if commits.is_empty() => {
-                    window.push_notification(fl!("rebase-nothing"), cx);
+                    window.push_toast(fl!("rebase-nothing"), cx);
                 }
                 Ok(commits) => show(repo, onto, commits, window, cx),
-                Err(error) => window.push_notification(super::toast::failure(&error), cx),
+                Err(error) => window.push_toast(super::toast::failure(&error), cx),
             });
         })
         .detach();
@@ -422,7 +423,7 @@ pub(super) fn quick(
             };
             let _ = cx.update(|window, cx| {
                 let failed = |error: &tenon_model::Error, window: &mut Window, cx: &mut App| {
-                    window.push_notification(super::toast::failure(error), cx);
+                    window.push_toast(super::toast::failure(error), cx);
                 };
                 let commits = match commits {
                     Ok(commits) => commits,
@@ -436,7 +437,7 @@ pub(super) fn quick(
                 // the current branch.
                 let position = commits.iter().position(|summary| summary.id == commit);
                 let Some(ix) = position.filter(|&ix| !quick.melds() || ix > 0) else {
-                    window.push_notification(fl!("rebase-quick-not-on-branch"), cx);
+                    window.push_toast(fl!("rebase-quick-not-on-branch"), cx);
                     return;
                 };
                 let subject = commits[ix].summary.clone();

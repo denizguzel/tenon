@@ -1,6 +1,7 @@
 //! The Pull and Push dialogs: pick the remote branch and the options, then run
 //! with progress (and cancel) on the toolbar button.
 
+use crate::ui::toast::ToastExt as _;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, input::InputState, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Global, InteractiveElement as _, IntoElement,
@@ -87,7 +88,7 @@ pub(super) fn open_pull(
         })
         .collect();
     if choices.is_empty() {
-        window.push_notification(fl!("pull-no-remote-branches"), cx);
+        window.push_toast(fl!("pull-no-remote-branches"), cx);
         return;
     }
     let form = cx.new(|_| PullForm {
@@ -285,7 +286,7 @@ pub(super) fn open_push(
         } else {
             fl!("push-detached")
         };
-        window.push_notification(message, cx);
+        window.push_toast(message, cx);
         return;
     };
     let remotes = refs

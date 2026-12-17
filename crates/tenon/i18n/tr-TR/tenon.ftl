@@ -169,6 +169,8 @@ tab-menu-close-others = Diğer sekmeleri kapat
 tab-menu-close-right = Sağdaki sekmeleri kapat
 tab-group-collapse = Grubu daralt
 tab-group-expand = Grubu genişlet
+tab-group-compact = Sekmeleri küçült
+tab-group-show-titles = Sekme adlarını göster
 tab-group-rename = Grubu yeniden adlandır…
 tab-group-rename-title = Grubu yeniden adlandır
 tab-group-rename-description = Gruptaki tüm repolar yeni ada taşınır.
@@ -570,6 +572,7 @@ changes-menu-stage = Stage'le
 changes-menu-unstage = Stage'den çıkar
 changes-menu-discard = Değişiklikleri at…
 changes-menu-copy-path = Yolu kopyala
+file-header-copy-path = Yolu kopyala
 changes-menu-show-in-explorer = Explorer'da göster
 changes-menu-show-in-explorer-macos = Finder'da göster
 changes-menu-show-in-explorer-linux = Dosya yöneticisinde göster
@@ -1788,6 +1791,8 @@ header-push-tooltip = { $count ->
 ## Pinned tabs and tabs that could not open
 tab-menu-pin = Sekmeyi sabitle
 tab-menu-unpin = Sabitlemeyi kaldır
+tab-menu-compact = Sekmeyi küçült
+tab-menu-expand = Sekme adını göster
 tab-menu-close-unopened = Açılamayan sekmeleri kapat
 
 ## Language model providers and their failures
@@ -2114,3 +2119,9 @@ preferences-views-hint = Yerel Değişiklikler, Geçmiş ve Referanslar arasınd
 preferences-views-toolbar = Araç çubuğu
 preferences-views-sidebar = Kenar çubuğu
 preferences-views-rail = Ray
+
+## The notification stack
+toasts-count = { $count } bildirim
+toasts-show-all = Tümünü göster
+toasts-clear-all = Tümünü temizle
+toasts-collapse = Daralt

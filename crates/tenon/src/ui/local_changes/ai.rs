@@ -4,9 +4,10 @@
 //! The model runs on a thread of its own (`Provider::complete` blocks), the context is
 //! gathered by the backend next to the files.
 
+use crate::ui::toast::ToastExt as _;
 use std::rc::Rc;
 
-use gpui_kit::component::{WindowExt as _, h_flex};
+use gpui_kit::component::h_flex;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, IntoElement, Subscription, Task, Window,
     prelude::FluentBuilder as _,
@@ -187,7 +188,7 @@ impl LocalChangesView {
             }
         };
         if self.staged.rows.is_empty() && !self.amend {
-            window.push_notification(
+            window.push_toast(
                 crate::ui::toast::warning(fl!("ai-nothing-staged"))
                     .title(fl!("ai-nothing-staged-title")),
                 cx,
@@ -223,7 +224,7 @@ impl LocalChangesView {
                 spent_usd,
                 limit_usd,
             } => {
-                window.push_notification(
+                window.push_toast(
                     crate::ui::toast::warning(fl!(
                         "ai-limit-warning",
                         spent = crate::ai::cost_text(spent_usd),
@@ -521,7 +522,7 @@ impl LocalChangesView {
         tracing::warn!("AI commit message failed: {error}");
         self.restore_undo(window, cx);
         self.ai.last = None;
-        window.push_notification(
+        window.push_toast(
             crate::ui::toast::error(crate::text::error(error))
                 .title(fl!("ai-failed-title"))
                 .autohide(false),

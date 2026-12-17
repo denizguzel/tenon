@@ -1,9 +1,9 @@
 //! Conflicted files: the conflict editor, the whole-file choices and staging what is
 //! resolved.
 
+use crate::ui::toast::ToastExt as _;
 use std::collections::HashMap;
 
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, IntoElement, Window,
     prelude::FluentBuilder as _,
@@ -199,7 +199,7 @@ impl LocalChangesView {
                 this.staging_resolved = false;
                 cx.notify();
                 if operations.is_empty() {
-                    window.push_notification(
+                    window.push_toast(
                         crate::ui::toast::warning(fl!("conflict-stage-resolved-none")),
                         cx,
                     );

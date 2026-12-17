@@ -1,6 +1,7 @@
 //! git-flow: set it up, start a feature, release or hotfix, and
 //! finish the branch that is checked out.
 
+use crate::ui::toast::ToastExt as _;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -106,7 +107,7 @@ pub(super) fn request(flow: FlowContext, request: Request, window: &mut Window, 
                 let name = name.to_owned();
                 open_finish(flow.repo.clone(), config, kind, name, window, cx);
             }
-            None => window.push_notification(super::toast::warning(fl!("flow-finish-none")), cx),
+            None => window.push_toast(super::toast::warning(fl!("flow-finish-none")), cx),
         },
     }
 }

@@ -9,9 +9,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, ElementId, Entity, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, rems,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyBinding, MouseButton,
+    ParentElement as _, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, prelude::FluentBuilder as _, rems,
 };
 use tenon_kit::controls::{ActionButton, SearchField};
 use tenon_kit::feedback::{Callout, Kind};
@@ -259,6 +259,11 @@ impl RepoView {
             }
         }
         let SidebarOut { elements, rows } = out;
+        // The row each child is, to put the cursor there when it is pressed.
+        let mut row_of: Vec<Option<SharedString>> = vec![None; elements.len()];
+        for row in &rows {
+            row_of[row.element] = Some(row.id.clone());
+        }
         self.sidebar_keys.rows = rows;
         let scroll = self.sidebar_keys.scroll.clone();
 
@@ -309,16 +314,16 @@ impl RepoView {
                             .role(Role::Tree)
                             .aria_label(fl!("sidebar-tree-label"))
                             .on_action(cx.listener(|this, _: &CursorUp, _, cx| {
-                                this.move_sidebar_cursor(-1, cx);
+                                this.step_sidebar_cursor(-1, cx);
                             }))
                             .on_action(cx.listener(|this, _: &CursorDown, _, cx| {
-                                this.move_sidebar_cursor(1, cx);
+                                this.step_sidebar_cursor(1, cx);
                             }))
                             .on_action(cx.listener(|this, _: &CursorFirst, _, cx| {
-                                this.move_sidebar_cursor(isize::MIN, cx);
+                                this.step_sidebar_cursor(isize::MIN, cx);
                             }))
                             .on_action(cx.listener(|this, _: &CursorLast, _, cx| {
-                                this.move_sidebar_cursor(isize::MAX, cx);
+                                this.step_sidebar_cursor(isize::MAX, cx);
                             }))
                             .on_action(cx.listener(|this, _: &CursorLeft, _, cx| {
                                 this.sidebar_left_right(false, cx);
@@ -360,11 +365,23 @@ impl RepoView {
                                 this.sidebar_keys.selection.set(order);
                                 cx.notify();
                             }))
-                            .children(
-                                elements
-                                    .into_iter()
-                                    .map(|element| div().flex_none().child(element)),
-                            ),
+                            .children(elements.into_iter().zip(row_of).map(|(element, id)| {
+                                div().flex_none().child(element).when_some(id, |this, id| {
+                                    // Pressing a row puts the cursor on it and gives the
+                                    // rows the keyboard, so the arrows go on from there.
+                                    this.on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, window, cx| {
+                                            this.sidebar_keys.cursor = Some(id.clone());
+                                            this.sidebar_keys.focus.focus(window, cx);
+                                            // Keeps a focusable parent from taking the
+                                            // focus back as the press bubbles up.
+                                            window.prevent_default();
+                                            cx.notify();
+                                        }),
+                                    )
+                                })
+                            })),
                     )
                     .child(Scrollbar::vertical(&scroll)),
             )
@@ -487,6 +504,31 @@ impl RepoView {
             keys.cursor = Some(keys.rows[ix].id.clone());
             self.scroll_to_sidebar_cursor();
             cx.notify();
+        }
+    }
+
+    /// Up, Down, Home and End: the cursor moves, and a ref or stash it lands on is picked
+    /// and shown like a click does. Several picked refs stay picked.
+    fn step_sidebar_cursor(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let before = self.sidebar_keys.cursor.clone();
+        self.move_sidebar_cursor(delta, cx);
+        let keys = &self.sidebar_keys;
+        if keys.cursor == before || keys.selection.is_multiple() {
+            return;
+        }
+        let Some(kind) = keys.cursor_ix().map(|ix| keys.rows[ix].kind.clone()) else {
+            return;
+        };
+        match kind.picked() {
+            Some(picked) => self.sidebar_keys.selection.click(picked),
+            None => self.sidebar_keys.selection.clear(),
+        }
+        match kind {
+            RowKind::Branch { commit, .. }
+            | RowKind::RemoteBranch { commit, .. }
+            | RowKind::Tag { commit, .. }
+            | RowKind::Commit(commit) => self.reveal(commit, cx),
+            _ => cx.notify(),
         }
     }
 

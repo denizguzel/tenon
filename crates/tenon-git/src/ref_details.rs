@@ -72,7 +72,14 @@ impl GitRepo {
             .lines()
             .filter_map(|line| line.trim().strip_prefix("refs/heads/"))
             .filter(|name| {
-                !DEFAULT_BRANCHES.contains(name)
+                // One on the very commit `HEAD` is on was never merged, it only stands at
+                // the same place (an environment branch in step with the current one).
+                let level = refs
+                    .branches
+                    .iter()
+                    .any(|b| b.name == *name && Some(&b.target) == refs.head_commit.as_ref());
+                !level
+                    && !DEFAULT_BRANCHES.contains(name)
                     && default.as_deref() != Some(*name)
                     && !checked_out.contains(name)
                     && !refs.branches.iter().any(|b| b.is_head && b.name == *name)

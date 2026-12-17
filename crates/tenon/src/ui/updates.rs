@@ -4,6 +4,7 @@
 //! background, and the badge then offers to restart into it; Tenon restarts only on that
 //! click (or runs the new version the next time it starts).
 
+use crate::ui::toast::ToastExt as _;
 use std::time::Duration;
 
 use gpui_kit::component::{
@@ -70,7 +71,7 @@ impl Workspace {
     /// "Check for updates" from the command palette: also says when there is nothing new.
     pub(super) fn check_for_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if update::package_managed() {
-            window.push_notification(fl!("update-package-managed"), cx);
+            window.push_toast(fl!("update-package-managed"), cx);
             return;
         }
         cx.spawn_in(window, async move |this, cx| {
@@ -103,13 +104,13 @@ impl Workspace {
             }
             Ok(None) => {
                 if manual {
-                    window.push_notification(fl!("update-none"), cx);
+                    window.push_toast(fl!("update-none"), cx);
                 }
             }
             Err(error) => {
                 tracing::warn!("update check failed: {error}");
                 if manual {
-                    window.push_notification(super::toast::error(fl!("update-failed")), cx);
+                    window.push_toast(super::toast::error(fl!("update-failed")), cx);
                 }
             }
         }
@@ -231,14 +232,11 @@ impl Workspace {
                 match result {
                     Ok(exe) => {
                         this.updates.ready = Some(exe);
-                        window.push_notification(fl!("update-ready-toast"), cx);
+                        window.push_toast(fl!("update-ready-toast"), cx);
                     }
                     Err(error) => {
                         tracing::warn!("update failed: {error}");
-                        window.push_notification(
-                            super::toast::error(fl!("update-install-failed")),
-                            cx,
-                        );
+                        window.push_toast(super::toast::error(fl!("update-install-failed")), cx);
                     }
                 }
                 cx.notify();
@@ -258,7 +256,7 @@ impl Workspace {
             Ok(()) => cx.quit(),
             Err(error) => {
                 tracing::warn!("restarting into the update failed: {error}");
-                window.push_notification(super::toast::error(fl!("update-restart-failed")), cx);
+                window.push_toast(super::toast::error(fl!("update-restart-failed")), cx);
             }
         }
     }

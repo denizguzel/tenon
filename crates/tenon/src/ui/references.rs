@@ -2,6 +2,7 @@
 //! sortable tables in tabs with their counts, a filter box and clean-up buttons. The rows,
 //! their filtering and sorting are in `crate::references`.
 
+use crate::ui::toast::ToastExt as _;
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -261,7 +262,7 @@ impl ReferencesView {
                         }
                         if deleted > 0 {
                             let _ = cx.update(|window, cx| {
-                                window.push_notification(
+                                window.push_toast(
                                     super::toast::success(fl!(
                                         "references-deleted-merged",
                                         count = deleted

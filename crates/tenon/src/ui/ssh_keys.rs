@@ -2,6 +2,7 @@
 //! use, a Copy button for each, and making a new key. Git in a WSL repository signs in
 //! with the distribution's keys, so the place of the active repository is shown first.
 
+use crate::ui::toast::ToastExt as _;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, WindowExt as _, h_flex, input::InputState, v_flex,
 };
@@ -140,11 +141,9 @@ impl SshKeys {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.generating = false;
                 match result {
-                    Ok(file) => window.push_notification(
-                        super::toast::success(fl!("ssh-generated", file = file)),
-                        cx,
-                    ),
-                    Err(error) => window.push_notification(
+                    Ok(file) => window
+                        .push_toast(super::toast::success(fl!("ssh-generated", file = file)), cx),
+                    Err(error) => window.push_toast(
                         super::toast::error(error.to_string()).title(fl!("ssh-generate-failed")),
                         cx,
                     ),

@@ -2,9 +2,9 @@
 //! working tree (`git apply`). The UI reads and writes the files on the Windows side; the
 //! backend only sees the patch text, so this works the same for WSL repositories.
 
+use crate::ui::toast::ToastExt as _;
 use std::path::PathBuf;
 
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::{App, PathPromptOptions, Window};
 use tenon_model::{CommitId, ErrorKind, Operation, PatchTarget};
 
@@ -41,9 +41,10 @@ pub(super) fn save_commit(repo: RepoHandle, id: CommitId, window: &mut Window, c
                 Err(error) => Err(text::error(&error)),
             };
             let _ = cx.update(|window, cx| match written {
-                Ok(()) => window
-                    .push_notification(fl!("patch-saved", path = path.display().to_string()), cx),
-                Err(message) => window.push_notification(
+                Ok(()) => {
+                    window.push_toast(fl!("patch-saved", path = path.display().to_string()), cx)
+                }
+                Err(message) => window.push_toast(
                     super::toast::error(message).title(fl!("patch-save-failed")),
                     cx,
                 ),
@@ -80,7 +81,7 @@ pub(super) fn apply(repo: RepoHandle, window: &mut Window, cx: &mut App) {
                     };
                     repo.run(operation, window, cx).detach();
                 }
-                Err(message) => window.push_notification(
+                Err(message) => window.push_toast(
                     super::toast::error(message).title(fl!("patch-apply-failed")),
                     cx,
                 ),

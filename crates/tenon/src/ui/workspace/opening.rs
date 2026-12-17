@@ -1,9 +1,9 @@
 //! Opening repositories in tabs: the open and folder dialogs, retrying and initializing a failed
 //! tab, the Start page, cloning and scanning the source folders.
 
+use crate::ui::toast::ToastExt as _;
 use std::sync::Arc;
 
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::{AppContext as _, Context, PathPromptOptions, Task, Window};
 use tenon_backend::Backend;
 use tenon_model::{Error, ErrorKind, OpId, RepoEvent, RepoId};
@@ -164,7 +164,7 @@ impl Workspace {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(()) => this.retry_opening(key, cx),
-                Err(error) => window.push_notification(
+                Err(error) => window.push_toast(
                     crate::ui::toast::error(text::error(&error)).title(fl!("init-failed")),
                     cx,
                 ),
@@ -235,17 +235,36 @@ impl Workspace {
     /// Opens `path` in place of the Start page tab `key`; switches to its tab
     /// instead if it is open already.
     pub(super) fn open_from_start_page(&mut self, key: u64, path: String, cx: &mut Context<Self>) {
-        let existing = self.tabs.iter().any(|tab| tab.path == path.trim());
-        self.open(path, true, cx);
+        let path = path.trim().to_owned();
+        let existing = self.tabs.iter().any(|tab| tab.path == path);
+        self.open(path.clone(), true, cx);
         if existing {
             return;
         }
-        let Some(start) = self.tabs.iter().position(|tab| tab.key == key) else {
+        // `open` may have moved the new tab into its group, and the Start page's tab with
+        // it: both are looked up again rather than taken from the strip's end.
+        let (Some(start), Some(opened)) = (
+            self.tabs.iter().position(|tab| tab.key == key),
+            self.tabs.iter().position(|tab| tab.path == path),
+        ) else {
             return;
         };
-        if let Some(opened) = self.tabs.pop() {
-            self.tabs[start] = opened;
+        // The repository takes the Start page's place, unless its group put it elsewhere.
+        let tab = self.tabs.remove(opened);
+        let start = if opened < start { start - 1 } else { start };
+        let grouped = super::tabs::tab_group(&tab.path, cx).is_some();
+        if grouped {
+            self.tabs.remove(start);
+            let ix = if start < opened { opened - 1 } else { opened };
+            self.tabs.insert(ix, tab);
+            self.active = ix;
+        } else {
+            self.tabs[start] = tab;
             self.active = start;
+        }
+        self.arrange_groups(cx);
+        if let Some(ix) = self.tabs.iter().position(|tab| tab.path == path) {
+            self.active = ix;
         }
         self.save(cx);
         cx.notify();
@@ -273,7 +292,7 @@ impl Workspace {
     /// found, or that there are no source folders to look in.
     pub(super) fn rescan_and_report(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings.source_folders.is_empty() {
-            window.push_notification(
+            window.push_toast(
                 crate::ui::toast::warning(fl!("start-rescan-no-folders")),
                 cx,
             );
@@ -290,7 +309,7 @@ impl Workspace {
                 this.found = found;
                 this.set_start_pages_scanning(false, cx);
                 this.refresh_start_pages(cx);
-                window.push_notification(
+                window.push_toast(
                     crate::ui::toast::success(fl!("start-rescan-done", count = count)),
                     cx,
                 );
@@ -581,7 +600,7 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(()) => this.open(path, true, cx),
                 Err(error) => {
-                    window.push_notification(
+                    window.push_toast(
                         crate::ui::toast::error(text::error(&error)).title(fl!("init-failed")),
                         cx,
                     );

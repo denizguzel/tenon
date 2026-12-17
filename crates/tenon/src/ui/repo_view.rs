@@ -2,12 +2,13 @@
 //! active view (Local Changes or All Commits). Keeps the repository's status and refs
 //! current from the backend's events and hands them to the views.
 
+use crate::ui::toast::ToastExt as _;
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::ui::icons::Ph;
 use gpui_kit::component::{
-    WindowExt as _, h_flex,
+    h_flex,
     input::{InputEvent, InputState},
     menu::PopupMenu,
     v_flex,
@@ -1222,7 +1223,7 @@ impl RepoView {
             crate::custom::arguments(&command.command, branch.as_deref(), head.as_deref())
                 .filter(|args| !args.is_empty())
         else {
-            window.push_notification(
+            window.push_toast(
                 super::toast::error(fl!("custom-command-invalid")).title(command.name.clone()),
                 cx,
             );
@@ -1239,8 +1240,9 @@ impl RepoView {
             let _ = cx.update(|window, cx| match result {
                 Ok(output) => dialogs::output(window, cx, name, title, output),
                 Err(error) if error.kind == ErrorKind::Cancelled => {}
-                Err(error) => window
-                    .push_notification(super::toast::error(text::error(&error)).title(name), cx),
+                Err(error) => {
+                    window.push_toast(super::toast::error(text::error(&error)).title(name), cx)
+                }
             });
         })
         .detach();
@@ -1469,7 +1471,7 @@ fn delete_with_undo(
                             };
                             handle.run(operation, window, cx).detach();
                         });
-                window.push_notification(toast, cx);
+                window.push_toast(toast, cx);
             });
         })
         .detach();
@@ -1569,7 +1571,7 @@ pub(super) fn run_bisect(
 ) {
     use crate::bisect::{Outcome, Step};
     if step != Step::Start && !bisecting {
-        window.push_notification(super::toast::warning(fl!("bisect-not-running")), cx);
+        window.push_toast(super::toast::warning(fl!("bisect-not-running")), cx);
         return;
     }
     let args = crate::bisect::arguments(step, commit.as_deref());
@@ -1582,7 +1584,7 @@ pub(super) fn run_bisect(
                 let output = match result {
                     Ok(output) => output,
                     Err(error) => {
-                        window.push_notification(super::toast::failure(&error), cx);
+                        window.push_toast(super::toast::failure(&error), cx);
                         return;
                     }
                 };
@@ -1599,7 +1601,7 @@ pub(super) fn run_bisect(
                         bisect_found(&history, commit, subject, cx)
                     }
                 };
-                window.push_notification(toast, cx);
+                window.push_toast(toast, cx);
             });
         })
         .detach();

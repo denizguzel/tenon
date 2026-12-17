@@ -1,100 +1,45 @@
-//! Notifications: gpui-kit's notification list keeps the plumbing (the queue, the timers,
-//! the motion, the close button and the card); what a notification says is drawn here in
-//! the look of tenon-kit's `feedback::Toast`: its `ToastBody` (the kind's icon centered on
-//! the first line, a bold title and the message) without a second card.
+//! Notifications: a stack in the window's bottom right corner, drawn with tenon-kit's
+//! `ToastStack`, above the dialogs. Here are the plumbing it leaves to the app: the queue,
+//! merging a notification that comes again into the one already shown, the timers (held
+//! while the pointer is over the stack or it is open) and the window each stack belongs
+//! to. Anything that says something pushes a [`Toast`] with [`ToastExt::push_toast`].
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
-use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::{
-    AnyElement, Bounds, EntityId, IntoElement as _, MouseMoveEvent, Pixels, SharedString,
-    Styled as _, canvas, prelude::FluentBuilder as _, px,
+    AnyElement, App, Context, Entity, IntoElement as _, ParentElement as _, Render, SharedString,
+    Styled as _, Task, WeakEntity, Window, WindowId, div, px,
 };
 use tenon_kit::controls::ActionButton;
-use tenon_kit::feedback::{Kind, ToastBody};
+use tenon_kit::feedback::{ENTER_DURATION, EXIT_DURATION, Kind, ToastStack};
+use tenon_kit::foundations::tokens::height;
 
-thread_local! {
-    static STACK: RefCell<Stack> = RefCell::default();
-}
+use crate::i18n::fl;
 
-/// What the notifications know of each other to stack like Sonner's: the kit lays
-/// collapsed notifications out at their own heights, so the ones behind are made as
-/// tall as the front one here, until the pointer opens the stack.
-#[derive(Default)]
-struct Stack {
-    /// Each notification's content height, as laid out in full.
-    heights: HashMap<EntityId, Pixels>,
-    /// Where each notification's content was painted.
-    bounds: HashMap<EntityId, Bounds<Pixels>>,
-    /// Whether the pointer is over the stack, which the kit opens then.
-    hovered: bool,
-}
+/// How long a notification that hides by itself stays.
+const HIDE_AFTER: Duration = Duration::from_secs(5);
+/// How long the notifications stay at least once the pointer leaves the stack or it
+/// closes, so they do not vanish the moment they are let go.
+const LINGER: Duration = Duration::from_secs(2);
+/// The most notifications kept; older ones go first.
+const MAX_KEPT: usize = 50;
+/// Between the stack and the window's edges (and the status bar).
+const MARGIN: f32 = 12.;
 
-impl Stack {
-    fn keep(&mut self, ids: &[EntityId]) {
-        self.heights.retain(|id, _| ids.contains(id));
-        self.bounds.retain(|id, _| ids.contains(id));
-        if self.bounds.is_empty() {
-            self.hovered = false;
-        }
-    }
+/// What a notification's button does; the notification closes after it.
+type ToastAction = Rc<dyn Fn(&mut Window, &mut App)>;
 
-    /// The box around every notification, with room for the gaps between them.
-    fn area(&self) -> Option<Bounds<Pixels>> {
-        let margin = px(24.);
-        self.bounds
-            .values()
-            .copied()
-            .reduce(|a, b| a.union(&b))
-            .map(|area| area.dilate(margin))
-    }
-}
-
-/// An empty overlay that records the content's bounds (and height, when `full`) and
-/// follows the pointer over the stack.
-fn measure(id: EntityId, full: bool) -> AnyElement {
-    canvas(
-        move |bounds, _, _| {
-            STACK.with_borrow_mut(|stack| {
-                if full {
-                    stack.heights.insert(id, bounds.size.height);
-                }
-                stack.bounds.insert(id, bounds);
-            });
-        },
-        |_, _, window, _| {
-            window.on_mouse_event(|event: &MouseMoveEvent, _, _, cx| {
-                let hovered = STACK.with_borrow(|stack| {
-                    stack
-                        .area()
-                        .is_some_and(|area| area.contains(&event.position))
-                });
-                if STACK.with_borrow_mut(|stack| std::mem::replace(&mut stack.hovered, hovered))
-                    != hovered
-                {
-                    cx.refresh_windows();
-                }
-            });
-        },
-    )
-    .absolute()
-    .size_full()
-    .into_any_element()
-}
-
-/// A notification being built; turns into a [`Notification`] when pushed.
+/// A notification being built; [`ToastExt::push_toast`] shows it.
 pub(super) struct Toast {
     kind: Kind,
     title: Option<SharedString>,
     message: SharedString,
     autohide: bool,
     actions: Vec<(SharedString, ToastAction)>,
+    key: Option<&'static str>,
 }
-
-/// What a notification's button does; the notification closes after it.
-type ToastAction = Rc<dyn Fn(&mut gpui_kit::Window, &mut gpui_kit::App)>;
 
 pub(super) fn success(message: impl Into<SharedString>) -> Toast {
     Toast::new(Kind::Success, message)
@@ -136,15 +81,16 @@ impl Toast {
             message: message.into(),
             autohide: true,
             actions: Vec::new(),
+            key: None,
         }
     }
 
     /// A button under the message ("Undo", "Pull"); clicking it closes the notification.
-    /// Like gpui-kit's own, a notification with a button stays until it is used or closed.
+    /// A notification with a button stays until it is used or closed.
     pub(super) fn action(
         mut self,
         label: impl Into<SharedString>,
-        handler: impl Fn(&mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
         self.actions.push((label.into(), Rc::new(handler)));
         self.autohide = false;
@@ -160,72 +106,330 @@ impl Toast {
         self.autohide = autohide;
         self
     }
-}
 
-impl From<Toast> for Notification {
-    fn from(toast: Toast) -> Self {
-        let Toast {
-            kind,
-            title,
-            message,
-            autohide,
-            actions,
-        } = toast;
-        Notification::new()
-            .autohide(autohide)
-            .content(move |_, window, cx| {
-                let me = cx.entity_id();
-                let notification = cx.entity();
-                let ids: Vec<EntityId> = window
-                    .notifications(cx)
-                    .iter()
-                    .map(|n| n.entity_id())
-                    .collect();
-                let front = ids.last() == Some(&me);
-                // Behind the newest, collapsed: as tall as the newest, so its top edge
-                // shows above it as in Sonner, whatever its own text.
-                let squeeze = (!front)
-                    .then(|| {
-                        STACK.with_borrow_mut(|stack| {
-                            stack.keep(&ids);
-                            (!stack.hovered)
-                                .then(|| ids.last().and_then(|id| stack.heights.get(id)).copied())
-                                .flatten()
-                        })
-                    })
-                    .flatten();
-                let body = ToastBody::new(kind)
-                    .pr_4()
-                    .when_some(title.clone(), |body, title| body.title(title))
-                    .when(!message.is_empty(), |body| body.message(message.clone()));
-                with_actions(body, &actions, &notification)
-                    .when_some(squeeze, |body, height| body.h(height).overflow_hidden())
-                    .overlay(measure(me, squeeze.is_none()))
-                    .into_any_element()
-            })
+    /// Replaces the notification shown with the same key instead of joining the stack
+    /// ("Copied" says only what was copied last).
+    pub(super) fn key(mut self, key: &'static str) -> Self {
+        self.key = Some(key);
+        self
+    }
+
+    /// Whether `other` comes again as this one: merged into it, with a count.
+    fn same_as(&self, other: &Toast) -> bool {
+        match (self.key, other.key) {
+            (Some(a), Some(b)) => a == b,
+            (None, None) => {
+                self.kind == other.kind
+                    && self.title == other.title
+                    && self.message == other.message
+                    && self.actions.is_empty()
+                    && other.actions.is_empty()
+            }
+            _ => false,
+        }
     }
 }
 
-/// Adds a notification's buttons to its body.
-fn with_actions(
-    body: ToastBody,
-    actions: &[(SharedString, ToastAction)],
-    notification: &gpui_kit::Entity<Notification>,
-) -> ToastBody {
-    actions
-        .iter()
-        .enumerate()
-        .fold(body, |body, (ix, (label, handler))| {
-            let (handler, notification) = (handler.clone(), notification.clone());
-            body.action(
+/// A plain sentence, said as information.
+impl From<String> for Toast {
+    fn from(message: String) -> Self {
+        Toast::new(Kind::Info, message)
+    }
+}
+
+impl From<SharedString> for Toast {
+    fn from(message: SharedString) -> Self {
+        Toast::new(Kind::Info, message)
+    }
+}
+
+/// Showing a notification in a window.
+pub(super) trait ToastExt {
+    fn push_toast(&mut self, toast: impl Into<Toast>, cx: &mut App);
+}
+
+impl ToastExt for Window {
+    fn push_toast(&mut self, toast: impl Into<Toast>, cx: &mut App) {
+        let toast = toast.into();
+        let id = self.window_handle().window_id();
+        let stack = cx
+            .try_global::<Stacks>()
+            .and_then(|stacks| stacks.0.get(&id))
+            .and_then(WeakEntity::upgrade);
+        match stack {
+            Some(stack) => stack.update(cx, |stack, cx| stack.push(toast, cx)),
+            None => tracing::warn!(
+                "no notification stack in this window for {:?}",
+                toast.title.as_ref().unwrap_or(&toast.message)
+            ),
+        }
+    }
+}
+
+/// The stack of each window, for [`ToastExt::push_toast`].
+#[derive(Default)]
+struct Stacks(HashMap<WindowId, WeakEntity<Toasts>>);
+
+impl gpui_kit::Global for Stacks {}
+
+struct Entry {
+    id: u64,
+    toast: Toast,
+    /// How many times it came.
+    repeat: usize,
+    /// When it hides by itself, if it does.
+    hide_at: Option<Instant>,
+    /// When it was pushed: it slides in while that is recent.
+    pushed_at: Instant,
+    /// On its way out, dropped once its motion is over.
+    leaving: bool,
+}
+
+/// A window's notifications. Its view is the stack, placed above everything else by the
+/// workspace.
+pub(super) struct Toasts {
+    /// Oldest first.
+    entries: Vec<Entry>,
+    next_id: u64,
+    /// Every notification is listed in one card.
+    expanded: bool,
+    /// The pointer is over the stack.
+    hovered: bool,
+    _timer: Task<()>,
+}
+
+impl Toasts {
+    /// The stack of `window`, which [`ToastExt::push_toast`] then finds.
+    pub(super) fn new(window: &Window, cx: &mut Context<Self>) -> Self {
+        let id = window.window_handle().window_id();
+        let weak = cx.entity().downgrade();
+        cx.default_global::<Stacks>().0.insert(id, weak);
+        Self {
+            entries: Vec::new(),
+            next_id: 0,
+            expanded: false,
+            hovered: false,
+            _timer: Task::ready(()),
+        }
+    }
+
+    fn push(&mut self, toast: Toast, cx: &mut Context<Self>) {
+        // One that comes again moves to the front with a count instead of stacking up.
+        let repeat = match self
+            .entries
+            .iter()
+            .position(|entry| !entry.leaving && entry.toast.same_as(&toast))
+        {
+            Some(ix) => {
+                let earlier = self.entries.remove(ix);
+                if toast.key.is_some() {
+                    1
+                } else {
+                    earlier.repeat + 1
+                }
+            }
+            None => 1,
+        };
+        self.next_id += 1;
+        self.entries.push(Entry {
+            id: self.next_id,
+            hide_at: toast.autohide.then(|| Instant::now() + HIDE_AFTER),
+            pushed_at: Instant::now(),
+            leaving: false,
+            toast,
+            repeat,
+        });
+        if self.entries.len() > MAX_KEPT {
+            let extra = self.entries.len() - MAX_KEPT;
+            self.entries.drain(..extra);
+        }
+        self.schedule(cx);
+        cx.notify();
+    }
+
+    fn remove(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.leave(|entry| entry.id == id, cx);
+    }
+
+    fn clear(&mut self, cx: &mut Context<Self>) {
+        self.leave(|_| true, cx);
+    }
+
+    /// Sends the notifications `which` picks on their way out, and drops them once they
+    /// are gone from view.
+    fn leave(&mut self, which: impl Fn(&Entry) -> bool, cx: &mut Context<Self>) {
+        let mut ids = Vec::new();
+        for entry in self.entries.iter_mut().filter(|e| !e.leaving && which(e)) {
+            entry.leaving = true;
+            entry.hide_at = None;
+            ids.push(entry.id);
+        }
+        if ids.is_empty() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(EXIT_DURATION).await;
+            let _ = this.update(cx, |this, cx| {
+                this.entries.retain(|entry| !ids.contains(&entry.id));
+                if this.entries.is_empty() {
+                    // The stack is gone from under the pointer, which no longer leaves it.
+                    this.hovered = false;
+                }
+                this.schedule(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        self.after_removal(cx);
+    }
+
+    /// The notifications not on their way out.
+    fn live(&self) -> usize {
+        self.entries.iter().filter(|entry| !entry.leaving).count()
+    }
+
+    fn after_removal(&mut self, cx: &mut Context<Self>) {
+        if self.live() < 2 && self.expanded {
+            self.set_expanded(false, cx);
+        }
+        if self.entries.is_empty() {
+            // The stack is gone from under the pointer, which no longer leaves it.
+            self.hovered = false;
+        }
+        self.schedule(cx);
+        cx.notify();
+    }
+
+    fn set_expanded(&mut self, expanded: bool, cx: &mut Context<Self>) {
+        let held = self.held();
+        self.expanded = expanded;
+        self.held_changed(held, cx);
+        cx.notify();
+    }
+
+    fn set_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        let held = self.held();
+        self.hovered = hovered;
+        self.held_changed(held, cx);
+    }
+
+    /// The timers wait while the stack is looked at.
+    fn held(&self) -> bool {
+        self.hovered || self.expanded
+    }
+
+    /// Once let go, the notifications stay a little longer before they hide.
+    fn held_changed(&mut self, was_held: bool, cx: &mut Context<Self>) {
+        if was_held && !self.held() {
+            let earliest = Instant::now() + LINGER;
+            for hide_at in self.entries.iter_mut().filter_map(|e| e.hide_at.as_mut()) {
+                *hide_at = (*hide_at).max(earliest);
+            }
+        }
+        self.schedule(cx);
+    }
+
+    /// Wakes up when the next notification is due to hide; not while held.
+    fn schedule(&mut self, cx: &mut Context<Self>) {
+        let next = self.entries.iter().filter_map(|entry| entry.hide_at).min();
+        let Some(next) = next.filter(|_| !self.held()) else {
+            self._timer = Task::ready(());
+            return;
+        };
+        let wait = next.saturating_duration_since(Instant::now());
+        self._timer = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| this.expire(cx));
+        });
+    }
+
+    fn expire(&mut self, cx: &mut Context<Self>) {
+        if self.held() {
+            return;
+        }
+        let now = Instant::now();
+        let due = |entry: &Entry| entry.hide_at.is_some_and(|hide_at| hide_at <= now);
+        if self.entries.iter().any(due) {
+            self.leave(due, cx);
+        } else {
+            self.schedule(cx);
+        }
+    }
+
+    fn card(&self, entry: &Entry, stack: &Entity<Self>) -> tenon_kit::feedback::Toast {
+        let id = entry.id;
+        let toast = &entry.toast;
+        let close = stack.clone();
+        let mut card = tenon_kit::feedback::Toast::new(("toast", id as usize), toast.kind)
+            .repeat(entry.repeat)
+            .arriving(entry.pushed_at.elapsed() < ENTER_DURATION)
+            .leaving(entry.leaving)
+            .on_close(fl!("dialog-close"), move |_, _, cx| {
+                close.update(cx, |stack, cx| stack.remove(id, cx));
+            });
+        if let Some(title) = &toast.title {
+            card = card.title(title.clone());
+        }
+        if !toast.message.is_empty() {
+            card = card.message(toast.message.clone());
+        }
+        for (ix, (label, handler)) in toast.actions.iter().enumerate() {
+            let (handler, stack) = (handler.clone(), stack.clone());
+            card = card.action(
                 ActionButton::new(("toast-action", ix), label.clone())
                     .small()
                     .on_click(move |_, window, cx| {
                         handler(window, cx);
-                        notification.update(cx, |notification, cx| {
-                            notification.dismiss(window, cx);
-                        });
+                        stack.update(cx, |stack, cx| stack.remove(id, cx));
                     }),
-            )
-        })
+            );
+        }
+        card
+    }
+}
+
+impl Render for Toasts {
+    fn render(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl gpui_kit::IntoElement {
+        if self.entries.is_empty() {
+            return div().into_any_element();
+        }
+        let stack = cx.entity();
+        let cards = self
+            .entries
+            .iter()
+            .map(|entry| self.card(entry, &stack))
+            .collect();
+        let bottom = height::STATUS_BAR.to_pixels(window.rem_size()) + px(MARGIN);
+        // Below the title bar and the tab strip, whatever the window's height.
+        let room = (window.viewport_size().height - bottom - px(96.)).max(px(120.));
+        let (expand, collapse, clear, hover) =
+            (stack.clone(), stack.clone(), stack.clone(), stack.clone());
+        let toasts: AnyElement = ToastStack::new("toasts", cards)
+            .expanded(self.expanded)
+            .max_height(room)
+            .summary(fl!("toasts-count", count = self.live()))
+            .on_expand(fl!("toasts-show-all"), move |_, _, cx| {
+                expand.update(cx, |stack, cx| stack.set_expanded(true, cx));
+            })
+            .on_collapse(fl!("toasts-collapse"), move |_, _, cx| {
+                collapse.update(cx, |stack, cx| stack.set_expanded(false, cx));
+            })
+            .on_clear(fl!("toasts-clear-all"), move |_, _, cx| {
+                clear.update(cx, |stack, cx| stack.clear(cx));
+            })
+            .on_hover(move |hovered, _, cx| {
+                hover.update(cx, |stack, cx| stack.set_hovered(*hovered, cx));
+            })
+            .into_any_element();
+        div()
+            .absolute()
+            .bottom(bottom)
+            .right(px(MARGIN))
+            .child(toasts)
+            .into_any_element()
+    }
 }

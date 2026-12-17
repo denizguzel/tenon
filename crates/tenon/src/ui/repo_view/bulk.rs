@@ -3,7 +3,8 @@
 //! `crate::ref_selection`.
 
 use crate::ui::icons::Ph;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex};
+use crate::ui::toast::ToastExt as _;
+use gpui_kit::component::{ActiveTheme as _, h_flex};
 use gpui_kit::{
     Anchor, AnyElement, App, ClipboardItem, Context, Entity, IntoElement, ParentElement as _,
     Styled as _, Window, div,
@@ -331,7 +332,7 @@ fn delete_picked(
                 let plan = ref_selection::delete_plan(&selection, &refs, tags_remote.as_deref());
                 if plan.operations.is_empty() {
                     if let Some(name) = plan.skipped_head {
-                        window.push_notification(fl!("bulk-delete-head", name = name.as_str()), cx);
+                        window.push_toast(fl!("bulk-delete-head", name = name.as_str()), cx);
                     }
                     return;
                 }
@@ -411,7 +412,7 @@ fn open_delete_dialog(
                         cx.notify();
                     });
                     if succeeded > 0 {
-                        window.push_notification(
+                        window.push_toast(
                             crate::ui::toast::success(fl!("bulk-deleted", count = succeeded)),
                             cx,
                         );
@@ -472,7 +473,7 @@ fn pick(
     cx: &mut App,
 ) {
     if picked.is_empty() {
-        window.push_notification(none, cx);
+        window.push_toast(none, cx);
         return;
     }
     view.update(cx, |this, cx| {

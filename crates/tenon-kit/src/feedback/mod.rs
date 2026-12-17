@@ -47,7 +47,10 @@ pub use sentence::StatusSentence;
 pub use status_card::StatusCard;
 pub use steps::{Step, StepList, StepState};
 pub use task::TaskProgress;
-pub use toast::{MAX_PEEKING, Toast, ToastBody, ToastStack, layers};
+pub use toast::{
+    ENTER_DURATION, EXIT_DURATION, FRONT_MESSAGE_LINES, MAX_PEEKING, Toast, ToastBody, ToastStack,
+    layers,
+};
 
 use gpui_kit::Hsla;
 use gpui_kit::component::Theme;
