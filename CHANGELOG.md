@@ -4,6 +4,35 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.16.0 — 2026-12-17
+
+### New
+
+- **Notifications, redone.** When several come at once they stack in the bottom right
+  corner with a count, Show all and Clear all. Show all lists them in one card that
+  scrolls inside the window instead of running off the screen. The same message again
+  shows "×2" instead of another card. They stay while the pointer is over them or the
+  list is open, and slide in and out as before.
+- **Fold folders on the Start page.** Each folder under a source folder has a chevron,
+  and the Start page's sidebar lists them: a click jumps to that folder.
+- **Compact tabs.** A tab's menu has Compact tab: it shrinks to its badge like a pinned
+  tab but stays where it is and in its group. A group's menu compacts all its tabs.
+- **Copy a file's path from the diff header.** A copy button sits right after the path.
+- **Arrow keys in the sidebar.** After clicking a branch, remote branch or tag, Up and
+  Down move to the next row and show its commit in History.
+
+### Fixes
+
+- **Double-clicking a repository on the Start page no longer closes Tenon** when the
+  repository's tab belongs to a tab group; it opens in its group.
+- **Delete merged branches no longer counts a branch that is on the current commit.**
+  Such a branch (an environment branch in step with the current one) was never merged.
+
+### Notes
+
+- The authors strip above History is now hidden unless you turn it on: Author filter >
+  Top authors over the commit list.
+
 ## 0.15.1 — 2026-12-16
 
 ### Fixes

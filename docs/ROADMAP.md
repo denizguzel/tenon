@@ -744,6 +744,10 @@ Grouped by topic; dated, oldest first within each group.
   - A compact folder tree with guides and status badges.
   - The whole-commit diff of the old Commit tab (and `ui/fold_scroll.rs`, which folded its details away) went with it. Each file's diff is a click away.
 - 2026-12-11: notifications stack like Sonner's without patching the kit: the ones behind the newest take its height while the stack is closed (`ui/toast.rs`).
+- 2026-12-17: notifications are Tenon's own stack (`tenon_kit::feedback::ToastStack`, held by `ui/toast.rs`), no longer gpui-kit's notification list.
+  - Closed: the newest card with at most two peeking behind and a bar with the count, Show all and Clear all.
+  - Open: one card whose list scrolls within the window's height.
+  - A repeated message counts up ("×2") instead of stacking; timers wait while the stack is hovered or open.
 
 ## Blocked
 
