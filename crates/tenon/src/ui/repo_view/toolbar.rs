@@ -8,7 +8,9 @@ use gpui_kit::{
     Styled as _, div,
 };
 use tenon_kit::chrome::metrics::TRIGGER_LABEL_MAX_WIDTH;
-use tenon_kit::chrome::{DropdownTrigger, SplitButton, Toolbar, ToolbarGroup, ToolbarSeparator};
+use tenon_kit::chrome::{
+    DropdownTrigger, SplitButton, Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator,
+};
 use tenon_kit::controls::IconButton;
 use tenon_kit::foundations::tokens::{height, width};
 use tenon_kit::git::{SyncChip, SyncDirection};
@@ -27,16 +29,18 @@ impl RepoView {
     pub(in crate::ui) fn render_toolbar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let sidebar_toggle = self.render_sidebar_toggle(cx);
         let branch_picker = self.render_branch_picker(cx);
+        let fetch = self.render_fetch(cx);
         let sync = self.render_sync(cx);
         let checkpoint = self.render_checkpoint(cx);
         let open_in = self.render_open_in(cx);
         let views = self.render_view_switch(cx);
         let tools = self.render_tool_buttons(cx);
         // What acts on the branch sits beside it, where the eye already is: the branch,
-        // then Sync and the checkpoint. Places stay at the far end.
+        // then Fetch, Sync and the checkpoint. Places stay at the far end.
         let mut toolbar = Toolbar::new("repo-toolbar")
             .start(sidebar_toggle)
             .start(branch_picker)
+            .start(fetch)
             .start(sync)
             .start(checkpoint);
         if let Some(views) = views {
@@ -76,10 +80,32 @@ impl RepoView {
             .into_any_element()
     }
 
+    /// Fetch, a button of its own. While it runs it says so with a spinner and a click
+    /// cancels it; while a pull or push runs it waits.
+    fn render_fetch(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let running = self.running.as_ref().map(|r| r.kind);
+        let fetching = running == Some(RunningKind::Fetch);
+        let (label, tooltip) = if fetching {
+            (fl!("progress-fetching"), fl!("toolbar-cancel-tooltip"))
+        } else {
+            (fl!("header-fetch"), fl!("header-fetch-tooltip"))
+        };
+        ToolbarButton::new("fetch", label)
+            .icon(sync_icon(RunningKind::Fetch))
+            .busy(fetching)
+            .disabled(running.is_some() && !fetching)
+            .tooltip(tooltip)
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.run_remote(RunningKind::Fetch, window, cx)
+            }))
+            .into_any_element()
+    }
+
     /// Sync: one split button that names what a click does, with its count (Pull 2 when
-    /// behind, Push 3 when ahead, Publish for a branch no remote has yet, Fetch otherwise); its caret lists Fetch, Pull and Push
-    /// with what waits each way, Pull with options and Stash. While one of them runs the
-    /// button shows it with a spinner and a click cancels it; the others wait.
+    /// behind, Push 3 when ahead, Publish for a branch no remote has yet, Pull otherwise);
+    /// its caret lists Pull and Push with what waits each way, Pull with options and Stash.
+    /// While a pull or push runs the button shows it with a spinner and a click cancels it;
+    /// while Fetch runs it waits.
     fn render_sync(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let (upstream, ahead, behind) = self.head_sync();
         // A branch without an upstream goes to the default remote under its own name.
@@ -90,47 +116,49 @@ impl RepoView {
         let running = self.running.as_ref().map(|r| r.kind);
         let has_changes = !self.status.entries.is_empty();
         let (kind, label, count, tooltip) = match running {
-            Some(kind) => (
+            Some(kind @ (RunningKind::Pull | RunningKind::Push)) => (
                 kind,
-                match kind {
-                    RunningKind::Fetch => fl!("progress-fetching"),
-                    RunningKind::Pull => fl!("progress-pulling"),
-                    RunningKind::Push => fl!("progress-pushing"),
+                if kind == RunningKind::Pull {
+                    fl!("progress-pulling")
+                } else {
+                    fl!("progress-pushing")
                 },
                 0,
                 fl!("toolbar-cancel-tooltip"),
             ),
             // Behind first: a branch that went both ways has to pull before it can push.
-            None if behind > 0 => (
+            _ if behind > 0 => (
                 RunningKind::Pull,
                 fl!("header-pull"),
                 behind,
                 fl!("header-pull-tooltip", count = behind),
             ),
-            None if ahead > 0 => (
+            _ if ahead > 0 => (
                 RunningKind::Push,
                 fl!("header-push"),
                 ahead,
                 fl!("header-push-tooltip", count = ahead),
             ),
-            None if let Some(remote) = publish => (
+            _ if let Some(remote) = publish => (
                 RunningKind::Push,
                 fl!("header-publish"),
                 0,
                 fl!("header-publish-tooltip", remote = remote),
             ),
-            None => (
-                RunningKind::Fetch,
-                fl!("header-fetch"),
+            _ => (
+                RunningKind::Pull,
+                fl!("header-pull"),
                 0,
-                fl!("header-fetch-tooltip"),
+                fl!("header-pull-tooltip", count = 0),
             ),
         };
+        let busy = running == Some(kind);
         let menu = sync_menu(&cx.entity(), running, has_changes, ahead, behind, cx);
         SplitButton::new("sync", label, fl!("header-sync-more"))
             .icon(sync_icon(kind))
             .count(count as usize)
-            .busy(running.is_some())
+            .busy(busy)
+            .disabled(running.is_some() && !busy)
             .tooltip(tooltip)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.run_remote(kind, window, cx)
@@ -231,7 +259,7 @@ fn sync_icon(kind: RunningKind) -> Ph {
     }
 }
 
-/// The Sync caret's menu: Fetch, Pull and Push with the commits waiting each way, then
+/// The Sync caret's menu: Pull and Push with the commits waiting each way, then
 /// pull or push with options, and stash. While one of them runs the others wait; the running one
 /// cancels.
 fn sync_menu(
@@ -268,7 +296,6 @@ fn sync_menu(
     let (options_view, push_view) = (view.clone(), view.clone());
     Menu::new()
         .min_width(width::MENU)
-        .item(action(RunningKind::Fetch, fl!("header-fetch"), None))
         .item(action(
             RunningKind::Pull,
             fl!("header-pull"),

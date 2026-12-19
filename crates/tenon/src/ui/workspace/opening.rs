@@ -119,15 +119,51 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let task = self.start_opening(key, path.clone(), cx);
+        // The tab keeps showing its repository until the other one is open, so a worktree
+        // that cannot be opened (its folder gone since the list was read) loses nothing.
+        let router = Arc::clone(&self.router);
+        cx.spawn(async move |this, cx| {
+            let open_path = path.clone();
+            let opened = cx
+                .background_spawn(async move { OpenedRepo::open(&router, &open_path) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.switched(key, path, opened, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Shows `path` in the tab `key` once [`Self::switch_tab`] opened it, or says why it
+    /// could not.
+    fn switched(
+        &mut self,
+        key: u64,
+        path: String,
+        opened: tenon_model::Result<OpenedRepo>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let opened = match opened {
+            Ok(opened) => opened,
+            Err(error) => {
+                window.push_toast(
+                    crate::ui::toast::error(text::error(&error))
+                        .title(fl!("worktree-switch-failed")),
+                    cx,
+                );
+                return;
+            }
+        };
         let Some(tab) = self.tabs.iter_mut().find(|tab| tab.key == key) else {
+            opened.close_in_background();
             return;
         };
         tab.title = repo_title(&path).into();
         tab.path = path.clone();
         // The view it showed closes its repository as it goes.
-        tab.state = TabState::Opening;
-        tab._task = task;
+        tab._task = Task::ready(());
+        self.opened(key, Ok(opened), window, cx);
         self.arrange_groups(cx);
         self.settings.remember(&path);
         self.save(cx);

@@ -371,6 +371,7 @@ The rail (`repo_view/rail.rs`) sits at the left of a repository, under the toolb
   - Fetch, Pull and Push are buttons of their own on the right, with the commits waiting as badges.
   - A menu holds pull options and stash.
   - This replaces the single Sync split button.
+  - Since 2026-12-19 the toolbar has, after the branch, a Fetch button of its own and a Sync split button for Pull, Push or Publish (its menu: Pull and Push with what waits, options, stash).
 - The tabs were made easier to read as well:
   - A suffix with the folder that tells same-named repositories apart (`tab_titles.rs`).
   - Widths that follow the name.

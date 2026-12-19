@@ -93,6 +93,7 @@ impl Workspace {
         {
             strip = strip.child(group_edge(name, false, &cx.entity()));
         }
+        strip = strip.selected_item(active_child);
         if active_key != self.revealed_tab {
             self.revealed_tab = active_key;
             self.tab_scroll.scroll_to_item(active_child);

@@ -315,12 +315,26 @@ impl Workspace {
             }
         }
         let restored = std::mem::take(&mut this.settings.open_tabs);
-        let active = this.settings.active_tab;
+        // Read before opening, since every tab that opens saves the settings again.
+        let (active, start_page_active) =
+            (this.settings.active_tab, this.settings.start_page_active);
         for path in restored {
             this.open(path, false, cx);
         }
         this.active = active.min(this.tabs.len().saturating_sub(1));
         this.arrange_groups(cx);
+        // A Start page that was active comes back where it was, active again, instead of
+        // handing its turn to the tab after it.
+        if start_page_active {
+            this.open_start_page(window, cx);
+            let start = this.tabs.len() - 1;
+            let order: Vec<usize> = (0..start)
+                .take(active)
+                .chain([start])
+                .chain((0..start).skip(active))
+                .collect();
+            this.apply_order(&order);
+        }
         this.save(cx);
         this._update_checks = this.start_update_checks(window, cx);
         this
@@ -434,6 +448,10 @@ impl Workspace {
             .map(|tab| tab.path.clone())
             .collect();
         self.settings.active_tab = self.tabs.iter().take(self.active).filter(saved).count();
+        self.settings.start_page_active = self
+            .tabs
+            .get(self.active)
+            .is_some_and(|tab| matches!(tab.state, TabState::Start(_)));
         if let Some(path) = &self.settings_path
             && let Err(err) = self.settings.save(path)
         {

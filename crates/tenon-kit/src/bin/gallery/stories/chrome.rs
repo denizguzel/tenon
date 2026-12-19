@@ -622,7 +622,7 @@ fn icon_rail(_: &mut Window, _: &mut App) -> AnyElement {
     specimen(
         "Rail",
         "Views are tabs, one selected; actions open something; the gear sits at the bottom with \
-         its name in the tooltip. Counts cap at 999+. Compact drops the labels (they are in \
+         its name in the tooltip. Counts cap at 999+ (the real one in a tooltip). Compact drops the labels (they are in \
          the tooltips) and marks the current view with an accent bar; List lays the same \
          entries out as rows for the top of a sidebar.",
         variants()

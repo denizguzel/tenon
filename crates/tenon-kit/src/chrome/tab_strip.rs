@@ -187,6 +187,7 @@ pub struct TabStrip {
     id: ElementId,
     items: Vec<AnyElement>,
     scroll: Option<ScrollHandle>,
+    selected: Option<usize>,
     new_tab: Option<(SharedString, OnClick)>,
     overflow: Option<(SharedString, Menu)>,
 }
@@ -197,6 +198,7 @@ impl TabStrip {
             id: id.into(),
             items: Vec::new(),
             scroll: None,
+            selected: None,
             new_tab: None,
             overflow: None,
         }
@@ -212,6 +214,15 @@ impl TabStrip {
     /// (`scroll_to_item`). Without one the strip keeps its own.
     pub fn scroll_handle(mut self, handle: ScrollHandle) -> Self {
         self.scroll = Some(handle);
+        self
+    }
+
+    /// The item (counted among the children, chips included) that is brought into view
+    /// again whenever the tabs or the room for them change size (tabs that finish opening
+    /// get wider, the "all tabs" button comes or goes): scrolled into view before, the
+    /// selected tab would be pushed out of it.
+    pub fn selected_item(mut self, ix: usize) -> Self {
+        self.selected = Some(ix);
         self
     }
 
@@ -251,12 +262,27 @@ impl RenderOnce for TabStrip {
             })
             .read(cx)
             .clone();
+        // How far the row could scroll when last painted: it changes when tabs change width
+        // (a tab still opening gets its icons) or the room for them does (the "all tabs"
+        // button), never by scrolling, so then the selected item is brought back into view.
+        let max_offset = window
+            .use_keyed_state((self.id.clone(), "max-offset".to_string()), cx, |_, _| {
+                Rc::new(Cell::new(px(0.)))
+            })
+            .read(cx)
+            .clone();
         let watch = {
             let (overflowing, scroll) = (overflowing.clone(), scroll.clone());
+            let selected = self.selected;
             canvas(
                 move |_, window, _| {
-                    let now = scroll.max_offset().x > px(0.);
-                    if overflowing.replace(now) != now {
+                    let offset = scroll.max_offset().x;
+                    let now = offset > px(0.);
+                    let resized = max_offset.replace(offset) != offset;
+                    if resized && let Some(ix) = selected {
+                        scroll.scroll_to_item(ix);
+                    }
+                    if overflowing.replace(now) != now || (resized && selected.is_some()) {
                         window.refresh();
                     }
                 },

@@ -1074,6 +1074,7 @@ menu-worktree-move = Move…
 menu-worktree-lock = Lock
 menu-worktree-unlock = Unlock
 menu-worktrees-prune = Clean up deleted worktrees
+worktree-switch-failed = Could not switch to the worktree
 worktree-missing = folder missing
 worktree-move-title = Move worktree
 worktree-move-description = Move the worktree at { $path } to:

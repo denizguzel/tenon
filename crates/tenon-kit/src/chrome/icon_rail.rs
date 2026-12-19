@@ -12,7 +12,7 @@ use gpui_kit::{
 use super::OnClick;
 use super::metrics::{RAIL_COUNT_LEFT, RAIL_COUNT_TOP};
 use crate::foundations::tokens::{icon, stroke, width};
-use crate::foundations::{CountPill, Tint};
+use crate::foundations::{CountPill, DEFAULT_CAP, Tint, with_count};
 use crate::icons::Ph;
 
 /// One rail entry: an icon over a label, a count over the icon, a tooltip. A view
@@ -158,7 +158,11 @@ fn item(item: RailItem, tab: bool, layout: RailLayout, cx: &App) -> AnyElement {
 fn labeled_item(item: RailItem, tab: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let active = item.selected;
-    let tooltip = item.tooltip.clone().unwrap_or_else(|| item.label.clone());
+    let tooltip = with_count(
+        item.tooltip.clone().unwrap_or_else(|| item.label.clone()),
+        item.count,
+        DEFAULT_CAP,
+    );
     let mut entry = v_flex()
         .id(item.id)
         .test_support()
@@ -208,7 +212,7 @@ fn labeled_item(item: RailItem, tab: bool, cx: &App) -> AnyElement {
                     .absolute()
                     .top(RAIL_COUNT_TOP)
                     .left(relative(RAIL_COUNT_LEFT))
-                    .child(CountPill::new(item.count)),
+                    .child(CountPill::new(item.count).tooltip(false)),
             )
         })
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx));
@@ -224,7 +228,11 @@ fn compact_item(item: RailItem, tab: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let active = item.selected;
     let (primary, muted, hover) = (theme.primary, theme.muted_foreground, theme.list_hover);
-    let tooltip = item.tooltip.clone().unwrap_or_else(|| item.label.clone());
+    let tooltip = with_count(
+        item.tooltip.clone().unwrap_or_else(|| item.label.clone()),
+        item.count,
+        DEFAULT_CAP,
+    );
     let mut entry = div()
         .id(item.id)
         .test_support()
@@ -272,7 +280,7 @@ fn compact_item(item: RailItem, tab: bool, cx: &App) -> AnyElement {
                     .right_0()
                     .flex()
                     .justify_end()
-                    .child(CountPill::new(item.count)),
+                    .child(CountPill::new(item.count).tooltip(false)),
             )
         })
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx));
@@ -293,7 +301,11 @@ fn list_item(item: RailItem, tab: bool, cx: &App) -> AnyElement {
         theme.sidebar_foreground,
         theme.list_hover,
     );
-    let tooltip = item.tooltip.clone();
+    let tooltip = item
+        .tooltip
+        .clone()
+        .map(|tooltip| with_count(tooltip, item.count, DEFAULT_CAP));
+    let pill_tooltip = tooltip.is_none();
     let mut entry = h_flex()
         .id(item.id)
         .test_support()
@@ -320,7 +332,7 @@ fn list_item(item: RailItem, tab: bool, cx: &App) -> AnyElement {
         )
         .child(div().flex_1().min_w_0().truncate().child(item.label))
         .when(item.count > 0, |this| {
-            this.child(CountPill::new(item.count))
+            this.child(CountPill::new(item.count).tooltip(pill_tooltip))
         })
         .when_some(tooltip, |this, tooltip| {
             this.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))

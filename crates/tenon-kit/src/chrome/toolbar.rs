@@ -15,7 +15,7 @@ use gpui_kit::{
 use super::OnClick;
 use super::metrics::TRIGGER_LABEL_MAX_WIDTH;
 use crate::foundations::tokens::{height, icon};
-use crate::foundations::{CountKind, CountPill, Tone};
+use crate::foundations::{CountKind, CountPill, DEFAULT_CAP, Tone, with_count};
 use crate::icons::Ph;
 use crate::menu::{DropdownMenu as _, Menu};
 
@@ -215,10 +215,12 @@ fn leading(icon: Option<Ph>, busy: bool) -> Option<AnyElement> {
 }
 
 /// The count after the label, as DESIGN names a sync button: Push 3, Pull 2.
-fn trailing_count(count: usize) -> Option<AnyElement> {
+/// `own_tooltip` when the button has none to say a capped count.
+fn trailing_count(count: usize, own_tooltip: bool) -> Option<AnyElement> {
     (count > 0).then(|| {
         CountPill::new(count)
             .kind(CountKind::Toolbar)
+            .tooltip(own_tooltip)
             .into_any_element()
     })
 }
@@ -236,10 +238,10 @@ impl RenderOnce for ToolbarButton {
                     .gap_1p5()
                     .children(leading(self.icon, self.busy))
                     .child(self.label)
-                    .children(trailing_count(self.count)),
+                    .children(trailing_count(self.count, self.tooltip.is_none())),
             );
         if let Some(tooltip) = self.tooltip {
-            button = button.tooltip(tooltip);
+            button = button.tooltip(with_count(tooltip, self.count, DEFAULT_CAP));
         }
         if let Some(handler) = self.on_click {
             button = button.on_click(move |event, window, cx| handler(event, window, cx));
@@ -460,7 +462,11 @@ impl RenderOnce for DropdownTrigger {
                             .child(self.label),
                     )
                     .when(self.count > 0, |this| {
-                        this.child(CountPill::new(self.count).kind(CountKind::Tab))
+                        this.child(
+                            CountPill::new(self.count)
+                                .kind(CountKind::Tab)
+                                .tooltip(self.tooltip.is_none()),
+                        )
                     })
                     .child(
                         Icon::new(Ph::CaretDown)
@@ -471,7 +477,7 @@ impl RenderOnce for DropdownTrigger {
             )
         };
         if let Some(tooltip) = self.tooltip {
-            button = button.tooltip(tooltip);
+            button = button.tooltip(with_count(tooltip, self.count, DEFAULT_CAP));
         }
         match self.menu {
             Some(menu) => button

@@ -1057,6 +1057,7 @@ menu-worktree-move = Taşı…
 menu-worktree-lock = Kilitle
 menu-worktree-unlock = Kilidi aç
 menu-worktrees-prune = Silinmiş worktree'leri temizle
+worktree-switch-failed = Worktree'ye geçilemedi
 worktree-missing = klasör yok
 worktree-move-title = Worktree'yi taşı
 worktree-move-description = { $path } konumundaki worktree şuraya taşınacak:

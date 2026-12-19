@@ -4,6 +4,25 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.17.0 — 2026-12-19
+
+### New
+
+- **Fetch is a button of its own.** It sits in the toolbar after the branch, beside
+  the Sync button, which now pulls, pushes or publishes (and says Pull when there is
+  nothing waiting). Fetch left the Sync menu.
+- **See the real count behind 999+.** Hovering a count shown as 999+ (Local Changes,
+  the Unstaged and Staged lists, toolbar buttons) shows the full number.
+
+### Fixes
+
+- **Switching to a worktree whose folder is gone no longer loses the tab.** The tab
+  keeps its repository and a notification says why the switch failed.
+- **Tenon reopens on the Start page if that was the active tab** when it closed,
+  instead of showing the last repository of a tab group, even a collapsed one.
+- **The active tab is no longer cut off at the end of the tab strip** when tabs grow
+  as they finish opening.
+
 ## 0.16.0 — 2026-12-17
 
 ### New

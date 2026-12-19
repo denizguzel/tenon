@@ -30,7 +30,7 @@ pub mod tokens;
 pub use badge::{Badge, BadgeSize, Tone};
 pub use bullets::BulletList;
 pub use chip::Chip;
-pub use count_pill::{CountKind, CountPill, DEFAULT_CAP, count_text};
+pub use count_pill::{CountKind, CountPill, DEFAULT_CAP, count_text, with_count};
 pub use focus::focus_ring;
 pub use icon_tile::{IconTile, TileSize};
 pub use kbd::{Kbd, parse_shortcut};

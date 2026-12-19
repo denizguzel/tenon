@@ -21,7 +21,11 @@ pub(crate) struct Settings {
     pub(crate) language: Option<String>,
     /// Repositories open in tabs, in tab order.
     pub(crate) open_tabs: Vec<String>,
+    /// The active tab among `open_tabs`; with `start_page_active`, where the Start page
+    /// was among them.
     pub(crate) active_tab: usize,
+    /// The Start page was the active tab (Start pages are not in `open_tabs`).
+    pub(crate) start_page_active: bool,
     /// Most recently opened first.
     pub(crate) recent: Vec<String>,
     /// Folders scanned for repositories by the command palette.
@@ -70,6 +74,7 @@ impl Default for Settings {
             language: None,
             open_tabs: Vec::new(),
             active_tab: 0,
+            start_page_active: false,
             recent: Vec::new(),
             source_folders: Vec::new(),
             auto_fetch_minutes: 10,

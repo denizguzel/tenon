@@ -531,7 +531,12 @@ fn count_pills(_: &mut Window, _: &mut App) -> AnyElement {
         .variant("Zero (hidden)", CountPill::new(0))
         .variant("Zero (shown)", CountPill::new(0).show_zero(true))
         .variant("Cap 99", CountPill::new(120).cap(99));
-    specimen("Count pill", "Capped with a plus: 999+.", grid).into_any_element()
+    specimen(
+        "Count pill",
+        "Capped with a plus: 999+; the real count is in a tooltip.",
+        grid,
+    )
+    .into_any_element()
 }
 
 fn kbds(_: &mut Window, _: &mut App) -> AnyElement {
