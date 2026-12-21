@@ -495,6 +495,8 @@ impl LocalChangesView {
         cx: &mut Context<Self>,
     ) -> Diff {
         let theme = cx.theme().clone();
+        // The buttons sit inside the diff, whose text is mono.
+        let font = theme.font_family.clone();
         let to_diff_side = |side: Side| match side {
             Side::Old => DiffSide::Original,
             Side::New => DiffSide::Modified,
@@ -576,10 +578,7 @@ impl LocalChangesView {
                         .justify_center()
                         .child(div().w(stroke::MARKER).h_full().bg(theme.primary)),
                 );
-                let start = patch
-                    .hunk_start(hunk)
-                    .map(|(side, line)| (to_diff_side(side), line));
-                if start != Some((marker.position().side(), marker.position().line())) {
+                if !patch.starts_at(hunk, side, marker.position().line()) {
                     return lane.into_any_element();
                 }
                 let Some(left) = overlay.lanes.borrow().get(&hunk).copied() else {
@@ -602,24 +601,28 @@ impl LocalChangesView {
                             view.update(cx, |this, cx| this.patch_hunk(action, hunk, window, cx));
                         })
                 };
-                let buttons = h_flex().gap_1().map(|this| match section {
-                    Section::Unstaged => this
-                        .child(button(
-                            "hunk-stage",
-                            fl!("diff-hunk-stage"),
-                            PatchAction::Stage,
-                        ))
-                        .child(button(
-                            "hunk-discard",
-                            fl!("diff-hunk-discard"),
-                            PatchAction::Discard,
-                        )),
-                    Section::Staged => this.child(button(
-                        "hunk-unstage",
-                        fl!("diff-hunk-unstage"),
-                        PatchAction::Unstage,
-                    )),
-                });
+                let buttons =
+                    h_flex()
+                        .gap_1()
+                        .font_family(font.clone())
+                        .map(|this| match section {
+                            Section::Unstaged => this
+                                .child(button(
+                                    "hunk-stage",
+                                    fl!("diff-hunk-stage"),
+                                    PatchAction::Stage,
+                                ))
+                                .child(button(
+                                    "hunk-discard",
+                                    fl!("diff-hunk-discard"),
+                                    PatchAction::Discard,
+                                )),
+                            Section::Staged => this.child(button(
+                                "hunk-unstage",
+                                fl!("diff-hunk-unstage"),
+                                PatchAction::Unstage,
+                            )),
+                        });
                 lane.child(deferred(
                     anchored()
                         .anchor(Anchor::TopRight)

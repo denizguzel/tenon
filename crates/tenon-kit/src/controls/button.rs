@@ -100,6 +100,7 @@ pub struct ActionButton {
     disabled: bool,
     loading: bool,
     selected: bool,
+    full_width: bool,
     tooltip: Option<SharedString>,
     tooltip_action: Option<TooltipAction>,
     accessible_label: Option<SharedString>,
@@ -120,6 +121,7 @@ impl ActionButton {
             disabled: false,
             loading: false,
             selected: false,
+            full_width: false,
             tooltip: None,
             tooltip_action: None,
             accessible_label: None,
@@ -203,6 +205,12 @@ impl ActionButton {
         self
     }
 
+    /// As wide as its container, for the one action of a narrow column.
+    pub fn full_width(mut self) -> Self {
+        self.full_width = true;
+        self
+    }
+
     /// A tooltip, for a label that does not say everything (why it is disabled).
     pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
         self.tooltip = Some(tooltip.into());
@@ -237,6 +245,7 @@ impl ActionButton {
 
 impl RenderOnce for ActionButton {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let full_width = self.full_width;
         let mut button = with_kind(Button::new(self.id), self.kind)
             .with_size(self.size.kit())
             .label(self.label.clone())
@@ -260,6 +269,9 @@ impl RenderOnce for ActionButton {
         }
         if let Some(handler) = self.on_click {
             button = button.on_click(move |event, window, cx| handler(event, window, cx));
+        }
+        if full_width {
+            button = button.w_full();
         }
         button
     }

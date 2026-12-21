@@ -69,12 +69,18 @@ in the UI font.
   tab menu; "+" opens the Start page.
 - **Header** (under the tabs, belongs to the active repository, `h(2.25rem)`, bottom hairline):
   the sidebar toggle (`sidebar-simple`, ghost, selected while the sidebar shows; View > Hide sidebar,
-  Ctrl+B), then **Sync** and its caret as one split button (`h_6`, hairline, a 1px divider). Sync names what a click
-  does, with its icon and count: Push 3 when ahead, Pull 2 when behind, Fetch otherwise; it cancels
-  while one runs. The caret's menu has Fetch, Pull, Push (with their ↓n / ↑n hints) and Stash changes. Center: the view switcher, a segmented control (`muted` track, the selected segment on
+  Ctrl+B), the **branch picker**, **Fetch**, then **Sync** and its caret as one split button (`h_6`, hairline, a 1px divider). Sync names what a click
+  does, with its icon and count: Push 3 when ahead, Pull 2 when behind, Publish for a new branch, Add
+  remote… in a repository without one, Pull otherwise; it cancels while one runs. The caret's menu has
+  Pull, Push (with their ↓n / ↑n hints) and Stash changes, with their shortcuts. Center: the view switcher, a segmented control (`muted` track, the selected segment on
   `background` with `shadow_xs`, the Local Changes count as a pill, `primary` when selected). Right, as one
   joined group: **Open in ▾** (`app-window` icon, label, caret; File Explorer and Terminal with their
   shortcuts, then the installed editors with a `code` icon) and the repository settings (`wrench`).
+- **Branch picker** (the branch name in the header): a popover, `width::POPOVER_WIDE`, drawn with the
+  palette's frame. The search field has the focus. At rest: Recent (the current branch with a check,
+  then up to five that were checked out lately) and All branches, with ahead / behind chips at the
+  right. While searching: local matches, remote branches without a local one, and last `Create “x”` with
+  where it starts, so Enter creates a name nothing matches. `New branch…` stays at the bottom.
 - **Bisect band:** while a `git bisect` runs, a band (`h_9`, `warning` at 8% behind, `bug-beetle`
   icon) sits over the active view with Good, Bad, Skip (outline, small) and Stop (ghost).
 - **Sidebar** (`sidebar` bg, right hairline `sidebar_border`): default `w_64`, min `w_48`, max `w_96`,
@@ -95,28 +101,33 @@ in the UI font.
 
 ### Local Changes
 
-`[ file column 22rem (min 16rem, max 40%) | diff + commit box (flex) ]`
+`[ file column 22rem (min 16rem, max 40rem): lists, commit box | diff (flex) ]`
 
 - File column: **Unstaged** above **Staged**, 50/50 by default, resizable. While nothing is staged the
   Staged pane folds to its header at the bottom. Each has a pane header (`h_7`, so its hairline meets
   the diff header's) with title, count, and one labelled action on the right (`Stage all` / `Unstage
-  all`, `Button::ghost().xsmall()`, only when there is something to move). View toggle flat list / tree lives in the header overflow menu.
+  all`, `Button::ghost().xsmall()`, only when there is something to move; while files conflict
+  `Stage resolved` stands in its place). View toggle flat list / tree lives in the header overflow menu.
 - File row (`h_6`, `pl_2`, `pr_3p5` so the scrollbar never covers the end):
   `[indent guides] [caret slot w_4] [file icon] name  dir(flat view only)  [+/-] [status badge]`.
   The status badge is the letter on a 16% tint of its status color, `min_w_5`, radius 4px, last in the
   row. Hover shows the `+` / `-` button before it (also on the selected row, so it never depends on hover
-  alone; Enter/Space does the same).
+  alone; Enter/Space does the same). Delete in the Unstaged list asks to discard the selected files,
+  leaving out those in conflict.
 - Tree view: one `w_4` column per level with a 1px `border` line down its middle, under the caret of the
   folder above. Folder rows have a caret that closes them, the folder icon (open or closed), the name
   and the number of changed files inside in the badges' column. A folder whose only child is a folder
   shares its line with it (`crates/tenon`), as in editors (`changes::compact_folders`).
 - Right side: diff header (`h_7`: path, mono off; on the right three groups split by 1px dividers:
   the line actions, previous/next change, then **View** (a menu: ignore whitespace, entire file, wrap,
-  context lines) and a unified | side by side segment), the diff (flex), then the commit box (top
-  hairline, `p_2`, `gap_2`, content at most 48rem wide): subject `Input` (`small`) with a character
-  count (`warning` over 50, `danger` over 72), description editor 3 rows (grows to 8), footer row
-  `Amend` checkbox left, `Commit` `Button::primary().small()` right, at 40% while it cannot commit (the
-  tooltip says why). This is the only primary button in the main window.
+  context lines) and a unified | side by side segment), then the diff over the full height. The hunk
+  under the pointer gets its buttons at the diff's right edge.
+- Commit box, under the lists it commits (top hairline, `p_2`, `gap_2`): subject `Input` (`small`)
+  with a character count (`warning` over 50, `danger` over 72), description editor 3 rows (grows to 8),
+  the `Amend` checkbox, then a row with Write (AI) and `Commit`, `Button::primary().small()` over the
+  width that is left. Its label says what goes in (`Commit 2 files`, `Commit all (3)`, `Amend commit`);
+  its caret has Commit and push. At 40% while it cannot commit (the tooltip says why). This is the only
+  primary button in the main window. F6 goes through the lists, the subject, then the diff.
 
 ### All Commits
 
@@ -149,7 +160,10 @@ the list/tree toggle. File rows use the same tree style as Local Changes, folder
 - **Command palette** (Ctrl+K): 40rem wide, 18% from the top of the window. In a repository's tab the
   commands come first, with their shortcuts at the right; repositories show their environment's logo
   and their parent folder (the Linux path for WSL). Before anything is typed only six repositories are
-  listed. A `text_xs` hint band at the bottom.
+  listed. It has every command of the menu bar; those not among the everyday ones show once something is
+  typed. The section with the better match comes first, and a typed or pasted path offers to open that
+  folder. A `text_xs` hint band at the bottom.
+- **Keyboard shortcuts** (F1, Help): one list grouped by menu, then by view, read from the key bindings.
 - **Start page**: centered, at most 1100px. The repository glyph (`book-bookmark`) on a `primary` tint,
   the name with Open (`primary`, medium), File Explorer and terminal buttons beside it, and the path
   with its environment's logo. Then a strip of tiles (branch with ahead/behind chips, uncommitted files,
@@ -157,7 +171,9 @@ the list/tree toggle. File rows use the same tree style as Local Changes, folder
   and source folders carry their environment's logo. On the left, groups (by name) come first, then
   Recent, then each source folder as a tree of the folders between it and its repositories (`folder`
   icon, muted, 18px per level). A repository's own name replaces its folder's, and its color label is a
-  `size_2` dot after the name (red, orange, yellow, green, blue, purple).
+  `size_2` dot after the name (red, orange, yellow, green, blue, purple). Recent repositories that were
+  not found fold into one row at the end of the list, with Show and Remove from the list (which offers
+  Undo); a filter opens it. The first repository that is still there starts selected.
 - **SSH keys** dialog: a segmented switch of places (Windows, then each WSL distribution in use), the
   keys as rows in one hairline card (`key` icon, file name, kind and comment muted, an outline Copy),
   then a New key row (comment input, primary Generate key) and a link to GitHub's SSH settings.

@@ -46,6 +46,7 @@ actions!(
         PreviousTab,
         ShowLocalChanges,
         ShowHistory,
+        ShowReferences,
         CommandPalette,
         OpenPreferences,
         /// Preferences, opened on AI.
@@ -68,6 +69,7 @@ pub(super) fn key_bindings() -> Vec<gpui_kit::KeyBinding> {
         KeyBinding::new("ctrl-shift-tab", PreviousTab, context),
         KeyBinding::new(crate::ui::primary!("1"), ShowLocalChanges, context),
         KeyBinding::new(crate::ui::primary!("2"), ShowHistory, context),
+        KeyBinding::new(crate::ui::primary!("3"), ShowReferences, context),
         KeyBinding::new(crate::ui::primary!("p"), CommandPalette, context),
         KeyBinding::new(crate::ui::primary!("k"), CommandPalette, context),
         KeyBinding::new(crate::ui::primary!(","), OpenPreferences, context),

@@ -12,7 +12,7 @@ use tenon_kit::form::CommitBox;
 use tenon_kit::menu::{DropdownButton, Menu, MenuItem};
 use tenon_model::Operation;
 
-use super::LocalChangesView;
+use super::{LocalChangesView, PushCommitted};
 use crate::i18n::fl;
 
 impl LocalChangesView {
@@ -56,7 +56,8 @@ impl LocalChangesView {
         Ok(())
     }
 
-    pub(super) fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Commits; with `push` the repository view pushes the branch once that worked.
+    pub(super) fn commit(&mut self, push: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.committing || self.can_commit(cx).is_err() {
             return;
         }
@@ -88,6 +89,9 @@ impl LocalChangesView {
                     this.clear_ai();
                     this.amend = false;
                     this.amend_prefill = None;
+                    if push {
+                        cx.emit(PushCommitted);
+                    }
                     this.subject
                         .update(cx, |input, cx| input.set_value("", window, cx));
                     this.description
@@ -197,13 +201,27 @@ impl LocalChangesView {
         let staged = self.staged.rows.len();
         let commit_all = self.commit_all_paths().len();
         let verdict = self.can_commit(cx);
-        let commit_label = if commit_all > 0 {
+        // The button says what a click commits; why it is off is its tooltip.
+        let commit_label = if self.amend {
+            fl!("commit-amend-button")
+        } else if commit_all > 0 {
             fl!("commit-all-button", count = commit_all)
+        } else if staged > 0 {
+            fl!("commit-staged-button", count = staged)
         } else {
             fl!("commit-button")
         };
-        // Why Commit is off is its tooltip; the line beside it only counts what goes in.
-        let hint = (staged > 0).then(|| fl!("commit-staged-hint", count = staged));
+        let push_view = cx.entity().downgrade();
+        let more = Menu::new().item(
+            MenuItem::new(fl!("commit-and-push"))
+                .icon(Ph::ArrowLineUp)
+                // Without a remote there is nowhere to push; the first commit of a branch
+                // that does not exist yet is published from the toolbar.
+                .disabled(self.remote_urls.is_empty() || self.head_commit.is_none())
+                .on_click(move |_, window, cx| {
+                    let _ = push_view.update(cx, |this, cx| this.commit(true, window, cx));
+                }),
+        );
         let ai_button = self.render_ai_button(cx);
         let ai_footer = self.render_ai_footer(cx);
         let ai_candidates = self.render_ai_candidates(cx);
@@ -252,7 +270,7 @@ impl LocalChangesView {
                 let _ = amend_view.update(cx, |this, cx| this.set_amend(checked, window, cx));
             },
         )
-        .when_some(hint, |this, hint| this.hint(hint))
+        .split(fl!("commit-more"), more)
         .commit_tooltip(crate::i18n::fl_os!(
             "commit-tooltip",
             "commit-tooltip-macos"
@@ -260,7 +278,7 @@ impl LocalChangesView {
         .blocked(verdict.err().map(SharedString::from))
         .loading(self.committing)
         .on_commit(cx.listener(|this, _: &ClickEvent, window, cx| {
-            this.commit(window, cx);
+            this.commit(false, window, cx);
         }))
         .into_any_element()
     }

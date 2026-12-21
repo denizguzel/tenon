@@ -49,7 +49,7 @@ Windows: tenon (GPUI UI)        ◄── stdio pipe ──►  WSL: tenon-agent
 
 Repo: https://github.com/longbridge/gpui-kit (Apache-2.0). Supports Windows, macOS and Linux. Useful for this project: virtualized tables and lists (commit list), a code editor with Tree-sitter highlighting (diff and merge editor), draggable dock panels whose layout can be saved, markdown rendering.
 
-Risks: GPUI's API is still changing quickly. There is no ready-made commit graph component; we will compute the lane layout ourselves and draw it with canvas/paint.
+Risks: GPUI's API is still changing quickly. gpui-kit has no commit graph component: `tenon-graph` computes the lane layout and the UI paints it.
 
 ## Workspace layout
 
@@ -119,7 +119,7 @@ Wire protocol.
 - The server says `Hello` first.
 - Each client `Call` gets exactly one `Reply` with the same `CallId`.
 - `Event`s are unsolicited.
-- `PROTOCOL_VERSION` stays at 1 until the first release (no compatibility promises during development). Bump it on incompatible changes after that.
+- Bump `PROTOCOL_VERSION` on every incompatible change to the types in this crate or in `tenon-model`.
 
 ### `tenon-backend`
 
@@ -170,7 +170,7 @@ History's commit graph engine for queries without filters, run by `tenon-backend
 
 ### Dev tools and binaries
 
-- `tenon-bench`: dev tool `graph-bench`. Measures History's graph pipeline (the current one and `tenon-graph`) on cold opens and update scenarios, with oracles that compare every row. See its `README.md`; results are in `results/`.
+- `tenon-bench`: dev tool `graph-bench`. Measures History's graph pipeline (the log-reading one and `tenon-graph`) on cold opens and update scenarios, with oracles that compare every row. See its `README.md`; results are in `results/`.
 - `tenon-agent`: thin binary, `serve` over stdin/stdout. Logs to stderr, level via `TENON_LOG`.
 - `tenon-probe`: dev tool measuring change-to-event latency through a real agent process.
 - `tenon-test-support`: dev-only test helpers shared by the integration tests of the git, watch and backend crates. Never a normal dependency.
@@ -300,54 +300,30 @@ tenon-probe --wsl Ubuntu --agent /path/to/tenon-agent <linux repo path>
 
 The prototype (agent in WSL, live status in a gpui-kit window) is done. [`docs/ROADMAP.md`](docs/ROADMAP.md) holds what Tenon does today, what is still missing, notes for UI work and the decisions so far. Milestones M0 to M8 are done (M8 was the user's UI feedback after the first releases). Keep it up to date as work lands.
 
-## Workarounds in the meantime
-
-Zed (the Windows version opens WSL folders with an agent model), VS Code Remote-WSL with GitLens, or lazygit or gitui inside WSL.
-
 ## Status
 
-- 2026-12-09: Repository created, default branch `master`. Private GitHub repo: `denizguzel/tenon`.
-- 2026-12-09: Workspace set up as above, with i18n (en-US, tr-TR).
-  - The agent side of the prototype works on Linux.
-  - In this repo a file change reaches the client as an event in ~16 ms (release): 10 ms of that is debounce, ~5.6 ms is status.
+- GitHub repo: `denizguzel/tenon` (public), default branch `master`.
+- 2026-12-09, change to event in this repo (release): ~16 ms, of which 10 ms is debounce and ~5.6 ms is status.
 - 2026-12-09: Rust 1.100 (MSVC) installed on Windows via winget/rustup. VS Build Tools 2026 was already there.
   - Measured from Windows (release builds, this repo): Windows `tenon-probe` → `wsl.exe --exec` → Linux agent has change-to-event p50 16.8 ms, p95 18.5 ms.
   - The pipe and `wsl.exe` add ~0.5 ms; agent startup is ~80 ms.
   - Reading WSL repositories from Windows does not work at all: `ReadDirectoryChangesW` on a `\\wsl.localhost\...` path fails with "Incorrect function (os error 1)".
   - `git status` over 9P takes ~255 ms vs ~5 ms for Linux git on ext4 (both include process startup).
-- 2026-12-09: WSL path routing, tolerant opening without watching, agent embedding/installation and the first gpui-kit window all work on Windows.
+- 2026-12-09, opening a WSL repository:
   - Opening `\\wsl.localhost\Ubuntu\...` from `tenon.exe` takes ~530 ms the first time (it installs the agent) and ~175 ms afterwards.
   - Opening the same repo through 9P directly takes ~465 ms and cannot be watched.
-  - Changes made in WSL show up in the window live.
 - 2026-12-09, musl agent: the static (musl) agent computed status ~1.75x slower than a glibc build (10.2 vs 5.8 ms here) because of musl's allocator.
   - Since 2026-12-09 the musl agent uses mimalloc (7.1 vs 6.5 ms on ripgrep).
   - Its C code needs a musl C compiler: `musl-gcc` from `musl-tools` if installed, otherwise `scripts/musl-gcc.sh` downloads the musl packages with `apt-get download` (no root) into `~/.cache/tenon/musl`.
-- 2026-12-09 (overnight): most of the planned feature set landed.
-  - Local Changes: hunk/line staging, commit, amend, conflict editor, Local Changes as a folder tree, recent commit messages, per-file stash.
-  - History: graph, details, File Tree, search, comparing commits (with HEAD, the working tree or another commit), blame and file history.
-  - Git operations: branch/tag/remote operations, editing remotes, setting upstreams, fast-forwarding branches, editing the HEAD message, clone/init, interactive rebase, submodules, stash, worktrees, patches, git-flow, Git LFS (with LFS locks), custom commands.
-  - Network: fetch/pull/push with progress, cancel and credential prompts.
-    - `GIT_ASKPASS`/`SSH_ASKPASS` point at Tenon's own executable, which relays the prompt to the backend over loopback TCP.
-  - Other: opening commits on the hosting service, Preferences with Light/Dark/System themes, syntax highlighting, code font size and commit order, app icon, no console window, CI on Linux and Windows.
-  - The agent loads the login shell's environment (`tenon-git/src/env.rs`) in the background, so write operations see `PATH`, `SSH_AUTH_SOCK` etc.
+- 2026-12-09, reads:
   - Measured through the WSL agent on this repo: refs 0.7 ms, log page 1.2 ms, commit diff 2.5 ms.
   - Measured on ripgrep (2400 commits): log 4 ms, search 6 ms.
-  - Progress and remaining work: `docs/ROADMAP.md`.
 - 2026-12-09 08:35: speed parity measured with `tenon-probe` on ripgrep (release, 40 samples).
   - A WSL repo from Windows through the agent: change-to-event p50 17.2 ms (native Linux 17.0 ms).
   - The same repository on the Windows disk, in-process: p50 28.6 ms (status 11.6 ms on NTFS vs 6.6 ms on ext4).
   - WSL repositories are not slower than Windows ones.
-  - Light and Dark themes were checked side by side in Local Changes and History.
-- 2026-12-10: releases 0.1.0 and 0.1.1 published on GitHub Releases; the user runs 0.1.1, installed from there.
-- 2026-12-11: M8 (the user's UI feedback, 26 steps) done.
-  - Delivered: a new window shell with a menu bar, Phosphor icons, zoom, the Start page, one diff component with tree-sitter highlighting, the Commit tab with avatars, full context menus, sidebar drag and drop, a shared dialog frame, readable git failures, Sonner-like notifications, an About dialog.
-  - `tenon.exe` is ~100 MB with every grammar (kept on purpose).
-- 2026-12-12: macOS support started: the window builds and runs natively on macOS (Apple Silicon), local repositories only. See "Building on macOS".
-- 2026-12-13: Linux support started: the window builds and runs natively on Linux (tried through WSLg), local repositories only. See "Building on Linux".
-- 2026-12-14: gpui-kit 1.0 (official GPUI 0.3.0 underneath).
-  - The dev scripts drive the window through gpui-kit's driver instead of Tenon's own automation port.
-  - On Windows the driver is reached through a relay in WSL (`scripts/dev/driver.py`), since it only reads standard input there.
-  - Screenshots by the window itself work on Windows (D3D11) and macOS, not on Linux.
+- `tenon.exe` is ~100 MB with every grammar (kept on purpose).
+- gpui-kit 1.0, with the official GPUI 0.3.0 underneath.
 
 ## Building on Windows
 

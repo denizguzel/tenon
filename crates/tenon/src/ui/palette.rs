@@ -20,6 +20,7 @@ use gpui_kit::{
 };
 use tenon_kit::menu::{PaletteFrame, PaletteRow, PaletteSection, subsequence_ranges};
 
+use super::app_menu::MenuCommand;
 use super::repo::RepoHandle;
 use super::repo_view::repo_title;
 use super::workspace::Workspace;
@@ -34,9 +35,29 @@ pub(super) enum Entry {
     Open(String),
     Command(PaletteCommand),
     Custom(CustomCommand),
+    /// A command of the menu bar the palette has no entry of its own for.
+    Menu(MenuAction),
     /// Somewhere in the active repository.
     Go(Nav),
 }
+
+/// A menu bar command's action.
+#[derive(Clone)]
+pub(super) struct MenuAction(pub(super) Rc<dyn Action>);
+
+impl std::fmt::Debug for MenuAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0.name())
+    }
+}
+
+impl PartialEq for MenuAction {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.partial_eq(other.0.as_ref())
+    }
+}
+
+impl Eq for MenuAction {}
 
 /// Where a "Go to" entry leads in the active repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,11 +110,12 @@ pub(super) enum PaletteCommand {
 /// all of them.
 const REPOS_AT_REST: usize = 6;
 
-/// The shortcut shown beside a command: the action its key binding runs.
-fn command_action(command: PaletteCommand) -> Option<Box<dyn Action>> {
+/// The menu bar action that does the same as a command: its key binding is the shortcut
+/// shown, and the menu's own entry is left out of the palette.
+fn command_action(command: PaletteCommand) -> Box<dyn Action> {
     use super::app_menu as menu;
     use super::workspace as ws;
-    Some(match command {
+    match command {
         PaletteCommand::OpenRepository => Box::new(ws::OpenRepository),
         PaletteCommand::CloneRepository => Box::new(ws::CloneRepository),
         PaletteCommand::InitRepository => Box::new(ws::InitRepository),
@@ -106,13 +128,85 @@ fn command_action(command: PaletteCommand) -> Option<Box<dyn Action>> {
         PaletteCommand::CheckpointChanges => Box::new(menu::ShowCheckpointChanges),
         PaletteCommand::SetCheckpoint => Box::new(menu::SetCheckpoint),
         PaletteCommand::Preferences => Box::new(ws::OpenPreferences),
-        _ => return None,
-    })
+        PaletteCommand::ApplyPatch => Box::new(menu::ApplyPatch),
+        PaletteCommand::LfsFetch => Box::new(menu::LfsFetch),
+        PaletteCommand::LfsPull => Box::new(menu::LfsPull),
+        PaletteCommand::LfsPush => Box::new(menu::LfsPush),
+        PaletteCommand::LfsPrune => Box::new(menu::LfsPrune),
+        PaletteCommand::LfsInstall => Box::new(menu::LfsInstall),
+        PaletteCommand::CheckForUpdates => Box::new(menu::CheckForUpdates),
+    }
+}
+
+/// Whether a command does nothing without an open repository.
+fn needs_repo(command: PaletteCommand) -> bool {
+    !matches!(
+        command,
+        PaletteCommand::OpenRepository
+            | PaletteCommand::CloneRepository
+            | PaletteCommand::InitRepository
+            | PaletteCommand::Preferences
+            | PaletteCommand::CheckForUpdates
+    )
+}
+
+/// Whether a command is listed only once something is typed: the rest are too many to read.
+fn only_when_searched(command: PaletteCommand) -> bool {
+    matches!(
+        command,
+        PaletteCommand::ApplyPatch
+            | PaletteCommand::LfsFetch
+            | PaletteCommand::LfsPull
+            | PaletteCommand::LfsPush
+            | PaletteCommand::LfsPrune
+            | PaletteCommand::LfsInstall
+    )
+}
+
+/// The icon of a menu bar command, and whether it is listed before anything is typed.
+fn menu_look(action: &dyn Action) -> (Ph, bool) {
+    use super::app_menu as menu;
+    use super::workspace as ws;
+    let any = action.as_any();
+    if any.is::<menu::Stash>() {
+        (Ph::Archive, true)
+    } else if any.is::<menu::NewBranch>() {
+        (Ph::GitBranch, true)
+    } else if any.is::<menu::NewTag>() {
+        (Ph::Tag, true)
+    } else if any.is::<menu::NewWorktree>() {
+        (Ph::Folders, true)
+    } else if any.is::<ws::ShowReferences>() {
+        (Ph::GitBranch, true)
+    } else if any.is::<menu::OpenInExplorer>() {
+        (Ph::FolderOpen, false)
+    } else if any.is::<menu::OpenInConsole>() {
+        (Ph::TerminalWindow, false)
+    } else if any.is::<menu::RepositorySettings>() {
+        (Ph::Wrench, false)
+    } else if any.is::<menu::ConfigureSshKeys>() {
+        (Ph::Key, false)
+    } else if any.is::<menu::MeasurePerformance>() {
+        (Ph::Gauge, false)
+    } else if any.is::<menu::ShowAbout>() {
+        (Ph::Info, false)
+    } else {
+        (Ph::CursorClick, false)
+    }
 }
 
 /// The shortcut written for the platform ("Ctrl+Shift+N") of the action's key binding.
-fn shortcut_text(action: &dyn Action, window: &Window) -> Option<SharedString> {
-    let context = KeyContext::parse("Workspace").ok()?;
+pub(super) fn shortcut_text(action: &dyn Action, window: &Window) -> Option<SharedString> {
+    shortcut_in("Workspace", action, window)
+}
+
+/// [`shortcut_text`] for a binding of another key context.
+pub(super) fn shortcut_in(
+    context: &str,
+    action: &dyn Action,
+    window: &Window,
+) -> Option<SharedString> {
+    let context = KeyContext::parse(context).ok()?;
     let binding = window.highest_precedence_binding_for_action_in_context(action, context)?;
     let key = binding.keystrokes().first()?;
     let stroke = Keystroke {
@@ -196,8 +290,12 @@ struct Section {
 struct Data {
     repos: Vec<String>,
     commands: Vec<(PaletteCommand, SharedString, Ph)>,
+    /// The menu bar's commands that are not among `commands`.
+    menu: Vec<MenuCommand>,
     custom: Vec<CustomCommand>,
     context: Option<RepoContext>,
+    /// The WSL distribution of the active tab's repository.
+    distro: Option<String>,
     /// The newest commits once read; `None` while they load.
     commits: RefCell<Option<Vec<CommitSummary>>>,
 }
@@ -214,16 +312,71 @@ fn is_navigation(command: PaletteCommand) -> bool {
 }
 
 impl Data {
-    fn command_candidates(&self, navigation: bool) -> Vec<Candidate> {
-        self.commands
+    /// The commands that go somewhere (`navigation`) or do something; `at_rest`, before
+    /// anything is typed, only the everyday ones.
+    fn command_candidates(&self, navigation: bool, at_rest: bool) -> Vec<Candidate> {
+        let mut candidates: Vec<Candidate> = self
+            .commands
             .iter()
-            .filter(|(command, _, _)| is_navigation(*command) == navigation)
+            .filter(|(command, _, _)| {
+                is_navigation(*command) == navigation
+                    && (self.context.is_some() || !needs_repo(*command))
+                    && !(at_rest && only_when_searched(*command))
+            })
             .map(|(command, label, icon)| {
                 let mut candidate = Candidate::new(Entry::Command(*command), *icon, label.clone());
-                candidate.action = command_action(*command).map(Rc::from);
+                candidate.action = Some(Rc::from(command_action(*command)));
                 candidate
             })
-            .collect()
+            .collect();
+        let menu = self.menu.iter().filter_map(|command| {
+            let action = command.action.as_ref();
+            let (icon, everyday) = menu_look(action);
+            let goes = action.as_any().is::<super::workspace::ShowReferences>();
+            if goes != navigation
+                || (command.needs_repo && self.context.is_none())
+                || (at_rest && !everyday)
+            {
+                return None;
+            }
+            let action: Rc<dyn Action> = Rc::from(action.boxed_clone());
+            let label = if goes {
+                fl!("references-view").into()
+            } else {
+                command.label.clone()
+            };
+            let mut candidate =
+                Candidate::new(Entry::Menu(MenuAction(Rc::clone(&action))), icon, label);
+            if command.checked {
+                candidate = candidate.detail(fl!("palette-toggle-on"));
+            }
+            candidate.action = Some(action);
+            Some(candidate)
+        });
+        // The everyday ones follow Fetch, Pull and Push instead of ending the list.
+        let after_sync = candidates
+            .iter()
+            .position(|candidate| candidate.entry == Entry::Command(PaletteCommand::Push))
+            .map_or(candidates.len(), |ix| ix + 1);
+        candidates.splice(after_sync..after_sync, menu);
+        candidates
+    }
+
+    /// The folder typed or pasted as the query, to open it. A Linux path belongs to the
+    /// active tab's WSL distribution.
+    fn path_candidate(&self, query: &str) -> Option<Candidate> {
+        let typed = palette_query::typed_path(query)?;
+        let path = match &self.distro {
+            Some(distro) if typed.starts_with('/') => {
+                crate::paths::from_backend(Some(distro), typed)
+            }
+            _ if typed.starts_with('/') && cfg!(windows) => return None,
+            _ => typed.to_owned(),
+        };
+        Some(
+            Candidate::new(Entry::Open(path), Ph::FolderOpen, fl!("palette-open-path"))
+                .detail(typed.to_owned()),
+        )
     }
 
     fn custom_candidates(&self) -> Vec<Candidate> {
@@ -404,8 +557,15 @@ fn section(label: String, rows: Vec<Candidate>) -> Option<Section> {
     })
 }
 
-/// The sections the query asks for.
+/// The sections the query asks for, after the folder it names if it is a path.
 fn sections(data: &Data, query: &str) -> Vec<Section> {
+    let path = data
+        .path_candidate(query)
+        .and_then(|candidate| section(fl!("palette-go-to"), vec![candidate]));
+    path.into_iter().chain(found(data, query)).collect()
+}
+
+fn found(data: &Data, query: &str) -> Vec<Section> {
     let parsed = palette_query::parse(query);
     let text = parsed.text;
     let in_repo = data.context.is_some();
@@ -415,9 +575,10 @@ fn sections(data: &Data, query: &str) -> Vec<Section> {
     };
     match parsed.scope {
         Scope::All => {
-            let mut actions = data.command_candidates(false);
+            let at_rest = text.is_empty();
+            let mut actions = data.command_candidates(false, at_rest);
             actions.extend(data.custom_candidates());
-            let mut places = data.command_candidates(true);
+            let mut places = data.command_candidates(true, at_rest);
             places.extend(data.repo_candidates(if text.is_empty() {
                 REPOS_AT_REST
             } else {
@@ -433,9 +594,18 @@ fn sections(data: &Data, query: &str) -> Vec<Section> {
                     places.extend(ranked(extra, text).into_iter().take(EXTRA_ROWS));
                 }
             }
-            let actions = section(fl!("palette-actions"), ranked(actions, text));
+            let actions = ranked(actions, text);
+            // The section with the better match comes first, so Enter runs what the query
+            // names; with nothing typed (or a tie) a repository's tab starts with actions.
+            let best = |rows: &[Candidate]| rows.iter().filter_map(|row| row.score(text)).max();
+            let actions_first = match best(&actions).cmp(&best(&places)) {
+                std::cmp::Ordering::Greater => true,
+                std::cmp::Ordering::Less => false,
+                std::cmp::Ordering::Equal => in_repo,
+            };
+            let actions = section(fl!("palette-actions"), actions);
             let places = section(fl!("palette-go-to"), places);
-            let (first, second) = if in_repo {
+            let (first, second) = if actions_first {
                 (actions, places)
             } else {
                 (places, actions)
@@ -443,8 +613,8 @@ fn sections(data: &Data, query: &str) -> Vec<Section> {
             first.into_iter().chain(second).collect()
         }
         Scope::Commands => {
-            let mut commands = data.command_candidates(false);
-            commands.extend(data.command_candidates(true));
+            let mut commands = data.command_candidates(false, false);
+            commands.extend(data.command_candidates(true, false));
             commands.extend(data.custom_candidates());
             section(fl!("palette-commands"), ranked(commands, text))
                 .into_iter()
@@ -488,10 +658,10 @@ fn sections(data: &Data, query: &str) -> Vec<Section> {
 /// actions come first and the repository's refs, commits and files can be searched.
 pub(super) fn open(
     workspace: WeakEntity<Workspace>,
-    recent: &[String],
-    found: &[String],
+    (recent, found): (&[String], &[String]),
     custom: Vec<CustomCommand>,
     context: Option<RepoContext>,
+    distro: Option<String>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -575,7 +745,7 @@ pub(super) fn open(
         (
             PaletteCommand::Worktrees,
             fl!("worktrees-title").into(),
-            Ph::SquaresFour,
+            Ph::Folders,
         ),
         (
             PaletteCommand::CheckpointChanges,
@@ -599,12 +769,28 @@ pub(super) fn open(
         ),
     ];
 
+    // What the menu bar has beyond these, so everything it does can be found here.
+    let menu = super::app_menu::commands(super::view_options(cx))
+        .into_iter()
+        .filter(|item| {
+            !item
+                .action
+                .as_any()
+                .is::<super::workspace::CommandPalette>()
+                && !commands
+                    .iter()
+                    .any(|(command, _, _)| command_action(*command).partial_eq(&*item.action))
+        })
+        .collect();
+
     let handle = context.as_ref().map(|context| context.handle.clone());
     let data = Rc::new(Data {
         repos,
         commands,
+        menu,
         custom,
         context,
+        distro,
         commits: RefCell::new(None),
     });
     let input = cx.new(|cx| InputState::new(window, cx).placeholder(fl!("palette-placeholder")));
@@ -842,5 +1028,54 @@ mod tests {
         assert!(is_navigation(PaletteCommand::History));
         assert!(is_navigation(PaletteCommand::LocalChanges));
         assert!(!is_navigation(PaletteCommand::Fetch));
+    }
+
+    #[test]
+    fn a_menu_action_equals_only_itself() {
+        let action = |action: Box<dyn Action>| MenuAction(Rc::from(action));
+        let stash = action(Box::new(crate::ui::app_menu::Stash));
+        assert_eq!(stash, action(Box::new(crate::ui::app_menu::Stash)));
+        assert_ne!(stash, action(Box::new(crate::ui::app_menu::Fetch)));
+    }
+
+    fn data(distro: Option<&str>) -> Data {
+        Data {
+            repos: vec!["/work/scratch".into()],
+            commands: Vec::new(),
+            menu: crate::ui::app_menu::commands(Default::default()),
+            custom: Vec::new(),
+            context: None,
+            distro: distro.map(str::to_owned),
+            commits: RefCell::new(None),
+        }
+    }
+
+    #[test]
+    fn a_pasted_linux_path_opens_in_the_active_tabs_distribution() {
+        let entry =
+            |data: &Data, query: &str| data.path_candidate(query).map(|candidate| candidate.entry);
+        assert_eq!(
+            entry(&data(Some("Ubuntu")), "/home/me/repo"),
+            Some(Entry::Open(
+                "\\\\wsl.localhost\\Ubuntu\\home\\me\\repo".into()
+            ))
+        );
+        assert_eq!(
+            entry(&data(None), "C:\\src"),
+            Some(Entry::Open("C:\\src".into()))
+        );
+        assert_eq!(entry(&data(None), "scratch"), None);
+    }
+
+    #[test]
+    fn commands_that_need_a_repository_wait_for_one() {
+        let candidates = data(None).command_candidates(false, false);
+        let has = |action: &dyn Action| {
+            candidates
+                .iter()
+                .any(|c| c.action.as_ref().is_some_and(|a| a.partial_eq(action)))
+        };
+        assert!(has(&crate::ui::app_menu::ZoomIn));
+        assert!(!has(&crate::ui::app_menu::Stash));
     }
 }

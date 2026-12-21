@@ -11,6 +11,7 @@ use gpui_kit::{
 };
 use tenon_kit::controls::{ActionButton, ButtonKind, IconButton};
 use tenon_kit::foundations::tokens::width;
+use tenon_kit::git::SyncChip;
 use tenon_kit::icons::Ph;
 use tenon_kit::menu::ContextMenuExt as _;
 use tenon_kit::menu::{
@@ -638,14 +639,40 @@ impl Render for PaletteDemo {
             .hint("Esc to close");
         specimen(
             "Command palette",
-            "PaletteFrame with sections of PaletteRow: commands with shortcuts, repositories with the environment's logo and parent folder, a branch, a long commit subject. Type to filter (matched letters are marked); click a row to select it.",
+            "PaletteFrame with sections of PaletteRow: commands with shortcuts, repositories with the environment's logo and parent folder, a branch, a long commit subject; below, the branch picker's narrow frame with marks at the end of its rows and a footer row that stays in place. Type to filter (matched letters are marked); click a row to select it.",
             v_flex().gap_6().child(frame).child(
-                v_flex().gap_2().child(
-                    PaletteFrame::new(div().text_sm().child("zzz"))
-                        .width(rems(24.))
-                        .empty("No matches")
-                        .hint("Esc to close"),
-                ),
+                v_flex()
+                    .gap_2()
+                    .child(
+                        PaletteFrame::new(div().text_sm().child("zzz"))
+                            .width(rems(24.))
+                            .empty("No matches")
+                            .hint("Esc to close"),
+                    )
+                    .child(
+                        PaletteFrame::new(div().text_sm().child("Find or create a branch"))
+                            .width(rems(24.))
+                            .section(
+                                PaletteSection::new("Recent")
+                                    .row(
+                                        PaletteRow::new("pb-main", "main")
+                                            .icon(Ph::Check)
+                                            .trailing(SyncChip::ahead(1))
+                                            .selected(true),
+                                    )
+                                    .row(
+                                        PaletteRow::new("pb-login", "feature/login")
+                                            .icon(Ph::GitBranch)
+                                            .trailing(SyncChip::ahead(2))
+                                            .trailing(SyncChip::behind(3)),
+                                    ),
+                            )
+                            .footer(
+                                PaletteRow::new("pb-new", "New branch…")
+                                    .icon(Ph::Plus)
+                                    .shortcut("Ctrl+Shift+B"),
+                            ),
+                    ),
             ),
         )
     }

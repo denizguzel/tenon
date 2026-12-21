@@ -53,6 +53,25 @@ pub(crate) fn parse(query: &str) -> Parsed<'_> {
     }
 }
 
+/// The folder a query names, when it is an absolute path rather than a search: a UNC path
+/// (`\\wsl.localhost\...`), a drive path (`C:\src`), or a Unix path of at least two parts
+/// (`/home/me`; a single one reads as the `/` prefix). Quotes around it, as file managers
+/// copy them, are dropped.
+pub(crate) fn typed_path(query: &str) -> Option<&str> {
+    let path = query.trim().trim_matches('"').trim();
+    let unix = path
+        .strip_prefix('/')
+        .is_some_and(|rest| rest.trim_end_matches('/').contains('/') && !rest.starts_with('/'));
+    let unc = path
+        .strip_prefix("\\\\")
+        .is_some_and(|rest| rest.contains('\\'));
+    let mut chars = path.chars();
+    let drive = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.next() == Some(':')
+        && matches!(chars.next(), Some('\\' | '/'));
+    (unix || unc || drive).then_some(path)
+}
+
 /// How well `query` matches `text`: `None` unless every character of the query appears in
 /// the text, in order (ignoring case); higher is better. Runs of consecutive characters,
 /// matches at the start of a word and early matches score more. An empty query matches
@@ -123,6 +142,37 @@ pub(crate) fn rank<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paths_are_told_from_searches() {
+        for path in [
+            "\\\\wsl.localhost\\Ubuntu\\home\\me\\repo",
+            "C:\\src\\repo",
+            "b:/src",
+            "/home/me/repo",
+        ] {
+            assert_eq!(typed_path(path), Some(path));
+        }
+        assert_eq!(typed_path(" \"C:\\my repo\" "), Some("C:\\my repo"));
+        for search in [
+            "",
+            "fetch",
+            "b:main",
+            "/main.rs",
+            "/src/",
+            "//",
+            "\\\\server",
+            "c:",
+        ] {
+            assert_eq!(typed_path(search), None, "{search}");
+        }
+    }
+
+    #[test]
+    fn stash_beats_a_repository_that_only_shares_its_letters() {
+        assert!(fuzzy("Stash changes", "stash") > fuzzy("scratch", "stash"));
+        assert!(fuzzy("scratch", "scratch") > fuzzy("Stash changes", "scratch"));
+    }
 
     #[test]
     fn prefixes_pick_the_scope() {

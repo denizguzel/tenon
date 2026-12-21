@@ -5,14 +5,15 @@ use std::rc::Rc;
 use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ElementId, Entity, IntoElement, ParentElement as _, RenderOnce,
-    SharedString, Styled as _, Window, div, prelude::FluentBuilder as _,
+    Anchor, AnyElement, App, ClickEvent, ElementId, Entity, IntoElement, ParentElement as _,
+    RenderOnce, SharedString, Styled as _, Window, div, prelude::FluentBuilder as _,
 };
 
 use super::{CheckRow, FormSize, TextArea, TextInput};
-use crate::controls::{ActionButton, ButtonKind, IconButton};
+use crate::controls::{ActionButton, ButtonKind};
 use crate::foundations::Tint;
 use crate::icons::Ph;
+use crate::menu::{DropdownButton, Menu};
 
 type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -24,9 +25,10 @@ const SUBJECT_HARD: usize = 72;
 
 /// The commit message box: a subject line with a length counter (and a slot for buttons at
 /// its end, such as the AI sparkle), the description, optional slots for assistant output
-/// (an [`super::AssistLine`], [`super::AssistChips`], a [`super::CandidateList`]), and a
-/// bottom row with the Amend toggle, a hint, controls placed before Commit, and the primary
-/// Commit button, optionally split with a menu arrow.
+/// (an [`super::AssistLine`], [`super::AssistChips`], a [`super::CandidateList`]), the Amend
+/// toggle with a hint beside it, and a bottom row with controls placed before Commit and the
+/// primary Commit button, optionally split with a menu arrow. Commit takes the width that is
+/// left, so the box fits a narrow column (16rem) under a file list.
 ///
 /// While [`Self::writing`] is on, the inputs are read-only (text is arriving). While
 /// [`Self::blocked`] has a reason, Commit looks faded and does nothing, but keeps its
@@ -47,7 +49,7 @@ pub struct CommitBox {
     blocked: Option<SharedString>,
     loading: bool,
     writing: bool,
-    split: Option<(SharedString, Click)>,
+    split: Option<(SharedString, Menu)>,
     before_commit: Vec<AnyElement>,
     on_commit: Option<Click>,
 }
@@ -108,7 +110,7 @@ impl CommitBox {
         self
     }
 
-    /// A muted line in the bottom row (what is staged).
+    /// A muted text beside Amend.
     pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
         self.hint = Some(hint.into());
         self
@@ -137,14 +139,9 @@ impl CommitBox {
         self
     }
 
-    /// A menu arrow after Commit (Commit and push, …); `label` is its tooltip and the
-    /// caller opens the menu.
-    pub fn split(
-        mut self,
-        label: impl Into<SharedString>,
-        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.split = Some((label.into(), Rc::new(handler)));
+    /// A menu arrow after Commit (Commit and push, …); `label` is its tooltip.
+    pub fn split(mut self, label: impl Into<SharedString>, menu: Menu) -> Self {
+        self.split = Some((label.into(), menu));
         self
     }
 
@@ -173,6 +170,7 @@ impl RenderOnce for CommitBox {
         let on_commit = self.on_commit;
         let commit = ActionButton::primary((self.id.clone(), "commit"), self.commit_label)
             .small()
+            .full_width()
             .loading(self.loading)
             .when_some(tooltip, |button, tip| button.tooltip(tip))
             .on_click(move |event, window, cx| {
@@ -181,20 +179,21 @@ impl RenderOnce for CommitBox {
                 }
             });
         let commit = div()
-            .flex_none()
+            .flex_1()
+            .min_w_0()
             .when(blocked, |this| this.opacity(Tint::Disabled.alpha()))
             .child(commit);
-        let split = self.split.map(|(label, handler)| {
-            div()
-                .flex_none()
-                .when(blocked, |this| this.opacity(Tint::Disabled.alpha()))
-                .child(
-                    IconButton::new((self.id.clone(), "more"), Ph::CaretDown, label)
-                        .kind(ButtonKind::Primary)
-                        .small()
-                        .disabled(blocked)
-                        .on_click(move |event, window, cx| handler(event, window, cx)),
-                )
+        let split = self.split.map(|(label, menu)| {
+            div().flex_none().child(
+                DropdownButton::new((self.id.clone(), "more"), menu)
+                    .icon(Ph::CaretDown)
+                    .accessible_label(label.clone())
+                    .tooltip(label)
+                    .kind(ButtonKind::Primary)
+                    .small()
+                    .anchor(Anchor::TopRight)
+                    .disabled(blocked || self.loading),
+            )
         });
         let mut subject = TextInput::new(
             (self.id.clone(), "subject"),
@@ -207,6 +206,26 @@ impl RenderOnce for CommitBox {
         if let Some(suffix) = self.subject_suffix {
             subject = subject.suffix(suffix);
         }
+        let options = (self.amend.is_some() || self.hint.is_some()).then(|| {
+            h_flex()
+                .gap_3()
+                .items_center()
+                .children(self.amend.map(|(label, checked, handler)| {
+                    CheckRow::new((self.id.clone(), "amend"), label)
+                        .checked(checked)
+                        .on_change(move |value, window, cx| handler(value, window, cx))
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_right()
+                        .text_xs()
+                        .text_color(muted)
+                        .children(self.hint),
+                )
+        });
         v_flex()
             .w_full()
             .flex_none()
@@ -226,26 +245,20 @@ impl RenderOnce for CommitBox {
                 .readonly(self.writing),
             )
             .children(self.assist)
+            .children(options)
             .child(
                 h_flex()
-                    .gap_3()
+                    .gap_2()
                     .items_center()
-                    .children(self.amend.map(|(label, checked, handler)| {
-                        CheckRow::new((self.id.clone(), "amend"), label)
-                            .checked(checked)
-                            .on_change(move |value, window, cx| handler(value, window, cx))
-                    }))
+                    .children(self.before_commit)
                     .child(
-                        div()
+                        h_flex()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .text_color(muted)
-                            .children(self.hint),
-                    )
-                    .children(self.before_commit)
-                    .child(h_flex().gap_0p5().child(commit).children(split)),
+                            .gap_0p5()
+                            .child(commit)
+                            .children(split),
+                    ),
             )
     }
 }

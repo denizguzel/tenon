@@ -64,6 +64,7 @@ pub struct PaletteRow {
     shortcut: Option<SharedString>,
     highlights: Vec<Range<usize>>,
     long_title: bool,
+    trailing: Vec<AnyElement>,
     selected: bool,
     on_click: Option<ClickHandler>,
 }
@@ -80,6 +81,7 @@ impl PaletteRow {
             shortcut: None,
             highlights: Vec::new(),
             long_title: false,
+            trailing: Vec::new(),
             selected: false,
             on_click: None,
         }
@@ -121,6 +123,12 @@ impl PaletteRow {
     /// keeps its size, instead of the other way round.
     pub fn long_title(mut self, long: bool) -> Self {
         self.long_title = long;
+        self
+    }
+
+    /// A mark at the right, before the shortcut (a branch's `SyncChip`); call again for each.
+    pub fn trailing(mut self, element: impl IntoElement) -> Self {
+        self.trailing.push(element.into_any_element());
         self
     }
 
@@ -204,6 +212,7 @@ impl RenderOnce for PaletteRow {
                 })
             })
             .child(div().flex_1())
+            .children(self.trailing)
             .when_some(self.shortcut, |this, shortcut| {
                 this.child(Kbd::new(&shortcut))
             })
@@ -280,6 +289,7 @@ pub struct PaletteFrame {
     scroll: Option<ScrollHandle>,
     reveal: Option<usize>,
     empty: Option<SharedString>,
+    footer: Option<PaletteRow>,
     hint_lines: Vec<SharedString>,
     hints: Vec<SharedString>,
     width: Rems,
@@ -295,6 +305,7 @@ impl PaletteFrame {
             scroll: None,
             reveal: None,
             empty: None,
+            footer: None,
             hint_lines: Vec::new(),
             hints: Vec::new(),
             width: rems(40.),
@@ -327,6 +338,13 @@ impl PaletteFrame {
     /// What shows when no section has a row ("No matches").
     pub fn empty(mut self, text: impl Into<SharedString>) -> Self {
         self.empty = Some(text.into());
+        self
+    }
+
+    /// A row under the results that stays in place while they scroll ("New branch…"). It is
+    /// not one of the rows [`Self::reveal`] counts.
+    pub fn footer(mut self, row: PaletteRow) -> Self {
+        self.footer = Some(row);
         self
     }
 
@@ -419,6 +437,15 @@ impl RenderOnce for PaletteFrame {
                         )
                     }),
             )
+            .when_some(self.footer, |this, row| {
+                this.child(
+                    div()
+                        .p(rems(space::XS))
+                        .border_t_1()
+                        .border_color(border)
+                        .child(row),
+                )
+            })
             .when(has_hints, |this| {
                 this.child(
                     v_flex()

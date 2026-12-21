@@ -7,7 +7,7 @@ use tenon_model::{LfsCommand, Operation};
 
 use super::conflicts::conflict_menu;
 use super::stash_files;
-use super::{LocalChangesView, PatchAction};
+use super::{DiscardFiles, LocalChangesView, PatchAction};
 use crate::changes::{self, IgnoreRule, Section};
 use crate::i18n::fl;
 use crate::ui::file_view::{self, FileTab};
@@ -81,16 +81,16 @@ pub(super) fn change_menu(view: &Entity<LocalChangesView>, row: MenuRow<'_>) -> 
     menu = menu.submenu(fl!("changes-menu-lfs"), lfs_menu(view, path));
     if section == Section::Unstaged {
         let (view, path) = (view.clone(), path.to_owned());
-        menu = menu
-            .separator()
-            .item(
-                MenuItem::danger(fl!("changes-menu-discard")).on_click(move |_, window, cx| {
+        menu = menu.separator().item(
+            MenuItem::danger(fl!("changes-menu-discard"))
+                .action(Box::new(DiscardFiles))
+                .on_click(move |_, window, cx| {
                     view.update(cx, |this, cx| {
                         let paths = this.targets(Section::Unstaged, &path);
                         this.discard_files(paths, window, cx);
                     });
                 }),
-            );
+        );
     }
     menu
 }
@@ -256,14 +256,14 @@ pub(super) fn folder_menu(view: &Entity<LocalChangesView>, section: Section, fol
         .item(explorer);
     if section == Section::Unstaged {
         let view = view.clone();
-        menu = menu
-            .separator()
-            .item(
-                MenuItem::danger(fl!("changes-menu-discard")).on_click(move |_, window, cx| {
+        menu = menu.separator().item(
+            MenuItem::danger(fl!("changes-menu-discard"))
+                .action(Box::new(DiscardFiles))
+                .on_click(move |_, window, cx| {
                     let paths = files(cx);
                     view.update(cx, |this, cx| this.discard_files(paths, window, cx));
                 }),
-            );
+        );
     }
     menu
 }

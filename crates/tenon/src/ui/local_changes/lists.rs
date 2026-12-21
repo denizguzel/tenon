@@ -1,6 +1,7 @@
 //! The left column: the Unstaged and Staged lists, as flat rows or as a folder tree, drawn
 //! with the kit's pane bar, tree rows and virtual list. The rows bind no keys; the list's
-//! own key handler (`key_down`) stages, moves and selects.
+//! own key handler (`key_down`) stages, moves and selects, and Delete (`DiscardFiles`)
+//! discards.
 
 use crate::ui::icons::Ph;
 use gpui_kit::component::{ActiveTheme as _, v_flex};
@@ -18,8 +19,8 @@ use tenon_kit::menu::ContextMenuExt as _;
 use tenon_kit::table::VirtualList;
 use tenon_kit::tree::TreeRow;
 
-use super::LocalChangesView;
 use super::menus::{MenuRow, change_menu, folder_menu};
+use super::{DiscardFiles, LocalChangesView, UNSTAGED_KEY_CONTEXT};
 use crate::changes::Section;
 use crate::changes::TreeLine as Line;
 use crate::i18n::fl;
@@ -94,7 +95,9 @@ impl LocalChangesView {
                         })),
                 )
             })
-            .when(count > 0, |this| {
+            // Not while files conflict: it would stage them unresolved, and "Stage resolved"
+            // stands in its place.
+            .when(count > 0 && conflicts == 0, |this| {
                 this.child(
                     ActionButton::ghost(("stage-all", section as usize), all_label)
                         .xsmall()
@@ -147,6 +150,12 @@ impl LocalChangesView {
                     .min_h_0()
                     .bg(cx.theme().background)
                     .track_focus(&focus)
+                    .when(section == Section::Unstaged, |this| {
+                        this.key_context(UNSTAGED_KEY_CONTEXT)
+                            .on_action(cx.listener(|this, _: &DiscardFiles, window, cx| {
+                                this.discard_selected(window, cx)
+                            }))
+                    })
                     .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                         this.key_down(section, event, window, cx);
                     }))
@@ -221,8 +230,8 @@ impl LocalChangesView {
                     cx.notify();
                 });
             })
-            .on_right_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                this.folder_right_clicked(section, &right, cx);
+            .on_right_mouse_down(cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.folder_right_clicked(section, &right, window, cx);
             }))
             .hover_action(
                 IconButton::new(format!("{prefix}-dir-btn:{folder}"), button_icon, tooltip)
@@ -306,8 +315,8 @@ impl LocalChangesView {
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.row_clicked(section, &click_path, event, window, cx);
             }))
-            .on_right_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                this.row_right_clicked(section, &right_path, cx);
+            .on_right_mouse_down(cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.row_right_clicked(section, &right_path, window, cx);
             }))
             // The driver and assistive technology know a file by its path, and the flat
             // view is a list rather than a tree.

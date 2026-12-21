@@ -111,13 +111,13 @@ git-failure-untracked-title = İzlenmeyen dosyalar engel oluyor
 git-failure-untracked = İzlenmeyen dosyaların üzerine yazılacaktı. Önce taşıyın, silin ya da commit edin, sonra tekrar deneyin.
 git-failure-untracked-files = Şu izlenmeyen dosyaların üzerine yazılacaktı: { $files }. Önce taşıyın, silin ya da commit edin, sonra tekrar deneyin.
 git-failure-conflicts-title = Çözülmesi gereken çakışmalar
-git-failure-conflicts = Bazı değişiklikler çakışıyor. Çakışmaları Local Changes ekranında çözün, sonra devam edin ya da iptal edin.
+git-failure-conflicts = Bazı değişiklikler çakışıyor. Çakışmaları Yerel Değişiklikler ekranında çözün, sonra devam edin ya da iptal edin.
 git-failure-conflicts-files = { $count ->
     [one] Çakışan dosya: { $files }.
    *[other] { $count } dosyada çakışma var: { $files }.
-} Bunları Local Changes ekranında çözün, sonra devam edin ya da iptal edin.
+} Bunları Yerel Değişiklikler ekranında çözün, sonra devam edin ya da iptal edin.
 git-failure-unresolved-title = Çözülmemiş çakışmalar
-git-failure-unresolved = Bazı çakışmalar henüz çözülmedi. Önce Local Changes ekranında çözün ya da iptal edin.
+git-failure-unresolved = Bazı çakışmalar henüz çözülmedi. Önce Yerel Değişiklikler ekranında çözün ya da iptal edin.
 git-failure-in-progress-title = Süren başka bir işlem var
 git-failure-in-progress = Bir merge, rebase, cherry-pick ya da revert henüz bitmedi. Önce devam ettirin ya da iptal edin.
 git-failure-nothing-to-commit-title = Commit edilecek bir şey yok
@@ -214,6 +214,8 @@ menu-exit = Çıkış
 menu-view = Görünüm
 menu-local-changes = Yerel Değişiklikleri göster
 menu-all-commits = Tüm Commit'leri göster
+menu-references = Referansları göster
+menu-zoom = Yakınlaştırma
 menu-zoom-in = Yakınlaştır
 menu-zoom-out = Uzaklaştır
 menu-zoom-reset = Gerçek boyut
@@ -242,6 +244,7 @@ menu-window = Pencere
 menu-next-tab = Sonraki sekme
 menu-previous-tab = Önceki sekme
 menu-help = Yardım
+menu-shortcuts = Klavye kısayolları
 menu-about = Tenon Hakkında
 # macOS menü çubuğu
 menu-mac-services = Servisler
@@ -274,7 +277,6 @@ header-pull = Pull
 header-push = Push
 header-publish = Yayınla
 header-publish-tooltip = Bu dalı { $remote } deposuna gönder ve oradan takip et
-branch-card-switch = Branch değiştir
 head-detached-short = Ayrık HEAD: { $commit }
 progress-fetching = Fetch yapılıyor…
 progress-pulling = Pull yapılıyor…
@@ -431,7 +433,7 @@ stash-ok = Stash'le
 
 ## The command palette and preferences
 
-palette-placeholder = Repo aç ya da komut çalıştır…
+palette-placeholder = Repo ya da yol aç, komut çalıştır…
 palette-repositories = Repolar
 palette-commands = Komutlar
 preferences-title = Tercihler
@@ -619,14 +621,17 @@ commit-description-placeholder = Açıklama
 commit-amend = Son commit'i düzelt
 commit-button = Commit
 commit-all-button = Hepsini commit'le ({ $count })
+commit-staged-button = { $count ->
+    [one] { $count } dosyayı commit'le
+   *[other] { $count } dosyayı commit'le
+}
+commit-amend-button = Commit'i düzelt
+commit-and-push = Commit'le ve push'la
+commit-more = Diğer commit işlemleri
 commit-tooltip = Commit (Ctrl+Enter)
 commit-tooltip-macos = Commit (⌘↩)
 commit-disabled-no-subject = Önce bir başlık girin.
 commit-disabled-nothing-staged = Önce bazı değişiklikleri stage'leyin.
-commit-staged-hint = { $count ->
-    [one] { $count } dosya stage'de
-   *[other] { $count } dosya stage'de
-}
 changes-unstaged-empty = Değişiklik yok
 changes-staged-empty = Stage'de bir şey yok
 
@@ -1082,6 +1087,8 @@ pull-choose-branch = Bir branch seçin
 pull-rebase = Merge yerine rebase yap
 pull-autostash = Yerel değişiklikleri stash'le ve geri uygula
 pull-no-remote-branches = Pull yapılacak remote branch yok. Önce fetch yapın.
+# Hiç remote'u olmayan bir repoda Fetch, Pull ya da Push.
+sync-no-remote = Bu reponun henüz bir remote'u yok.
 push-title = Push
 push-hint = İşaretli yerel branch'lerin commitlerini uzak depoya gönderir.
 push-ok = Push
@@ -1127,9 +1134,7 @@ tag-push = { $remote } remote'una push'la
 ## git-flow
 
 toolbar-git-flow = Git Flow
-flow-init = git-flow'u kur…
 flow-init-title = git-flow'u kur
-flow-settings = git-flow ayarları…
 flow-settings-title = git-flow ayarları
 flow-init-ok = Kaydet
 flow-main-branch = Ana dal
@@ -1148,7 +1153,6 @@ flow-feature-name = Ad
 flow-version = Sürüm
 flow-start-description = { $base } dalından { $branch } dalı oluşturulur.
 flow-start-ok = Başlat
-flow-finish = { $branch } dalını bitir…
 flow-finish-title = { $branch } dalını bitir
 flow-finish-description = { $branch } dalı { $develop } dalıyla birleştirilir.
 flow-finish-tagged-description = { $branch } dalı { $main } dalıyla birleştirilir, { $tag } olarak etiketlenir ve { $develop } dalıyla da birleştirilir.
@@ -1223,8 +1227,8 @@ rebase-quick-not-on-branch = Bu commit geçerli branch'in birinci-ebeveyn hattı
 rebase-drop-title = Commit'i at
 rebase-drop-description = { $commit } “{ $subject }” geçerli branch'ten çıkarılsın mı? Değişiklikleri kaybolur.
 rebase-drop-ok = At
-state-hint-conflicts = Çakışmaları Local Changes'ta çözüp stage'leyin, sonra Continue'ya basın.
-state-hint-rebase-stopped = Durulan commit: { $commit }. Gerekeni değiştirip commit'i amend edin, sonra Continue'ya basın.
+state-hint-conflicts = Çakışmaları Yerel Değişiklikler'de çözüp stage'leyin, sonra Devam et'e basın.
+state-hint-rebase-stopped = Durulan commit: { $commit }. Gerekeni değiştirip commit'i amend edin, sonra Devam et'e basın.
 rebase-squash-title = Üstteki commit'e kat (squash)
 rebase-squash-ok = Squash
 
@@ -1237,6 +1241,18 @@ start-no-repositories = Henüz repo yok. Bir repo açın ya da Tercihler'den kay
 start-recent = Son açılanlar
 start-open = Aç
 start-menu-forget = Son açılanlardan kaldır
+# Klasörü artık olmayan repoların yerine geçen satır.
+start-missing = { $count ->
+    [one] { $count } repo bulunamadı
+   *[other] { $count } repo bulunamadı
+}
+start-missing-show = Göster
+start-missing-hide = Gizle
+start-missing-forget = Listeden kaldır
+start-missing-forgotten = { $count ->
+    [one] { $count } repo listeden kaldırıldı
+   *[other] { $count } repo listeden kaldırıldı
+}
 start-menu-rescan = Repoları yeniden tara
 start-tab-summary = Özet
 start-tab-statistics = İstatistikler
@@ -1709,6 +1725,33 @@ palette-branch-current = Geçerli
 palette-commit-detail = { $id } · { $author }
 palette-author-detail = { $email } · { $count } commit
 palette-hint-prefixes = > komutlar · b: dallar · t: tag'ler · # commit'ler · @ yazarlar · / dosyalar
+# "Bisect: Bisect'i durdur" gibi, alt menüdeki bir komut.
+palette-submenu-command = { $menu }: { $command }
+# Açık olan bir menü komutunun yanında.
+palette-toggle-on = Açık
+# Palete yazılan ya da yapıştırılan yol.
+palette-open-path = Bu klasörü aç
+
+## Yardım > Klavye kısayolları
+shortcuts-title = Klavye kısayolları
+shortcuts-general = Her yerde
+shortcuts-files = Yerel Değişiklikler'deki dosya listeleri
+shortcuts-commit = Commit kutusu
+shortcuts-diff = Yerel Değişiklikler'deki diff
+shortcuts-history = Geçmiş
+shortcuts-start = Başlangıç sayfası
+shortcuts-commit-run = Commit'le
+shortcuts-commit-write = Mesajı yapay zekâyla yaz
+shortcuts-stage-files = Seçili dosyaları stage'le ya da stage'den çıkar
+shortcuts-discard-files = Stage'lenmemiş seçili dosyaları at
+shortcuts-stage-lines = Seçili satırları stage'le ya da stage'den çıkar
+shortcuts-stage-hunk = Hunk'ı stage'le ya da stage'den çıkar
+shortcuts-discard-lines = Seçili satırları at
+shortcuts-discard-hunk = Hunk'ı at
+shortcuts-history-search = Commit'lerde ara
+shortcuts-start-open = Seçili repoyu aç
+shortcuts-start-rename = Yeniden adlandır
+shortcuts-start-remove = Listeden kaldır
 
 # The References view
 references-view = Referanslar
@@ -1773,13 +1816,31 @@ rail-history = Geçmiş
 rail-history-tooltip = Tüm Commit'ler (Ctrl+2)
 rail-history-tooltip-macos = Tüm Commit'ler (⌘2)
 rail-references = Ref'ler
+rail-references-tooltip = Referanslar (Ctrl+3)
+rail-references-tooltip-macos = Referanslar (⌘3)
 rail-worktrees = Worktree
 rail-worktrees-tooltip = Worktree'lere genel bakış
 rail-terminal = Terminal
 
 ## The toolbar's branch picker and sync buttons
-header-branch-tooltip = Branch değiştir, yeni branch oluştur ya da git-flow branch'i başlat
+header-branch-tooltip = Branch değiştir ya da oluştur
+## Araç çubuğundaki branch seçici
+branch-picker-placeholder = Branch bul ya da oluştur…
+branch-picker-recent = Son kullanılanlar
+branch-picker-all = Tüm branch'ler
+branch-picker-local = Branch'ler
+branch-picker-remote = Uzak branch'ler
+branch-picker-new = Yeni branch
+branch-picker-create = “{ $name }” oluştur
+# Ardından: yeni branch'in başladığı yer.
+branch-picker-from = başlangıç: { $start }
+branch-picker-empty = Eşleşen branch yok ve bu, yeni bir branch için geçerli bir ad değil.
+branch-picker-hidden = { $count ->
+    [one] { $count } branch daha var; bulmak için yazın
+   *[other] { $count } branch daha var; bulmak için yazın
+}
 header-fetch-tooltip = Uzak repolardaki yeni commit'leri getir
+header-add-remote-tooltip = Bu reponun henüz bir remote'u yok. Pull ve push için bir tane ekleyin.
 header-pull-tooltip = { $count ->
         [0] Mevcut branch'e pull et
        *[other] Mevcut branch'e { $count } commit pull et

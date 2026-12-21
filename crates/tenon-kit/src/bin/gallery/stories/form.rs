@@ -17,6 +17,7 @@ use tenon_kit::form::{
 };
 use tenon_kit::foundations::Tone;
 use tenon_kit::icons::Ph;
+use tenon_kit::menu::{Menu, MenuItem};
 
 use super::{Story, specimen, variants};
 
@@ -544,7 +545,7 @@ impl Lab {
         let f = self.flags;
         let boxed = |content: CommitBox| {
             div()
-                .w(rems(26.))
+                .w(rems(22.))
                 .max_w_full()
                 .border_1()
                 .rounded(rems(0.25))
@@ -552,7 +553,7 @@ impl Lab {
         };
         specimen(
             "Commit box",
-            "Subject with a counter (50 soft, 72 hard) and a slot at its end, description, Amend, a hint, and Commit: blocked keeps the tooltip with the reason; split adds a menu arrow.",
+            "Subject with a counter (50 soft, 72 hard) and a slot at its end, description, Amend with a hint, and Commit over the width that is left: blocked keeps the tooltip with the reason; split adds a menu arrow. 22rem wide, as under the file list.",
             variants()
                 .columns(2)
                 .variant(
@@ -569,7 +570,8 @@ impl Lab {
                     boxed(
                         CommitBox::new("cb-limit", &self.inputs[11], &self.areas[0], "Subject", "Description", "Commit")
                             .amend("Amend", true, amend.clone())
-                            .split("Commit and push", |_, _, _| {})
+                            .split("More", Menu::new().item(MenuItem::new("Commit and push").icon(Ph::ArrowLineUp)))
+                            .before_commit(ActionButton::outline("cb-limit-write", "Write").small().icon(Ph::Sparkle))
                             .subject_suffix(ActionButton::ghost("sparkle", "AI").xsmall().icon(Ph::Sparkle)),
                     ),
                 )

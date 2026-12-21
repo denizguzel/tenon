@@ -222,6 +222,8 @@ menu-exit = Exit
 menu-view = View
 menu-local-changes = Show Local Changes
 menu-all-commits = Show All Commits
+menu-references = Show References
+menu-zoom = Zoom
 menu-zoom-in = Zoom in
 menu-zoom-out = Zoom out
 menu-zoom-reset = Actual size
@@ -250,6 +252,7 @@ menu-window = Window
 menu-next-tab = Next tab
 menu-previous-tab = Previous tab
 menu-help = Help
+menu-shortcuts = Keyboard shortcuts
 menu-about = About Tenon
 # macOS menu bar
 menu-mac-services = Services
@@ -282,7 +285,6 @@ header-pull = Pull
 header-push = Push
 header-publish = Publish
 header-publish-tooltip = Push this branch to { $remote } and track it there
-branch-card-switch = Switch branch
 head-detached-short = Detached at { $commit }
 progress-fetching = Fetching…
 progress-pulling = Pulling…
@@ -439,7 +441,7 @@ stash-ok = Stash
 
 ## The command palette and preferences
 
-palette-placeholder = Open a repository or run a command…
+palette-placeholder = Open a repository or path, or run a command…
 palette-repositories = Repositories
 palette-commands = Commands
 preferences-title = Preferences
@@ -844,14 +846,17 @@ commit-description-placeholder = Description
 commit-amend = Amend last commit
 commit-button = Commit
 commit-all-button = Commit all ({ $count })
+commit-staged-button = { $count ->
+    [one] Commit { $count } file
+   *[other] Commit { $count } files
+}
+commit-amend-button = Amend commit
+commit-and-push = Commit and push
+commit-more = More commit actions
 commit-tooltip = Commit (Ctrl+Enter)
 commit-tooltip-macos = Commit (⌘↩)
 commit-disabled-no-subject = Enter a subject first.
 commit-disabled-nothing-staged = Stage some changes first.
-commit-staged-hint = { $count ->
-    [one] { $count } file staged
-   *[other] { $count } files staged
-}
 changes-unstaged-empty = No changes
 changes-staged-empty = Nothing staged
 
@@ -1099,6 +1104,8 @@ pull-choose-branch = Choose a branch
 pull-rebase = Rebase instead of merge
 pull-autostash = Stash and reapply local changes
 pull-no-remote-branches = There are no remote branches to pull from. Fetch first.
+# Fetch, Pull or Push in a repository without any remote.
+sync-no-remote = This repository has no remote yet.
 push-title = Push
 push-hint = Sends the commits of the checked local branches to the remote repository.
 push-ok = Push
@@ -1144,9 +1151,7 @@ tag-push = Push to { $remote }
 ## git-flow
 
 toolbar-git-flow = Git Flow
-flow-init = Set up git-flow…
 flow-init-title = Set up git-flow
-flow-settings = git-flow settings…
 flow-settings-title = git-flow settings
 flow-init-ok = Save
 flow-main-branch = Main branch
@@ -1165,7 +1170,6 @@ flow-feature-name = Name
 flow-version = Version
 flow-start-description = Creates { $branch } from { $base }.
 flow-start-ok = Start
-flow-finish = Finish { $branch }…
 flow-finish-title = Finish { $branch }
 flow-finish-description = Merges { $branch } into { $develop }.
 flow-finish-tagged-description = Merges { $branch } into { $main }, tags it as { $tag } and merges it into { $develop }.
@@ -1254,6 +1258,18 @@ start-no-repositories = No repositories yet. Open one, or add source folders in 
 start-recent = Recent
 start-open = Open
 start-menu-forget = Remove from Recent
+# The row that stands for the repositories whose folder is gone.
+start-missing = { $count ->
+    [one] { $count } repository was not found
+   *[other] { $count } repositories were not found
+}
+start-missing-show = Show
+start-missing-hide = Hide
+start-missing-forget = Remove from the list
+start-missing-forgotten = { $count ->
+    [one] { $count } repository removed from the list
+   *[other] { $count } repositories removed from the list
+}
 start-menu-rescan = Rescan repositories
 start-tab-summary = Summary
 start-tab-statistics = Statistics
@@ -1743,6 +1759,33 @@ palette-author-detail =
        *[other] { $email } · { $count } commits
     }
 palette-hint-prefixes = > commands · b: branches · t: tags · # commits · @ authors · / files
+# A command of a submenu, such as "Bisect: Stop bisect".
+palette-submenu-command = { $menu }: { $command }
+# Beside a menu command that is switched on.
+palette-toggle-on = On
+# A path typed or pasted into the palette.
+palette-open-path = Open this folder
+
+## Help > Keyboard shortcuts
+shortcuts-title = Keyboard shortcuts
+shortcuts-general = Everywhere
+shortcuts-files = File lists in Local Changes
+shortcuts-commit = Commit box
+shortcuts-diff = Diff in Local Changes
+shortcuts-history = History
+shortcuts-start = Start page
+shortcuts-commit-run = Commit
+shortcuts-commit-write = Write the message with AI
+shortcuts-stage-files = Stage or unstage the selected files
+shortcuts-discard-files = Discard the selected unstaged files
+shortcuts-stage-lines = Stage or unstage the selected lines
+shortcuts-stage-hunk = Stage or unstage the hunk
+shortcuts-discard-lines = Discard the selected lines
+shortcuts-discard-hunk = Discard the hunk
+shortcuts-history-search = Search commits
+shortcuts-start-open = Open the selected repository
+shortcuts-start-rename = Rename it
+shortcuts-start-remove = Remove it from the list
 
 # The References view
 references-view = References
@@ -1807,13 +1850,31 @@ rail-history = History
 rail-history-tooltip = All Commits (Ctrl+2)
 rail-history-tooltip-macos = All Commits (⌘2)
 rail-references = Refs
+rail-references-tooltip = References (Ctrl+3)
+rail-references-tooltip-macos = References (⌘3)
 rail-worktrees = Worktrees
 rail-worktrees-tooltip = Worktrees overview
 rail-terminal = Terminal
 
 ## The toolbar's branch picker and sync buttons
-header-branch-tooltip = Switch branch, create one or start a git-flow branch
+header-branch-tooltip = Switch branch or create one
+## The toolbar's branch picker
+branch-picker-placeholder = Find or create a branch…
+branch-picker-recent = Recent
+branch-picker-all = All branches
+branch-picker-local = Branches
+branch-picker-remote = Remote branches
+branch-picker-new = New branch
+branch-picker-create = Create “{ $name }”
+# After it: where the new branch starts.
+branch-picker-from = from { $start }
+branch-picker-empty = No branch matches, and this is not a valid name for a new one.
+branch-picker-hidden = { $count ->
+    [one] { $count } more branch; type to find it
+   *[other] { $count } more branches; type to find them
+}
 header-fetch-tooltip = Fetch the remotes' new commits
+header-add-remote-tooltip = This repository has no remote yet. Add one to pull and push.
 header-pull-tooltip = { $count ->
         [0] Pull into the current branch
         [one] Pull 1 commit into the current branch

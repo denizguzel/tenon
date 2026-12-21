@@ -3,12 +3,13 @@
 //! to it and works without opening the menu.
 
 use gpui_kit::component::GlobalState;
-use gpui_kit::{App, KeyBinding, Menu, MenuItem, actions};
+use gpui_kit::{Action, App, KeyBinding, Menu, MenuItem, SharedString, actions};
 
 use crate::i18n::fl;
 use crate::ui::workspace::{
     CloneRepository, CloseTab, CommandPalette, InitRepository, NextTab, OpenPreferences,
     OpenRepository, OpenStartPage, PreviousTab, ReopenClosedTab, ShowHistory, ShowLocalChanges,
+    ShowReferences,
 };
 
 actions!(
@@ -34,6 +35,7 @@ actions!(
         UpdateSubmodules,
         SyncSubmodules,
         ShowAbout,
+        ShowShortcuts,
         OpenLogFolder,
         ZoomIn,
         ZoomOut,
@@ -95,6 +97,7 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
             context,
         ),
         KeyBinding::new(crate::ui::primary!("alt-k"), SetCheckpoint, context),
+        KeyBinding::new("f1", ShowShortcuts, context),
         KeyBinding::new("f6", FocusNextPane, context),
         KeyBinding::new("shift-f6", FocusPreviousPane, context),
         KeyBinding::new(crate::ui::primary!("alt-o"), OpenInExplorer, context),
@@ -218,6 +221,7 @@ fn menus(view: crate::settings::ViewOptions) -> Vec<Menu> {
         Menu::new(fl!("menu-view")).items([
             MenuItem::action(fl!("menu-local-changes"), ShowLocalChanges),
             MenuItem::action(fl!("menu-all-commits"), ShowHistory),
+            MenuItem::action(fl!("menu-references"), ShowReferences),
             MenuItem::action(fl!("menu-worktrees-overview"), ShowWorktrees),
             MenuItem::action(fl!("checkpoint-show"), ShowCheckpointChanges),
             MenuItem::action(fl!("menu-checkpoint-set"), SetCheckpoint),
@@ -249,9 +253,12 @@ fn menus(view: crate::settings::ViewOptions) -> Vec<Menu> {
                 view.active_branch_only,
             ),
             MenuItem::separator(),
-            MenuItem::action(fl!("menu-zoom-in"), ZoomIn),
-            MenuItem::action(fl!("menu-zoom-out"), ZoomOut),
-            MenuItem::action(fl!("menu-zoom-reset"), ResetZoom),
+            // A submenu, so this menu stays at 20 entries too.
+            MenuItem::submenu(Menu::new(fl!("menu-zoom")).items([
+                MenuItem::action(fl!("menu-zoom-in"), ZoomIn),
+                MenuItem::action(fl!("menu-zoom-out"), ZoomOut),
+                MenuItem::action(fl!("menu-zoom-reset"), ResetZoom),
+            ])),
         ]),
         // gpui-kit turns a menu with more than 20 entries (separators count)
         // into a short scrolling one, so this menu stays at 20.
@@ -315,6 +322,7 @@ fn menus(view: crate::settings::ViewOptions) -> Vec<Menu> {
             MenuItem::action(fl!("menu-previous-tab"), PreviousTab),
         ]),
         Menu::new(fl!("menu-help")).items([
+            MenuItem::action(fl!("menu-shortcuts"), ShowShortcuts),
             MenuItem::action(fl!("menu-log-folder"), OpenLogFolder),
             MenuItem::separator(),
             MenuItem::action(fl!("menu-about"), ShowAbout),
@@ -322,9 +330,98 @@ fn menus(view: crate::settings::ViewOptions) -> Vec<Menu> {
     ]
 }
 
+/// A command of the menu bar on its own, for the command palette and the list of shortcuts.
+pub(super) struct MenuCommand {
+    /// The item's text, with its submenu's before it ("Bisect: Stop bisect").
+    pub(super) label: SharedString,
+    /// The menu it is in ("Repository").
+    pub(super) menu: SharedString,
+    pub(super) action: Box<dyn Action>,
+    /// A toggle that is on.
+    pub(super) checked: bool,
+    /// Does nothing without an open repository.
+    pub(super) needs_repo: bool,
+}
+
+/// Every command of the menu bar, in its order.
+pub(super) fn commands(view: crate::settings::ViewOptions) -> Vec<MenuCommand> {
+    let mut commands = Vec::new();
+    for menu in menus(view) {
+        let name = menu.name.clone();
+        for item in menu.items {
+            match item {
+                MenuItem::Submenu(submenu) => {
+                    for item in submenu.items {
+                        push_command(&mut commands, item, &name, Some(&submenu.name));
+                    }
+                }
+                item => push_command(&mut commands, item, &name, None),
+            }
+        }
+    }
+    commands
+}
+
+fn push_command(
+    commands: &mut Vec<MenuCommand>,
+    item: MenuItem,
+    menu: &SharedString,
+    submenu: Option<&SharedString>,
+) {
+    let MenuItem::Action {
+        name,
+        action,
+        checked,
+        ..
+    } = item
+    else {
+        return;
+    };
+    let any = action.as_any();
+    let zoom = any.is::<ZoomIn>() || any.is::<ZoomOut>() || any.is::<ResetZoom>();
+    let needs_repo =
+        menu.as_ref() == fl!("menu-repository") || (menu.as_ref() == fl!("menu-view") && !zoom);
+    // Zoom in says what it is by itself.
+    let label = match submenu.filter(|_| !zoom) {
+        Some(submenu) => fl!(
+            "palette-submenu-command",
+            menu = submenu.as_ref(),
+            command = name.as_ref()
+        )
+        .into(),
+        None => name,
+    };
+    commands.push(MenuCommand {
+        label,
+        menu: menu.clone(),
+        action,
+        checked,
+        needs_repo,
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_menu_bars_commands_are_listed_with_their_submenus() {
+        let commands = commands(Default::default());
+        let find = |action: &dyn Action| {
+            commands
+                .iter()
+                .find(|command| command.action.partial_eq(action))
+                .expect("in the menu bar")
+        };
+        assert!(find(&NewBranch).needs_repo);
+        assert!(find(&ShowReferences).needs_repo);
+        assert!(!find(&ZoomIn).needs_repo);
+        assert!(!find(&OpenRepository).needs_repo);
+        let bisect = find(&BisectReset);
+        assert_eq!(bisect.menu.as_ref(), fl!("menu-repository"));
+        assert!(bisect.label.contains(&fl!("menu-bisect-reset")));
+        assert!(bisect.label.contains(&fl!("menu-bisect")));
+    }
 
     /// gpui-kit turns a menu with more than 20 entries into a short scrolling
     /// one; the menu bar's menus should open in full.

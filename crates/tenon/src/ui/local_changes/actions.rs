@@ -41,8 +41,7 @@ impl LocalChangesView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let focus = self.list(section).focus.clone();
-        focus.focus(window, cx);
+        self.focus_list(section, window, cx);
         let modifiers = event.modifiers();
         let Some(ix) = self.list(section).index_of(path) else {
             return;
@@ -87,12 +86,20 @@ impl LocalChangesView {
         cx.notify();
     }
 
+    /// The keys go to the list that was clicked, and its menu shows them.
+    fn focus_list(&self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.list(section).focus.clone();
+        focus.focus(window, cx);
+    }
+
     pub(super) fn row_right_clicked(
         &mut self,
         section: Section,
         path: &str,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.focus_list(section, window, cx);
         if !self.list(section).selected.contains(path) {
             self.select_only(section, path);
             self.load_diff(cx);
@@ -110,8 +117,7 @@ impl LocalChangesView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let focus = self.list(section).focus.clone();
-        focus.focus(window, cx);
+        self.focus_list(section, window, cx);
         let modifiers = event.modifiers();
         let row = (section, format!("{folder}/"));
         let repeated = self.last_click.as_ref() == Some(&row);
@@ -165,8 +171,10 @@ impl LocalChangesView {
         &mut self,
         section: Section,
         folder: &str,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.focus_list(section, window, cx);
         let list = self.list(section);
         let files = list.folder_files(folder);
         if list.folders.contains(folder) && files.iter().all(|path| list.selected.contains(path)) {
@@ -304,6 +312,16 @@ impl LocalChangesView {
         };
         if !paths.is_empty() {
             self.toggle_stage(section, paths, window, cx);
+        }
+    }
+
+    /// Asks to discard the files selected in the Unstaged list. Files in conflict are left
+    /// out, as their menu has no Discard either: git refuses to restore them.
+    pub(super) fn discard_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut paths = self.selected_files(Section::Unstaged);
+        paths.retain(|path| !self.conflicted_paths().any(|conflicted| conflicted == path));
+        if !paths.is_empty() {
+            self.discard_files(paths, window, cx);
         }
     }
 

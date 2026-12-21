@@ -27,10 +27,11 @@ use tenon_model::{
     RepoEvent, RepoInfo, RepoStatus, Result,
 };
 
+use super::branch_picker::BranchPicker;
 use super::dialogs;
 use super::flow;
 use super::history::{HistoryView, ShowLocalChanges};
-use super::local_changes::LocalChangesView;
+use super::local_changes::{LocalChangesView, PushCommitted};
 use super::merge_dialog;
 use super::references::ReferencesView;
 use super::repo::{RepoHandle, next_op_id};
@@ -233,6 +234,10 @@ pub(super) struct RepoView {
     sidebar_keys: sidebar::SidebarKeys,
     /// The long-running operation shown in the toolbar and status bar, if any.
     running: Option<Running>,
+    /// "Commit and push" committed while a fetch or pull ran: push once that ends.
+    push_queued: bool,
+    /// The toolbar's branch picker while it is open.
+    branch_picker: Option<Entity<BranchPicker>>,
     /// The latest problem reported while the repository was open.
     problem: Option<Error>,
     /// Changes reported by the watcher since the view opened.
@@ -327,6 +332,17 @@ impl RepoView {
             }
             view
         });
+        let push_committed = cx.subscribe_in(
+            &local_changes,
+            window,
+            |this, _, _: &PushCommitted, window, cx| {
+                if this.running.is_some() {
+                    this.push_queued = true;
+                } else {
+                    this.push(window, cx);
+                }
+            },
+        );
         let show_local = cx.subscribe(&history, |this, _, _: &ShowLocalChanges, cx| {
             this.set_mode(Mode::LocalChanges, cx);
         });
@@ -369,6 +385,8 @@ impl RepoView {
             collapsed_remotes: HashSet::new(),
             sidebar_keys: sidebar::SidebarKeys::new(cx),
             running: None,
+            push_queued: false,
+            branch_picker: None,
             problem: None,
             changes_seen: 0,
             last_fetch: Some(std::time::Instant::now()),
@@ -381,7 +399,7 @@ impl RepoView {
             commit_graph_task: None,
             history_task: None,
             _events: events_task,
-            _subscriptions: vec![filter_changed, show_local, walk_changed],
+            _subscriptions: vec![filter_changed, push_committed, show_local, walk_changed],
         }
         .with_flow_loaded(cx)
         .with_checkpoint_loaded(cx)
@@ -613,6 +631,9 @@ impl RepoView {
                 self.history.update(cx, |view, cx| view.set_refs(&refs, cx));
                 self.references
                     .update(cx, |view, cx| view.set_refs(&refs, cx));
+                if let Some(picker) = &self.branch_picker {
+                    picker.update(cx, |picker, cx| picker.set_refs(refs.clone(), cx));
+                }
                 let old_head = self.refs.as_ref().map(|old| &old.head);
                 if old_head != Some(&refs.head)
                     && let Head::Branch(name) = &refs.head
@@ -698,6 +719,15 @@ impl RepoView {
             return;
         };
         let view = cx.entity();
+        if refs.remotes.is_empty() {
+            let toast = super::toast::warning(fl!("sync-no-remote"))
+                .key("sync-no-remote")
+                .action(fl!("menu-remote-add"), move |window, cx| {
+                    view.update(cx, |this, cx| this.add_remote(window, cx));
+                });
+            window.push_toast(toast, cx);
+            return;
+        }
         match kind {
             RunningKind::Fetch => {
                 let operation = Operation::Fetch {
@@ -887,14 +917,17 @@ impl RepoView {
             task,
         });
         let task = self.handle.run_quietly(op, operation, window, cx);
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             task.await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 if this.running.as_ref().is_some_and(|r| r.op == op)
                     && let Some(running) = this.running.take()
                 {
                     running.task.finish(cx);
                     cx.notify();
+                }
+                if std::mem::take(&mut this.push_queued) {
+                    this.push(window, cx);
                 }
             });
         })
@@ -1246,11 +1279,6 @@ impl RepoView {
             });
         })
         .detach();
-    }
-
-    /// Opens Preferences on this repository's tab (Repository > Settings).
-    pub(super) fn open_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
-        window.dispatch_action(Box::new(super::app_menu::RepositorySettings), cx);
     }
 
     pub(super) fn open_in_explorer(&self, window: &mut Window, cx: &mut gpui_kit::App) {

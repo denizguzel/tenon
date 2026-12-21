@@ -18,6 +18,8 @@ mod avatar;
 mod bisect;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod blame;
+#[cfg_attr(not(gui), allow(dead_code))]
+mod branch_choices;
 mod changes;
 mod commits;
 mod console;

@@ -28,12 +28,19 @@ impl Workspace {
         let context = self
             .active_repo()
             .map(|repo| repo.read(cx).palette_context());
+        let distro =
+            self.tabs
+                .get(self.active)
+                .and_then(|tab| match tenon_backend::locate(&tab.path) {
+                    tenon_backend::Location::Wsl { distro, .. } => Some(distro),
+                    tenon_backend::Location::Local(_) => None,
+                });
         palette::open(
             cx.weak_entity(),
-            &self.settings.recent,
-            &found,
+            (&self.settings.recent, &found),
             commands,
             context,
+            distro,
             window,
             cx,
         );
@@ -55,6 +62,13 @@ impl Workspace {
                 if let Some(repo) = repo {
                     repo.update(cx, |repo, cx| repo.palette_go(nav, window, cx));
                 }
+            }
+            // The workspace's root handles every menu action.
+            Entry::Menu(action) => {
+                let focus = self.focus_handle.clone();
+                window.defer(cx, move |window, cx| {
+                    focus.dispatch_action(action.0.as_ref(), window, cx);
+                });
             }
             Entry::Custom(command) => {
                 if let Some(repo) = repo {

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Draws Tenon's app icon (crates/tenon/assets/tenon.ico; with `--iconset DIR`, the PNGs of
-the macOS icon, crates/tenon/assets/tenon.icns) without third-party packages.
+the macOS icon, crates/tenon/assets/tenon.icns; with `--dev`, crates/tenon/assets/
+tenon-dev.ico, the icon of development builds) without third-party packages.
 
 Two rounded cards in the accent teal, a bright one at the top left and a deep one at the
 bottom right, overlap diagonally: the two worlds Tenon joins. Where they overlap, a white
@@ -9,6 +10,9 @@ at the same time a square commit node like the ones in the history graph. There 
 background tile; the pair of cards is the silhouette. Edges sit on the 16 and 32 pixel
 grids so the small sizes stay crisp. Shapes are drawn at a high resolution and
 box-filtered down to each icon size.
+
+The development icon has an amber tag with "DEV" along its bottom, in the color of the
+line on top of a development window. The smallest sizes get it from pixel letters.
 """
 import struct
 import sys
@@ -25,6 +29,24 @@ CARD = 0.6875  # side of a card; the overlap is 2 * CARD - 1
 RADIUS = 0.18
 NODE_BOX = (0.40625, 0.59375)
 NODE_RADIUS = 0.04
+
+# The development build's tag: the dark theme's warning color and the text on it.
+TAG = (0xD9, 0xB1, 0x5C)
+TAG_TEXT = (0x16, 0x17, 0x1A)
+TAG_TOP = 0.655
+TAG_GAP = 0.035  # cleared around the tag, so it stands apart from the cards
+TAG_RADIUS = 0.09
+LETTER_TOP, LETTER_BOTTOM = 0.72, 0.935
+LETTER_WIDTH, LETTER_GAP, STROKE = 0.20, 0.07, 0.06
+# The sizes Windows asks for between 100% and 250% scaling.
+DEV_SIZES = [256, 64, 48, 40, 36, 32, 30, 24, 20, 16]
+# Below 30 pixels: size to (tag height, letters).
+PIXEL_LETTERS = {
+    24: (9, ("11110 11111 10001", "10001 10000 10001", "10001 10000 10001", "10001 11110 10001",
+             "10001 10000 01010", "10001 10000 01010", "11110 11111 00100")),
+    20: (7, ("110 111 101", "101 100 101", "101 110 101", "101 100 101", "110 111 010")),
+    16: (7, ("110 111 101", "101 100 101", "101 110 101", "101 100 101", "110 111 010")),
+}
 
 
 def rounded_rect(x, y, x0, y0, x1, y1, r):
@@ -56,13 +78,74 @@ def pixel(u, v):
     return (0, 0, 0, 0)
 
 
-def master(pad=0.0):
+def letter(index, x, y):
+    """Whether (x, y), from the top left of the letter, is on the D, E or V."""
+    w, h, s = LETTER_WIDTH, LETTER_BOTTOM - LETTER_TOP, STROKE
+    if not (0 <= x <= w and 0 <= y <= h):
+        return False
+    if index == 0:
+        # Square on the left, round on the right.
+        outer = x <= w / 2 or rounded_rect(x, y, 0, 0, w, h, w / 2)
+        inner = s <= x <= w - s and s <= y <= h - s
+        inner = inner and (x <= w / 2 or rounded_rect(x, y, 0, s, w - s, h - s, w / 2 - s))
+        return outer and not inner
+    if index == 1:
+        return x <= s or y <= s or y >= h - s or abs(y - h / 2) <= s / 2
+    # The arms meet at the bottom center; a slanted stroke is wider across.
+    slanted = s * 1.1
+    edge = (w - slanted) / 2 * y / h
+    return edge <= x <= edge + slanted or edge <= w - x <= edge + slanted
+
+
+def dev_pixel(u, v):
+    """`pixel` with the development tag."""
+    if v < TAG_TOP - TAG_GAP:
+        return pixel(u, v)
+    if not rounded_rect(u, v, 0.0, TAG_TOP, 1.0, 1.0, TAG_RADIUS):
+        return (0, 0, 0, 0)
+    left = (1.0 - 3 * LETTER_WIDTH - 2 * LETTER_GAP) / 2
+    for index in range(3):
+        if letter(index, u - left - index * (LETTER_WIDTH + LETTER_GAP), v - LETTER_TOP):
+            return TAG_TEXT + (255,)
+    return TAG + (255,)
+
+
+def pixel_tag(rows, height, letters):
+    """Draws the tag over the finished pixels of a small icon."""
+    size = len(rows)
+    top = size - height
+    rows[top - 1] = [(0, 0, 0, 0)] * size
+    for y in range(top, size):
+        rows[y] = [TAG + (255,)] * size
+        if y in (top, size - 1):
+            rows[y][0] = rows[y][-1] = (0, 0, 0, 0)
+    left = (size - len(letters[0])) // 2
+    for y, line in enumerate(letters):
+        for x, mark in enumerate(line):
+            if mark == "1":
+                rows[top + 1 + y][left + x] = TAG_TEXT + (255,)
+    return rows
+
+
+def dev_icon():
+    plain, tagged = master(), master(draw=dev_pixel)
+    images = []
+    for size in DEV_SIZES:
+        if size in PIXEL_LETTERS:
+            rows = pixel_tag(downsample(plain, size), *PIXEL_LETTERS[size])
+        else:
+            rows = downsample(tagged, size)
+        images.append((size, png(rows)))
+    return images
+
+
+def master(pad=0.0, draw=pixel):
     """The drawing at SUPER pixels, inset by `pad` (a fraction of the side) on each edge."""
     rows = []
     scale = 1.0 - 2 * pad
     for j in range(SUPER):
         v = ((j + 0.5) / SUPER - pad) / scale
-        rows.append([pixel(((i + 0.5) / SUPER - pad) / scale, v) for i in range(SUPER)])
+        rows.append([draw(((i + 0.5) / SUPER - pad) / scale, v) for i in range(SUPER)])
     return rows
 
 
@@ -151,6 +234,11 @@ def iconset(out_dir):
 def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--iconset":
         iconset(sys.argv[2])
+        return
+    if sys.argv[1:2] == ["--dev"]:
+        out = sys.argv[2] if len(sys.argv) > 2 else "crates/tenon/assets/tenon-dev.ico"
+        with open(out, "wb") as f:
+            f.write(ico(dev_icon()))
         return
     out = sys.argv[1] if len(sys.argv) > 1 else "crates/tenon/assets/tenon.ico"
     rows = master()

@@ -47,6 +47,8 @@ gpui_kit::actions!(
         StageLines,
         /// Stage the hunk under the diff's line cursor (unstage it in a staged file's diff).
         StageHunk,
+        /// Discard the files selected in the Unstaged list.
+        DiscardFiles,
         /// Discard the lines selected in the diff.
         DiscardLines,
         /// Discard the hunk under the diff's line cursor.
@@ -57,10 +59,14 @@ gpui_kit::actions!(
 );
 
 /// The key context of the Local Changes screen.
-const KEY_CONTEXT: &str = "LocalChanges";
+pub(super) const KEY_CONTEXT: &str = "LocalChanges";
+
+/// The key context of the Unstaged list, inside [`KEY_CONTEXT`].
+pub(super) const UNSTAGED_KEY_CONTEXT: &str = "UnstagedFiles";
 
 /// The diff's staging keys, the file lists' Space and Enter for lines; with Shift for the
-/// whole hunk. They are heard while the diff has the focus.
+/// whole hunk. They are heard while the diff has the focus. Delete discards what is selected
+/// where the focus is: files in the Unstaged list, lines in the diff.
 pub(super) fn key_bindings() -> Vec<gpui_kit::KeyBinding> {
     use gpui_kit::KeyBinding;
     let context = Some(diff_view::KEY_CONTEXT);
@@ -72,6 +78,7 @@ pub(super) fn key_bindings() -> Vec<gpui_kit::KeyBinding> {
         KeyBinding::new("shift-space", StageHunk, context),
         KeyBinding::new("delete", DiscardLines, context),
         KeyBinding::new("shift-delete", DiscardHunk, context),
+        KeyBinding::new("delete", DiscardFiles, Some(UNSTAGED_KEY_CONTEXT)),
         // Not Ctrl+Alt: that is AltGr on many keyboard layouts (Turkish Q among them).
         KeyBinding::new(
             crate::ui::primary!("shift-m"),
@@ -292,13 +299,17 @@ struct HunkOverlay {
     lanes: RefCell<HashMap<usize, Pixels>>,
 }
 
+/// Emitted after "Commit and push" committed: the repository view pushes.
+pub(super) struct PushCommitted;
+
+impl gpui_kit::EventEmitter<PushCommitted> for LocalChangesView {}
+
 pub(super) struct LocalChangesView {
     repo: RepoHandle,
     unstaged: FileList,
     staged: FileList,
     /// The file whose diff is shown, and its row index when it was last seen.
     cursor: Option<(Section, String, usize)>,
-    initialized: bool,
     head_commit: Option<CommitId>,
 
     diff: DiffPane,
@@ -349,8 +360,8 @@ impl LocalChangesView {
         [self.unstaged.focus.clone()]
             .into_iter()
             .chain(staged)
-            .chain(diff)
             .chain([self.subject.focus_handle(cx)])
+            .chain(diff)
             .collect()
     }
 }
@@ -390,7 +401,7 @@ impl LocalChangesView {
                     InputEvent::Change => cx.notify(),
                     InputEvent::PressEnter { secondary, .. } => {
                         if *secondary {
-                            this.commit(window, cx);
+                            this.commit(false, window, cx);
                         } else {
                             this.description.focus_handle(cx).focus(window, cx);
                         }
@@ -405,7 +416,7 @@ impl LocalChangesView {
                     InputEvent::Change => cx.notify(),
                     InputEvent::PressEnter {
                         secondary: true, ..
-                    } => this.commit(window, cx),
+                    } => this.commit(false, window, cx),
                     _ => {}
                 },
             ),
@@ -415,7 +426,6 @@ impl LocalChangesView {
             unstaged: FileList::new(cx),
             staged: FileList::new(cx),
             cursor: None,
-            initialized: false,
             head_commit: None,
             recent_messages: Vec::new(),
             ai: ai::AiBox::default(),
@@ -442,6 +452,9 @@ impl LocalChangesView {
 
     /// Called whenever the working tree status changes.
     pub(super) fn set_status(&mut self, status: &RepoStatus, cx: &mut Context<Self>) {
+        // The first look at the repository, and changes arriving in one that was clean, open
+        // the first file. A cursor that went away otherwise (its list ran empty) stays away.
+        let was_clean = self.unstaged.rows.is_empty() && self.staged.rows.is_empty();
         self.unstaged.rows = changes::section_rows(status, Section::Unstaged);
         self.staged.rows = changes::section_rows(status, Section::Staged);
         let conflicted: BTreeSet<String> = self.conflicted_paths().map(str::to_owned).collect();
@@ -474,7 +487,7 @@ impl LocalChangesView {
                     self.cursor = Some((section, path, ix));
                 }
             }
-            None if !self.initialized => {
+            None if was_clean => {
                 if let Some(row) = self.unstaged.rows.first() {
                     let path = row.path.clone();
                     self.select_only(Section::Unstaged, &path);
@@ -485,7 +498,6 @@ impl LocalChangesView {
             }
             None => {}
         }
-        self.initialized = true;
         self.load_diff(cx);
         cx.notify();
     }
@@ -584,16 +596,15 @@ pub(super) fn stash_files_with_message(
 impl Render for LocalChangesView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let files = self.render_file_column(cx);
-        let header = self.render_diff_header(cx);
-        let body = self.render_diff_body(window, cx);
-        let commit = self.render_commit_box(cx);
-        let right = v_flex()
+        // The message box sits under what it commits; the diff keeps the full height.
+        let left = v_flex()
             .size_full()
             .min_w_0()
-            .child(header)
-            .child(body)
-            .child(commit);
+            .child(div().flex_1().min_h_0().child(self.render_file_column(cx)))
+            .child(self.render_commit_box(cx));
+        let header = self.render_diff_header(cx);
+        let body = self.render_diff_body(window, cx);
+        let right = v_flex().size_full().min_w_0().child(header).child(body);
         // The file column's width is kept for every repository tab (`pane_sizes`); the view
         // draws again as it is dragged.
         let files_width = super::pane_sizes::size(super::pane_sizes::Pane::ChangesFiles, 352., cx);
@@ -607,7 +618,7 @@ impl Render for LocalChangesView {
             )
             .bg(theme.background)
             .child(
-                Split::horizontal("local-changes-columns", files, right)
+                Split::horizontal("local-changes-columns", left, right)
                     .size(SplitSize::Pixels(files_width.as_f32()))
                     // 256 to 640 pixels at 100%.
                     .min_first(16.)

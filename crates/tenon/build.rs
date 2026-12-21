@@ -1,6 +1,7 @@
 //! Embeds the Linux `tenon-agent` named by `TENON_AGENT_LINUX`, if set, so the UI can
 //! install it into WSL distributions. `scripts/build-windows.sh` sets it. On Windows it also
-//! links the icon (`assets/tenon.rc`); GPUI brings the application manifest.
+//! links the icon (`assets/tenon.rc`, or `assets/tenon-dev.rc` in development builds); GPUI
+//! brings the application manifest.
 
 use std::path::PathBuf;
 
@@ -12,9 +13,14 @@ fn main() {
         println!("cargo:rustc-cfg=gui");
     }
     if target_os == "windows" {
-        println!("cargo:rerun-if-changed=assets/tenon.rc");
-        println!("cargo:rerun-if-changed=assets/tenon.ico");
-        embed_resource::compile("assets/tenon.rc", embed_resource::NONE)
+        // What scripts/dev/run-tenon.sh sets; TENON_RELEASE there asks for the release look.
+        println!("cargo:rerun-if-env-changed=TENON_DEV_BRANCH");
+        let dev = std::env::var_os("TENON_DEV_BRANCH").is_some()
+            && std::env::var_os("TENON_RELEASE").is_none();
+        let name = if dev { "tenon-dev" } else { "tenon" };
+        println!("cargo:rerun-if-changed=assets/{name}.rc");
+        println!("cargo:rerun-if-changed=assets/{name}.ico");
+        embed_resource::compile(format!("assets/{name}.rc"), embed_resource::NONE)
             .manifest_optional()
             .expect("the Windows resources compile");
     }

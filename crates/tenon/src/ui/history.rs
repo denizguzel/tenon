@@ -64,7 +64,7 @@ actions!(
     ]
 );
 
-const KEY_CONTEXT: &str = "History";
+pub(super) const KEY_CONTEXT: &str = "History";
 
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     let context = Some(KEY_CONTEXT);

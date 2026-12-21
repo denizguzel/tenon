@@ -105,7 +105,7 @@ impl RepoView {
             );
         Some(
             Banner::new("worktree-band", Kind::Info, message)
-                .icon(Ph::TreeStructure)
+                .icon(Ph::Folders)
                 .action(
                     ActionButton::outline("worktree-band-main", fl!("worktree-band-open-main"))
                         .small()

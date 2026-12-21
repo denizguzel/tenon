@@ -24,8 +24,8 @@ Tenon's own layout (since 2026-12-11, see `docs/DESIGN.md`).
 - **Main area**, two modes:
   - *Local Changes:*
     - Unstaged and Staged lists (a compact folder tree or a flat list).
-    - The diff of the selected file.
-    - The commit box below (subject, description, Amend).
+    - The commit box under them (subject, description, Amend, Commit and push).
+    - The diff of the selected file, over the full height.
   - *All Commits:*
     - The commit list with graph.
     - Below it one panel: the commit and its files on the left, the selected file's diff (or content, under "All files") on the right.
@@ -40,6 +40,9 @@ Tenon's own layout (since 2026-12-11, see `docs/DESIGN.md`).
   | Ctrl+O | Open |
   | Ctrl+K (or Ctrl+P) | Command palette |
   | Ctrl+, | Preferences |
+  | Ctrl+1, Ctrl+2, Ctrl+3 | Local Changes, All Commits, References |
+  | F1 | Every shortcut |
+  | Delete | Discard the selected files (Unstaged list) or lines (diff), after asking |
   | Ctrl+Shift+B | New branch |
   | F2 | Rename |
 
@@ -315,6 +318,7 @@ Resting the pointer on a commit in All Commits shows a card (`ui/history/card.rs
   | `@` | author (selects their newest commit) |
   | `/` | file (switches to Local Changes) |
 
+- 2026-12-22: it takes every command of the menu bar from the menu itself (`app_menu::commands`), so a new menu item is in it without more work. A typed or pasted path opens that folder; the section with the better match comes first.
 - The query is parsed in `palette_query.rs`; the jumps are `ui/repo_view/palette_nav.rs`.
 
 ### 9. A References view (done, with gaps)
@@ -360,7 +364,7 @@ The rail (`repo_view/rail.rs`) sits at the left of a repository, under the toolb
   - Changes (with the number of changes), History and Refs switch the view.
   - Worktrees opens the overview.
   - Terminal opens a terminal there.
-  - The gear at its bottom opens Preferences. The repository's own settings are in the Repository menu, the tab menu and the branch picker.
+  - The gear at its bottom opens Preferences. The repository's own settings are in the Repository menu, the tab menu and the command palette.
 - It replaces the toolbar's view switcher and its settings button.
 - Since 2026-12-16, Preferences > Appearance > Views picks where the views are switched (`DiffPreferences::view_switcher`):
   - Rows at the top of the sidebar (the default).
@@ -431,7 +435,7 @@ Queries without filters no longer walk the log in the window.
 One modal of a fixed 760 by 560 px (`ui/preferences.rs`, the kit's `ModalShell`); the page on the right scrolls, so the dialog never changes height between tabs.
 
 - A left `SettingsNav`: the search on top (Ctrl+F), General, Appearance, Git, Integrations, AI, and under a divider labelled "This repository" the open repository's own page. Under 640 px of dialog width the nav is an icon rail with tooltips and the search moves above the page.
-  - The repository page replaced the separate repository settings dialog. Repository > Settings, the tab menu and the branch picker open it.
+  - The repository page replaced the separate repository settings dialog. Repository > Settings, the tab menu and the command palette open it.
 - Pages are a small title with a hint, then plain groups of hairline separated 38 px `SettingRow`s (no cards, no icon tiles), a description only where it adds something. A switch row toggles from a click anywhere on it (`SettingRow::on_toggle`).
 - Subpages slide in with a back button.
 - A search across every setting, with breadcrumb headers (`preferences/search.rs`).
@@ -703,6 +707,7 @@ Grouped by topic; dated, oldest first within each group.
 ### Development workflow
 
 - 2026-12-10: development builds run as `tenon-dev.exe` with `TENON_CONFIG_DIR` (settings and logs of their own).
+  - Since 2026-12-22 their Windows icon has a DEV tag (`assets/tenon-dev.ico`, from `scripts/make-icon.py --dev`), to tell them from the installed Tenon in the task bar.
   - The user's installed Tenon keeps running and its settings stay untouched while Tenon is being developed and screenshotted.
   - They say so: the window title is "Tenon Dev" and the title bar shows a DEV badge (every build not made by the release workflow).
 - 2026-12-10: a fast edit-and-look loop. `run-tenon.sh` took ~90 s for a one-file change; now it takes ~7 s.
@@ -731,6 +736,13 @@ Grouped by topic; dated, oldest first within each group.
 - 2026-12-11: default avatars come from DiceBear's PNG API, cached like Gravatar.
   - Gravatar is asked with `d=404` and is a separate preference.
   - A user who dislikes a generated picture gets another seed (`<hash>-<n>`, saved per email hash).
+- 2026-12-22: ease of use, from a walk through the app:
+  - The commit box moved from under the diff to under the file lists: it sits by what it commits, the diff gets the height, and notifications no longer cover Commit.
+  - The branch picker is a search field over the branches (`branch_choices.rs`, `ui/branch_picker.rs`), not a menu. "Recent" comes from HEAD's reflog. git-flow and the repository's settings left it; they are in the Repository menu and the palette.
+  - Without a remote, Sync offers Add remote and Fetch is off.
+  - Repositories that were not found are one row at the end of the Start page, not mixed in with the others.
+  - The shortcut list (`ui/shortcuts.rs`) reads the key bindings, so it cannot fall behind them.
+  - Known gap: the diff's "N unchanged lines" row is gpui-kit's own text, which has no Turkish and no hook to replace it.
 - 2026-12-11: Tenon's own look, so it does not resemble other clients:
   - Its own names: Start page, command palette on Ctrl+K, Stash Changes.
   - The repository header with one Sync button and a view switcher, instead of a toolbar of labeled buttons.

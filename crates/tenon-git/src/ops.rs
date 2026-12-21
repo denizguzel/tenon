@@ -1,10 +1,11 @@
+use std::cell::Cell;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tenon_model::{
     ConflictResolution, Error, ErrorKind, Head, LfsCommand, MergeMode, Operation, PatchTarget,
@@ -32,6 +33,14 @@ pub type ProgressFn<'a> = dyn FnMut(&str, Option<u8>) + 'a;
 
 /// How often the supervising loop looks at the cancel token and the child.
 const POLL: Duration = Duration::from_millis(10);
+
+/// How long output may stay silent after git ended before the rest is given up: a hook may
+/// have left a process running that still holds the pipes.
+const DRAIN: Duration = Duration::from_millis(100);
+
+/// How long [`exec`] waits for the end of git's stdout once git has ended. It is there
+/// already unless the machine is stalled.
+const OUTPUT_WAIT: Duration = Duration::from_secs(5);
 
 /// What a finished git process left behind.
 pub(crate) struct Finished {
@@ -68,6 +77,8 @@ impl Finished {
 
 enum Chunk {
     Out(Vec<u8>),
+    /// stdout was read to its end.
+    OutEnd,
     Err(String),
 }
 
@@ -114,7 +125,7 @@ pub fn clone_repository(
         args.push("--recurse-submodules".into());
     }
     args.extend(["--".into(), url.to_owned(), dest.display().to_string()]);
-    let finished = exec(parent, &args, None, env, cancel, progress)?;
+    let finished = exec_action(parent, &args, None, env, cancel, progress)?;
     if cancel.is_cancelled() {
         // git leaves nothing behind when killed early, but may when killed late.
         let _ = std::fs::remove_dir_all(dest);
@@ -175,7 +186,8 @@ pub(crate) fn exec_quiet(workdir: &Path, args: &[String]) -> Result<Finished> {
 }
 
 /// Runs `git <args>` in `workdir`, feeding `stdin`, reporting progress and honoring
-/// `cancel`. Does not interpret the exit code.
+/// `cancel`. Does not interpret the exit code. For commands whose output is read: it is
+/// all there, or this fails, since half a list looks like a short one.
 pub(crate) fn exec(
     workdir: &Path,
     args: &[String],
@@ -183,6 +195,35 @@ pub(crate) fn exec(
     env: &[(String, String)],
     cancel: &CancelToken,
     progress: &mut ProgressFn<'_>,
+) -> Result<Finished> {
+    let wait = Some(OUTPUT_WAIT);
+    supervise(workdir, args, stdin, env, cancel, progress, wait)
+}
+
+/// Like [`exec`] for commands run for what they do. They may run hooks, which may leave a
+/// process behind that holds the pipes, so the output is what came until shortly after git
+/// ended.
+fn exec_action(
+    workdir: &Path,
+    args: &[String],
+    stdin: Option<&[u8]>,
+    env: &[(String, String)],
+    cancel: &CancelToken,
+    progress: &mut ProgressFn<'_>,
+) -> Result<Finished> {
+    supervise(workdir, args, stdin, env, cancel, progress, None)
+}
+
+/// Runs git for [`exec`] and [`exec_action`]. `output_wait` is how long to wait for the end
+/// of stdout after git ended, failing without it; `None` takes what is there.
+fn supervise(
+    workdir: &Path,
+    args: &[String],
+    stdin: Option<&[u8]>,
+    env: &[(String, String)],
+    cancel: &CancelToken,
+    progress: &mut ProgressFn<'_>,
+    output_wait: Option<Duration>,
 ) -> Result<Finished> {
     let mut command = crate::process::command(crate::program::program());
     crate::env::apply(&mut command);
@@ -219,8 +260,16 @@ pub(crate) fn exec(
         let tx = tx.clone();
         std::thread::spawn(move || {
             let mut buf = [0u8; 16 * 1024];
-            while let Ok(n) = out.read(&mut buf) {
-                if n == 0 || tx.send(Chunk::Out(buf[..n].to_vec())).is_err() {
+            loop {
+                let chunk = match out.read(&mut buf) {
+                    Ok(0) => Chunk::OutEnd,
+                    Ok(n) => Chunk::Out(buf[..n].to_vec()),
+                    Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                    // Without its end the output counts as incomplete.
+                    Err(_) => break,
+                };
+                let ended = matches!(chunk, Chunk::OutEnd);
+                if tx.send(chunk).is_err() || ended {
                     break;
                 }
             }
@@ -259,8 +308,10 @@ pub(crate) fn exec(
 
     let mut stdout = Vec::new();
     let mut stderr = String::new();
+    let stdout_ended = Cell::new(false);
     let mut absorb = |chunk: Chunk, progress: &mut ProgressFn<'_>| match chunk {
         Chunk::Out(bytes) => stdout.extend_from_slice(&bytes),
+        Chunk::OutEnd => stdout_ended.set(true),
         Chunk::Err(line) => match parse_progress(&line) {
             Some((label, percent)) => progress(label, Some(percent)),
             None => {
@@ -291,9 +342,30 @@ pub(crate) fn exec(
             break status;
         }
     };
-    // Collect what is still in flight, but do not wait for background grandchildren.
-    while let Ok(chunk) = rx.recv_timeout(Duration::from_millis(100)) {
-        absorb(chunk, progress);
+    // Collect what is still in flight. Only output that is needed is worth waiting for;
+    // background grandchildren are not.
+    let mut heard = Instant::now();
+    loop {
+        let wait = output_wait.filter(|_| !stdout_ended.get());
+        match rx.recv_timeout(if wait.is_some() { POLL } else { DRAIN }) {
+            Ok(chunk) => {
+                absorb(chunk, progress);
+                heard = Instant::now();
+            }
+            Err(RecvTimeoutError::Timeout) if wait.is_some_and(|wait| heard.elapsed() < wait) => {
+                if cancel.is_cancelled() {
+                    return Err(Error::new(ErrorKind::Cancelled, "cancelled by the user"));
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    if output_wait.is_some() && !stdout_ended.get() {
+        let subcommand = args.iter().find(|arg| !arg.starts_with('-'));
+        return Err(Error::internal(format!(
+            "git {} ended ({status}) but its output did not",
+            subcommand.map_or("", String::as_str)
+        )));
     }
     Ok(Finished {
         code: status.code(),
@@ -432,7 +504,7 @@ impl GitRepo {
                 return Err(Error::new(ErrorKind::Cancelled, "cancelled by the user"));
             }
             let env: Vec<(String, String)> = env.iter().chain(&invocation.env).cloned().collect();
-            let finished = exec(
+            let finished = exec_action(
                 self.workdir(),
                 &invocation.args,
                 invocation.stdin.as_deref(),
@@ -482,7 +554,7 @@ impl GitRepo {
         let Some(first) = args.first() else {
             return Err(Error::internal("no git arguments"));
         };
-        let finished = exec(self.workdir(), args, None, env, cancel, progress)?;
+        let finished = exec_action(self.workdir(), args, None, env, cancel, progress)?;
         if cancel.is_cancelled() {
             return Err(Error::new(ErrorKind::Cancelled, "cancelled by the user"));
         }
@@ -1153,8 +1225,49 @@ fn plan_from_options(operation: &Operation) -> Option<Result<Vec<Invocation>>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{command_lines, command_text, parse_progress};
-    use tenon_model::{CommitId, MergeMode, Operation, PushBranch, RebaseAction, RebaseStep};
+    use super::{
+        CancelToken, Finished, OUTPUT_WAIT, command_lines, command_text, parse_progress, supervise,
+    };
+    use std::time::{Duration, Instant};
+    use tenon_model::{
+        CommitId, ErrorKind, MergeMode, Operation, PushBranch, RebaseAction, RebaseStep, Result,
+    };
+
+    /// Runs a git alias that ends at once and leaves `script` running with its stdout.
+    fn leave_behind(script: &str, output_wait: Option<Duration>) -> Result<Finished> {
+        let dir = tempfile::tempdir().unwrap();
+        let alias = format!("alias.late=!({script}) &");
+        supervise(
+            dir.path(),
+            &["-c".into(), alias, "late".into()],
+            None,
+            &[],
+            &CancelToken::default(),
+            &mut |_, _| {},
+            output_wait,
+        )
+    }
+
+    #[test]
+    fn output_that_is_read_arrives_whole_or_fails() {
+        // Later than git's end by more than the drain.
+        let late = leave_behind("sleep 0.5; echo late", Some(OUTPUT_WAIT)).unwrap();
+        assert_eq!(late.stdout, b"late\n");
+        let cut = leave_behind(
+            "echo early; sleep 3; echo late",
+            Some(Duration::from_secs(1)),
+        );
+        assert_eq!(cut.err().map(|err| err.kind), Some(ErrorKind::Internal));
+    }
+
+    #[test]
+    fn actions_do_not_wait_for_what_a_hook_left_running() {
+        let start = Instant::now();
+        let finished = leave_behind("sleep 5; echo late", None).unwrap();
+        assert!(finished.success());
+        assert!(finished.stdout.is_empty());
+        assert!(start.elapsed() < Duration::from_secs(4));
+    }
 
     #[test]
     fn command_lines_show_what_runs() {

@@ -1,0 +1,2 @@
+// Windows resources of a development build's tenon.exe (see tenon.rc): the icon says DEV.
+1 ICON "tenon-dev.ico"

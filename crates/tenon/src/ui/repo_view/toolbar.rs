@@ -4,22 +4,22 @@
 use crate::ui::icons::Ph;
 use gpui_kit::component::h_flex;
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, Entity, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div,
+    Action, AnyElement, AppContext as _, ClickEvent, Context, Entity, IntoElement,
+    ParentElement as _, SharedString, Styled as _, Window, div,
 };
-use tenon_kit::chrome::metrics::TRIGGER_LABEL_MAX_WIDTH;
 use tenon_kit::chrome::{
     DropdownTrigger, SplitButton, Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator,
 };
 use tenon_kit::controls::IconButton;
-use tenon_kit::foundations::tokens::{height, width};
+use tenon_kit::foundations::tokens::width;
 use tenon_kit::git::{SyncChip, SyncDirection};
 use tenon_kit::menu::{Menu, MenuItem};
-use tenon_model::{Head, Operation};
+use tenon_model::Head;
 
 use super::{RepoView, RunningKind};
 use crate::i18n::fl;
-use crate::ui::flow;
+use crate::ui::app_menu;
+use crate::ui::branch_picker::BranchPicker;
 
 impl RepoView {
     /// The header above the active view: the sidebar toggle, the current branch, Sync and
@@ -83,17 +83,20 @@ impl RepoView {
     /// Fetch, a button of its own. While it runs it says so with a spinner and a click
     /// cancels it; while a pull or push runs it waits.
     fn render_fetch(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let no_remote = self.has_no_remote();
         let running = self.running.as_ref().map(|r| r.kind);
         let fetching = running == Some(RunningKind::Fetch);
         let (label, tooltip) = if fetching {
             (fl!("progress-fetching"), fl!("toolbar-cancel-tooltip"))
+        } else if no_remote {
+            (fl!("header-fetch"), fl!("sync-no-remote"))
         } else {
             (fl!("header-fetch"), fl!("header-fetch-tooltip"))
         };
         ToolbarButton::new("fetch", label)
             .icon(sync_icon(RunningKind::Fetch))
             .busy(fetching)
-            .disabled(running.is_some() && !fetching)
+            .disabled(no_remote || (running.is_some() && !fetching))
             .tooltip(tooltip)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.run_remote(RunningKind::Fetch, window, cx)
@@ -101,8 +104,16 @@ impl RepoView {
             .into_any_element()
     }
 
+    /// Whether the repository is known to have no remote; false until its refs are read.
+    fn has_no_remote(&self) -> bool {
+        self.refs
+            .as_ref()
+            .is_some_and(|refs| refs.remotes.is_empty())
+    }
+
     /// Sync: one split button that names what a click does, with its count (Pull 2 when
-    /// behind, Push 3 when ahead, Publish for a branch no remote has yet, Pull otherwise);
+    /// behind, Push 3 when ahead, Publish for a branch no remote has yet, Add remote without
+    /// a remote, Pull otherwise);
     /// its caret lists Pull and Push with what waits each way, Pull with options and Stash.
     /// While a pull or push runs the button shows it with a spinner and a click cancels it;
     /// while Fetch runs it waits.
@@ -153,7 +164,25 @@ impl RepoView {
             ),
         };
         let busy = running == Some(kind);
-        let menu = sync_menu(&cx.entity(), running, has_changes, ahead, behind, cx);
+        let menu = sync_menu(
+            &cx.entity(),
+            running,
+            has_changes,
+            self.has_no_remote(),
+            (ahead, behind),
+            cx,
+        );
+        // There is nothing to pull from or push to, so the button offers the first step.
+        if self.has_no_remote() {
+            return SplitButton::new("sync", fl!("menu-remote-add"), fl!("header-sync-more"))
+                .icon(Ph::Plus)
+                .tooltip(fl!("header-add-remote-tooltip"))
+                .on_click(
+                    cx.listener(|this, _: &ClickEvent, window, cx| this.add_remote(window, cx)),
+                )
+                .menu(menu)
+                .into_any_element();
+        }
         SplitButton::new("sync", label, fl!("header-sync-more"))
             .icon(sync_icon(kind))
             .count(count as usize)
@@ -181,8 +210,7 @@ impl RepoView {
             .into_any_element()
     }
 
-    /// The current branch at the toolbar's left; a click opens the branch menu: switch,
-    /// create, git-flow, and the repository's settings.
+    /// The current branch at the toolbar's left; a click opens the branch picker.
     fn render_branch_picker(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let (glyph, name): (Ph, SharedString) = match &self.status.head {
             Head::Branch(name) | Head::Unborn(name) => (Ph::GitBranch, name.clone().into()),
@@ -191,62 +219,39 @@ impl RepoView {
                 fl!("head-detached-short", commit = id.get(..8).unwrap_or(id)).into(),
             ),
         };
-        let current = match &self.status.head {
-            Head::Branch(name) | Head::Unborn(name) => Some(name.clone()),
-            Head::Detached(_) => None,
-        };
-        let view = cx.entity();
-        let branches = Menu::new()
-            .min_width(TRIGGER_LABEL_MAX_WIDTH)
-            .max_width(width::POPOVER_WIDE)
-            .max_height(height::MENU_MAX)
-            .scrollable(true)
-            .section(fl!("branch-card-switch"))
-            .items(
-                self.refs
-                    .iter()
-                    .flat_map(|refs| refs.branches.iter())
-                    .map(|branch| {
-                        let (view, target) = (view.clone(), branch.name.clone());
-                        let is_current = current.as_deref() == Some(branch.name.as_str());
-                        MenuItem::new(branch.name.clone())
-                            .checked(is_current)
-                            .on_click(move |_, window, cx| {
-                                if !is_current {
-                                    view.update(cx, |this, cx| {
-                                        this.run(
-                                            Operation::Checkout {
-                                                target: target.clone(),
-                                            },
-                                            window,
-                                            cx,
-                                        )
-                                    });
-                                }
-                            })
-                    }),
-            );
-        let new_view = view.clone();
-        let menu = branches
-            .separator()
-            .item(
-                MenuItem::new(fl!("menu-bar-new-branch")).on_click(move |_, window, cx| {
-                    new_view.update(cx, |this, cx| this.new_branch(None, window, cx));
-                }),
-            )
-            .submenu(fl!("toolbar-git-flow"), flow::menu(&self.flow_context(cx)))
-            .separator()
-            .item(
-                MenuItem::new(fl!("menu-repo-settings")).on_click(move |_, window, cx| {
-                    view.update(cx, |this, cx| this.open_settings(window, cx));
-                }),
-            );
+        let view = cx.entity().downgrade();
         DropdownTrigger::new("branch-picker", name)
             .icon(glyph)
             .emphasized(true)
             .tooltip(fl!("header-branch-tooltip"))
-            .menu(menu)
+            .disabled(self.refs.is_none())
+            .popover(
+                self.branch_picker.clone().map(Into::into),
+                move |open, window, cx| {
+                    let _ = view.update(cx, |this, cx| {
+                        if open {
+                            this.open_branch_picker(window, cx);
+                        } else {
+                            this.close_branch_picker(cx);
+                        }
+                    });
+                },
+            )
             .into_any_element()
+    }
+
+    fn open_branch_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(refs) = self.refs.clone() else {
+            return;
+        };
+        let (handle, view) = (self.handle.clone(), cx.weak_entity());
+        self.branch_picker = Some(cx.new(|cx| BranchPicker::new(&handle, view, refs, window, cx)));
+        cx.notify();
+    }
+
+    pub(in crate::ui) fn close_branch_picker(&mut self, cx: &mut Context<Self>) {
+        self.branch_picker = None;
+        cx.notify();
     }
 }
 
@@ -266,8 +271,8 @@ fn sync_menu(
     view: &Entity<RepoView>,
     running: Option<RunningKind>,
     has_changes: bool,
-    ahead: u32,
-    behind: u32,
+    no_remote: bool,
+    (ahead, behind): (u32, u32),
     cx: &Context<RepoView>,
 ) -> Menu {
     let action = |kind: RunningKind, label: String, waiting: Option<(SyncDirection, u32)>| {
@@ -286,8 +291,14 @@ fn sync_menu(
             }
             None => MenuItem::new(label),
         };
+        let shortcut: Box<dyn Action> = match kind {
+            RunningKind::Fetch => Box::new(app_menu::Fetch),
+            RunningKind::Pull => Box::new(app_menu::Pull),
+            RunningKind::Push => Box::new(app_menu::Push),
+        };
         item.icon(sync_icon(kind))
-            .disabled(running.is_some_and(|running| running != kind))
+            .action(shortcut)
+            .disabled(no_remote || running.is_some_and(|running| running != kind))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.run_remote(kind, window, cx)
             }))
@@ -310,7 +321,7 @@ fn sync_menu(
         .item(
             MenuItem::new(fl!("menu-pull-options"))
                 .icon(Ph::SlidersHorizontal)
-                .disabled(running.is_some())
+                .disabled(no_remote || running.is_some())
                 .on_click(move |_, window, cx| {
                     options_view.update(cx, |this, cx| this.pull_with_options(window, cx));
                 }),
@@ -318,7 +329,7 @@ fn sync_menu(
         .item(
             MenuItem::new(fl!("menu-push-options"))
                 .icon(Ph::SlidersHorizontal)
-                .disabled(running.is_some())
+                .disabled(no_remote || running.is_some())
                 .on_click(move |_, window, cx| {
                     push_view.update(cx, |this, cx| this.push_with_options(window, cx));
                 }),
@@ -327,6 +338,7 @@ fn sync_menu(
         .item(
             MenuItem::new(fl!("menu-stash"))
                 .icon(Ph::Archive)
+                .action(Box::new(app_menu::Stash))
                 .disabled(!has_changes)
                 .on_click(move |_, window, cx| {
                     stash_view.update(cx, |this, cx| this.stash(window, cx));

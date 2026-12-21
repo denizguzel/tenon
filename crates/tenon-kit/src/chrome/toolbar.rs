@@ -7,7 +7,7 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _, h_flex,
 };
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ElementId, InteractiveElement as _, IntoElement,
+    AnyElement, AnyView, App, ClickEvent, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, TestSupportExt as _, Window, div, prelude::FluentBuilder as _,
 };
@@ -17,7 +17,7 @@ use super::metrics::TRIGGER_LABEL_MAX_WIDTH;
 use crate::foundations::tokens::{height, icon};
 use crate::foundations::{CountKind, CountPill, DEFAULT_CAP, Tone, with_count};
 use crate::icons::Ph;
-use crate::menu::{DropdownMenu as _, Menu};
+use crate::menu::{DropdownMenu as _, Menu, Popover};
 
 /// The toolbar row: items at the start and at the end, a hairline below. Put
 /// [`ToolbarSeparator`]s and [`ToolbarGroup`]s among the items.
@@ -360,7 +360,18 @@ pub struct DropdownTrigger {
     disabled: bool,
     tooltip: Option<SharedString>,
     menu: Option<Menu>,
+    popover: Option<TriggerPopover>,
 }
+
+/// The popover of a [`DropdownTrigger`]: whether it is open, what to tell the caller when
+/// that changes, and its content.
+struct TriggerPopover {
+    open: bool,
+    on_open_change: OpenChange,
+    content: Option<AnyView>,
+}
+
+type OpenChange = std::rc::Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 impl DropdownTrigger {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
@@ -375,6 +386,7 @@ impl DropdownTrigger {
             disabled: false,
             tooltip: None,
             menu: None,
+            popover: None,
         }
     }
 
@@ -427,6 +439,22 @@ impl DropdownTrigger {
         self.menu = Some(menu);
         self
     }
+
+    /// A popover instead of a menu, for content with a state of its own (a search field).
+    /// The caller keeps `content`: it makes the view when `on_open_change` says the button
+    /// was clicked and drops it when the popover closes. The view draws its own surface.
+    pub fn popover(
+        mut self,
+        content: Option<AnyView>,
+        on_open_change: impl Fn(bool, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.popover = Some(TriggerPopover {
+            open: content.is_some(),
+            on_open_change: std::rc::Rc::new(on_open_change),
+            content,
+        });
+        self
+    }
 }
 
 impl RenderOnce for DropdownTrigger {
@@ -434,6 +462,7 @@ impl RenderOnce for DropdownTrigger {
         let theme = cx.theme();
         let icon_color = self.icon_tone.color(theme);
         let muted = theme.muted_foreground;
+        let popover_id = (self.id.clone(), "popover".to_string());
         let mut button = Button::new(self.id)
             .ghost()
             .small()
@@ -478,6 +507,20 @@ impl RenderOnce for DropdownTrigger {
         };
         if let Some(tooltip) = self.tooltip {
             button = button.tooltip(with_count(tooltip, self.count, DEFAULT_CAP));
+        }
+        if let Some(TriggerPopover {
+            open,
+            on_open_change,
+            content,
+        }) = self.popover
+        {
+            return Popover::new(popover_id)
+                .appearance(false)
+                .open(open)
+                .on_open_change(move |open, window, cx| on_open_change(*open, window, cx))
+                .trigger(button)
+                .content(move |_, _, _| div().children(content.clone()))
+                .into_any_element();
         }
         match self.menu {
             Some(menu) => button

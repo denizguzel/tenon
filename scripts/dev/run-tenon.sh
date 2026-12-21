@@ -13,6 +13,7 @@
 #   untouched. The window opens maximized. Its title is "Tenon Dev", an amber line runs
 #   along its top and the title bar's dev badge shows the branch and commit it was built
 #   from (TENON_DEV_BRANCH, TENON_DEV_COMMIT; * after the commit for uncommitted changes).
+#   Its icon says DEV (assets/tenon-dev.ico, drawn by scripts/make-icon.py --dev).
 #   shot.ps1 looks for tenon-dev by default.
 # - It is built with the `driver` feature: gpui-kit's driver (`gpui_kit::driver`) reads
 #   commands on the window's standard input, the only way it is reached on Windows. So the

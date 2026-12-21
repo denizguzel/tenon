@@ -251,6 +251,7 @@ impl Workspace {
                     this.save(cx);
                     this.refresh_start_pages(cx);
                 }
+                StartEvent::ForgetMissing(paths) => this.forget_missing(paths, window, cx),
                 StartEvent::Rescan => this.rescan_and_report(window, cx),
             },
         )
@@ -266,6 +267,31 @@ impl Workspace {
         self.save(cx);
         self.rescan(cx);
         cx.notify();
+    }
+
+    /// Takes repositories that were not found off the recent list. A disk or distribution
+    /// may only be away for now, so the notification offers Undo.
+    fn forget_missing(&mut self, paths: &[String], window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.settings.recent.clone();
+        self.settings
+            .recent
+            .retain(|recent| !paths.contains(recent));
+        self.save(cx);
+        self.refresh_start_pages(cx);
+        let workspace = cx.weak_entity();
+        let toast = crate::ui::toast::success(fl!("start-missing-forgotten", count = paths.len()))
+            .action(fl!("toast-undo"), move |_, cx| {
+                let _ = workspace.update(cx, |this, cx| {
+                    // What was opened since stays on top.
+                    let mut recent = std::mem::take(&mut this.settings.recent);
+                    recent.retain(|path| !before.contains(path));
+                    recent.extend(before.iter().cloned());
+                    this.settings.recent = recent;
+                    this.save(cx);
+                    this.refresh_start_pages(cx);
+                });
+            });
+        window.push_toast(toast, cx);
     }
 
     /// Opens `path` in place of the Start page tab `key`; switches to its tab

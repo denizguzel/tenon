@@ -4,6 +4,37 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.18.0 — 2026-12-22
+
+### New
+
+- **The commit box sits under the file lists.** The diff has the full height, and
+  notifications no longer cover the Commit button. The button says what it commits
+  ("Commit 2 files"), and its arrow has **Commit and push**.
+- **A branch picker you can search.** Click the branch name and type: recent branches
+  come first with what they are ahead and behind, remote branches are found too, and
+  Enter creates the branch when the name is new. git-flow and the repository's settings
+  are in the Repository menu and the command palette.
+- **The command palette has every command of the menus** (Stash, New branch, New tag,
+  bisect and more), puts the better match first, and opens a path you type or paste.
+- **Keyboard shortcuts in one list:** F1, or Help > Keyboard shortcuts. References got
+  Ctrl+3, and the Sync menu shows its shortcuts.
+- **Delete discards the selected files** in the Unstaged list, after asking. The files'
+  menu shows the key.
+- **Repositories that were not found fold into one row** at the end of the Start page.
+  Show lists them; Remove from the list takes them all off, with Undo.
+
+### Fixes
+
+- **The Stage and Discard buttons of a hunk show again** when the pointer is over it.
+- **A repository without a remote offers to add one** instead of asking to fetch first.
+- **Changes arriving in a clean repository open the first file** in Local Changes.
+- While files conflict, "Stage resolved" replaces "Stage all", which would have staged
+  them unresolved.
+- **A stalled computer can no longer cut git's answer short.** Tenon now waits for all of
+  it or says that it failed, instead of acting on part of a list.
+- Worktrees have an icon of their own, and Turkish hints name buttons as they are shown.
+
 ## 0.17.0 — 2026-12-19
 
 ### New

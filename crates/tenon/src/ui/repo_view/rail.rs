@@ -58,7 +58,7 @@ impl RepoView {
                 } else {
                     fl!("rail-references")
                 },
-                fl!("references-view"),
+                crate::i18n::fl_os!("rail-references-tooltip", "rail-references-tooltip-macos"),
             ),
         }
     }
@@ -68,7 +68,7 @@ impl RepoView {
             Entry::View(mode) => Self::view_parts(mode, long),
             Entry::Worktrees => (
                 "rail-worktrees",
-                Ph::TreeStructure,
+                Ph::Folders,
                 fl!("rail-worktrees"),
                 fl!("rail-worktrees-tooltip"),
             ),
@@ -157,16 +157,12 @@ impl RepoView {
             return Vec::new();
         }
         vec![
-            IconButton::new(
-                "rail-worktrees",
-                Ph::TreeStructure,
-                fl!("rail-worktrees-tooltip"),
-            )
-            .small()
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                this.rail_clicked(Entry::Worktrees, window, cx)
-            }))
-            .into_any_element(),
+            IconButton::new("rail-worktrees", Ph::Folders, fl!("rail-worktrees-tooltip"))
+                .small()
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.rail_clicked(Entry::Worktrees, window, cx)
+                }))
+                .into_any_element(),
             IconButton::new(
                 "rail-terminal",
                 Ph::TerminalWindow,

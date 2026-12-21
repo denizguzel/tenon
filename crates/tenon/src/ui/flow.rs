@@ -12,7 +12,6 @@ use gpui_kit::{
 };
 use tenon_kit::form::{CheckRow, FormGrid, FormRow, TextInput};
 use tenon_kit::foundations::text;
-use tenon_kit::menu::{Menu, MenuItem};
 use tenon_model::{FlowConfig, FlowKind, Operation};
 
 use super::icons::Ph;
@@ -47,43 +46,6 @@ pub(super) struct FlowContext {
     pub on_changed: Rc<dyn Fn(&mut App)>,
 }
 
-/// The Git Flow toolbar menu (a submenu of the branch picker).
-pub(super) fn menu(flow: &FlowContext) -> Menu {
-    let Some(config) = flow.config.clone() else {
-        let flow = flow.clone();
-        return Menu::new().item(
-            MenuItem::new(fl!("flow-init")).on_click(move |_, window, cx| {
-                open_init(flow.clone(), window, cx);
-            }),
-        );
-    };
-    let mut menu = FlowKind::ALL.into_iter().fold(Menu::new(), |menu, kind| {
-        let (repo, config) = (flow.repo.clone(), config.clone());
-        menu.item(
-            MenuItem::new(start_label(kind)).on_click(move |_, window, cx| {
-                open_start(repo.clone(), config.clone(), kind, window, cx);
-            }),
-        )
-    });
-    if let Some((kind, name)) = flow.head.as_deref().and_then(|b| config.classify(b)) {
-        let (repo, config, name) = (flow.repo.clone(), config.clone(), name.to_owned());
-        let branch = config.branch(kind, &name);
-        menu = menu.separator().item(
-            MenuItem::new(fl!("flow-finish", branch = branch.as_str())).on_click(
-                move |_, window, cx| {
-                    open_finish(repo.clone(), config.clone(), kind, name.clone(), window, cx);
-                },
-            ),
-        );
-    }
-    let flow = flow.clone();
-    menu.separator().item(
-        MenuItem::new(fl!("flow-settings")).on_click(move |_, window, cx| {
-            open_init(flow.clone(), window, cx);
-        }),
-    )
-}
-
 /// What the menu bar's Git Flow submenu asks for.
 #[derive(Clone, Copy)]
 pub(super) enum Request {
@@ -109,14 +71,6 @@ pub(super) fn request(flow: FlowContext, request: Request, window: &mut Window, 
             }
             None => window.push_toast(super::toast::warning(fl!("flow-finish-none")), cx),
         },
-    }
-}
-
-fn start_label(kind: FlowKind) -> String {
-    match kind {
-        FlowKind::Feature => fl!("flow-start-feature"),
-        FlowKind::Release => fl!("flow-start-release"),
-        FlowKind::Hotfix => fl!("flow-start-hotfix"),
     }
 }
 

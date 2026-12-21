@@ -62,7 +62,10 @@ actions!(
     ]
 );
 
-const KEY_CONTEXT: &str = "Start";
+pub(super) const KEY_CONTEXT: &str = "Start";
+
+/// The key of the block with the repositories that were not found.
+const MISSING: &str = "missing";
 
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     let context = Some(KEY_CONTEXT);
@@ -138,6 +141,8 @@ pub(super) enum StartEvent {
     Init,
     /// Drop the path from the recent list.
     Forget(String),
+    /// Take these, which were not found, off the recent list.
+    ForgetMissing(Vec<String>),
     /// Look through the source folders again.
     Rescan,
 }
@@ -303,6 +308,8 @@ pub(super) struct StartView {
     selected: Option<String>,
     /// The recent repositories whose folder is gone, found in the background.
     missing: std::collections::HashSet<String>,
+    /// Whether the row for the missing repositories is unfolded.
+    missing_shown: bool,
     overview: Option<Load<RepoOverview>>,
     /// What the rows show, by path: kept for the session and replaced as each
     /// repository is read again whenever the lists are set.
@@ -358,6 +365,7 @@ impl StartView {
             folders: Vec::new(),
             selected: None,
             missing: Default::default(),
+            missing_shown: false,
             overview: None,
             states: Default::default(),
             statistics: None,
@@ -408,16 +416,24 @@ impl StartView {
             let _ = this.update(cx, |this, cx| {
                 if this.missing != missing {
                     this.missing = missing;
+                    // Start on a repository that can be opened.
+                    if !this.details
+                        && this
+                            .selected
+                            .as_ref()
+                            .is_some_and(|selected| this.missing.contains(selected))
+                        && let Some(first) = this.first_present()
+                    {
+                        this.select(first, cx);
+                    }
                     cx.notify();
                 }
             });
         });
         self.refresh_states(cx);
         let first = self
-            .recent
-            .first()
-            .or_else(|| self.folders.iter().find_map(|(_, repos)| repos.first()))
-            .cloned();
+            .first_present()
+            .or_else(|| self.recent.first().cloned());
         let listed = |path: &String| {
             self.recent.contains(path)
                 || self.folders.iter().any(|(_, repos)| repos.contains(path))
@@ -438,6 +454,16 @@ impl StartView {
             },
         }
         cx.notify();
+    }
+
+    /// The first repository, recent ones first, that is still where it was.
+    fn first_present(&self) -> Option<String> {
+        let found = self.folders.iter().flat_map(|(_, repos)| repos.iter());
+        self.recent
+            .iter()
+            .chain(found)
+            .find(|path| !self.missing.contains(*path))
+            .cloned()
     }
 
     /// Reads the state of the recent and grouped repositories in the background, one after
@@ -973,7 +999,10 @@ impl StartView {
             );
         }
         for (block_ix, block) in blocks.into_iter().enumerate() {
-            let collapsed = self.collapsed.contains(&block.key);
+            let collapsed = self.is_folded(&block.key, cx);
+            if block.key == MISSING {
+                body.push(self.missing_row(&block, collapsed, cx).into_any_element());
+            }
             let count = block
                 .lines
                 .iter()
@@ -981,37 +1010,39 @@ impl StartView {
                 .count();
             let key = block.key.clone();
             let place = block.folder.as_deref().map(place_icon);
-            body.push(
-                div()
-                    .mt_1()
-                    .child(
-                        TreeRow::new(
-                            ElementId::NamedInteger("start-block".into(), block_ix as u64),
-                            block.title.clone(),
+            if block.key != MISSING {
+                body.push(
+                    div()
+                        .mt_1()
+                        .child(
+                            TreeRow::new(
+                                ElementId::NamedInteger("start-block".into(), block_ix as u64),
+                                block.title.clone(),
+                            )
+                            .folder(!collapsed)
+                            .chevron(true)
+                            .count(count)
+                            .when_some(place, |row, place| {
+                                row.trailing(Icon::new(place).size(icon::BADGE))
+                            })
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.toggle_collapsed(&key, cx);
+                            }))
+                            .when_some(
+                                block.drop_group.clone(),
+                                |row, group| {
+                                    row.drop_target_for::<DraggedRepo>(move |drag, _, cx| {
+                                        let group = group.clone();
+                                        super::update_repo_label(&drag.path, cx, |label| {
+                                            label.group = group
+                                        });
+                                    })
+                                },
+                            ),
                         )
-                        .folder(!collapsed)
-                        .chevron(true)
-                        .count(count)
-                        .when_some(place, |row, place| {
-                            row.trailing(Icon::new(place).size(icon::BADGE))
-                        })
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.toggle_collapsed(&key, cx);
-                        }))
-                        .when_some(
-                            block.drop_group.clone(),
-                            |row, group| {
-                                row.drop_target_for::<DraggedRepo>(move |drag, _, cx| {
-                                    let group = group.clone();
-                                    super::update_repo_label(&drag.path, cx, |label| {
-                                        label.group = group
-                                    });
-                                })
-                            },
-                        ),
-                    )
-                    .into_any_element(),
-            );
+                        .into_any_element(),
+                );
+            }
             if collapsed {
                 continue;
             }
@@ -1067,6 +1098,79 @@ impl StartView {
             .children(body)
     }
 
+    /// The one row that stands for the repositories that were not found: how many, and
+    /// buttons to show them and to take them off the list.
+    fn missing_row(
+        &self,
+        block: &Block,
+        folded: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let paths: Vec<String> = block
+            .lines
+            .iter()
+            .filter_map(|line| match line {
+                Line::Repo { path, .. } => Some(path.clone()),
+                Line::Folder { .. } => None,
+            })
+            .collect();
+        // A filter opens the row by itself, so there is nothing to show or hide.
+        let filtered = !self.filter.read(cx).value().trim().is_empty();
+        h_flex()
+            .mt_3()
+            .mx_2()
+            .px_2()
+            .py_1p5()
+            .gap_2()
+            .border_t_1()
+            .border_color(theme.border)
+            .text_sm()
+            .text_color(theme.muted_foreground)
+            .child(Icon::new(Ph::Warning).size(icon::SMALL).flex_none())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(block.title.clone()),
+            )
+            .when(!filtered, |this| {
+                this.child(
+                    ActionButton::ghost(
+                        "start-missing-show",
+                        if folded {
+                            fl!("start-missing-show")
+                        } else {
+                            fl!("start-missing-hide")
+                        },
+                    )
+                    .xsmall()
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.missing_shown = !this.missing_shown;
+                        cx.notify();
+                    })),
+                )
+            })
+            .child(
+                ActionButton::ghost("start-missing-forget", fl!("start-missing-forget"))
+                    .xsmall()
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        cx.emit(StartEvent::ForgetMissing(paths.clone()));
+                    })),
+            )
+    }
+
+    /// Whether the block `key` shows only its heading. The missing repositories start that
+    /// way and open while a filter is typed.
+    fn is_folded(&self, key: &str, cx: &App) -> bool {
+        if key == MISSING {
+            !self.missing_shown && self.filter.read(cx).value().trim().is_empty()
+        } else {
+            self.collapsed.contains(key)
+        }
+    }
+
     /// Folds or unfolds the block or folder `key`.
     fn toggle_collapsed(&mut self, key: &str, cx: &mut Context<Self>) {
         if !self.collapsed.remove(key) {
@@ -1113,7 +1217,8 @@ impl StartView {
     }
 
     /// The blocks of the list for the section picked on the left, filtered and sorted:
-    /// the groups, then the recent repositories in none, then the source folders.
+    /// the groups, then the recent repositories in none, then the source folders, then the
+    /// recent repositories that were not found.
     fn blocks(&self, cx: &App) -> Vec<Block> {
         let query = self.filter.read(cx).value().trim().to_lowercase();
         // Names only, unless the query looks like a path.
@@ -1123,13 +1228,14 @@ impl StartView {
                 || shown_name(path, cx).to_lowercase().contains(&query)
                 || (in_path && short_path(path).to_lowercase().contains(&query))
         };
-        let repo_lines = |mut paths: Vec<String>| -> Vec<Line> {
+        // The missing ones have a block of their own at the end.
+        let lines_of = |mut paths: Vec<String>, missing_block: bool| -> Vec<Line> {
             if self.sort == Sort::Name {
                 paths.sort_by_cached_key(|path| shown_name(path, cx).to_lowercase());
             }
             paths
                 .into_iter()
-                .filter(|path| matches(path))
+                .filter(|path| matches(path) && (missing_block || !self.missing.contains(path)))
                 .map(|path| Line::Repo {
                     recent: self.recent.contains(&path),
                     path,
@@ -1137,6 +1243,7 @@ impl StartView {
                 })
                 .collect()
         };
+        let repo_lines = |paths: Vec<String>| lines_of(paths, false);
         let mut blocks = Vec::new();
         if !matches!(self.section, Section::Folder(_)) {
             for (group, paths) in self.groups(cx) {
@@ -1182,6 +1289,25 @@ impl StartView {
                 });
             }
         }
+        let missing: Vec<String> = self
+            .recent
+            .iter()
+            .filter(|path| self.missing.contains(*path))
+            .filter(|path| match &self.section {
+                Section::All => true,
+                Section::Group(group) => super::repo_label(path, cx).group.as_ref() == Some(group),
+                Section::Folder(_) => false,
+            })
+            .cloned()
+            .collect();
+        let lines = lines_of(missing, true);
+        blocks.push(Block {
+            key: MISSING.into(),
+            title: fl!("start-missing", count = lines.len()),
+            drop_group: None,
+            folder: None,
+            lines,
+        });
         blocks.retain(|block| {
             block
                 .lines
@@ -1195,7 +1321,7 @@ impl StartView {
     fn listed(&self, cx: &App) -> Vec<String> {
         self.blocks(cx)
             .into_iter()
-            .filter(|block| !self.collapsed.contains(&block.key))
+            .filter(|block| !self.is_folded(&block.key, cx))
             .flat_map(|block| self.unfolded(block.lines))
             .filter_map(|line| match line {
                 Line::Repo { path, .. } => Some(path),
@@ -1418,7 +1544,7 @@ impl StartView {
                             .child(div().w_px().h_full().bg(theme.border)),
                     )
                     .child(
-                        Icon::new(Ph::TreeStructure)
+                        Icon::new(Ph::Folders)
                             .size(icon::DEFAULT)
                             .flex_none()
                             .text_color(theme.muted_foreground),

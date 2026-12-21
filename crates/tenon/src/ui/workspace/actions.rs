@@ -7,7 +7,7 @@ use gpui_kit::{Context, Div, InteractiveElement as _};
 use super::{
     CloneRepository, CloseTab, CommandPalette, InitRepository, NextTab, OpenPreferences,
     OpenRepository, OpenStartPage, PreviousTab, ReopenClosedTab, ShowHistory, ShowLocalChanges,
-    Workspace,
+    ShowReferences, Workspace,
 };
 use crate::ui::palette::PaletteCommand;
 use crate::ui::repo_view::Mode;
@@ -62,6 +62,9 @@ fn bind_tab_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
         if let Some(view) = this.active_repo() {
             view.update(cx, |view, cx| view.set_mode(Mode::History, cx));
         }
+    }))
+    .on_action(cx.listener(|this, _: &ShowReferences, _, cx| {
+        this.with_repo(cx, |view, cx| view.set_mode(Mode::References, cx));
     }))
 }
 
@@ -299,6 +302,7 @@ fn bind_app_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
         cx.quit();
     }))
     .on_action(|_: &app_menu::ShowAbout, window, cx| dialogs::about(window, cx))
+    .on_action(|_: &app_menu::ShowShortcuts, window, cx| crate::ui::shortcuts::open(window, cx))
     .on_action(|_: &app_menu::HideApp, _, cx| cx.hide())
     .on_action(|_: &app_menu::HideOtherApps, _, cx| cx.hide_other_apps())
     .on_action(|_: &app_menu::ShowAllApps, _, cx| cx.unhide_other_apps())

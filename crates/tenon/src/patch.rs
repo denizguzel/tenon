@@ -253,6 +253,21 @@ impl Patch {
         }
     }
 
+    /// Whether `line` of `side` is on the row a hunk starts at. That row has a line on both
+    /// sides when it is a context line, and a diff may name it by either.
+    pub(crate) fn starts_at(&self, hunk: usize, side: Side, line: usize) -> bool {
+        self.hunks
+            .get(hunk)
+            .and_then(|hunk| hunk.lines.first())
+            .is_some_and(|first| {
+                let number = match side {
+                    Side::Old => first.old_no,
+                    Side::New => first.new_no,
+                };
+                number == Some(line)
+            })
+    }
+
     /// Where the lines of a hunk are found in a diff, in order: the new side's line number
     /// for context and added lines, the old side's for context and removed ones (a context
     /// line on both sides, new first).
@@ -596,6 +611,10 @@ index 1111111..2222222 100644
     fn hunk_start_and_rows() {
         let patch = parse(SAMPLE);
         assert_eq!(patch.hunk_start(0), Some((Side::New, 1)));
+        // The first row is a context line: found from both sides.
+        assert!(patch.starts_at(0, Side::New, 1));
+        assert!(patch.starts_at(0, Side::Old, 1));
+        assert!(!patch.starts_at(0, Side::New, 2));
         assert_eq!(
             patch.hunk_rows(0),
             vec![
