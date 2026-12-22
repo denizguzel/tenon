@@ -98,7 +98,8 @@ The details are in the git history (`git log --grep "M8 step"` for the feedback 
 
 - Paged log with the graph.
 - Search with highlighted matches.
-- The commit on one panel: avatar, message, refs, SHA, parents, the changed files or all files, the selected file's diff or content.
+- The commit on one panel: a summary over the whole width (avatar, subject, refs, author, SHA, parents), the changed files or all files, the selected file's diff or content.
+  - The rest of the message opens under the summary with a click and stays open for the next commits.
 - Blame and file history.
 - Comparing commits.
 - The commit menu: refs as submenus, interactive rebase quick actions.
@@ -718,6 +719,11 @@ Grouped by topic; dated, oldest first within each group.
     - The agent run from its Linux build through `TENON_WSL_AGENT` instead of embedded and installed (which also left the installed app's agent alone).
     - The screenshot taken as soon as the window appears.
   - `rust-lld` gained nothing measurable.
+- 2026-12-22: the loop had grown to 46 s without any change; now it takes ~4 s, and ~10 s for a one-file change.
+  - 39 s of it was rsync: it looked at every file of `site/` and `design/`, `node_modules` included, over 9P. `scripts/dev/mirror.py` compares the sources with a manifest on ext4 instead (0.06 s).
+  - The executable is hard linked instead of copied (2 to 4 s), and PowerShell places the window only the first time (0.7 s).
+  - What is left is rustc: 5 to 7 s for a one-file change, of which linking is ~1.8 s and the rest is spread over the passes of the one large `tenon` crate. `rust-lld` and building without debug info again gained nothing. Splitting the crate is the next step if it matters.
+  - Switching the linker or `RUSTC_BOOTSTRAP` on a target dir rebuilds every dependency (~3 min).
 
 ### UI
 

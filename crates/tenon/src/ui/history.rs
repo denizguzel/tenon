@@ -200,8 +200,6 @@ pub(super) struct HistoryView {
     diff: Entity<gpui_kit::component::diff::DiffState>,
     /// The keyboard's line cursor in the diff.
     diff_keys: super::diff_view::DiffKeys,
-    /// The commit message's share of the details column once its divider was dragged.
-    header_split: Option<f32>,
     /// The options the shown diff was made with.
     diff_options: tenon_model::DiffOptions,
     /// The order the rows were loaded in.
@@ -285,7 +283,6 @@ impl HistoryView {
             repo,
             repo_view: gpui_kit::WeakEntity::new_invalid(),
             focus: cx.focus_handle(),
-            header_split: None,
             scroll: UniformListScrollHandle::new(),
             files_scroll: UniformListScrollHandle::new(),
             tree_scroll: UniformListScrollHandle::new(),

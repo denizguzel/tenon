@@ -144,11 +144,15 @@ in the UI font.
 No header row and no row separators (`table.row.border` is transparent). Uncommitted changes appear as a
 synthetic first row with a hollow dot and, on hover or when selected, a "Show Local Changes" button.
 List avatars are drawn at 80% opacity. Details pane, one panel without tabs:
-`[ commit header + files 24rem | the selected file's diff or content ]`. The header (scrolls on its own,
-at most 60% of the height): the author with a 36px avatar, the message (`text_base` `font_semibold`
-subject, the ref badges under it without a label, `text_sm` body), then one `text_xs` line with the SHA
-(12 chars, copy button) and the parent(s), a single parent with its subject.
-Below it a bar with a segmented switch, "N files changed" (the changed files, list or tree, the
+`[ commit summary ]` over the whole width, under it `[ files 24rem | the selected file's diff or content ]`.
+The summary: a 36px avatar, the subject (`text_base` `font_semibold`, wraps) with the ref badges after it
+(three, then `+N`), then one `text_xs` line with the author, email and date, the SHA (12 chars, copy
+button), the parent(s) (a single one with its subject) and the committer when that is someone else. When
+there is more (a body, more refs, a very long subject) a ghost button "Show message" / "Hide message"
+sits at the right, and a click anywhere on the summary does the same. The open body (`text_sm`, aligned
+with the subject) scrolls past 40% of the height. Open or closed is one setting for all commits and
+repositories, closed by default, so message and files never compete for one column and no divider is needed.
+The files column has a bar with a segmented switch, "N files changed" (the changed files, list or tree, the
 selected one's diff on the right) or "All files" (the commit's tree, the selected file's content), and
 the list/tree toggle. File rows use the same tree style as Local Changes, folders close with a caret.
 

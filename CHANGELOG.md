@@ -4,6 +4,16 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.19.0 — 2026-12-22
+
+### New
+
+- **A commit's files have the full height in History.** The commit's details moved into
+  a strip above the files and the diff: subject, branches and tags, author, date, SHA and
+  parents. There is no slider between the details and the files to drag any more.
+- **Show message opens the rest of the commit message** in that strip; a click anywhere on
+  the strip does the same. It stays open or closed as you go from commit to commit.
+
 ## 0.18.0 — 2026-12-22
 
 ### New

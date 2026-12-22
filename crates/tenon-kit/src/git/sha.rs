@@ -141,11 +141,11 @@ impl RenderOnce for ShortSha {
             .child(div().font_family(mono).text_color(color).child(text))
             .when_some(self.copy_label, |this, label| {
                 this.child(
-                    IconButton::new(ElementId::from((self.id, "copy")), Ph::Copy, label).on_click(
-                        move |_, _, cx| {
+                    IconButton::new(ElementId::from((self.id, "copy")), Ph::Copy, label)
+                        .stop_propagation()
+                        .on_click(move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(sha.to_string()))
-                        },
-                    ),
+                        }),
                 )
             })
     }

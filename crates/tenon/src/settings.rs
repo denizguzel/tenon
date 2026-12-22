@@ -106,7 +106,7 @@ impl Default for Settings {
 pub(crate) struct PaneSizes {
     /// History: the commit list's height above the commit details.
     pub(crate) history_list: Option<f32>,
-    /// History: the commit's message and files beside its diff.
+    /// History: the commit's files beside the diff.
     pub(crate) history_commit: Option<f32>,
     /// Local Changes: the file lists beside the diff.
     pub(crate) changes_files: Option<f32>,
@@ -179,6 +179,8 @@ pub(crate) struct ViewOptions {
     pub(crate) sidebar_hidden: bool,
     /// All Commits shows only the commit list, without the selected commit's details.
     pub(crate) details_hidden: bool,
+    /// The selected commit's whole message shows, not only its subject.
+    pub(crate) message_shown: bool,
     /// The commit list leaves out tag labels.
     pub(crate) hide_tags: bool,
     /// The commit list leaves out stashes.

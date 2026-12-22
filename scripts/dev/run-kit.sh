@@ -59,12 +59,7 @@ if [ "$build" = 1 ]; then
     log=$(mktemp)
     trap 'rm -f "$log"' EXIT
     mkdir -p "$mirror"
-    # rsync keeps the sources' times, which can be older than the last build's output (edited
-    # while it ran): cargo would call such a file fresh. So what was copied is touched.
-    rsync -a --delete --out-format='%n' --exclude /target --exclude /.git --exclude /docs \
-        "$kit_root/" "$mirror/" | while IFS= read -r changed; do
-        if [ -f "$mirror/$changed" ]; then touch "$mirror/$changed"; fi
-    done
+    python3 "$here/mirror.py" "$kit_root" "$mirror"
     if ! (cd "$mirror" && env -u TENON_AGENT_LINUX -u TENON_RELEASE "$cargo_exe" build \
         -p tenon-kit --bin tenon-kit-gallery --profile windev --features driver \
         --target-dir "$target_dir" --message-format short >"$log" 2>&1); then

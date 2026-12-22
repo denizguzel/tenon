@@ -174,6 +174,10 @@ def error_reply(message):
     return json.dumps({"ok": False, "error": message}).encode()
 
 
+# How long the window has to stay the same to count as settled, in seconds.
+STILL = 0.3
+
+
 class Driver:
     def __init__(self, path, timeout=30.0):
         deadline = time.monotonic() + timeout
@@ -207,6 +211,23 @@ class Driver:
         if "scale" in reply:
             self.remember_scale(reply["scale"])
         return reply
+
+    def settled_screenshot(self, out, limit):
+        """Saves a screenshot once the window has looked the same for STILL seconds, or
+        after `limit` seconds. Shorter pauses are ordinary: a repository that is being read
+        leaves an empty pane unchanged for a moment."""
+        started = time.monotonic()
+        last, since = None, started
+        while True:
+            self.run(f"screenshot {out}")
+            with open(out, "rb") as file:
+                picture = file.read()
+            now = time.monotonic()
+            if picture != last:
+                last, since = picture, now
+            if now - since >= STILL or now - started >= limit:
+                return
+            self.run("wait 40")
 
     # The scale of the window's last screenshot: input.sh's coordinates are its pixels,
     # the driver's are logical ones.
@@ -265,6 +286,7 @@ def input_main(path, argv):
     parser.add_argument("--find", action="append", default=[])
     parser.add_argument("--do", action="append", default=[], dest="commands")
     parser.add_argument("--wait", type=int, default=300)
+    parser.add_argument("--settled", type=int, default=0)
     parser.add_argument("--out")
     parser.add_argument("--shot-with", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -324,6 +346,9 @@ def input_main(path, argv):
         if window:
             driver.run(f"move {window['width'] - 2:g} {window['height'] - 2:g}")
     if args.out:
+        if args.settled and not args.shot_with:
+            driver.settled_screenshot(os.path.abspath(args.out), args.settled / 1000)
+            return
         if args.wait:
             driver.run(f"wait {args.wait}")
         if args.shot_with:

@@ -11,17 +11,17 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
+    AnyElement, App, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, rems,
+    prelude::FluentBuilder as _, relative, rems,
 };
 use tenon_kit::code::{BinaryFilePlaceholder, LargeFileNotice};
 use tenon_kit::controls::{ActionButton, Segment, Segmented};
 use tenon_kit::feedback::EmptyState;
 use tenon_kit::foundations::tokens::height;
 use tenon_kit::foundations::{FileStatus, StatusLetter};
-use tenon_kit::git::{AuthorLine, AuthorSize, LONG_SHA, ShortSha};
-use tenon_kit::layout::{Split, SplitSize};
+use tenon_kit::git::{LONG_SHA, ShortSha};
+use tenon_kit::layout::{ScrollArea, Split, SplitSize};
 use tenon_kit::list::PaneBar;
 use tenon_kit::menu::{Menu, MenuItem};
 use tenon_kit::table::VirtualList;
@@ -40,11 +40,39 @@ use crate::ui::file_view::{self, FileTab};
 use crate::ui::repo::RepoHandle;
 use crate::ui::{avatars, diff_settings, diff_view, pane_sizes};
 
-/// The least the commit message and the file list keep of the details column, in rems.
-const HEADER_MIN_REMS: f32 = 4.;
-/// The commit column's least and most width beside the diff, in rems.
+/// The most of the details' height an open commit message takes; it scrolls past that.
+const MESSAGE_MAX_SHARE: f32 = 0.4;
+/// The refs the closed summary shows before `+N`.
+const SUMMARY_MAX_REFS: usize = 3;
+/// A subject longer than this many characters is cut after [`SUBJECT_LINES`] lines until
+/// the summary is opened.
+const SUBJECT_MAX_CHARS: usize = 240;
+const SUBJECT_LINES: usize = 3;
+/// The files column's least and most width beside the diff, in rems.
 const COMMIT_MIN_REMS: f32 = 15.;
 const COMMIT_MAX_REMS: f32 = 56.25;
+/// The author's avatar in the commit's summary, in rems.
+const AVATAR_REMS: f32 = 2.25;
+
+/// Opens or closes the commit message, for every commit and repository.
+fn toggle_message(cx: &mut App) {
+    crate::ui::update_view_options(cx, |view| view.message_shown = !view.message_shown);
+}
+
+/// Whether a click ended a drag over the subject, or is a further click of a double one:
+/// both select text and must not open or close the message.
+fn selects_text(event: &ClickEvent) -> bool {
+    const SLOP: f32 = 3.;
+    match event {
+        ClickEvent::Mouse(click) => {
+            let moved = click.up.position - click.down.position;
+            click.up.click_count > 1
+                || moved.x.as_f32().abs() > SLOP
+                || moved.y.as_f32().abs() > SLOP
+        }
+        _ => false,
+    }
+}
 
 pub(super) struct Details {
     pub(super) id: CommitId,
@@ -455,9 +483,9 @@ impl HistoryView {
             .into_any_element()
     }
 
-    /// A commit on one panel: on the left what it is (author, message, refs, SHA,
-    /// parents) above its files, changed or all of them; on the right the selected file's
-    /// diff, or its content at the commit.
+    /// A commit on one panel: a summary over the whole width (message, author, SHA,
+    /// parents), under it the files, changed or all of them, beside the selected file's
+    /// diff or its content at the commit.
     fn render_commit(
         &self,
         data: &CommitDetails,
@@ -465,8 +493,7 @@ impl HistoryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme().clone();
-        let header = self.render_commit_header(data, cx);
+        let summary = self.render_commit_summary(data, cx);
         let (list, body) = match self.tab {
             DetailTab::Changes => (
                 self.render_changes_list(data, details, cx),
@@ -504,50 +531,27 @@ impl HistoryView {
             .when(self.tab == DetailTab::Changes, |this| {
                 this.child(diff_settings::tree_toggle("history-files-tree", cx))
             });
-        // The message fits its text (up to 60%) until the divider under it is dragged.
-        let split_view = cx.entity().downgrade();
-        let left = Split::vertical(
-            "history-commit-split",
-            div()
-                .id("history-commit-header")
-                .max_h_full()
-                .overflow_y_scroll()
-                .p_3()
-                .child(header),
-            v_flex()
-                .size_full()
-                .border_t_1()
-                .border_color(theme.border)
-                .child(files_bar)
-                .child(div().flex_1().min_h_0().child(list)),
-        )
-        .size(
-            self.header_split
-                .map_or(SplitSize::Content, SplitSize::Fraction),
-        )
-        .min_first(HEADER_MIN_REMS)
-        .min_second(HEADER_MIN_REMS)
-        .on_resize(move |size, _, cx| {
-            if let SplitSize::Fraction(fraction) = size {
-                let _ = split_view.update(cx, |this, cx| {
-                    this.header_split = Some(fraction);
-                    cx.notify();
-                });
-            }
-        });
-        let commit_size = pane_sizes::size(pane_sizes::Pane::HistoryCommit, 440., cx);
-        Split::horizontal(
+        let files = v_flex()
+            .size_full()
+            .child(files_bar)
+            .child(div().flex_1().min_h_0().child(list));
+        let files_size = pane_sizes::size(pane_sizes::Pane::HistoryCommit, 360., cx);
+        let columns = Split::horizontal(
             "history-detail-columns",
-            left,
+            files,
             // The handle reaches 4px into the diff, whose text selection would take its
             // drag.
             div().size_full().min_w_0().pl(gpui_kit::px(5.)).child(body),
         )
-        .size(SplitSize::Pixels(commit_size.as_f32()))
+        .size(SplitSize::Pixels(files_size.as_f32()))
         .min_first(COMMIT_MIN_REMS)
         .max_first(COMMIT_MAX_REMS)
-        .on_resize(pane_sizes::remember_split(pane_sizes::Pane::HistoryCommit))
-        .into_any_element()
+        .on_resize(pane_sizes::remember_split(pane_sizes::Pane::HistoryCommit));
+        v_flex()
+            .size_full()
+            .children(summary)
+            .child(div().flex_1().min_h_0().child(columns))
+            .into_any_element()
     }
 
     /// The author's large avatar. A generated one changes on a click, for someone who
@@ -560,7 +564,8 @@ impl HistoryView {
         let picture = avatars::avatar(
             &author.name,
             &author.email,
-            rems(2.25).to_pixels(gpui_kit::px(16.)) * (cx.theme().font_size / gpui_kit::px(16.)),
+            rems(AVATAR_REMS).to_pixels(gpui_kit::px(16.))
+                * (cx.theme().font_size / gpui_kit::px(16.)),
             cx,
         );
         let email = author.email.clone();
@@ -591,21 +596,154 @@ impl HistoryView {
                     .tooltip(|window, cx| {
                         Tooltip::new(fl!("avatar-shuffle-tooltip")).build(window, cx)
                     })
-                    .on_click(move |_, _, cx| avatars::shuffle(&click, cx))
+                    .on_click(move |_, _, cx| {
+                        // Not also a click on the summary around it.
+                        cx.stop_propagation();
+                        avatars::shuffle(&click, cx);
+                    })
                     .child(picture),
             )
             .context_menu(move |popup, window, cx| menu.build(popup, window, cx))
             .into_any_element()
     }
 
-    /// What the commit is: the author with a large avatar, the message, refs, SHA and
-    /// parents.
-    fn render_commit_header(&self, data: &CommitDetails, cx: &mut Context<Self>) -> AnyElement {
+    /// What the commit is, over the files and the diff: the author's avatar, the subject
+    /// with the refs, then one line with the author, SHA, parents and committer. The rest
+    /// of the message opens under it with the button or a click on the summary, and stays
+    /// open for the next commits ([`crate::settings::ViewOptions::message_shown`]).
+    fn render_commit_summary(
+        &self,
+        data: &CommitDetails,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let theme = cx.theme().clone();
-        let (subject, body) = match data.message.split_once('\n') {
-            Some((subject, body)) => (subject.to_owned(), body.trim_matches('\n').to_owned()),
-            None => (data.message.clone(), String::new()),
+        let (subject, body) = super::card::split_message(&data.message);
+        let labels = self
+            .labels
+            .get(&data.id)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let shown = self.view.message_shown;
+        let long_subject = subject.chars().count() > SUBJECT_MAX_CHARS;
+        let has_more = !body.is_empty() || long_subject || labels.len() > SUMMARY_MAX_REFS;
+
+        let subject = if long_subject && !shown {
+            div()
+                .line_clamp(SUBJECT_LINES)
+                .child(subject.to_owned())
+                .into_any_element()
+        } else {
+            // Selectable, to copy a part of the message.
+            TextView::markdown(
+                ElementId::Name(format!("details-subject-{}", data.id.0).into()),
+                commits::literal_markdown(subject),
+            )
+            .into_any_element()
         };
+        let checkout = self.checkout_ref(cx);
+        // The refs follow the subject, on a line of their own when they do not fit.
+        let title = h_flex()
+            .flex_wrap()
+            .gap_x_2()
+            .gap_y_1()
+            .child(
+                div()
+                    .max_w_full()
+                    .text_base()
+                    .font_semibold()
+                    .child(subject),
+            )
+            .when(!labels.is_empty(), |this| {
+                this.child(
+                    div()
+                        .id("history-summary-refs")
+                        .max_w_full()
+                        // A double click on a badge checks it out, without the summary
+                        // opening and closing under it.
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .child(
+                            paint::ref_badges(
+                                ElementId::Name(format!("details-{}", data.id.0).into()),
+                                labels,
+                                if shown { usize::MAX } else { SUMMARY_MAX_REFS },
+                                Some(checkout),
+                            )
+                            .wrap(true),
+                        ),
+                )
+            });
+
+        let top = h_flex()
+            .id("history-summary")
+            .flex_none()
+            .items_start()
+            .gap_3()
+            .px_3()
+            .py_2()
+            .child(self.render_author_avatar(&data.author, cx))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(title)
+                    .child(self.render_commit_facts(data, cx)),
+            )
+            .when(has_more, |this| {
+                let (label, icon) = if shown {
+                    (fl!("commit-detail-hide-message"), Ph::CaretUp)
+                } else {
+                    (fl!("commit-detail-show-message"), Ph::CaretDown)
+                };
+                this.cursor_pointer()
+                    // Open, the message under it would stay unlit.
+                    .when(!shown, |this| this.hover(|this| this.bg(theme.list_hover)))
+                    .on_click(|event, _, cx| {
+                        if !selects_text(event) {
+                            toggle_message(cx);
+                        }
+                    })
+                    .child(
+                        ActionButton::ghost("history-message-toggle", label)
+                            .small()
+                            .icon(icon)
+                            .on_click(|_, _, cx| {
+                                // The summary's own click would undo it.
+                                cx.stop_propagation();
+                                toggle_message(cx);
+                            }),
+                    )
+            });
+        let message = (shown && !body.is_empty()).then(|| {
+            ScrollArea::new(ElementId::Name(
+                format!("details-message-{}", data.id.0).into(),
+            ))
+            .fit()
+            .flex_none()
+            .max_h(relative(MESSAGE_MAX_SHARE))
+            // Under the subject: past the avatar and its gap.
+            .pl(rems(0.75 + AVATAR_REMS + 0.75))
+            .pr_3()
+            .pb_2()
+            .text_sm()
+            .child(TextView::markdown(
+                ElementId::Name(format!("details-body-{}", data.id.0).into()),
+                commits::literal_markdown(body),
+            ))
+            .into_any_element()
+        });
+        let hairline = div().flex_none().h_px().w_full().bg(theme.border);
+        [top.into_any_element()]
+            .into_iter()
+            .chain(message)
+            .chain([hairline.into_any_element()])
+            .collect()
+    }
+
+    /// The summary's line of facts: author and date, SHA, parents, and who committed it
+    /// if that is someone else.
+    fn render_commit_facts(&self, data: &CommitDetails, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
         let when = |who: &Signature| {
             fl!(
                 "commit-detail-when",
@@ -613,29 +751,24 @@ impl HistoryView {
                 offset = commits::format_offset(who)
             )
         };
-
-        // The author with a large avatar, then who committed it if that is someone else.
+        let label = |text: String| {
+            div()
+                .flex_none()
+                .text_color(theme.muted_foreground)
+                .child(text)
+        };
+        // What gives way first when the pane is narrow.
+        let shrinking = |text: String| {
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(theme.muted_foreground)
+                .child(text)
+        };
         let author = &data.author;
-        let person = AuthorLine::new(author.name.clone())
-            .email(author.email.clone())
-            .size(AuthorSize::Large)
-            .avatar(self.render_author_avatar(author, cx))
-            .line(when(author))
-            .when(data.committer != data.author, |this| {
-                let committer = &data.committer;
-                this.line(fl!(
-                    "commit-detail-committed-by",
-                    name = committer.name.as_str(),
-                    date = when(committer)
-                ))
-            });
-
-        // The SHA and the parents on one line, under the message.
-        let label = |text: String| div().text_color(theme.muted_foreground).child(text);
         let sha = h_flex()
             .flex_none()
             .gap_1()
-            .items_center()
             .child(label(fl!("commit-detail-sha")))
             .child(
                 ShortSha::new("history-sha", data.id.0.clone())
@@ -643,18 +776,14 @@ impl HistoryView {
                     .foreground(true)
                     .copyable(fl!("commit-detail-copy-sha")),
             );
-        let single_parent = data.parents.len() == 1;
-        let parent_count = data.parents.len() as i64;
+        let count = data.parents.len() as i64;
         let parents = if data.parents.is_empty() {
             label(fl!("commit-detail-root")).into_any_element()
         } else {
             h_flex()
-                .min_w_0()
+                .flex_none()
                 .gap_1p5()
-                .child(label(fl!(
-                    "commit-detail-parent-label",
-                    count = parent_count
-                )))
+                .child(label(fl!("commit-detail-parent-label", count = count)))
                 .children(data.parents.iter().enumerate().map(|(ix, parent)| {
                     let target = parent.clone();
                     ShortSha::new(ElementId::from(("history-parent", ix)), parent.0.clone())
@@ -663,69 +792,40 @@ impl HistoryView {
                             this.reveal(target.clone(), cx);
                         }))
                 }))
-                // One parent also shows its subject, as far as it fits.
-                .when(single_parent, |this| {
-                    let title = data
-                        .parents
-                        .first()
-                        .and_then(|parent| self.rows.position(parent))
-                        .and_then(|row| self.rows.get(row))
-                        .map(|row| row.summary().to_owned())
-                        .unwrap_or_default();
-                    this.child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(theme.muted_foreground)
-                            .child(title),
-                    )
-                })
                 .into_any_element()
         };
-
-        let checkout = self.checkout_ref(cx);
-        let labels = self
-            .labels
-            .get(&data.id)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        v_flex()
-            .gap_3()
-            .child(person)
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    // Selectable, to copy a part of the message.
-                    .child(div().text_base().font_semibold().child(TextView::markdown(
-                        ElementId::Name(format!("details-subject-{}", data.id.0).into()),
-                        commits::literal_markdown(&subject),
-                    )))
-                    .when(!labels.is_empty(), |this| {
-                        this.child(
-                            paint::ref_badges(
-                                ElementId::Name(format!("details-{}", data.id.0).into()),
-                                labels,
-                                usize::MAX,
-                                Some(checkout),
-                            )
-                            .wrap(true),
-                        )
-                    })
-                    .when(!body.is_empty(), |this| {
-                        this.child(div().text_sm().child(TextView::markdown(
-                            ElementId::Name(format!("details-body-{}", data.id.0).into()),
-                            commits::literal_markdown(&body),
-                        )))
-                    }),
-            )
-            .child(
-                h_flex()
-                    .h(height::ICON_BUTTON_SMALL)
-                    .gap_3()
-                    .text_xs()
-                    .child(sha)
-                    .child(parents),
-            )
+        // One parent also shows its subject, as far as it fits.
+        let parent_subject = match data.parents.as_slice() {
+            [parent] => self
+                .rows
+                .position(parent)
+                .and_then(|row| self.rows.get(row))
+                .map(|row| row.summary().to_owned()),
+            _ => None,
+        };
+        let committer = (data.committer != data.author).then(|| {
+            shrinking(fl!(
+                "commit-detail-committed-by",
+                name = data.committer.name.as_str(),
+                date = when(&data.committer)
+            ))
+        });
+        // One flat row, so the email and the subjects give way and nothing overlaps.
+        h_flex()
+            .h(height::ICON_BUTTON_SMALL)
+            .min_w_0()
+            .overflow_hidden()
+            .gap_1p5()
+            .text_xs()
+            .child(div().flex_none().child(author.name.clone()))
+            .when(!author.email.is_empty(), |this| {
+                this.child(shrinking(format!("<{}>", author.email)))
+            })
+            .child(label(when(author)))
+            .child(sha.ml_1p5())
+            .child(div().flex_none().ml_1p5().child(parents))
+            .children(parent_subject.map(shrinking))
+            .children(committer.map(|committer| committer.ml_1p5()))
             .into_any_element()
     }
 

@@ -2,8 +2,8 @@
 # Builds the window for the checkout containing the current directory, starts it (optionally
 # with a repository path) and saves a screenshot once it is up. Made for a fast edit-and-look
 # loop (a one-file change: about 5 s from here to the screenshot):
-# - The sources are mirrored to the Windows disk (%USERPROFILE%\.cache\tenon\src) and built
-#   there with the `windev` profile: the workspace unoptimized and incremental, dependencies
+# - The sources are mirrored to the Windows disk (%USERPROFILE%\.cache\tenon\src) by
+#   mirror.py, which writes only what changed, and built there with the `windev` profile: the workspace unoptimized and incremental, dependencies
 #   optimized once. Reading them over 9P would be slower.
 # - The WSL agent is not embedded: the window runs the Linux build directly
 #   (TENON_WSL_AGENT), so nothing is installed into ~/.local/share/tenon, where the
@@ -22,12 +22,14 @@
 #   screenshot is taken through it too. The relay ends with the window (and the window
 #   with the relay); its log, with the window's standard error, is in
 #   ~/.cache/tenon/dev-windows.log.
-# - PowerShell then moves it to the secondary monitor and maximizes it. Without
+# - The first time, PowerShell then moves it to the secondary monitor and maximizes it;
+#   later starts open where the window was as long as it was maximized. Without
 #   powershell.exe (or with TENON_DEV_NO_POWERSHELL=1) it stays where its settings last
 #   left it.
 # Usage: scripts/dev/run-tenon.sh OUT.png [REPO_PATH] [SETTLE_MS]
 #   REPO_PATH as Windows sees it, e.g. '\\wsl.localhost\Ubuntu\home\me\repo'.
-#   SETTLE_MS: how long to wait after the window appears before the screenshot (1500).
+#   SETTLE_MS: how long to wait after the window appears before the screenshot. Without it
+#   the screenshot is taken as soon as the window stops changing.
 #   TENON_PRETEND_VERSION, when set here, reaches the window: it then offers the releases
 #   newer than that version, to look at the update dialog.
 #   TENON_DEV_CONFIG names another settings folder under %USERPROFILE%\.cache\tenon
@@ -38,7 +40,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=$1
 repo=${2:-}
-settle=${3:-1500}
+settle=${3:-}
 root=$(git rev-parse --show-toplevel)
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 profile=$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')
@@ -58,7 +60,7 @@ command -v musl-gcc >/dev/null 2>&1 ||
 agent_build=$!
 
 mkdir -p "$mirror"
-rsync -a --delete --exclude /target --exclude /.git --exclude /docs "$root/" "$mirror/"
+python3 "$here/mirror.py" "$root" "$mirror"
 taskkill.exe /IM tenon-dev.exe /F >/dev/null 2>&1 || true
 # What the title bar's dev badge shows: the branch and commit, with * for uncommitted changes.
 branch=$(git -C "$root" rev-parse --abbrev-ref HEAD)
@@ -92,7 +94,11 @@ while python3 "$here/driver.py" alive "$socket"; do
     fi
     sleep 0.1
 done
-cp "$(wslpath "$target_dir")/windev/tenon.exe" "$(wslpath "$exe")"
+# A hard link: nothing is copied (the executable is over 100 MB), and Windows does not scan
+# a new file. The window was closed before the build, so nothing holds the file.
+built=$(wslpath "$target_dir")/windev
+ln -f "$built/tenon.exe" "$built/tenon-dev.exe" 2>/dev/null ||
+    cp "$built/tenon.exe" "$built/tenon-dev.exe"
 config_wsl=$(wslpath "$config")
 if [ ! -f "$config_wsl/settings.json" ]; then
     mkdir -p "$config_wsl"
@@ -100,6 +106,8 @@ if [ ! -f "$config_wsl/settings.json" ]; then
     installed="$(wslpath "$appdata")/tenon/settings.json"
     [ ! -f "$installed" ] || cp "$installed" "$config_wsl/settings.json"
 fi
+placed=0
+! grep -Eq '"maximized": *true' "$config_wsl/settings.json" 2>/dev/null || placed=1
 if [ -n "$repo" ]; then set -- "$repo"; else set --; fi
 : >"$relay_log"
 TENON_CONFIG_DIR="$config" TENON_WSL_AGENT="$agent" GPUI_KIT_DRIVER=stdin \
@@ -112,17 +120,23 @@ TENON_CONFIG_DIR="$config" TENON_WSL_AGENT="$agent" GPUI_KIT_DRIVER=stdin \
 tries=0
 until [ -S "$socket" ]; do
     tries=$((tries + 1))
-    if [ $tries -gt 300 ]; then
+    if [ $tries -gt 1500 ]; then
         echo "run-tenon.sh: tenon-dev did not start (no $socket after 30 s); see $relay_log" >&2
         exit 1
     fi
-    sleep 0.1
+    sleep 0.02
 done
 python3 "$here/driver.py" send "$socket" windows >/dev/null
-if [ -z "${TENON_DEV_NO_POWERSHELL:-}" ] && command -v powershell.exe >/dev/null 2>&1; then
+# Starting PowerShell takes most of a second, and a window that was maximized comes back
+# where it was, so this is only for the first start (or after the window was made smaller).
+if [ -z "${TENON_DEV_NO_POWERSHELL:-}" ] && [ "$placed" = 0 ] && command -v powershell.exe >/dev/null 2>&1; then
     powershell.exe -NoProfile -ExecutionPolicy Bypass \
         -File "$(wslpath -w "$here/shot.ps1")" -Name tenon-dev -Timeout 30 -Maximize
 fi
 # The scale may have changed with the monitor: input.sh learns it from this screenshot.
 rm -f "$socket.scale"
-"$here/input.sh" --wait "$settle" --out "$out"
+if [ -n "$settle" ]; then
+    "$here/input.sh" --wait "$settle" --out "$out"
+else
+    "$here/input.sh" --settled 3000 --out "$out"
+fi

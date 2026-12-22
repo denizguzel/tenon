@@ -433,18 +433,19 @@ Run from WSL inside the checkout. A git worktree works too; it gets its own Wind
 - `wincargo.sh <cargo args>`: the Windows cargo.
   - Examples: `scripts/dev/wincargo.sh clippy -p tenon --all-targets`, `scripts/dev/wincargo.sh test -p tenon-git`.
   - Sets `core.autocrlf=false`, which the Windows tests need.
-- `run-tenon.sh OUT.png [REPO] [SETTLE_MS]`: the edit-and-look loop (~7 s for a one-file change).
+- `run-tenon.sh OUT.png [REPO] [SETTLE_MS]`: the edit-and-look loop (~10 s for a one-file change, ~4 s without one).
   - Builds the agent and a `windev` build of the window (with the `driver` feature) from a mirror of the sources on the Windows disk.
+    - `mirror.py` keeps the mirror and writes only what changed. It copies `crates/` and the few root files in its `SOURCES`; add a new file outside `crates/` there when a crate includes it.
   - Starts it as `tenon-dev.exe` ("Tenon Dev").
     - It has an amber line along the top and a dev badge with the branch and commit it was built from.
     - The badge's menu opens its settings and logs folders or copies the build info.
     - Its own settings are in `%USERPROFILE%\.cache\tenon\dev-config`.
     - The agent comes straight from the Linux build.
   - Closes only a previous `tenon-dev.exe`.
-  - Maximizes the window on the secondary monitor and saves a screenshot once it is up (through the driver, like `input.sh`).
+  - Maximizes the window on the secondary monitor the first time (later it opens where it was) and saves a screenshot once it stops changing (through the driver, like `input.sh`), or after `SETTLE_MS`.
   - `REPO` as Windows sees it: `'\\wsl.localhost\Ubuntu\path'`.
   - Never touches the installed Tenon.
-- `input.sh [--click X,Y | --on SELECTOR] [--right] [--double] [--clicks N] [--mods ctrl] [--drag X,Y] [--keys KEYS] [--type TEXT] [--hover X,Y] [--scroll N] [--find SELECTOR] [--do COMMAND] [--wait MS] [--out PNG]`: clicks, drags, types or presses keys in the running dev window, then optionally saves a screenshot. Read the PNG to see the result.
+- `input.sh [--click X,Y | --on SELECTOR] [--right] [--double] [--clicks N] [--mods ctrl] [--drag X,Y] [--keys KEYS] [--type TEXT] [--hover X,Y] [--scroll N] [--find SELECTOR] [--do COMMAND] [--wait MS | --settled MS] [--out PNG]`: clicks, drags, types or presses keys in the running dev window, then optionally saves a screenshot. Read the PNG to see the result.
   - Coordinates are pixels of the screenshot (the window's content).
   - `--drag X,Y` drags from the `--click` point to `X,Y`.
   - `--on` clicks an element found by gpui-kit's driver, by its accessible label or role: `--on 'role:tab label:"All Commits"'`, `--on 'label:Stage'`.

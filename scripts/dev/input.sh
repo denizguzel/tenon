@@ -6,7 +6,8 @@
 # reach other apps, and the window renders the screenshot itself.
 # Usage: scripts/dev/input.sh [--click X,Y | --on SELECTOR] [--drag X,Y] [--double]
 #   [--clicks N] [--right] [--mods MODS] [--keys KEYS] [--type TEXT] [--hover X,Y]
-#   [--scroll N] [--find SELECTOR] [--do COMMAND] [--wait MS] [--out FILE.png]
+#   [--scroll N] [--find SELECTOR] [--do COMMAND] [--wait MS | --settled MS]
+#   [--out FILE.png]
 #   X,Y are pixels in the screenshot. --on clicks an element instead, found by the driver:
 #   'label:Stage', 'role:button label:Commit', 'id:history' (gpui-kit components report
 #   their labels; `--find role:button` lists what is there). --drag presses at --click and
@@ -18,7 +19,8 @@
 #   window's bottom right corner afterwards, so no hover state is left behind. --do sends
 #   any driver command as it is (https://gpui-kit.com/docs/driver.md), e.g.
 #   --do 'appearance light' or --do 'record start /tmp/a.mp4'; it can be repeated.
-#   --wait waits before the screenshot (default 300 ms).
+#   --wait waits before the screenshot (default 300 ms); --settled MS instead takes it as
+#   soon as the window stops changing, after MS at the latest.
 # The window: on macOS the one run-tenon-macos.sh started; from WSL the Windows one
 # (run-tenon.sh), unless TENON_DEV_LINUX=1 asks for the Linux window run-tenon-linux.sh
 # started. Linux without Windows interop only has that one.
