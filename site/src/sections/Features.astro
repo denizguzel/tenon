@@ -1,21 +1,104 @@
 ---
+import Crop from "../components/Crop.astro";
 import Icon from "../components/Icon.astro";
 import Section from "../components/Section.astro";
 import { asset } from "../lib/site";
 
 const features = [
-  { icon: "tree-structure", title: "History", text: "A fast commit graph with search, file history and blame." },
-  { icon: "git-diff", title: "Staging", text: "Stage or discard files, hunks or single lines." },
-  { icon: "git-merge", title: "Merge and rebase", text: "Merge, rebase, cherry-pick, revert, reset. Interactive rebase included." },
-  { icon: "arrows-down-up", title: "Fetch, pull, push", text: "With progress, cancel, and your own SSH keys and helpers." },
-  { icon: "folders", title: "Worktrees", text: "Create, switch, move, lock and remove them from the sidebar." },
-  { icon: "flag", title: "Coding agents", text: "A live overview of every worktree, checkpoints, and tenon --diff to hand work over." },
-  { icon: "cube", title: "The rest of git", text: "Stashes, submodules, LFS, git-flow, patches, tags, custom commands." },
-  { icon: "command", title: "The window", text: "Tabs, a command palette, shortcuts, light and dark themes." },
+  { icon: "git-merge", title: "Rebase and more", text: "Interactive rebase with squash, fixup and drop. Cherry-pick, revert and reset." },
+  { icon: "arrows-down-up", title: "Fetch, pull, push", text: "Your own SSH keys and helpers. After a rebase, a safe force push in one click." },
+  { icon: "git-branch", title: "Branches and tags", text: "Find or create a branch by typing. Push, delete or fast-forward several at once." },
+  { icon: "flag", title: "Coding agents", text: "Checkpoints show what an agent changed, and tenon --diff hands its work over." },
+  { icon: "terminal", title: "No hidden git", text: "Dialogs show the exact git command before it runs, ready to copy." },
+  { icon: "command", title: "Command palette", text: "Every command, branch, tag, commit and file, a few keys away." },
+  { icon: "browsers", title: "The window", text: "Tabs and tab groups, light and dark themes, English and Turkish." },
+  { icon: "cube", title: "The rest of git", text: "Stashes, submodules, LFS, git-flow, bisect, patches and custom commands." },
 ];
+
+type Box = [number, number, number, number];
+interface Row {
+  kicker: string;
+  title: string;
+  text: string;
+  points?: string[];
+  image: string;
+  size?: [number, number];
+  /** The part of the picture to show, and the smaller part for phones. */
+  box: Box;
+  narrow?: Box;
+  /** "wide" puts the picture under the text, over the whole width; "even" makes both halves equal. */
+  layout?: "wide" | "even";
+  alt: string;
+}
+
+const rows: Row[] = [
+  {
+    kicker: "Local changes",
+    title: "Stage exactly what you mean",
+    text: "Whole files, hunks or single lines. The commit box stays one row until you need it.",
+    image: "local-changes.png",
+    box: [741, 120, 902, 566],
+    narrow: [860, 446, 640, 232],
+    alt: "Two lines selected in the highlighted diff of src/pager.rs, ready to stage",
+  },
+  {
+    kicker: "AI, if you want it",
+    title: "Commit messages from your staged changes",
+    text: "Use Claude Code, Codex or Gemini CLI, a Claude API key, or any OpenAI-compatible server, one on your own machine included.",
+    points: [
+      "Off by default, and asks before the first request",
+      "Secrets are masked, untracked files never sent",
+      "“What was sent” shows every request in full",
+    ],
+    image: "ai-commit.png",
+    box: [741, 446, 1059, 592],
+    narrow: [741, 832, 510, 206],
+    alt: "A commit message written from the staged changes, with buttons to make it shorter, add detail, see other options or undo",
+  },
+  {
+    kicker: "Conflicts",
+    title: "Resolve conflicts in three columns",
+    text: "Yours, the result and theirs, lined up. Pick a side, keep both or edit by hand.",
+    image: "conflict-editor.png",
+    box: [441, 122, 1359, 556],
+    narrow: [914, 446, 880, 236],
+    layout: "wide",
+    alt: "The conflict editor: yours, the result and theirs in three aligned columns",
+  },
+  {
+    kicker: "Merging",
+    title: "Know what a merge does before it does it",
+    text: "How many commits and files it brings, which files would conflict, and the git command it runs.",
+    image: "merge-dialog.png",
+    size: [1200, 860],
+    box: [216, 82, 768, 764],
+    narrow: [276, 107, 648, 714],
+    layout: "even",
+    alt: "The Merge dialog: three commits and three files to merge, one file that will conflict, and the git command that will run",
+  },
+  {
+    kicker: "Worktrees",
+    title: "Every branch at work, at a glance",
+    text: "For your own branches, or for coding agents working side by side. The overview stays live while they work.",
+    image: "worktrees.png",
+    size: [1200, 620],
+    box: [90, 72, 1020, 512],
+    narrow: [126, 107, 948, 443],
+    alt: "The Worktrees overview: three worktrees with their branch, commits to push, changed lines and files, and last commit",
+  },
+];
+
+const columns = (row: Row, left: boolean) =>
+  row.layout === "wide" ? "" : row.layout === "even" ? "lg:grid-cols-2" : left ? "lg:grid-cols-[2fr_1fr]" : "lg:grid-cols-[1fr_2fr]";
 ---
 
-<Section id="features" index="03" kicker="Everyday git" title="Everything you do in git, every day">
+<Section
+  id="features"
+  index="03"
+  kicker="Everyday git"
+  title="Everything you do in git, every day"
+  lead="It starts with a commit graph you can search: messages or the changes themselves, by author, branch, date or path."
+>
   <div class="shot mr-3">
     <picture>
       <source media="(prefers-color-scheme: light)" srcset={asset("images/history-light.png")} />
@@ -23,55 +106,49 @@ const features = [
         class="w-full"
         src={asset("images/history-dark.png")}
         alt="Tenon showing a repository's history: the commit graph, the selected commit and its diff"
-        width="1600"
-        height="862"
+        width="1800"
+        height="1066"
         loading="lazy"
       />
     </picture>
   </div>
-  <div class="mt-16 grid border-l border-t border-border sm:grid-cols-2 lg:grid-cols-4">
+  {
+    rows.map((row, index) => {
+      const left = index % 2 === 1;
+      return (
+        <div class:list={["mt-20 grid items-center gap-8 lg:mt-28 lg:gap-14", columns(row, left)]}>
+          <div class:list={[left && "lg:order-2", row.layout === "wide" && "grid items-end gap-x-16 gap-y-4 lg:order-none lg:grid-cols-[1.15fr_1fr]"]}>
+            <div>
+              <span class="label text-link">{row.kicker}</span>
+              <h3 class="mt-4 text-3xl font-semibold tracking-tight">{row.title}</h3>
+            </div>
+            <p class:list={["leading-relaxed text-muted-foreground", row.layout !== "wide" && "mt-4"]}>{row.text}</p>
+            {row.points && (
+              <ul class="mt-5 space-y-2 text-sm">
+                {row.points.map((point) => (
+                  <li class="flex gap-2"><Icon name="check" class="mt-1 shrink-0 text-link" /> {point}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div class="shot mr-3">
+            <Crop image={row.image} size={row.size} box={row.box} narrow={row.narrow} alt={row.alt} />
+          </div>
+        </div>
+      );
+    })
+  }
+  <div class="mt-20 grid border-l border-t border-border sm:grid-cols-2 lg:mt-28 lg:grid-cols-4">
     {
       features.map((feature) => (
-        <div class="border-b border-r border-border p-6 lg:p-8">
+        <div class="border-b border-r border-border p-6 max-sm:flex max-sm:gap-4 lg:p-8">
           <Icon name={feature.icon} class="text-2xl text-link" />
-          <h3 class="mt-6 font-medium">{feature.title}</h3>
-          <p class="mt-2 text-sm leading-relaxed text-muted-foreground">{feature.text}</p>
+          <div>
+            <h3 class="font-medium sm:mt-6">{feature.title}</h3>
+            <p class="mt-2 text-sm leading-relaxed text-muted-foreground">{feature.text}</p>
+          </div>
         </div>
       ))
     }
-  </div>
-  <div class="mt-20 grid items-center gap-10 lg:grid-cols-[1fr_2fr] lg:gap-14">
-    <div>
-      <span class="label text-link">Local changes</span>
-      <h3 class="mt-4 text-3xl font-semibold tracking-tight">Stage exactly what you mean</h3>
-      <p class="mt-4 leading-relaxed text-muted-foreground">
-        Whole files, hunks or single lines.
-      </p>
-    </div>
-    <div class="shot mr-3">
-      <img
-        src={asset("images/local-changes.png")}
-        alt="Local Changes: unstaged and staged files, the highlighted diff and the commit box"
-        width="1600"
-        height="862"
-        loading="lazy"
-      />
-    </div>
-  </div>
-  <div class="mt-20 grid items-center gap-10 lg:grid-cols-[2fr_1fr] lg:gap-14">
-    <div class="shot order-2 mr-3 lg:order-1">
-      <img
-        src={asset("images/conflict-editor.png")}
-        alt="The conflict editor: yours, the result and theirs in three aligned columns"
-        loading="lazy"
-      />
-    </div>
-    <div class="order-1 lg:order-2">
-      <span class="label text-link">Conflicts</span>
-      <h3 class="mt-4 text-3xl font-semibold tracking-tight">Resolve conflicts in three columns</h3>
-      <p class="mt-4 leading-relaxed text-muted-foreground">
-        Yours, the result and theirs, lined up. Pick a side, keep both or edit by hand.
-      </p>
-    </div>
   </div>
 </Section>

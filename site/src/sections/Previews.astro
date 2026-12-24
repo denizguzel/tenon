@@ -1,7 +1,7 @@
 ---
+import Crop from "../components/Crop.astro";
 import Icon from "../components/Icon.astro";
 import Section from "../components/Section.astro";
-import { asset } from "../lib/site";
 
 const previews = [
   { icon: "image", name: "Images", how: "side by side, swipe, onion skin or difference" },
@@ -22,15 +22,20 @@ const previews = [
   title="Previews that read the file for you"
   lead="For files a text diff says little about, Tenon shows what changed."
 >
-  <img
-    class="w-full"
-    src={asset("images/previews.png")}
-    alt="A Cargo.lock change listed as added, updated and removed packages, and two versions of an image side by side"
-    width="1600"
-    height="497"
-    loading="lazy"
-  />
-  <ul class="mt-12 grid border-l border-t border-border sm:grid-cols-2 lg:grid-cols-4">
+  <div class="grid gap-5 md:grid-cols-[510fr_1054fr]">
+    <div class="border border-border">
+      <Crop
+        image="previews.png"
+        size={[1592, 384]}
+        box={[2, 2, 510, 379]}
+        alt="A Cargo.lock change listed as added, updated and removed packages"
+      />
+    </div>
+    <div class="border border-border">
+      <Crop image="previews.png" size={[1592, 384]} box={[536, 2, 1054, 379]} alt="Two versions of an image side by side" />
+    </div>
+  </div>
+  <ul class="mt-10 grid border-l border-t border-border sm:grid-cols-2 lg:grid-cols-4">
     {
       previews.map((preview) => (
         <li class="flex gap-3.5 border-b border-r border-border p-5 lg:p-6">

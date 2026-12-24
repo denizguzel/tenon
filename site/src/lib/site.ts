@@ -12,4 +12,4 @@ export const repo = "https://github.com/denizguzel/tenon";
 
 /** Classes of a secondary (outlined) button. */
 export const secondary =
-  "inline-flex h-12 items-center gap-2.5 border border-border bg-background px-6 font-semibold transition-colors hover:bg-muted";
+  "inline-flex h-12 items-center justify-center max-sm:w-full gap-2.5 border border-border bg-background px-6 font-semibold transition-colors hover:bg-muted";

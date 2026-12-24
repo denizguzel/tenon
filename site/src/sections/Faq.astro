@@ -25,7 +25,11 @@ const faq = [
   },
   {
     q: "Does Tenon send my code anywhere?",
-    a: "No. It goes online only to fetch, pull and push, to check for updates, and for author avatars.",
+    a: "Not unless you turn on AI commit messages. Otherwise it goes online only to fetch, pull and push, to check for updates, and for author avatars.",
+  },
+  {
+    q: "What do AI commit messages send, and to whom?",
+    a: "The feature is off by default. When you press Write, the staged changes, the branch name and recent commit messages go to the provider you picked, and Tenon asks once before the first request. Values that look like secrets are masked, untracked and unstaged files are never sent, and you can exclude files, repositories and remotes. With a model on your own machine nothing leaves it.",
   },
   {
     q: "How were the numbers measured?",
@@ -34,16 +38,17 @@ const faq = [
 ];
 ---
 
-<Section id="faq" index="06" kicker="FAQ" title="Questions">
-  <div class="border-t border-border lg:ml-auto lg:max-w-4xl">
+<Section id="faq" index="06" kicker="FAQ" title="Questions" aside>
+  <div class="border-t border-border">
     {
       faq.map((item, index) => (
         <details class="group border-b border-border py-5" open={index === 0}>
-          <summary class="flex cursor-pointer list-none items-center justify-between gap-4 text-lg font-medium [&::-webkit-details-marker]:hidden">
-            <span class="flex gap-4"><span class="label mt-1.5 text-muted-foreground">0{index + 1}</span>{item.q}</span>
-            <Icon name="plus" class="text-link transition group-open:rotate-45" />
+          <summary class="grid cursor-pointer list-none grid-cols-[1.75rem_1fr_auto] items-baseline gap-x-3 text-lg font-medium [&::-webkit-details-marker]:hidden">
+            <span class="label text-muted-foreground">0{index + 1}</span>
+            <span>{item.q}</span>
+            <Icon name="plus" class="self-center text-link transition-transform group-open:rotate-45" />
           </summary>
-          <p class="mt-3 pl-10 leading-relaxed text-muted-foreground">{item.a}</p>
+          <p class="mt-3 max-w-2xl pl-10 leading-relaxed text-muted-foreground">{item.a}</p>
         </details>
       ))
     }

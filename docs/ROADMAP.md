@@ -465,13 +465,14 @@ One modal of a fixed 760 by 560 px (`ui/preferences.rs`, the kit's `ModalShell`)
 - Missing:
   - Preferences > AI and the consent dialog are not redesigned yet.
 
-### 18. The site and media after the redesigns (not done)
+### 18. The site and media after the redesigns (done 2026-12-24)
 
-Once 16 and 17 land:
-
-- Record the demo videos again (`scripts/video/`).
-- Retake the screenshots in `docs/images/` and on the site.
-- Update the site's sections (AI commit messages, History on huge repositories) to match.
+- The demo videos, every screenshot in `docs/images/` and the live refresh GIF were taken again with 0.20.
+  - `scripts/video/make.sh hero|tour|shots|gif` makes all of them; the scenes click elements by their label instead of fixed pixels.
+  - AI messages in them come from a local stand-in server (`ai_server.py`).
+- The site and the README present AI commit messages, the Merge dialog, the Worktrees overview, the branch picker, force push after a rebase and the command palette.
+- The site keeps its ruled, dithered design, polished: close crops of the screenshots (`Crop.astro`) instead of whole windows, a menu on small screens, and the section on screen marked in the header.
+- Not done: the GitHub Desktop comparison on the site is still the one measured with Tenon 0.9.1.
 
 ## Not done yet
 

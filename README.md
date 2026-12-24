@@ -18,6 +18,7 @@
   <a href="#install"><b>Install</b></a> ·
   <a href="#no-refresh-button-needed">Live refresh</a> ·
   <a href="#everything-you-do-in-git-every-day">Features</a> ·
+  <a href="#commit-messages-written-by-ai-if-you-want-them">AI messages</a> ·
   <a href="#previews-that-read-the-file-for-you">Previews</a> ·
   <a href="#how-it-works">How it works</a>
 </p>
@@ -132,10 +133,34 @@ without the companion.
 
 ### Stage exactly what you mean
 
-Review each change in a highlighted diff, unified or side by side, and stage whole
-files, hunks or single lines. Amend, reuse a recent message, or stash just a few files.
+Review each change in a highlighted diff, unified or side by side, with unchanged code
+folded away. Stage whole files, hunks or single lines. The commit box stays one row
+until you need it; amend, reuse a recent message, or stash just a few files.
 
 <p align="center"><img src="docs/images/local-changes.png" alt="Local Changes: unstaged and staged files, the highlighted diff of the selected file and the commit box" width="900"></p>
+
+### Commit messages written by AI, if you want them
+
+Press **Write** and a message drafted from your staged changes streams into the commit
+box. Make it shorter, ask for more detail or other options, or undo it.
+
+<p align="center"><img src="docs/images/ai-commit.png" alt="A commit message written from the staged changes, with buttons to make it shorter, add detail, see other options or undo" width="900"></p>
+
+- **Your choice of provider:** Claude Code, Codex or Gemini CLI if you use them, a Claude
+  API key, or any OpenAI-compatible server, one on your own machine included.
+- **Off by default.** Nothing is sent until you turn it on and agree once per provider.
+- **Private by design:** values that look like secrets are masked, untracked files are
+  never sent, and files, repositories or remotes can be left out. **What was sent** shows
+  every request in full.
+- **Your style:** it follows the repository's recent messages and your own instructions.
+
+### Know what a merge does before it does it
+
+The Merge dialog says how many commits and files a branch brings and which files would
+conflict. Like the Pull, Push, New branch and rebase dialogs, it shows the exact git
+command it will run.
+
+<p align="center"><img src="docs/images/merge-dialog.png" alt="The Merge dialog: three commits and three files to merge, one file that will conflict, and the git command that will run" width="760"></p>
 
 ### Resolve conflicts in three columns
 
@@ -143,6 +168,20 @@ Yours, the result and theirs, lined up. Pick a side, keep both or edit by hand, 
 stage every resolved file in one click.
 
 <p align="center"><img src="docs/images/conflict-editor.png" alt="The conflict editor: yours, the result and theirs in three aligned columns" width="900"></p>
+
+### Every branch at work, at a glance
+
+Check out branches in folders of their own, for yourself or for coding agents working
+side by side. The Worktrees overview shows them all, live: changed files, distance to the
+upstream, last commit.
+
+<p align="center"><img src="docs/images/worktrees.png" alt="The Worktrees overview: three worktrees with their branch, commits to push, changed lines and files, and last commit" width="760"></p>
+
+- **Checkpoints:** set one and later see exactly what changed since, new files included.
+- **Hand work over for review:** `tenon REPO --diff main..feature` or
+  `tenon REPO --commit HEAD` shows it in the window that is already open.
+- Switch to a worktree in the same tab or open it in another; create, move, lock and
+  remove them from the sidebar.
 
 ### Previews that read the file for you
 
@@ -167,36 +206,34 @@ A diff of a lockfile or a PNG tells you little. Tenon shows what actually change
 <td width="50%" valign="top">
 
 **History**<br>
-A clear commit graph that stays fast on large repositories. Search by message, author or
-SHA, follow a file through renames, blame any line, compare any two commits.
+A clear commit graph that stays fast on large repositories. Search messages or the
+changes themselves, narrow by author, branch, date, file type or path, follow a file
+through renames, blame any line, compare any two commits.
 
-**Branches and remotes**<br>
-Checkout, merge, rebase, cherry-pick, revert and reset. Drag a branch onto another to
-merge it, or onto a remote to push it. Fetch, pull and push show their progress and can
-be cancelled.
+**Branches and tags**<br>
+Click the branch name and type to find a branch or create one. Pick several to push,
+delete or fast-forward in one go. Branches and tags that exist only on your machine are
+marked. The References view lists them all in sortable tables.
+
+**Merge, rebase, push**<br>
+Merge, rebase, cherry-pick, revert and reset, or drag a branch onto another. Fetch, pull
+and push show their progress and can be cancelled. After a rebase or an amend the
+button becomes **Force push**, which only replaces the commits you have seen.
 
 </td>
 <td width="50%" valign="top">
 
-**Worktrees**<br>
-Check out a branch in a folder of its own and switch to it in the same tab or open it
-in another, live like any other repository. The sidebar lists every worktree: create,
-move, lock, remove, and forget the ones whose folder is gone.
-
-**Made for working with coding agents**<br>
-The Worktrees overview shows every worktree at a glance and live: branch, changed files,
-distance to the upstream, last commit. Set a checkpoint and later see exactly what
-changed since, new files included. And an agent can hand its work over for review:
-`tenon REPO --diff main..feature` or `tenon REPO --commit HEAD` shows it in the window
-that is already open.
-
 **Advanced git**<br>
-Interactive rebase, stashes, submodules, tags, patches, git-flow, Git LFS and your own
+Interactive rebase, bisect, stashes, submodules, patches, git-flow, Git LFS and your own
 custom commands.
 
+**From the keyboard**<br>
+The command palette (Ctrl+P) runs every command and jumps to branches, tags, commits and
+files. F1 lists the shortcuts.
+
 **Pleasant to use**<br>
-Tabs and tab groups, a command palette, light and dark themes, English and Turkish,
-automatic updates.
+Tabs, pinned tabs and tab groups, a Start page with the state of every repository, light
+and dark themes, English and Turkish, automatic updates.
 
 </td>
 </tr>

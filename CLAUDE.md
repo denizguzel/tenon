@@ -492,7 +492,8 @@ Run from WSL inside the checkout. A git worktree works too; it gets its own Wind
 
 ### Videos
 
-- `scripts/video/` records the website's demo videos from the dev window (`make.sh hero|tour`; see its `README.md`).
+- `scripts/video/` records the website's demo videos and takes the README's and the site's screenshots from the dev window (`make.sh hero|tour|shots|gif`; see its `README.md`).
+  - Run it again after a release that changes how the window looks.
 - For it, `run-tenon.sh` takes:
   - `TENON_DEV_CONFIG`: another settings folder under `%USERPROFILE%\.cache\tenon`.
   - `TENON_DEV_RELEASE_LOOK=1`: a build without the dev line and badge.

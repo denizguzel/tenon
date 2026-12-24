@@ -53,11 +53,27 @@
 
 @layer base {
   html {
-    scroll-behavior: smooth;
+    @media (prefers-reduced-motion: no-preference) {
+      scroll-behavior: smooth;
+    }
     scroll-padding-top: 4rem;
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p,
+  dd,
+  li {
+    text-wrap: pretty;
+  }
+  :focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 3px;
   }
   ::selection {
     background: color-mix(in srgb, var(--primary) 35%, transparent);
@@ -103,6 +119,11 @@
 /* Small capitals in the monospace face: section numbers, labels, units. */
 .label {
   @apply font-mono text-xs font-medium tracking-[0.14em] uppercase;
+}
+
+/* How a set of numbers was measured, under it. */
+.note {
+  @apply mt-6 max-w-3xl text-sm leading-relaxed text-muted-foreground;
 }
 
 /* Dither fills, drawn in the element's text color: a 50% checkerboard, a 25% dot grid,

@@ -19,7 +19,7 @@ const platforms = [
     icon: "linux",
     name: "Linux",
     needs: "x86_64, Wayland or X11",
-    text: "A single file that installs itself. No root.",
+    text: "A .deb or .rpm that updates with your system, or one file without root.",
   },
   {
     icon: "terminal-window",
@@ -40,11 +40,13 @@ const platforms = [
   <div class="grid border-l border-t border-border sm:grid-cols-2 lg:grid-cols-4">
     {
       platforms.map((platform) => (
-        <div class="border-b border-r border-border p-6 lg:p-8">
-          <Icon name={platform.icon} class="text-3xl text-link" />
-          <h3 class="mt-8 text-lg font-medium">{platform.name}</h3>
-          <p class="label mt-1.5 text-muted-foreground">{platform.needs}</p>
-          <p class="mt-4 text-sm leading-relaxed text-muted-foreground">{platform.text}</p>
+        <div class="border-b border-r border-border p-6 max-sm:flex max-sm:gap-4 lg:p-8">
+          <Icon name={platform.icon} class="text-2xl text-link sm:text-3xl" />
+          <div>
+            <h3 class="text-lg font-medium leading-tight sm:mt-8">{platform.name}</h3>
+            <p class="label mt-1.5 text-muted-foreground">{platform.needs}</p>
+            <p class="mt-3 text-sm leading-relaxed text-muted-foreground">{platform.text}</p>
+          </div>
         </div>
       ))
     }

@@ -22,8 +22,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.environ.get("TENON_VIDEO_FONTS", "/mnt/c/Windows/Fonts")
 LOGO = os.path.join(HERE, "..", "..", "site", "public", "tenon.png")
 W, H = 1920, 1080
-SW, SH = 2560, 1380                      # the window's screenshot
-K = 1680 / SW                            # screenshot px -> stage px
+SW, SH = 1920, 1026                      # the window's screenshot (load_timeline)
+WW = 1680                                # the window's width on the stage
+K = WW / SW                              # screenshot px -> stage px
 WX, WY = 120, 70                         # the window's place on the stage
 RADIUS = 14
 TEAL = (60, 194, 176)
@@ -34,10 +35,13 @@ TL = None      # its timeline
 
 
 def load_timeline(scene):
-    global SCENE, TL
+    global SCENE, TL, SW, SH, K
     SCENE = scene
     with open(os.path.join(scene, "timeline.json")) as f:
         TL = json.load(f)
+    with Image.open(os.path.join(scene, TL["states"][0][1] + ".png")) as first:
+        SW, SH = first.size
+    K = WW / SW
 
 
 # ---------------------------------------------------------------- helpers
@@ -250,7 +254,11 @@ def draw_terminal(layer, t, term):
 
 
 def draw_caption(layer, t):
-    for s0, s1, text, accent in TL["captions"]:
+    captions = TL["captions"]
+    for i, (s0, s1, text, accent) in enumerate(captions):
+        # One at a time: a caption is gone when the next one starts.
+        if i + 1 < len(captions):
+            s1 = min(s1, captions[i + 1][0])
         if not s0 <= t <= s1:
             continue
         a = fade(t, s0, s1)

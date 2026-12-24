@@ -1,0 +1,52 @@
+---
+// A part of one of the screenshots in docs/images, large enough to read. `box` is the part
+// in the picture's own pixels: left, top, width, height; `narrow` is a smaller part for
+// phones, where the whole box would be too small to read. `size` is the whole picture.
+import { asset } from "../lib/site";
+
+type Box = [left: number, top: number, width: number, height: number];
+interface Props {
+  image: string;
+  alt: string;
+  box: Box;
+  narrow?: Box;
+  size?: [number, number];
+}
+const { image, alt, box, narrow = box, size = [1800, 1066] } = Astro.props;
+const place = (prefix: string, [left, top, width, height]: Box) => ({
+  [`--${prefix}-ratio`]: `${width} / ${height}`,
+  [`--${prefix}-width`]: `${(size[0] / width) * 100}%`,
+  [`--${prefix}-left`]: `${(-left / width) * 100}%`,
+  [`--${prefix}-top`]: `${(-top / height) * 100}%`,
+});
+---
+
+<div class="crop" style={{ ...place("box", box), ...place("narrow", narrow) }}>
+  <img src={asset(`images/${image}`)} alt={alt} width={size[0]} height={size[1]} loading="lazy" />
+</div>
+
+<style>
+  /* The frame around it (.shot) makes this the positioned box. */
+  .crop {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: var(--narrow-ratio);
+  }
+  .crop img {
+    position: absolute;
+    max-width: none;
+    width: var(--narrow-width);
+    left: var(--narrow-left);
+    top: var(--narrow-top);
+  }
+  @media (min-width: 40rem) {
+    .crop {
+      aspect-ratio: var(--box-ratio);
+    }
+    .crop img {
+      width: var(--box-width);
+      left: var(--box-left);
+      top: var(--box-top);
+    }
+  }
+</style>

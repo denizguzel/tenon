@@ -1,13 +1,15 @@
 ---
-// A numbered, ruled section: its label and title on the left, the lead on the right.
+// A numbered, ruled section: its label and title on the left, the lead on the right. With
+// `aside` the content takes the right side instead, next to the title.
 interface Props {
   id?: string;
   index: string;
   kicker: string;
   title: string;
   lead?: string;
+  aside?: boolean;
 }
-const { id, index, kicker, title, lead } = Astro.props;
+const { id, index, kicker, title, lead, aside = false } = Astro.props;
 ---
 
 <section id={id} class="ruled">
@@ -15,11 +17,11 @@ const { id, index, kicker, title, lead } = Astro.props;
     <span class="label"><span class="text-link">{index}</span> / {kicker}</span>
     <span class="dither-fade hidden h-2 w-40 text-muted-foreground/60 sm:block" style="mask-image: linear-gradient(to left, black, transparent)"></span>
   </div>
-  <div class="px-6 py-16 sm:py-20 lg:px-10">
-    <div class="grid items-end gap-6 lg:grid-cols-[1.15fr_1fr] lg:gap-16">
-      <h2 class="max-w-2xl text-4xl font-semibold leading-[1.05] tracking-tight text-balance sm:text-5xl">{title}</h2>
+  <div class:list={["px-6 py-16 sm:py-20 lg:px-10", aside && "grid gap-x-16 gap-y-10 lg:grid-cols-[1fr_2fr]"]}>
+    <div class:list={[!aside && "grid items-end gap-6 lg:grid-cols-[1.15fr_1fr] lg:gap-16"]}>
+      <h2 class="max-w-2xl text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl">{title}</h2>
       {lead && <p class="max-w-xl text-lg leading-relaxed text-muted-foreground">{lead}</p>}
     </div>
-    <div class="mt-12 sm:mt-14"><slot /></div>
+    <div class:list={[!aside && "mt-12 sm:mt-14", "min-w-0"]}><slot /></div>
   </div>
 </section>
