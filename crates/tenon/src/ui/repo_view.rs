@@ -15,8 +15,9 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    App, AppContext as _, ClickEvent, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Task, Window, div, prelude::FluentBuilder as _,
+    App, AppContext as _, ClickEvent, Context, Entity, IntoElement, ParentElement as _, Pixels,
+    Render, SharedString, Styled as _, Subscription, Task, Window, div,
+    prelude::FluentBuilder as _,
 };
 use tenon_backend::{Backend, Router};
 use tenon_kit::controls::ActionButton;
@@ -498,6 +499,15 @@ impl RepoView {
     /// Whether the working tree has uncommitted changes (the dot on the tab).
     pub(super) fn has_changes(&self) -> bool {
         !self.status.entries.is_empty()
+    }
+
+    /// What notifications leave free above the status bar: the commit box, so they do not
+    /// cover Commit.
+    pub(super) fn toast_floor(&self, cx: &App) -> Pixels {
+        match self.mode {
+            Mode::LocalChanges => self.local_changes.read(cx).commit_box_height(),
+            _ => Pixels::ZERO,
+        }
     }
 
     pub(super) fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {

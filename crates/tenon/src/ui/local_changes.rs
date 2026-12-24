@@ -14,6 +14,7 @@ mod menus;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
+use std::time::Instant;
 
 use gpui_kit::component::{
     ActiveTheme as _,
@@ -23,8 +24,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription,
-    UniformListScrollHandle, Window, div,
+    IntoElement, ParentElement as _, Pixels, Point, Render, SharedString, Styled as _,
+    Subscription, UniformListScrollHandle, Window, div,
 };
 use tenon_kit::layout::{Split, SplitSize};
 use tenon_model::{CommitId, Operation, PatchTarget, RefsSnapshot, RepoStatus};
@@ -323,6 +324,11 @@ pub(super) struct LocalChangesView {
     subject: Entity<InputState>,
     description: Entity<TextareaState>,
     amend: bool,
+    /// The commit box is open though there may be no message yet: since when, and where the
+    /// pointer was then.
+    message_open: Option<(Instant, Point<Pixels>)>,
+    /// The commit box's height, measured while painting; notifications stay above it.
+    commit_box_height: Pixels,
     /// The message put into the inputs by "Amend", to take it out again.
     amend_prefill: Option<(String, String)>,
     committing: bool,
@@ -360,8 +366,8 @@ impl LocalChangesView {
         [self.unstaged.focus.clone()]
             .into_iter()
             .chain(staged)
-            .chain([self.subject.focus_handle(cx)])
             .chain(diff)
+            .chain([self.subject.focus_handle(cx)])
             .collect()
     }
 }
@@ -403,6 +409,7 @@ impl LocalChangesView {
                         if *secondary {
                             this.commit(false, window, cx);
                         } else {
+                            this.open_message(window, cx);
                             this.description.focus_handle(cx).focus(window, cx);
                         }
                     }
@@ -438,6 +445,8 @@ impl LocalChangesView {
             subject,
             description,
             amend: false,
+            message_open: None,
+            commit_box_height: Pixels::ZERO,
             amend_prefill: None,
             committing: false,
             lists_split: 0.5,
@@ -596,15 +605,21 @@ pub(super) fn stash_files_with_message(
 impl Render for LocalChangesView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        // The message box sits under what it commits; the diff keeps the full height.
-        let left = v_flex()
+        // The lists have the whole column. A click there closes an empty commit box, which
+        // moves nothing under the pointer (the diff would move when it is scrolled down).
+        let left = div()
             .size_full()
             .min_w_0()
-            .child(div().flex_1().min_h_0().child(self.render_file_column(cx)))
-            .child(self.render_commit_box(cx));
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.close_message(cx)))
+            .child(self.render_file_column(cx));
         let header = self.render_diff_header(cx);
         let body = self.render_diff_body(window, cx);
-        let right = v_flex().size_full().min_w_0().child(header).child(body);
+        let right = v_flex()
+            .size_full()
+            .min_w_0()
+            .child(header)
+            .child(body)
+            .child(self.render_commit_box(cx));
         // The file column's width is kept for every repository tab (`pane_sizes`); the view
         // draws again as it is dragged.
         let files_width = super::pane_sizes::size(super::pane_sizes::Pane::ChangesFiles, 352., cx);

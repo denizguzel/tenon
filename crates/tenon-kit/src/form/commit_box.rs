@@ -5,13 +5,14 @@ use std::rc::Rc;
 use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
-    Anchor, AnyElement, App, ClickEvent, ElementId, Entity, IntoElement, ParentElement as _,
-    RenderOnce, SharedString, Styled as _, Window, div, prelude::FluentBuilder as _,
+    Anchor, AnyElement, App, ClickEvent, ElementId, Entity, Focusable as _, FontWeight,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, RenderOnce,
+    SharedString, Styled as _, Window, div, prelude::FluentBuilder as _, rems,
 };
 
 use super::{CheckRow, FormSize, TextArea, TextInput};
 use crate::controls::{ActionButton, ButtonKind};
-use crate::foundations::Tint;
+use crate::foundations::{Tint, focus_ring};
 use crate::icons::Ph;
 use crate::menu::{DropdownButton, Menu};
 
@@ -19,16 +20,24 @@ type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 type Toggle = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
+type Press = Box<dyn Fn(&mut Window, &mut App)>;
+
 /// Git's convention: a subject within 50 characters, 72 at most.
 const SUBJECT_SOFT: usize = 50;
 const SUBJECT_HARD: usize = 72;
 
-/// The commit message box: a subject line with a length counter (and a slot for buttons at
-/// its end, such as the AI sparkle), the description, optional slots for assistant output
-/// (an [`super::AssistLine`], [`super::AssistChips`], a [`super::CandidateList`]), the Amend
-/// toggle with a hint beside it, and a bottom row with controls placed before Commit and the
-/// primary Commit button, optionally split with a menu arrow. Commit takes the width that is
-/// left, so the box fits a narrow column (16rem) under a file list.
+/// What the folded card's subject keeps, in rem, before the buttons wrap under it.
+const SUBJECT_MIN: f32 = 12.;
+
+/// The commit message box, one card over the width of the pane it closes at the bottom. The
+/// message and its buttons share the card's frame and focus ring.
+///
+/// Folded ([`Self::open`] off) it is one row: the subject with a length counter and a slot
+/// for buttons at its end, the controls placed before Commit, and the primary Commit button,
+/// optionally split with a menu arrow. Open, the subject and the description stand above that
+/// row, with optional slots for assistant output (an [`super::AssistLine`],
+/// [`super::AssistChips`], a [`super::CandidateList`]), and the row starts with the Amend
+/// toggle and a hint. The buttons stay where they were, as the card grows upwards.
 ///
 /// While [`Self::writing`] is on, the inputs are read-only (text is arriving). While
 /// [`Self::blocked`] has a reason, Commit looks faded and does nothing, but keeps its
@@ -40,6 +49,7 @@ pub struct CommitBox {
     description: Entity<TextareaState>,
     subject_label: SharedString,
     description_label: SharedString,
+    open: bool,
     subject_suffix: Option<AnyElement>,
     assist: Vec<AnyElement>,
     amend: Option<(SharedString, bool, Toggle)>,
@@ -51,6 +61,7 @@ pub struct CommitBox {
     writing: bool,
     split: Option<(SharedString, Menu)>,
     before_commit: Vec<AnyElement>,
+    on_subject_press: Option<Press>,
     on_commit: Option<Click>,
 }
 
@@ -71,6 +82,7 @@ impl CommitBox {
             description: description.clone(),
             subject_label: subject_label.into(),
             description_label: description_label.into(),
+            open: true,
             subject_suffix: None,
             assist: Vec::new(),
             amend: None,
@@ -82,8 +94,15 @@ impl CommitBox {
             writing: false,
             split: None,
             before_commit: Vec::new(),
+            on_subject_press: None,
             on_commit: None,
         }
+    }
+
+    /// Whether the card shows the description and Amend (the default), or only one row.
+    pub fn open(mut self, open: bool) -> Self {
+        self.open = open;
+        self
     }
 
     /// Buttons at the end of the subject line, after the counter.
@@ -92,14 +111,14 @@ impl CommitBox {
         self
     }
 
-    /// A block between the description and the bottom row (the assistant's status line or
+    /// A block between the description and the last row (the assistant's status line or
     /// its candidates); call again for each.
     pub fn assist(mut self, element: impl IntoElement) -> Self {
         self.assist.push(element.into_any_element());
         self
     }
 
-    /// The Amend toggle with its label.
+    /// The Amend toggle with its label, in the open card's last row.
     pub fn amend(
         mut self,
         label: impl Into<SharedString>,
@@ -145,10 +164,17 @@ impl CommitBox {
         self
     }
 
-    /// A control in the bottom row just before Commit (the assistant's Write button); call
+    /// A control just before Commit (the assistant's Write button); call
     /// again for each.
     pub fn before_commit(mut self, element: impl IntoElement) -> Self {
         self.before_commit.push(element.into_any_element());
+        self
+    }
+
+    /// The mouse went down on the subject line, but not on the buttons at its end: what
+    /// opens a folded card. It also comes while the subject already has the focus.
+    pub fn on_subject_press(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_subject_press = Some(Box::new(handler));
         self
     }
 
@@ -162,15 +188,15 @@ impl CommitBox {
 }
 
 impl RenderOnce for CommitBox {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
-        let (border, background, muted) = (theme.border, theme.background, theme.muted_foreground);
+        let (border, input_border) = (theme.border, theme.input);
+        let (background, muted, radius) = (theme.background, theme.muted_foreground, theme.radius);
         let blocked = self.blocked.is_some();
         let tooltip = self.blocked.clone().or(self.commit_tooltip);
         let on_commit = self.on_commit;
         let commit = ActionButton::primary((self.id.clone(), "commit"), self.commit_label)
             .small()
-            .full_width()
             .loading(self.loading)
             .when_some(tooltip, |button, tip| button.tooltip(tip))
             .on_click(move |event, window, cx| {
@@ -179,8 +205,7 @@ impl RenderOnce for CommitBox {
                 }
             });
         let commit = div()
-            .flex_1()
-            .min_w_0()
+            .flex_none()
             .when(blocked, |this| this.opacity(Tint::Disabled.alpha()))
             .child(commit);
         let split = self.split.map(|(label, menu)| {
@@ -195,6 +220,12 @@ impl RenderOnce for CommitBox {
                     .disabled(blocked || self.loading),
             )
         });
+        let focused = self.subject.read(cx).focus_handle(cx).is_focused(window)
+            || self
+                .description
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window);
         let mut subject = TextInput::new(
             (self.id.clone(), "subject"),
             &self.subject,
@@ -202,63 +233,91 @@ impl RenderOnce for CommitBox {
         )
         .size(FormSize::Small)
         .counter(SUBJECT_SOFT, SUBJECT_HARD)
-        .readonly(self.writing);
+        .readonly(self.writing)
+        .plain();
         if let Some(suffix) = self.subject_suffix {
-            subject = subject.suffix(suffix);
+            // A press on these buttons is not one on the subject.
+            subject = subject.suffix(
+                div()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(suffix),
+            );
         }
-        let options = (self.amend.is_some() || self.hint.is_some()).then(|| {
-            h_flex()
-                .gap_3()
-                .items_center()
-                .children(self.amend.map(|(label, checked, handler)| {
-                    CheckRow::new((self.id.clone(), "amend"), label)
-                        .checked(checked)
-                        .on_change(move |value, window, cx| handler(value, window, cx))
-                }))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_right()
-                        .text_xs()
-                        .text_color(muted)
-                        .children(self.hint),
-                )
-        });
-        v_flex()
+        let subject = div()
+            .w_full()
+            .when_some(self.on_subject_press, |this, handler| {
+                this.on_mouse_down(MouseButton::Left, move |_, window, cx| handler(window, cx))
+            })
+            .child(subject);
+        let actions = h_flex()
+            .flex_none()
+            .ml_auto()
+            .gap_2()
+            .items_center()
+            .children(self.before_commit)
+            .child(h_flex().gap_0p5().child(commit).children(split));
+        // In a narrow pane the buttons wrap under what is beside them.
+        let row = h_flex().w_full().flex_wrap().items_center().gap_x_2().p_1();
+        let card = v_flex()
+            .w_full()
+            .rounded(radius)
+            .border_1()
+            .border_color(input_border)
+            .bg(background);
+        let card = if self.open {
+            let amend = self.amend.map(|(label, checked, handler)| {
+                CheckRow::new((self.id.clone(), "amend"), label)
+                    .checked(checked)
+                    .on_change(move |value, window, cx| handler(value, window, cx))
+            });
+            let description = TextArea::new(
+                (self.id.clone(), "description"),
+                &self.description,
+                self.description_label,
+            )
+            .size(FormSize::Small)
+            .readonly(self.writing)
+            .plain();
+            card.child(
+                div()
+                    .px_1()
+                    .pt_1()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(subject),
+            )
+            .child(div().px_1().pb_1().child(description))
+            .when(!self.assist.is_empty(), |card| {
+                card.child(v_flex().px_3().pb_2().gap_2().children(self.assist))
+            })
+            .child(
+                row.border_t_1()
+                    .border_color(border)
+                    .child(div().flex_none().pl_2().children(amend))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_right()
+                            .text_xs()
+                            .text_color(muted)
+                            .children(self.hint),
+                    )
+                    .child(actions),
+            )
+        } else {
+            card.child(
+                row.child(div().flex_1().min_w(rems(SUBJECT_MIN)).child(subject))
+                    .child(actions),
+            )
+        };
+        div()
             .w_full()
             .flex_none()
             .p_2()
-            .gap_2()
             .border_t_1()
             .border_color(border)
             .bg(background)
-            .child(subject)
-            .child(
-                TextArea::new(
-                    (self.id.clone(), "description"),
-                    &self.description,
-                    self.description_label,
-                )
-                .size(FormSize::Small)
-                .readonly(self.writing),
-            )
-            .children(self.assist)
-            .children(options)
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .children(self.before_commit)
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(commit)
-                            .children(split),
-                    ),
-            )
+            .child(focus_ring(card, focused, cx))
     }
 }

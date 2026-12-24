@@ -545,7 +545,7 @@ impl Lab {
         let f = self.flags;
         let boxed = |content: CommitBox| {
             div()
-                .w(rems(22.))
+                .w(rems(44.))
                 .max_w_full()
                 .border_1()
                 .rounded(rems(0.25))
@@ -553,9 +553,9 @@ impl Lab {
         };
         specimen(
             "Commit box",
-            "Subject with a counter (50 soft, 72 hard) and a slot at its end, description, Amend with a hint, and Commit over the width that is left: blocked keeps the tooltip with the reason; split adds a menu arrow. 22rem wide, as under the file list.",
+            "One card: subject with a counter (50 soft, 72 hard) and a slot at its end, description, assistant output, then Amend, a hint and Commit: blocked keeps the tooltip with the reason; split adds a menu arrow. Folded it is one row. 44rem wide here, as wide as its pane in the app.",
             variants()
-                .columns(2)
+                .columns(1)
                 .variant(
                     "Ready",
                     boxed(
@@ -581,6 +581,24 @@ impl Lab {
                         CommitBox::new("cb-blocked", &self.inputs[8], &self.areas[0], "Subject", "Description", "Commit")
                             .amend("Amend", false, amend.clone())
                             .blocked(Some("Stage something to commit".into())),
+                    ),
+                )
+                .variant(
+                    "In a narrow pane",
+                    div().w(rems(22.)).child(boxed(
+                        CommitBox::new("cb-narrow", &self.inputs[9], &self.areas[1], "Subject", "Description", "Commit 3 files")
+                            .amend("Amend", false, amend.clone())
+                            .before_commit(ActionButton::outline("cb-narrow-write", "Write").small().icon(Ph::Sparkle)),
+                    )),
+                )
+                .variant(
+                    "Folded",
+                    boxed(
+                        CommitBox::new("cb-short", &self.inputs[8], &self.areas[0], "Subject", "Description", "Commit")
+                            .open(false)
+                            .amend("Amend", false, amend.clone())
+                            .before_commit(ActionButton::outline("cb-short-write", "Write").small().icon(Ph::Sparkle))
+                            .split("More", Menu::new().item(MenuItem::new("Commit and push").icon(Ph::ArrowLineUp))),
                     ),
                 )
                 .variant(

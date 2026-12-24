@@ -24,6 +24,7 @@ pub struct TextArea {
     error: bool,
     disabled: bool,
     readonly: bool,
+    plain: bool,
     height: Option<Rems>,
     width: Option<Rems>,
 }
@@ -44,9 +45,16 @@ impl TextArea {
             error: false,
             disabled: false,
             readonly: false,
+            plain: false,
             height: None,
             width: None,
         }
+    }
+
+    /// Without a border, background or focus ring of its own, for a frame that has them.
+    pub(crate) fn plain(mut self) -> Self {
+        self.plain = true;
+        self
     }
 
     pub fn size(mut self, size: FormSize) -> Self {
@@ -110,7 +118,8 @@ impl RenderOnce for TextArea {
         let mut area = Textarea::new(&self.state)
             .aria_label(self.label)
             .disabled(self.disabled)
-            .readonly(self.readonly);
+            .readonly(self.readonly)
+            .appearance(!self.plain);
         area = self.size.apply(area);
         if let Some(height) = self.height {
             area = area.h(height);

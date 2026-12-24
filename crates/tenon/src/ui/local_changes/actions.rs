@@ -87,7 +87,7 @@ impl LocalChangesView {
     }
 
     /// The keys go to the list that was clicked, and its menu shows them.
-    fn focus_list(&self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_list(&self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         let focus = self.list(section).focus.clone();
         focus.focus(window, cx);
     }

@@ -4,7 +4,7 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
-## Unreleased
+## 0.20.0 — 2026-12-24
 
 ### New
 
@@ -15,6 +15,10 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 - **Safer force pushes.** A force push only replaces the commit Tenon showed you. If someone
   pushed in the meantime it stops and offers Fetch, also when an automatic fetch has
   already seen their commits.
+- **The commit box is under the diff, in one row.** Unstaged and Staged have the whole
+  height of their column again. Click the message and it opens into one card with the
+  description and Amend; without a message it folds back when you go on to a file or
+  press Esc. Notifications come up above it, so they do not cover Commit.
 
 ## 0.19.0 — 2026-12-22
 

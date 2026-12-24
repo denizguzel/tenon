@@ -9,8 +9,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    AnyElement, App, Context, Entity, IntoElement as _, ParentElement as _, Render, SharedString,
-    Styled as _, Task, WeakEntity, Window, WindowId, div, px,
+    AnyElement, App, Context, Entity, IntoElement as _, ParentElement as _, Pixels, Render,
+    SharedString, Styled as _, Task, WeakEntity, Window, WindowId, div, px,
 };
 use tenon_kit::controls::ActionButton;
 use tenon_kit::feedback::{ENTER_DURATION, EXIT_DURATION, Kind, ToastStack};
@@ -203,6 +203,8 @@ pub(super) struct Toasts {
     expanded: bool,
     /// The pointer is over the stack.
     hovered: bool,
+    /// What stays free between the status bar and the stack (the commit box).
+    floor: Pixels,
     _timer: Task<()>,
 }
 
@@ -217,7 +219,16 @@ impl Toasts {
             next_id: 0,
             expanded: false,
             hovered: false,
+            floor: Pixels::ZERO,
             _timer: Task::ready(()),
+        }
+    }
+
+    /// Keeps `floor` free above the status bar.
+    pub(super) fn set_floor(&mut self, floor: Pixels, cx: &mut Context<Self>) {
+        if self.floor != floor {
+            self.floor = floor;
+            cx.notify();
         }
     }
 
@@ -411,7 +422,7 @@ impl Render for Toasts {
             .iter()
             .map(|entry| self.card(entry, &stack))
             .collect();
-        let bottom = height::STATUS_BAR.to_pixels(window.rem_size()) + px(MARGIN);
+        let bottom = height::STATUS_BAR.to_pixels(window.rem_size()) + self.floor + px(MARGIN);
         // Below the title bar and the tab strip, whatever the window's height.
         let room = (window.viewport_size().height - bottom - px(96.)).max(px(120.));
         let (expand, collapse, clear, hover) =

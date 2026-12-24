@@ -101,7 +101,7 @@ in the UI font.
 
 ### Local Changes
 
-`[ file column 22rem (min 16rem, max 40rem): lists, commit box | diff (flex) ]`
+`[ file column 22rem (min 16rem, max 40rem): lists | diff (flex), commit box ]`
 
 - File column: **Unstaged** above **Staged**, 50/50 by default, resizable. While nothing is staged the
   Staged pane folds to its header at the bottom. Each has a pane header (`h_7`, so its hairline meets
@@ -120,14 +120,17 @@ in the UI font.
   shares its line with it (`crates/tenon`), as in editors (`changes::compact_folders`).
 - Right side: diff header (`h_7`: path, mono off; on the right three groups split by 1px dividers:
   the line actions, previous/next change, then **View** (a menu: ignore whitespace, entire file, wrap,
-  context lines) and a unified | side by side segment), then the diff over the full height. The hunk
+  context lines) and a unified | side by side segment), then the diff. The hunk
   under the pointer gets its buttons at the diff's right edge.
-- Commit box, under the lists it commits (top hairline, `p_2`, `gap_2`): subject `Input` (`small`)
-  with a character count (`warning` over 50, `danger` over 72), description editor 3 rows (grows to 8),
-  the `Amend` checkbox, then a row with Write (AI) and `Commit`, `Button::primary().small()` over the
-  width that is left. Its label says what goes in (`Commit 2 files`, `Commit all (3)`, `Amend commit`);
+- Commit box, under the diff over its whole width (top hairline, `p_2`): one card (`input` border, one
+  focus ring for all of it). Folded it is one row: subject (`small`, a character count, `warning` over 50,
+  `danger` over 72, and recent messages at its end), Write (AI) and `Commit`,
+  `Button::primary().small()`. A click in the subject, Enter or text opens it upwards: subject in 600,
+  description (3 rows, grows to 8), then a row with the `Amend` checkbox and the same buttons, which do
+  not move. Empty, it folds when a file is clicked or Esc is pressed. Notifications stay above it.
+  The button's label says what goes in (`Commit 2 files`, `Commit all (3)`, `Amend commit`);
   its caret has Commit and push. At 40% while it cannot commit (the tooltip says why). This is the only
-  primary button in the main window. F6 goes through the lists, the subject, then the diff.
+  primary button in the main window. F6 goes through the lists, the diff, then the subject.
 
 ### All Commits
 

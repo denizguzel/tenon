@@ -494,6 +494,11 @@ impl Render for Workspace {
             // mistaken for the installed Tenon.
             .when(!crate::update::RELEASE_BUILD, |this| this.child(DevStripe));
         let root = root.child(chrome::title_bar_guard());
+        let floor = self
+            .active_repo()
+            .map_or(gpui_kit::Pixels::ZERO, |repo| repo.read(cx).toast_floor(cx));
+        self.toasts
+            .update(cx, |toasts, cx| toasts.set_floor(floor, cx));
         // Above the dialogs, which gpui-kit defers at 10 and up.
         let root = root.child(gpui_kit::deferred(self.toasts.clone()).with_priority(100));
         // Folders dropped onto the window open as repositories.

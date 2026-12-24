@@ -1,11 +1,14 @@
 //! The commit box (the kit's `CommitBox`): message inputs, Amend, recent messages and
 //! committing.
 
+use std::time::{Duration, Instant};
+
 use crate::ui::icons::Ph;
 use gpui_kit::component::h_flex;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window, prelude::FluentBuilder as _,
+    AnyElement, App, ClickEvent, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, Pixels, SharedString, Styled as _, Window, canvas, div,
+    prelude::FluentBuilder as _,
 };
 use tenon_kit::controls::ButtonKind;
 use tenon_kit::form::CommitBox;
@@ -13,9 +16,19 @@ use tenon_kit::menu::{DropdownButton, Menu, MenuItem};
 use tenon_model::Operation;
 
 use super::{LocalChangesView, PushCommitted};
+use crate::changes::Section;
 use crate::i18n::fl;
 
+/// How long a second click can follow the first, and how far from it.
+const DOUBLE_CLICK: Duration = Duration::from_millis(500);
+const DOUBLE_CLICK_DISTANCE: f64 = 4.;
+
 impl LocalChangesView {
+    /// The height notifications leave free above the status bar.
+    pub(in crate::ui) fn commit_box_height(&self) -> Pixels {
+        self.commit_box_height
+    }
+
     pub(super) fn commit_message(&self, cx: &App) -> String {
         let subject = self.subject.read(cx).value();
         let description = self.description.read(cx).value();
@@ -96,11 +109,35 @@ impl LocalChangesView {
                         .update(cx, |input, cx| input.set_value("", window, cx));
                     this.description
                         .update(cx, |input, cx| input.set_value("", window, cx));
+                    // The box closes; the next message starts at the subject.
+                    this.message_open = None;
+                    if this.description.focus_handle(cx).is_focused(window) {
+                        this.subject.focus_handle(cx).focus(window, cx);
+                    }
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    fn has_message(&self, cx: &App) -> bool {
+        !self.subject.read(cx).value().is_empty() || !self.description.read(cx).value().is_empty()
+    }
+
+    /// Opens the commit box, for a click or Enter on the subject. Focus alone does not: F6
+    /// only passes by.
+    pub(super) fn open_message(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.message_open
+            .get_or_insert_with(|| (Instant::now(), window.mouse_position()));
+        cx.notify();
+    }
+
+    /// Folds the commit box to its one row, unless there is a message in it.
+    pub(super) fn close_message(&mut self, cx: &mut Context<Self>) {
+        if self.message_open.take().is_some() {
+            cx.notify();
+        }
     }
 
     pub(super) fn load_recent_messages(&mut self, cx: &mut Context<Self>) {
@@ -248,10 +285,14 @@ impl LocalChangesView {
                 .icon(Ph::ClockCounterClockwise)
                 .tooltip(fl!("commit-recent-messages"))
         });
+        // Open it takes height from the diff, so that comes with the message.
+        let open =
+            self.message_open.is_some() || self.amend || self.ai_running() || self.has_message(cx);
         let amend_view = cx.entity().downgrade();
+        let press_view = amend_view.clone();
         // Always the primary action; faded while it cannot commit (the box refuses the click
         // then), keeping the tooltip that says why.
-        CommitBox::new(
+        let commit_box = CommitBox::new(
             "commit-box",
             &self.subject,
             &self.description,
@@ -259,6 +300,10 @@ impl LocalChangesView {
             fl!("commit-description-placeholder"),
             commit_label,
         )
+        .open(open)
+        .on_subject_press(move |window, cx| {
+            let _ = press_view.update(cx, |this, cx| this.open_message(window, cx));
+        })
         .subject_suffix(h_flex().gap_1().children(recent))
         .when_some(ai_button, |this, button| this.before_commit(button))
         .when_some(ai_candidates, |this, candidates| this.assist(candidates))
@@ -267,7 +312,20 @@ impl LocalChangesView {
             fl!("commit-amend"),
             self.amend,
             move |checked, window, cx| {
-                let _ = amend_view.update(cx, |this, cx| this.set_amend(checked, window, cx));
+                let _ = amend_view.update(cx, |this, cx| {
+                    // A double click on the folded box: opening put Amend under the pointer.
+                    let double_click = this.message_open.is_some_and(|(since, at)| {
+                        since.elapsed() < DOUBLE_CLICK
+                            && (window.mouse_position() - at).magnitude() < DOUBLE_CLICK_DISTANCE
+                    });
+                    if !double_click {
+                        this.set_amend(checked, window, cx);
+                    }
+                    // A click takes the focus from the message, which comes next.
+                    if !window.last_input_was_keyboard() {
+                        this.subject.focus_handle(cx).focus(window, cx);
+                    }
+                });
             },
         )
         .split(fl!("commit-more"), more)
@@ -279,7 +337,40 @@ impl LocalChangesView {
         .loading(self.committing)
         .on_commit(cx.listener(|this, _: &ClickEvent, window, cx| {
             this.commit(false, window, cx);
-        }))
-        .into_any_element()
+        }));
+        let measured = cx.entity().downgrade();
+        // Esc leaves the box for the file list, which folds it while it is empty.
+        div()
+            .flex_none()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+                    this.close_message(cx);
+                    this.focus_list(Section::Unstaged, window, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .relative()
+            .child(commit_box)
+            .child(
+                canvas(
+                    move |bounds, window, cx| {
+                        let height = bounds.size.height;
+                        let known = measured.read_with(cx, |this, _| this.commit_box_height);
+                        if known.is_ok_and(|known| known != height) {
+                            let measured = measured.clone();
+                            window.on_next_frame(move |_, cx| {
+                                let _ = measured.update(cx, |this, cx| {
+                                    this.commit_box_height = height;
+                                    cx.notify();
+                                });
+                            });
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
+            .into_any_element()
     }
 }

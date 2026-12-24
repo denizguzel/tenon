@@ -36,6 +36,7 @@ pub struct TextInput {
     error: bool,
     disabled: bool,
     readonly: bool,
+    plain: bool,
     width: Option<Rems>,
 }
 
@@ -59,8 +60,15 @@ impl TextInput {
             error: false,
             disabled: false,
             readonly: false,
+            plain: false,
             width: None,
         }
+    }
+
+    /// Without a border, background or focus ring of its own, for a frame that has them.
+    pub(crate) fn plain(mut self) -> Self {
+        self.plain = true;
+        self
     }
 
     pub fn size(mut self, size: FormSize) -> Self {
@@ -161,6 +169,7 @@ impl RenderOnce for TextInput {
             .cleanable(self.clearable)
             .disabled(self.disabled)
             .readonly(self.readonly)
+            .appearance(!self.plain)
             .when(self.reveal, |input| input.mask_toggle());
         input = self.size.apply(input);
         if let Some(prefix) = self.prefix {

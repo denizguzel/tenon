@@ -24,8 +24,8 @@ Tenon's own layout (since 2026-12-11, see `docs/DESIGN.md`).
 - **Main area**, two modes:
   - *Local Changes:*
     - Unstaged and Staged lists (a compact folder tree or a flat list).
-    - The commit box under them (subject, description, Amend, Commit and push).
-    - The diff of the selected file, over the full height.
+    - The diff of the selected file.
+    - The commit box under the diff (subject, description, Amend, Commit and push), one row until there is a message.
   - *All Commits:*
     - The commit list with graph.
     - Below it one panel: the commit and its files on the left, the selected file's diff (or content, under "All files") on the right.
@@ -750,6 +750,11 @@ Grouped by topic; dated, oldest first within each group.
   - A user who dislikes a generated picture gets another seed (`<hash>-<n>`, saved per email hash).
 - 2026-12-22: ease of use, from a walk through the app:
   - The commit box moved from under the diff to under the file lists: it sits by what it commits, the diff gets the height, and notifications no longer cover Commit.
+    - 2026-12-24: back under the diff, since it took a fifth of the file column. Chosen from an HTML demo (top bar, pop-up, right column, under the diff).
+      - It is one row until there is a message, so the diff loses little. The description opens on a click in the subject, with Enter or with text.
+      - One card over the diff's width: message, description and buttons share a frame and a focus ring. It grows upwards, so Write and Commit stay where they are.
+      - Notifications stand above the commit box (`Toasts::set_floor`), so they do not cover Commit, which was why it had moved.
+      - A click in the file lists or Esc folds it while it is empty. A click in the diff does not: a diff scrolled to its end would move under the pointer.
   - The branch picker is a search field over the branches (`branch_choices.rs`, `ui/branch_picker.rs`), not a menu. "Recent" comes from HEAD's reflog. git-flow and the repository's settings left it; they are in the Repository menu and the palette.
   - Without a remote, Sync offers Add remote and Fetch is off.
   - Repositories that were not found are one row at the end of the Start page, not mixed in with the others.
