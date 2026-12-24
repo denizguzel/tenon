@@ -30,7 +30,11 @@ pub struct Transition {
     delta: Option<(SharedString, Delta)>,
     colored: bool,
     mono: bool,
+    single_line: bool,
 }
+
+/// In a single line, values up to this many characters are never cut short.
+const SHORT_VALUE: usize = 16;
 
 impl Transition {
     pub fn new(before: Option<SharedString>, after: Option<SharedString>) -> Self {
@@ -40,6 +44,7 @@ impl Transition {
             delta: None,
             colored: false,
             mono: false,
+            single_line: false,
         }
     }
 
@@ -66,6 +71,13 @@ impl Transition {
         self.mono = mono;
         self
     }
+
+    /// Long values share one line and are cut short, instead of the new one going to a line
+    /// of its own: for rows of a fixed height.
+    pub fn single_line(mut self, single_line: bool) -> Self {
+        self.single_line = single_line;
+        self
+    }
 }
 
 impl RenderOnce for Transition {
@@ -74,8 +86,15 @@ impl RenderOnce for Transition {
         let colors = TenonColors::get(cx);
         let mono = theme.mono_font_family.clone();
         let value = |text: SharedString, color: Option<gpui_kit::Hsla>, struck: bool| {
+            let shrinks = self.single_line && text.chars().count() > SHORT_VALUE;
             let element = div()
-                .flex_none()
+                .map(|this| {
+                    if shrinks {
+                        this.min_w_0()
+                    } else {
+                        this.flex_none()
+                    }
+                })
                 .max_w(metrics::CHANGE_VALUE)
                 .truncate()
                 .when_some(color, |this, color| this.text_color(color))
@@ -101,7 +120,10 @@ impl RenderOnce for Transition {
         } else {
             (None, None)
         };
-        let row = h_flex().gap_2().items_center().flex_wrap();
+        let row = h_flex()
+            .gap_2()
+            .items_center()
+            .when(!self.single_line, |this| this.flex_wrap());
         let row = match (self.before, self.after) {
             (Some(before), Some(after)) if before != after => row
                 .child(value(before, old_color, self.colored))

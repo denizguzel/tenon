@@ -264,13 +264,16 @@ impl Line {
                 new: None,
                 direct: false,
             },
-            Change::Changed { old, new, .. } => Line {
-                kind: Kind::Changed,
-                label,
-                old: shown(old),
-                new: shown(new),
-                direct: false,
-            },
+            Change::Changed { old, new, .. } => {
+                let (old, new) = data::changed_summaries(old, new, VALUE_CHARS);
+                Line {
+                    kind: Kind::Changed,
+                    label,
+                    old: Some(old.into()),
+                    new: Some(new.into()),
+                    direct: false,
+                }
+            }
         }
     }
 }

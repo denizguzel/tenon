@@ -11,6 +11,10 @@ pub(crate) const MAX_PARSED_BYTES: usize = 8 * 1024 * 1024;
 
 /// The most changes listed; a file with more is cut there.
 pub(crate) const MAX_CHANGES: usize = 5_000;
+/// Changed values longer than this, in characters, may leave out what they begin with.
+const LONG_VALUE: usize = 80;
+/// How much of an equal beginning is shown before the first difference, in characters.
+const SAME_BEFORE: usize = 24;
 
 /// Arrays longer than this (both sides multiplied) are compared item by item at the same
 /// index instead of being matched up.
@@ -465,17 +469,51 @@ fn common<T: Eq>(old: &[T], new: &[T]) -> Vec<(usize, usize)> {
     pairs
 }
 
+/// Both values of a change as [`Value::summary`] shows them. Long ones that begin alike start
+/// with `…` shortly before the first difference, which a cut at the end would hide.
+pub(crate) fn changed_summaries(old: &Value, new: &Value, limit: usize) -> (String, String) {
+    let mut texts = [String::new(), String::new()];
+    old.write_summary(&mut texts[0], limit);
+    new.write_summary(&mut texts[1], limit);
+    let same = texts[0]
+        .chars()
+        .zip(texts[1].chars())
+        .take_while(|(old, new)| old == new)
+        .count();
+    let long = texts.iter().any(|text| text.chars().count() > LONG_VALUE);
+    if long && same > 2 * SAME_BEFORE {
+        // An escape such as `\n` stays whole.
+        let mut start = same - SAME_BEFORE;
+        if texts[0].chars().nth(start - 1) == Some('\\') {
+            start -= 1;
+        }
+        for text in &mut texts {
+            *text = std::iter::once('…')
+                .chain(text.chars().skip(start))
+                .collect();
+        }
+    }
+    let [old, new] = texts;
+    (cut(old, limit), cut(new, limit))
+}
+
+/// `text` with at most `limit` characters, the last one `…` when it was longer.
+fn cut(text: String, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text;
+    }
+    let mut out: String = text.chars().take(limit.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
 impl Value {
     /// The value on one line, at most `limit` characters: strings quoted, so `1` and
     /// `"1"` look different; long values end in `…`.
     pub(crate) fn summary(&self, limit: usize) -> String {
         let mut out = String::new();
         self.write_summary(&mut out, limit);
-        if out.chars().count() > limit {
-            out = out.chars().take(limit.saturating_sub(1)).collect();
-            out.push('…');
-        }
-        out
+        cut(out, limit)
     }
 
     fn write_summary(&self, out: &mut String, limit: usize) {
@@ -665,5 +703,31 @@ mod tests {
         let summary = long.summary(10);
         assert_eq!(summary.chars().count(), 10);
         assert!(summary.ends_with('…'));
+    }
+
+    #[test]
+    fn long_changed_values_start_near_the_difference() {
+        let text = |end: &str| Value::String(format!("{}{end}", "same words ".repeat(20)));
+        let (old, new) = changed_summaries(&text("tools/build.sh"), &text("tools/ci.sh"), 160);
+        assert_eq!(old, "… words same words tools/build.sh\"");
+        assert_eq!(new, "… words same words tools/ci.sh\"");
+
+        // Short values, and long ones that differ early, start at their beginning.
+        let short = |text: &str| Value::String(text.into());
+        assert_eq!(
+            changed_summaries(&short("0.14.1"), &short("0.14.2"), 160),
+            ("\"0.14.1\"".into(), "\"0.14.2\"".into())
+        );
+        let (old, new) = changed_summaries(&short("make"), &text("end"), 20);
+        assert_eq!(old, "\"make\"");
+        assert_eq!(new, "\"same words same wo…");
+    }
+
+    #[test]
+    fn a_shortened_value_keeps_escapes_whole() {
+        let text =
+            |end: &str| Value::String(format!("{}\n{}{end}", "a".repeat(80), "b".repeat(23)));
+        let (old, _) = changed_summaries(&text("1"), &text("2"), 160);
+        assert_eq!(old, format!("…\\n{}1\"", "b".repeat(23)));
     }
 }

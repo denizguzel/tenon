@@ -45,7 +45,7 @@ impl ChangeKind {
 
 /// A change: a mark, the path or package name in the code font, the old value struck out and
 /// the new one after an arrow, and badges (a direct dependency, a major upgrade). Rows are
-/// `height::COMMIT_ROW` high for a virtualized list.
+/// `height::COMMIT_ROW` high for a virtualized list, so long values are cut short.
 #[derive(IntoElement)]
 pub struct ChangeRow {
     id: ElementId,
@@ -130,9 +130,11 @@ impl RenderOnce for ChangeRow {
                     .child(label)
             }))
             .child(
-                div()
-                    .min_w_0()
-                    .child(Transition::new(self.old, self.new).colored(true)),
+                div().min_w_0().child(
+                    Transition::new(self.old, self.new)
+                        .colored(true)
+                        .single_line(true),
+                ),
             )
             .children(self.badges)
     }

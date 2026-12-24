@@ -4,6 +4,15 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.20.1 — 2026-12-24
+
+### Fixes
+
+- **Long values in the Keys preview no longer run into each other.** In a changed JSON,
+  YAML or TOML file, the old and the new value stay on one line and are cut short to fit.
+- **Long values show what changed.** When both begin the same, they start shortly before
+  the first difference, instead of being cut off before it and looking equal.
+
 ## 0.20.0 — 2026-12-24
 
 ### New

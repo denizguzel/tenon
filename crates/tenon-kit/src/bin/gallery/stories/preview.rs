@@ -796,6 +796,18 @@ fn trees(_: &mut Window, cx: &mut App) -> AnyElement {
                 .label("tracing")
                 .old("0.1.41")
                 .new_value("0.1.40"),
+        )
+        .child(
+            ChangeRow::new("change-long", ChangeKind::Changed)
+                .label("jobs.build.steps[4].run")
+                .old(format!("\"{}\"", "cargo build --release && ".repeat(6)))
+                .new_value(format!("\"{}\"", "cargo build --locked && ".repeat(6))),
+        )
+        .child(
+            ChangeRow::new("change-long-new", ChangeKind::Changed)
+                .label("jobs.build.steps[5].run")
+                .old("\"make\"")
+                .new_value(format!("\"{}\"", "cargo build --locked && ".repeat(6))),
         );
     v_flex()
         .w_full()
@@ -806,8 +818,8 @@ fn trees(_: &mut Window, cx: &mut App) -> AnyElement {
         ))
         .child(specimen(
             "Change rows",
-            "A change in a data file, lockfile or archive: the mark says what happened, old values are struck out, new ones follow an arrow.",
-            pane(15., changes, cx),
+            "A change in a data file, lockfile or archive: the mark says what happened, old values are struck out, new ones follow an arrow. Long values are cut short on one line.",
+            pane(18.5, changes, cx),
         ))
         .into_any_element()
 }
