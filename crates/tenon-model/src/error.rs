@@ -109,6 +109,8 @@ pub enum GitFailure {
     NothingToCommit,
     /// The remote has commits the local branch lacks (push rejected).
     Rejected,
+    /// The remote branch is not where a forced push expected it (`--force-with-lease`).
+    RemoteMoved,
     /// Local and remote branches have both moved on; pull needs merge or rebase.
     Diverged,
     /// The branch has no upstream to pull from or push to.

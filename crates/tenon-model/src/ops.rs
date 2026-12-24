@@ -157,6 +157,8 @@ pub enum Operation {
     Push {
         remote: Option<String>,
         branches: Vec<PushBranch>,
+        /// Forces every branch; the ones without a `lease` of their own only while the
+        /// remote is where the last fetch saw it.
         force_with_lease: bool,
         tags: bool,
     },
@@ -265,6 +267,9 @@ pub struct PushBranch {
     pub remote_branch: String,
     /// Makes the remote branch the local branch's upstream.
     pub track: bool,
+    /// Forces this branch's push, but only while the remote branch is at this commit
+    /// (`--force-with-lease=<branch>:<commit>`).
+    pub lease: Option<CommitId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

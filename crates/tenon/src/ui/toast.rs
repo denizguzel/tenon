@@ -73,6 +73,14 @@ pub(super) fn failure(error: &tenon_model::Error) -> Toast {
     Toast::new(kind, text).title(title).autohide(false)
 }
 
+/// A push that was rejected because the branch's history was rewritten since it was
+/// pushed. The caller adds the button that forces it.
+pub(super) fn push_rewritten() -> Toast {
+    Toast::new(Kind::Warning, fl!("push-rewritten"))
+        .title(fl!("git-failure-rejected-title"))
+        .autohide(false)
+}
+
 impl Toast {
     fn new(kind: Kind, message: impl Into<SharedString>) -> Self {
         Self {

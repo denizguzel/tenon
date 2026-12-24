@@ -46,6 +46,11 @@ pub struct Upstream {
     /// branch does not exist (anymore).
     pub ahead: Option<u32>,
     pub behind: Option<u32>,
+    /// The upstream's commit when the local branch once had it and its history was
+    /// rewritten since (rebase, amend, squash): a forced push over it loses nothing the
+    /// local branch never had. `None` when nothing was rewritten or the upstream has
+    /// commits from elsewhere.
+    pub rewritten: Option<CommitId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -132,6 +132,8 @@ git-failure-nothing-to-commit-title = Nothing to commit
 git-failure-nothing-to-commit = There are no staged changes. Stage the changes to commit first.
 git-failure-rejected-title = Push rejected
 git-failure-rejected = The remote branch has commits this branch does not have. Pull first, then push again.
+git-failure-remote-moved-title = Force push stopped
+git-failure-remote-moved = The remote branch has changed since your last fetch, so nothing was overwritten. Fetch to see its new commits.
 git-failure-diverged-title = Branches have diverged
 git-failure-diverged = Both this branch and its remote branch have new commits. Pull with merge or rebase to bring them together.
 git-failure-no-upstream-title = No upstream branch
@@ -408,6 +410,7 @@ menu-merge-into-head = Merge '{ $name }' into '{ $head }'…
 menu-rebase-onto = Rebase '{ $head }' onto '{ $name }'
 menu-delete = Delete…
 menu-branch-pull = Pull…
+menu-branch-force-push = Force push to '{ $remote }'
 menu-branch-push = Push to '{ $remote }'
 menu-branch-pull-request = Create pull request
 branch-mark-pinned = Pin to the top of the list
@@ -1122,6 +1125,10 @@ push-pending-diverged = ↑ { $ahead } ↓ { $behind }
 push-tags = Push all tags
 push-force = Force push
 push-force-description = Overwrites the remote branch, unless someone else pushed to it since your last fetch (--force-with-lease).
+# Asked before forcing main, master or develop.
+push-force-shared = Overwrite { $branch } on the remote? You rewrote its history, and others may have work based on the commits this replaces.
+# A rejected push of a branch that was rebased or amended; the button is push-force.
+push-rewritten = You rewrote this branch's history since you pushed it. A force push replaces the old commits on the remote.
 push-no-remote = This repository has no remotes.
 push-detached = Check out a branch to push.
 file-menu-history = File history
@@ -1881,6 +1888,10 @@ header-pull-tooltip = { $count ->
         [0] Pull into the current branch
         [one] Pull 1 commit into the current branch
        *[other] Pull { $count } commits into the current branch
+    }
+header-force-push-tooltip = { $count ->
+        [one] You rewrote this branch's history. Replaces 1 old commit on { $upstream }.
+       *[other] You rewrote this branch's history. Replaces { $count } old commits on { $upstream }.
     }
 header-push-tooltip = { $count ->
         [0] Push branches

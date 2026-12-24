@@ -553,6 +553,7 @@ fn fetch_pull_push_against_a_local_remote() {
                 local: "master".into(),
                 remote_branch: "master".into(),
                 track: true,
+                lease: None,
             }],
             force_with_lease: true,
             tags: true,
@@ -1799,6 +1800,7 @@ fn push_branch(local: &str, remote_branch: &str, track: bool) -> PushBranch {
         local: local.into(),
         remote_branch: remote_branch.into(),
         track,
+        lease: None,
     }
 }
 
@@ -1931,4 +1933,99 @@ fn push_several_branches_with_lease_and_tags() {
         );
     }
     git(remote.path(), &["rev-parse", "--verify", "refs/tags/v1"]);
+}
+
+/// What the refs say about the upstream of `branch`: ahead, behind and the rewritten commit.
+fn standing(dir: &Path, branch: &str) -> (Option<u32>, Option<u32>, Option<CommitId>) {
+    let refs = GitRepo::discover(dir).unwrap().refs().unwrap();
+    let branch = refs.branches.into_iter().find(|b| b.name == branch);
+    let upstream = branch.unwrap().upstream.unwrap();
+    (upstream.ahead, upstream.behind, upstream.rewritten)
+}
+
+/// The forced push of `one` over `expected`.
+fn force_one(expected: &str) -> Op {
+    let mut branch = push_branch("one", "one", false);
+    branch.lease = Some(CommitId(expected.into()));
+    Op::Push {
+        remote: Some("origin".into()),
+        branches: vec![branch],
+        force_with_lease: false,
+        tags: false,
+    }
+}
+
+#[test]
+fn a_rebased_branch_is_rewritten_and_forced_over_its_old_commit() {
+    let (repo, remote) = repo_with_two_branches();
+    let dir = repo.path();
+    git(dir, &["push", "-q", "-u", "origin", "one"]);
+    let pushed = git_trimmed(dir, &["rev-parse", "one"]);
+
+    // Rebased onto new commits, as after `git rebase develop`.
+    git(dir, &["checkout", "-q", "one"]);
+    git(dir, &["rebase", "-q", "two"]);
+    assert_eq!(
+        standing(dir, "one"),
+        (Some(2), Some(1), Some(CommitId(pushed.clone())))
+    );
+    ok(dir, force_one(&pushed));
+    assert_eq!(
+        git_trimmed(remote.path(), &["rev-parse", "one"]),
+        git_trimmed(dir, &["rev-parse", "one"])
+    );
+    assert_eq!(standing(dir, "one"), (Some(0), Some(0), None));
+
+    // Only moved back: nothing to push, so nothing to force.
+    git(dir, &["reset", "-q", "--hard", "HEAD~1"]);
+    assert_eq!(standing(dir, "one"), (Some(0), Some(1), None));
+}
+
+#[test]
+fn a_forced_push_never_overwrites_commits_the_branch_did_not_have() {
+    let (repo, remote) = repo_with_two_branches();
+    let dir = repo.path();
+    git(dir, &["push", "-q", "-u", "origin", "one"]);
+    let pushed = git_trimmed(dir, &["rev-parse", "one"]);
+
+    let other = tempfile::tempdir().unwrap();
+    let url = remote.path().to_str().unwrap();
+    git(other.path(), &["clone", "-q", "-b", "one", url, "."]);
+    git(other.path(), &["config", "user.name", "Other"]);
+    git(other.path(), &["config", "user.email", "o@example.com"]);
+    write(other.path(), "theirs.txt", "t\n");
+    commit_all(other.path(), "theirs");
+    git(other.path(), &["push", "-q", "origin", "one"]);
+    let theirs = git_trimmed(other.path(), &["rev-parse", "one"]);
+
+    git(dir, &["checkout", "-q", "one"]);
+    git(dir, &["commit", "-q", "--amend", "-m", "rewritten"]);
+    // Also when a fetch in between has seen their commit, which satisfies a plain
+    // `--force-with-lease`.
+    for fetch in [false, true] {
+        if fetch {
+            git(dir, &["fetch", "-q"]);
+            assert_eq!(standing(dir, "one"), (Some(1), Some(2), None));
+        }
+        let err = run(dir, force_one(&pushed)).unwrap_err();
+        assert!(
+            matches!(
+                err.kind,
+                ErrorKind::GitFailed {
+                    reason: GitFailure::RemoteMoved,
+                    ..
+                }
+            ),
+            "{err}"
+        );
+        assert_eq!(git_trimmed(remote.path(), &["rev-parse", "one"]), theirs);
+    }
+
+    // Their commit under a rewritten one of ours: the branch had it without ever
+    // pointing at it.
+    git(dir, &["pull", "-q", "--rebase"]);
+    git(dir, &["commit", "-q", "--allow-empty", "-m", "mine"]);
+    git(dir, &["rebase", "-q", "two"]);
+    let (_, _, rewritten) = standing(dir, "one");
+    assert_eq!(rewritten, Some(CommitId(theirs)));
 }

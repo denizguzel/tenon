@@ -201,7 +201,11 @@ fn sync_parts(
             )
             .icon(Ph::ArrowUp)
             .tone(Tone::Success)
-            .tooltip(fl!("header-push"))
+            .tooltip(if summary.rewritten {
+                fl!("push-force")
+            } else {
+                fl!("header-push")
+            })
             .on_click(move |_, window, cx| {
                 view.update(cx, |this, cx| this.push(window, cx));
             }),

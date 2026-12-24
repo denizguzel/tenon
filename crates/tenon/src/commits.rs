@@ -512,6 +512,7 @@ mod tests {
                         name: "origin/main".into(),
                         ahead: Some(0),
                         behind: Some(0),
+                        rewritten: None,
                     }),
                 },
             ],
@@ -570,6 +571,7 @@ mod tests {
             name: "origin/main".into(),
             ahead: None,
             behind: None,
+            rewritten: None,
         });
         refs.remote_branches.clear();
         assert!(local(&refs).contains(&"main".to_owned()));

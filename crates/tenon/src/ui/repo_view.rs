@@ -4,6 +4,7 @@
 
 use crate::ui::toast::ToastExt as _;
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::ui::icons::Ph;
@@ -14,7 +15,7 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AppContext as _, ClickEvent, Context, Entity, IntoElement, ParentElement as _, Render,
+    App, AppContext as _, ClickEvent, Context, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Task, Window, div, prelude::FluentBuilder as _,
 };
 use tenon_backend::{Backend, Router};
@@ -339,7 +340,7 @@ impl RepoView {
                 if this.running.is_some() {
                     this.push_queued = true;
                 } else {
-                    this.push(window, cx);
+                    this.push_committed(window, cx);
                 }
             },
         );
@@ -741,10 +742,67 @@ impl RepoView {
                 Some(operation) => self.start_remote(kind, operation, window, cx),
                 None => sync_dialogs::open_pull(view, &refs, window, cx),
             },
-            RunningKind::Push => match crate::sync::direct_push(&refs) {
-                Some(operation) => self.start_remote(kind, operation, window, cx),
-                None => sync_dialogs::open_push(view, &refs, &[], None, window, cx),
+            RunningKind::Push => self.push_from(&refs, window, cx),
+        }
+    }
+
+    /// Pushes the current branch as `refs` have it, or opens the Push dialog when there is
+    /// nothing to go by.
+    fn push_from(&mut self, refs: &RefsSnapshot, window: &mut Window, cx: &mut Context<Self>) {
+        match crate::sync::direct_push(refs) {
+            Some(operation) => self.start_push(operation, window, cx),
+            None => sync_dialogs::open_push(cx.entity(), refs, &[], None, window, cx),
+        }
+    }
+
+    /// Pushes after Commit and push. The refs are read again first: the ones here can be
+    /// from before the commit, and an amended commit needs a forced push.
+    fn push_committed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let refs = self.handle.call(cx, |backend, repo| backend.refs(repo));
+        cx.spawn_in(window, async move |this, cx| {
+            let refs = refs.await;
+            let _ = this.update_in(cx, |this, window, cx| match refs {
+                _ if this.running.is_some() => this.push_queued = true,
+                Ok(refs) if !refs.remotes.is_empty() => this.push_from(&refs, window, cx),
+                // Says what is missing, or tries with the refs at hand.
+                _ => this.push(window, cx),
+            });
+        })
+        .detach();
+    }
+
+    /// Runs `push`, asking first when it forces a branch a team usually shares.
+    fn start_push(&mut self, push: Operation, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(branch) = crate::sync::forces_shared_branch(&push) else {
+            self.start_remote(RunningKind::Push, push, window, cx);
+            return;
+        };
+        let description = fl!("push-force-shared", branch = branch);
+        let view = cx.entity();
+        dialogs::confirm(
+            window,
+            cx,
+            fl!("push-force"),
+            description,
+            fl!("push-force"),
+            true,
+            move |window, cx| {
+                let push = push.clone();
+                view.update(cx, |this, cx| {
+                    this.start_remote(RunningKind::Push, push, window, cx)
+                });
             },
+        );
+    }
+
+    /// Pushes local branch `name`, whose history was rewritten, over its upstream.
+    fn force_push_branch(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let push = self
+            .refs
+            .as_ref()
+            .and_then(|refs| crate::sync::force_push(refs, name));
+        if let Some(push) = push {
+            self.start_push(push, window, cx);
         }
     }
 
@@ -916,7 +974,19 @@ impl RepoView {
             progress: None,
             task,
         });
-        let task = self.handle.run_quietly(op, operation, window, cx);
+        // What a rejected push offers instead of Pull when the user rewrote the branch.
+        let force = self
+            .refs
+            .as_ref()
+            .and_then(|refs| crate::sync::force_rewritten(refs, &operation))
+            .map(|push| {
+                let view = cx.weak_entity();
+                Rc::new(move |window: &mut Window, cx: &mut App| {
+                    let push = push.clone();
+                    let _ = view.update(cx, |this, cx| this.start_push(push, window, cx));
+                }) as super::repo::ForcePush
+            });
+        let task = self.handle.run_quietly(op, operation, force, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             task.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -927,7 +997,7 @@ impl RepoView {
                     cx.notify();
                 }
                 if std::mem::take(&mut this.push_queued) {
-                    this.push(window, cx);
+                    this.push_committed(window, cx);
                 }
             });
         })
@@ -1449,9 +1519,9 @@ impl RepoView {
             .into_any_element()
     }
 
-    /// The current branch's upstream and how far it is ahead and behind, for the header
-    /// and the branch card.
-    fn head_sync(&self) -> (Option<String>, u32, u32) {
+    /// The current branch's upstream, how far it is ahead and behind, and whether its
+    /// history was rewritten since it was pushed, for the header.
+    fn head_sync(&self) -> (Option<String>, u32, u32, bool) {
         let head = self
             .refs
             .as_ref()
@@ -1461,6 +1531,7 @@ impl RepoView {
             upstream.map(|u| u.name.clone()),
             upstream.and_then(|u| u.ahead).unwrap_or(0),
             upstream.and_then(|u| u.behind).unwrap_or(0),
+            upstream.is_some_and(|u| u.rewritten.is_some()),
         )
     }
 }

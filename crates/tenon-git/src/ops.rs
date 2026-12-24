@@ -1169,6 +1169,15 @@ fn plan_from_options(operation: &Operation) -> Option<Result<Vec<Invocation>>> {
                     .flag(all_track, "-u")
                     .flag(*force_with_lease, "--force-with-lease")
                     .flag(*tags, "--tags");
+                for branch in branches {
+                    if let Some(lease) = &branch.lease {
+                        cmd = cmd.arg(format!(
+                            "--force-with-lease={}:{}",
+                            plain(&branch.remote_branch)?,
+                            plain(&lease.0)?
+                        ));
+                    }
+                }
                 let remote = match remote {
                     Some(remote) => Some(plain(remote)?),
                     None if branches.is_empty() => None,
@@ -1277,6 +1286,7 @@ mod tests {
                 local: "main".into(),
                 remote_branch: "main".into(),
                 track: true,
+                lease: None,
             }],
             force_with_lease: false,
             tags: false,
@@ -1285,6 +1295,23 @@ mod tests {
             command_lines(&push),
             Some(vec!["git push --progress -u origin main".to_owned()])
         );
+        let forced = Operation::Push {
+            remote: Some("origin".into()),
+            branches: vec![PushBranch {
+                local: "topic".into(),
+                remote_branch: "x".into(),
+                track: false,
+                lease: Some(CommitId("abc123".into())),
+            }],
+            force_with_lease: false,
+            tags: false,
+        };
+        assert_eq!(
+            command_lines(&forced),
+            Some(vec![
+                "git push --progress --force-with-lease=x:abc123 origin topic:x".to_owned()
+            ])
+        );
         let mixed = Operation::Push {
             remote: None,
             branches: vec![
@@ -1292,16 +1319,19 @@ mod tests {
                     local: "a".into(),
                     remote_branch: "a".into(),
                     track: true,
+                    lease: None,
                 },
                 PushBranch {
                     local: "b".into(),
                     remote_branch: "other".into(),
                     track: false,
+                    lease: None,
                 },
                 PushBranch {
                     local: "c".into(),
                     remote_branch: "topic".into(),
                     track: true,
+                    lease: None,
                 },
             ],
             force_with_lease: true,

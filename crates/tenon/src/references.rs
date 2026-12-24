@@ -386,6 +386,7 @@ mod tests {
                 name: format!("origin/{name}"),
                 ahead: Some(ahead),
                 behind: Some(behind),
+                rewritten: None,
             }),
         };
         RefsSnapshot {

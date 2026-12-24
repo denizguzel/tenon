@@ -124,6 +124,8 @@ git-failure-nothing-to-commit-title = Commit edilecek bir şey yok
 git-failure-nothing-to-commit = Stage edilmiş değişiklik yok. Önce commit edilecek değişiklikleri stage edin.
 git-failure-rejected-title = Push reddedildi
 git-failure-rejected = Uzak branch'te bu branch'te olmayan commitler var. Önce pull yapın, sonra tekrar push edin.
+git-failure-remote-moved-title = Force push durduruldu
+git-failure-remote-moved = Uzak branch son fetch'inizden bu yana değişmiş, bu yüzden hiçbir şeyin üzerine yazılmadı. Yeni commitlerini görmek için fetch yapın.
 git-failure-diverged-title = Branch'ler ayrıştı
 git-failure-diverged = Hem bu branch'te hem de uzak branch'inde yeni commitler var. Birleştirmek için merge ya da rebase ile pull yapın.
 git-failure-no-upstream-title = Upstream branch yok
@@ -400,6 +402,7 @@ menu-merge-into-head = '{ $name }' branch'ini '{ $head }' branch'ine merge et…
 menu-rebase-onto = '{ $head }' branch'ini '{ $name }' üzerine rebase et
 menu-delete = Sil…
 menu-branch-pull = Pull…
+menu-branch-force-push = Force push et: '{ $remote }'
 menu-branch-push = Push et: '{ $remote }'
 menu-branch-pull-request = Pull request oluştur
 branch-mark-pinned = Listenin en üstüne sabitle
@@ -1105,6 +1108,10 @@ push-pending-diverged = ↑ { $ahead } ↓ { $behind }
 push-tags = Tüm tag'leri push'la
 push-force = Force push
 push-force-description = Remote branch'in üzerine yazar; son fetch'inizden bu yana başkası push yaptıysa yazmaz (--force-with-lease).
+# Asked before forcing main, master or develop.
+push-force-shared = Uzak repodaki branch'in üzerine yazılsın mı: { $branch }? Geçmişini yeniden yazdınız; değişecek commitlerin üzerinde başkalarının çalışması olabilir.
+# A rejected push of a branch that was rebased or amended; the button is push-force.
+push-rewritten = Bu branch'in geçmişini son push'tan bu yana yeniden yazdınız. Force push, uzaktaki eski commitlerin yerine yenilerini koyar.
 push-no-remote = Bu repoda remote yok.
 push-detached = Push için bir branch'e checkout yapın.
 file-menu-history = Dosya geçmişi
@@ -1846,6 +1853,9 @@ header-add-remote-tooltip = Bu reponun henüz bir remote'u yok. Pull ve push iç
 header-pull-tooltip = { $count ->
         [0] Mevcut branch'e pull et
        *[other] Mevcut branch'e { $count } commit pull et
+    }
+header-force-push-tooltip = { $count ->
+       *[other] Bu branch'in geçmişini yeniden yazdınız. Yerine yenileri konacak eski commit sayısı: { $count } ({ $upstream })
     }
 header-push-tooltip = { $count ->
         [0] Branch'leri push et

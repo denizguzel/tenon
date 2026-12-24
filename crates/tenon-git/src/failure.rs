@@ -65,6 +65,9 @@ pub(crate) fn classify(output: &str) -> GitFailure {
     if has("reconcile divergent branches") || has("not possible to fast-forward") {
         return GitFailure::Diverged;
     }
+    if has("(stale info)") || has("(remote ref updated since checkout)") {
+        return GitFailure::RemoteMoved;
+    }
     if has("updates were rejected") || has("(fetch first)") || has("(non-fast-forward)") {
         return GitFailure::Rejected;
     }
@@ -201,6 +204,12 @@ mod tests {
         assert_eq!(
             classify("fatal: Need to specify how to reconcile divergent branches."),
             GitFailure::Diverged
+        );
+        assert_eq!(
+            classify(
+                " ! [rejected]        main -> main (stale info)\nerror: failed to push some refs"
+            ),
+            GitFailure::RemoteMoved
         );
         assert_eq!(
             classify("fatal: The current branch topic has no upstream branch."),

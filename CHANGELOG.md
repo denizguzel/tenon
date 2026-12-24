@@ -4,6 +4,18 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## Unreleased
+
+### New
+
+- **Force push in one click after a rebase or amend.** When you rewrote a branch you had
+  already pushed, the Pull button becomes **Force push**, and Ctrl+Shift+P and "Commit and
+  push" do the same. Before, it offered to pull your own old commits back. `main`,
+  `master` and `develop` ask first.
+- **Safer force pushes.** A force push only replaces the commit Tenon showed you. If someone
+  pushed in the meantime it stops and offers Fetch, also when an automatic fetch has
+  already seen their commits.
+
 ## 0.19.0 — 2026-12-22
 
 ### New

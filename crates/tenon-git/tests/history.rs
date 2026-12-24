@@ -524,6 +524,8 @@ fn refs_report_upstreams_remotes_tags_and_stashes() {
         (up.name.as_str(), up.ahead, up.behind),
         ("origin/other", Some(1), Some(1))
     );
+    // `diverged` never had the remote's new commit.
+    assert_eq!(up.rewritten, None);
     let up = branch("synced").upstream.clone().unwrap();
     assert_eq!((up.ahead, up.behind), (Some(0), Some(0)));
     let up = branch("gone").upstream.clone().unwrap();

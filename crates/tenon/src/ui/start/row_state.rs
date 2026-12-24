@@ -239,6 +239,7 @@ mod tests {
                 name: "origin/main".into(),
                 ahead: Some(1),
                 behind: Some(0),
+                rewritten: None,
             }),
             worktrees: vec![
                 worktree("/r", true, true, false),

@@ -632,7 +632,8 @@ How the missing looks above could be done from the Windows machine. None of it i
     - Pull after a rejected push.
     - Stash and switch for a checkout in the way.
   - Routine Fetch, Pull and Push end without a success notification: their button shows them.
-  - Destructive steps keep their confirmation: discard, reset --hard, force push, deleting remote branches.
+  - Destructive steps keep their confirmation: discard, reset --hard, deleting remote branches, force push.
+    - Except the force push of a branch whose history the user rewrote (2026-12-24, see "Git and the backend"). It asks only for `main`, `master` and `develop`.
 
 ## Decisions
 
@@ -688,6 +689,11 @@ Grouped by topic; dated, oldest first within each group.
     - Found on `PATH`, then where Git for Windows installs itself, or set in Preferences (`tenon-git/src/program.rs`).
   - WSL repositories use WSL's git through the agent.
   - Without a usable git (2.34 or later), the Start page offers to install it with winget (`ui/git_setup.rs`).
+- 2026-12-24: after a rebase or amend of a pushed branch, Push is a force push (`Upstream::rewritten`).
+  - Rewritten means: both sides have commits, and the upstream's commit is reachable from the local branch's reflog. Then the remote has nothing the branch never had.
+  - The sync button, its menu, the branch's menu and Ctrl+Shift+P force it at once; Pull would bring the old commits back.
+  - Every force names the commit it expects (`--force-with-lease=<branch>:<commit>`), since automatic fetch moves what a plain `--force-with-lease` compares with.
+  - A remote that moved meanwhile stops the push (`GitFailure::RemoteMoved`) and offers Fetch.
 
 ### Installation and updates
 

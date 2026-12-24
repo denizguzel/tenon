@@ -239,10 +239,19 @@ impl PushForm {
             .rows
             .iter()
             .filter(|row| row.checked)
-            .map(|row| PushBranch {
-                local: row.local.clone(),
-                remote_branch: self.target_of(row, cx),
-                track: self.tracks(row, cx),
+            .map(|row| {
+                let remote_branch = self.target_of(row, cx);
+                PushBranch {
+                    local: row.local.clone(),
+                    track: self.tracks(row, cx),
+                    // The commit the dialog knows, not what an automatic fetch brings
+                    // meanwhile.
+                    lease: self
+                        .force
+                        .then(|| sync::remote_commit(&self.refs, &self.remote, &remote_branch))
+                        .flatten(),
+                    remote_branch,
+                }
             })
             .collect();
         Some(Operation::Push {

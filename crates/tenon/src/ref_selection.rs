@@ -338,6 +338,7 @@ mod tests {
                 name: format!("origin/{name}"),
                 ahead,
                 behind,
+                rewritten: None,
             }),
         }
     }

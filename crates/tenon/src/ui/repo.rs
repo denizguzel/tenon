@@ -2,6 +2,7 @@
 //! use to call the backend off the UI thread.
 
 use crate::ui::toast::ToastExt as _;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -22,6 +23,9 @@ pub(super) struct RepoHandle {
     /// The WSL distribution serving the repository, if any.
     pub(super) distro: Option<SharedString>,
 }
+
+/// Runs the forced push a rejected push offers.
+pub(super) type ForcePush = Rc<dyn Fn(&mut Window, &mut App)>;
 
 impl RepoHandle {
     /// Runs a blocking backend call on a background thread.
@@ -54,19 +58,21 @@ impl RepoHandle {
         cx: &App,
     ) -> Task<bool> {
         let done = text::operation_done(&operation);
-        self.run_and_say(op, operation, done, window, cx)
+        self.run_and_say(op, operation, done, None, window, cx)
     }
 
     /// Like [`Self::run_with_id`] without the notification on success, for operations
-    /// whose button already shows them running and ending (Fetch, Pull and Push).
+    /// whose button already shows them running and ending (Fetch, Pull and Push). A push
+    /// rejected because the branch was rewritten offers `force`.
     pub(super) fn run_quietly(
         &self,
         op: OpId,
         operation: Operation,
+        force: Option<ForcePush>,
         window: &Window,
         cx: &App,
     ) -> Task<bool> {
-        self.run_and_say(op, operation, None, window, cx)
+        self.run_and_say(op, operation, None, force, window, cx)
     }
 
     fn run_and_say(
@@ -74,6 +80,7 @@ impl RepoHandle {
         op: OpId,
         operation: Operation,
         done: Option<String>,
+        force: Option<ForcePush>,
         window: &Window,
         cx: &App,
     ) -> Task<bool> {
@@ -97,10 +104,25 @@ impl RepoHandle {
                 if error.kind != ErrorKind::Cancelled {
                     tracing::warn!("operation failed: {error}");
                     let _ = cx.update(|window, cx| {
-                        let toast = super::toast::failure(&error);
-                        let toast = match recovery(&error, &attempted, repo) {
-                            Some((label, fix)) => toast.action(label, fix),
-                            None => toast,
+                        let rejected = matches!(
+                            &error.kind,
+                            ErrorKind::GitFailed {
+                                reason: tenon_model::GitFailure::Rejected,
+                                ..
+                            }
+                        );
+                        let toast = match force.filter(|_| rejected) {
+                            Some(force) => super::toast::push_rewritten()
+                                .action(crate::i18n::fl!("push-force"), move |window, cx| {
+                                    force(window, cx)
+                                }),
+                            None => {
+                                let toast = super::toast::failure(&error);
+                                match recovery(&error, &attempted, repo) {
+                                    Some((label, fix)) => toast.action(label, fix),
+                                    None => toast,
+                                }
+                            }
                         };
                         window.push_toast(toast, cx);
                     });
@@ -136,7 +158,8 @@ impl RepoHandle {
 }
 
 /// What the failure notification offers to do about `error`, the button's label and
-/// what it runs: Pull when a push was rejected, stashing the changes in the way and
+/// what it runs: Pull when a push was rejected, Fetch when a forced push found the remote
+/// branch somewhere else, stashing the changes in the way and
 /// switching when a checkout was refused because of them.
 fn recovery(
     error: &tenon_model::Error,
@@ -149,10 +172,12 @@ fn recovery(
     };
     enum Fix {
         Pull,
+        Fetch,
         StashAndSwitch(String),
     }
     let fix = match (reason, attempted) {
         (GitFailure::Rejected, Operation::Push { .. }) => Fix::Pull,
+        (GitFailure::RemoteMoved, Operation::Push { .. }) => Fix::Fetch,
         (
             GitFailure::LocalChanges { .. } | GitFailure::UntrackedFiles { .. },
             Operation::Checkout { target },
@@ -161,11 +186,13 @@ fn recovery(
     };
     let label = match &fix {
         Fix::Pull => crate::i18n::fl!("toast-pull"),
+        Fix::Fetch => crate::i18n::fl!("header-fetch"),
         Fix::StashAndSwitch(_) => crate::i18n::fl!("toast-stash-and-switch"),
     };
     Some(
         (label, move |window: &mut Window, cx: &mut App| match &fix {
             Fix::Pull => window.dispatch_action(Box::new(super::app_menu::Pull), cx),
+            Fix::Fetch => window.dispatch_action(Box::new(super::app_menu::Fetch), cx),
             // The changes stay in the stash, to be applied where they belong.
             Fix::StashAndSwitch(target) => {
                 let stash = repo.run(

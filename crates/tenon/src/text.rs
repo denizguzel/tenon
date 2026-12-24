@@ -197,6 +197,10 @@ fn git_failure(reason: &GitFailure) -> Option<(String, String)> {
             fl!("git-failure-rejected-title"),
             fl!("git-failure-rejected"),
         ),
+        GitFailure::RemoteMoved => (
+            fl!("git-failure-remote-moved-title"),
+            fl!("git-failure-remote-moved"),
+        ),
         GitFailure::Diverged => (
             fl!("git-failure-diverged-title"),
             fl!("git-failure-diverged"),

@@ -228,11 +228,59 @@ impl GitRepo {
             },
             None => (None, None),
         };
+        // Without commits of its own the branch was only moved back, and has to be pulled.
+        let both_moved = ahead.is_some_and(|n| n > 0) && behind.is_some_and(|n| n > 0);
+        let rewritten = remote
+            .filter(|remote| both_moved && self.branch_had(branch, local, *remote))
+            .map(|remote| CommitId(remote.to_string()));
         Some(Upstream {
             name,
             ahead,
             behind,
+            rewritten,
         })
+    }
+
+    /// Whether `branch`, now at `local`, once contained `commit`, which it no longer does:
+    /// the commit is reachable from an entry of the branch's reflog (what git's
+    /// `--force-if-includes` checks).
+    fn branch_had(
+        &self,
+        branch: &gix::refs::FullName,
+        local: gix::ObjectId,
+        commit: gix::ObjectId,
+    ) -> bool {
+        let Ok(reference) = self.inner.find_reference(branch.as_ref()) else {
+            return false;
+        };
+        let mut log = reference.log_iter();
+        let Ok(Some(lines)) = log.all() else {
+            return false;
+        };
+        let mut tips = Vec::new();
+        for line in lines.flatten() {
+            tips.extend([line.previous_oid(), line.new_oid()]);
+        }
+        if tips.contains(&commit) {
+            return true;
+        }
+        tips.sort();
+        tips.dedup();
+        tips.retain(|id| !id.is_null() && *id != local && self.inner.find_commit(*id).is_ok());
+        if tips.is_empty() {
+            return false;
+        }
+        // `commit` is not in `local`'s history, so hiding that leaves only what was
+        // rewritten to look through.
+        self.inner
+            .rev_walk(tips)
+            .with_hidden([local])
+            .all()
+            .is_ok_and(|walk| {
+                walk.take(AHEAD_BEHIND_CAP as usize)
+                    .map_while(|info| info.ok())
+                    .any(|info| info.id == commit)
+            })
     }
 
     /// Commits reachable from `tip` but not from `hidden`, capped at [`AHEAD_BEHIND_CAP`].

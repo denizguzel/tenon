@@ -18,9 +18,8 @@ use tenon_model::{
     WorktreeStatus,
 };
 
-/// Stays at 1 until the first release; from then on, bump it on every incompatible change
-/// to the types in this crate or in `tenon-model`.
-pub const PROTOCOL_VERSION: u32 = 1;
+/// Bump it on every incompatible change to the types in this crate or in `tenon-model`.
+pub const PROTOCOL_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CallId(pub u64);

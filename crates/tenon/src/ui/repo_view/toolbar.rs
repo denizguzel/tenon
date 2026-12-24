@@ -111,14 +111,14 @@ impl RepoView {
             .is_some_and(|refs| refs.remotes.is_empty())
     }
 
-    /// Sync: one split button that names what a click does, with its count (Pull 2 when
-    /// behind, Push 3 when ahead, Publish for a branch no remote has yet, Add remote without
+    /// Sync: one split button that names what a click does, with its count (Force push 3
+    /// when the branch was rewritten since it was pushed, Pull 2 when behind, Push 3 when ahead, Publish for a branch no remote has yet, Add remote without
     /// a remote, Pull otherwise);
     /// its caret lists Pull and Push with what waits each way, Pull with options and Stash.
     /// While a pull or push runs the button shows it with a spinner and a click cancels it;
     /// while Fetch runs it waits.
     fn render_sync(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let (upstream, ahead, behind) = self.head_sync();
+        let (upstream, ahead, behind, rewritten) = self.head_sync();
         // A branch without an upstream goes to the default remote under its own name.
         let publish = match (&upstream, &self.refs) {
             (None, Some(refs)) => crate::sync::push_default(refs).map(|push| push.target.remote),
@@ -136,6 +136,18 @@ impl RepoView {
                 },
                 0,
                 fl!("toolbar-cancel-tooltip"),
+            ),
+            // What is to pull are the branch's own old commits, which a pull would bring
+            // back.
+            _ if rewritten => (
+                RunningKind::Push,
+                fl!("push-force"),
+                ahead,
+                fl!(
+                    "header-force-push-tooltip",
+                    upstream = upstream.unwrap_or_default(),
+                    count = behind
+                ),
             ),
             // Behind first: a branch that went both ways has to pull before it can push.
             _ if behind > 0 => (
@@ -170,6 +182,7 @@ impl RepoView {
             has_changes,
             self.has_no_remote(),
             (ahead, behind),
+            rewritten,
             cx,
         );
         // There is nothing to pull from or push to, so the button offers the first step.
@@ -264,7 +277,8 @@ fn sync_icon(kind: RunningKind) -> Ph {
     }
 }
 
-/// The Sync caret's menu: Pull and Push with the commits waiting each way, then
+/// The Sync caret's menu: Pull and Push (Force push for a `rewritten` branch) with the
+/// commits waiting each way, then
 /// pull or push with options, and stash. While one of them runs the others wait; the running one
 /// cancels.
 fn sync_menu(
@@ -273,6 +287,7 @@ fn sync_menu(
     has_changes: bool,
     no_remote: bool,
     (ahead, behind): (u32, u32),
+    rewritten: bool,
     cx: &Context<RepoView>,
 ) -> Menu {
     let action = |kind: RunningKind, label: String, waiting: Option<(SyncDirection, u32)>| {
@@ -314,7 +329,11 @@ fn sync_menu(
         ))
         .item(action(
             RunningKind::Push,
-            fl!("header-push"),
+            if rewritten {
+                fl!("push-force")
+            } else {
+                fl!("header-push")
+            },
             Some((SyncDirection::Ahead, ahead)),
         ))
         .separator()

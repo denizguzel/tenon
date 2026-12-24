@@ -280,13 +280,25 @@ fn branch_sync_items(
     let push = push_remote.map(|remote| {
         let view = view.clone();
         let branch = name.to_owned();
-        MenuItem::new(fl!("menu-branch-push", remote = remote.as_str())).on_click(
-            move |_, window, cx| {
-                view.update(cx, |this, cx| {
-                    this.push_branches(vec![branch.clone()], None, window, cx)
-                });
-            },
-        )
+        let rewritten = view
+            .read(cx)
+            .refs
+            .as_ref()
+            .is_some_and(|refs| crate::sync::force_push(refs, name).is_some());
+        let label = if rewritten {
+            fl!("menu-branch-force-push", remote = remote.as_str())
+        } else {
+            fl!("menu-branch-push", remote = remote.as_str())
+        };
+        MenuItem::new(label).on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| {
+                if rewritten {
+                    this.force_push_branch(&branch, window, cx);
+                } else {
+                    this.push_branches(vec![branch.clone()], None, window, cx);
+                }
+            });
+        })
     });
     let pull_request = pull_request.map(|url| {
         MenuItem::new(fl!("menu-branch-pull-request")).on_click(move |_, _, cx| cx.open_url(&url))
