@@ -10,6 +10,7 @@ use super::CREATE_NO_WINDOW;
 
 const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tenon";
 const EXECUTABLE: &str = "tenon.exe";
+const PUBLISHER: &str = "Tenon";
 
 pub(crate) fn dir() -> Option<PathBuf> {
     Some(
@@ -77,19 +78,63 @@ pub(crate) fn install(exe: &Path) -> io::Result<PathBuf> {
         &["-NoProfile", "-NonInteractive", "-Command", &script],
     )?;
     let uninstall = format!("\"{target_str}\" --uninstall");
-    let values: [(&str, &str, &str); 7] = [
+    let dir_str = dir.to_string_lossy().into_owned();
+    let url = format!("https://github.com/{}", super::REPO);
+    let size_kb = estimated_size_kb(&dir).map(|kb| kb.to_string());
+    let mut values = vec![
         ("DisplayName", "REG_SZ", "Tenon"),
         ("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION")),
-        ("DisplayIcon", "REG_SZ", &target_str),
-        ("InstallLocation", "REG_SZ", &dir.to_string_lossy()),
-        ("UninstallString", "REG_SZ", &uninstall),
+        ("Publisher", "REG_SZ", PUBLISHER),
+        ("URLInfoAbout", "REG_SZ", url.as_str()),
+        ("DisplayIcon", "REG_SZ", target_str.as_str()),
+        ("InstallLocation", "REG_SZ", dir_str.as_str()),
+        ("UninstallString", "REG_SZ", uninstall.as_str()),
         ("NoModify", "REG_DWORD", "1"),
         ("NoRepair", "REG_DWORD", "1"),
     ];
+    if let Some(size) = size_kb.as_deref() {
+        values.push(("EstimatedSize", "REG_DWORD", size));
+    }
     for (name, kind, data) in values {
         set_value(name, kind, data)?;
     }
     Ok(target)
+}
+
+/// Total size of the installed files in `dir`, in KiB (`EstimatedSize` in Windows'
+/// Uninstall registry key is a `REG_DWORD` in KiB). Ignores `.old`/`.new` files left by
+/// an in-progress update.
+fn estimated_size_kb(dir: &Path) -> Option<u32> {
+    let bytes = dir_size_bytes(dir);
+    (bytes > 0).then(|| u32::try_from(bytes.div_ceil(1024)).unwrap_or(u32::MAX))
+}
+
+fn dir_size_bytes(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        if kind.is_dir() {
+            total = total.saturating_add(dir_size_bytes(&path));
+        } else if kind.is_file()
+            && !is_update_leftover(&path)
+            && let Ok(meta) = entry.metadata()
+        {
+            total = total.saturating_add(meta.len());
+        }
+    }
+    total
+}
+
+fn is_update_leftover(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("old") || ext.eq_ignore_ascii_case("new"))
 }
 
 /// The "Installed apps" entry of the Windows installer (`packaging/windows/tenon.iss`),
@@ -133,16 +178,21 @@ fn is_location_of(location: &str, exe: &Path) -> bool {
     })
 }
 
-/// After an update the "Installed apps" entry shows the new version; the swap itself only
-/// replaced the executable. Only entries that exist and point at this executable's folder
-/// are touched: the installer's, or the one `--install` writes. A copy run from anywhere
-/// else leaves them alone.
+/// After an update the "Installed apps" entry shows the new version and size; the swap
+/// itself only replaced the executable. Only entries that exist and point at this
+/// executable's folder are touched: the installer's, or the one `--install` writes. A
+/// copy run from anywhere else leaves them alone.
 pub(crate) fn refresh_version(exe: &Path) {
     let version = env!("CARGO_PKG_VERSION");
     let (major, minor) = {
         let mut parts = version.split(['.', '-']);
         (parts.next().unwrap_or("0"), parts.next().unwrap_or("0"))
     };
+    let size_kb = exe
+        .parent()
+        .and_then(estimated_size_kb)
+        .map(|kb| kb.to_string());
+    let url = format!("https://github.com/{}", super::REPO);
     for key in [installer_key(), UNINSTALL_KEY.to_owned()] {
         let Some(location) = query_value(&key, "InstallLocation") else {
             continue;
@@ -151,7 +201,14 @@ pub(crate) fn refresh_version(exe: &Path) {
             continue;
         }
         let mut values = vec![("DisplayVersion", "REG_SZ", version)];
-        if key != UNINSTALL_KEY {
+        if let Some(size) = size_kb.as_deref() {
+            values.push(("EstimatedSize", "REG_DWORD", size));
+        }
+        if key == UNINSTALL_KEY {
+            // Backfill metadata earlier `--install` versions did not write.
+            values.push(("Publisher", "REG_SZ", PUBLISHER));
+            values.push(("URLInfoAbout", "REG_SZ", url.as_str()));
+        } else {
             // Inno Setup also writes the version as numbers.
             for name in ["MajorVersion", "VersionMajor"] {
                 values.push((name, "REG_DWORD", major));
@@ -162,7 +219,7 @@ pub(crate) fn refresh_version(exe: &Path) {
         }
         for (name, kind, data) in values {
             if let Err(err) = set_value_in(&key, name, kind, data) {
-                tracing::warn!("could not update the installed version in {key}: {err}");
+                tracing::warn!("could not update the installed entry in {key}: {err}");
             }
         }
     }
@@ -224,5 +281,20 @@ mod tests {
     #[test]
     fn the_installer_key_names_the_app_id() {
         assert!(installer_key().ends_with(&format!("\\{{{}}}_is1", env!("TENON_WINDOWS_APP_ID"))));
+    }
+
+    #[test]
+    fn estimated_size_sums_installed_files_in_kib_and_skips_update_leftovers() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(estimated_size_kb(dir.path()), None);
+
+        std::fs::write(dir.path().join("tenon.exe"), vec![0u8; 2049]).unwrap();
+        std::fs::write(dir.path().join("tenon.exe.old"), vec![0u8; 4096]).unwrap();
+        std::fs::write(dir.path().join("tenon.exe.new"), vec![0u8; 4096]).unwrap();
+        assert_eq!(estimated_size_kb(dir.path()), Some(3));
+
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        std::fs::write(dir.path().join("sub").join("extra.dat"), vec![0u8; 1024]).unwrap();
+        assert_eq!(estimated_size_kb(dir.path()), Some(4));
     }
 }

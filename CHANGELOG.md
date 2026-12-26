@@ -4,6 +4,14 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.20.2 — 2026-12-26
+
+### Fixes
+
+- **Windows "Installed apps" now shows Tenon's size and publisher.** Copies installed with
+  `--install` record their size and publisher, and in-app updates keep the size current
+  for both `--install` and the Windows installer.
+
 ## 0.20.1 — 2026-12-24
 
 ### Fixes
