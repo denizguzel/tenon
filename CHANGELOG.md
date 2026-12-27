@@ -4,6 +4,26 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.22.0 — 2026-12-27
+
+### New
+
+- **Calmer Preferences.** The AI page now has everything about the provider in one place:
+  which one, whether it is connected, the model and your consent. It shows only what the
+  chosen provider needs, and next to nothing while AI is off. The long lists under Privacy
+  are folded.
+- **Fewer pages.** Custom commands, hosting services and automatic fetch are now under
+  **Preferences > Git**, and the Integrations page is gone. Your settings stay as they are,
+  and the search in Preferences finds each of them.
+
+### Fixes
+
+- **Preferences work with the keyboard.** Tab reaches every row, and Enter or Space opens it.
+- **The model list follows the server.** After a new server address Tenon no longer offers
+  the models of the old one.
+- **The taskbar shows the new icon after an update on Windows.** Windows kept showing the
+  icon of the version before.
+
 ## 0.21.1 — 2026-12-27
 
 ### New

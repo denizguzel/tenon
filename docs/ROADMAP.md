@@ -230,7 +230,7 @@ A UI review of every panel was carried out.
 
 ### Preferences and distribution
 
-- **Preferences**, in sections General, Appearance, Git, Integrations:
+- **Preferences**, in sections General, Appearance, Git, AI (custom commands and hosting services are under Git):
   - Language, theme (Light, Dark, System), code font size, date and time format, sidebar counts, commit order.
   - Automatic fetch, source folders, custom commands, hosting services.
 - **Distribution:** per-user install (`--install`), updates from GitHub Releases with notes, CI on Linux and Windows, English and Turkish.
@@ -469,7 +469,7 @@ One modal of a fixed 760 by 560 px (`ui/preferences.rs`, the kit's `ModalShell`)
   - A facts line (provider, ~tokens, characters, time, ~cost), the privacy outcome as three sentences with counts (Show opens the row), then the request in the order it was sent as foldable rows with a ~size and a copy button each: System prompt, Repository style, Recent messages, Staged diff (per file, colored, masked placeholders marked), Task, and Left out and Masked (open when they hold something). One scroll area; Copy the request and Close in the footer, with "Copied" and the character count after a copy.
   - The request is split where it is built (`tenon_ai::request_sections`, from `UserBlock::parts`); the text sent is unchanged and a test compares the sections with what the OpenAI-compatible body carries. Kit pieces: `list::FoldSection`, `feedback::StatusSentence`, `DialogFooter::secondary`, `ScrollArea::track`.
 - Missing:
-  - Preferences > AI and the consent dialog are not redesigned yet.
+  - The consent dialog is not redesigned yet (Preferences > AI was on 2026-12-27).
 
 ### 18. The site and media after the redesigns (done 2026-12-24)
 
@@ -545,7 +545,7 @@ Still asking or slow:
 
 ### Accounts
 
-- File > Accounts opens Preferences > Integrations.
+- File > Accounts opens Preferences > Git > Hosting services.
 - Signing in to hosting services (tokens for pull requests) is not there, as git's credential helpers cover pushes.
 
 ### macOS (started 2026-12-12)
