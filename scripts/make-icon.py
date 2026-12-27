@@ -2,13 +2,13 @@
 """Draws Tenon's Delta app icon without third-party packages:
   - default: crates/tenon/assets/tenon.ico and crates/tenon/assets/tenon.png
   - --dev [OUT]: crates/tenon/assets/tenon-dev.ico (development builds, with amber DEV tag)
-  - --icns [OUT]: crates/tenon/assets/tenon.icns (macOS app icon bundle)
+  - --icns [OUT]: crates/tenon/assets/tenon.icns (macOS app icon bundle on teal squircle tile)
   - --iconset DIR: macOS .iconset PNG folder for `iconutil -c icns`
 
 The mark is Tenon's canonical Handcut Delta silhouette (viewBox 0 0 64 64): an equilateral
-triangle split by a 4-unit 60-degree kerf into a teal primary piece (#1ca394) and a mint
-accent piece (#7fdccf). Shapes are rasterized at SUPER resolution and premultiplied
-box-filtered down to each target size so edges stay crisp at every DPI.
+triangle split by a 4-unit 60-degree kerf into a primary piece and an accent piece.
+Shapes are rasterized at SUPER resolution and premultiplied box-filtered down to each
+target size so edges stay crisp at every DPI.
 """
 import math
 import os
@@ -17,8 +17,11 @@ import sys
 import zlib
 
 # Canonical Handcut Delta palette (matches handcut-sh/brand products/tenon).
-PRIMARY = (0x1C, 0xA3, 0x94)  # #1ca394 teal
-ACCENT = (0x7F, 0xDC, 0xCF)   # #7fdccf mint
+PRIMARY = (0x1C, 0xA3, 0x94)       # #1ca394 teal (transparent mark)
+ACCENT = (0x7F, 0xDC, 0xCF)        # #7fdccf mint
+TILE_TOP = (0x13, 0x8B, 0x7F)      # #138b7f macOS tile top
+TILE_BOTTOM = (0x0B, 0x5E, 0x55)   # #0b5e55 macOS tile bottom
+TILE_PRIMARY = (0xF3, 0xF3, 0xEF)  # #f3f3ef primary Delta piece on teal tile
 SIZES = [256, 64, 48, 32, 24, 16]
 SUPER = 1024
 
@@ -35,8 +38,10 @@ KERF_ACCENT_MIN = 50.222
 TAG = (0xD9, 0xB1, 0x5C)
 TAG_TEXT = (0x16, 0x17, 0x1A)
 TAG_TOP = 0.655
-TAG_GAP = 0.035  # cleared around the tag so it stands apart from the mark
 TAG_RADIUS = 0.09
+# Vertical span reserved for the unclipped Delta mark above the DEV tag.
+DEV_MARK_TOP = 0.03
+DEV_MARK_BOTTOM = 0.59
 LETTER_TOP, LETTER_BOTTOM = 0.72, 0.935
 LETTER_WIDTH, LETTER_GAP, STROKE = 0.20, 0.07, 0.06
 # Sizes Windows requests between 100% and 250% scaling.
@@ -58,20 +63,59 @@ def rounded_rect(x, y, x0, y0, x1, y1, r):
     return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
 
 
-def pixel(u, v):
-    """RGBA of the canonical Delta mark at unit coordinates (u, v)."""
+def mix(a, b, t):
+    t = min(max(t, 0.0), 1.0)
+    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
+
+
+def delta_piece(u, v):
+    """Returns 1 for the primary Delta piece, 2 for the accent piece, or 0 outside."""
     ux = u * 64.0
     uy = v * 64.0
     if not (TRI_TOP <= uy <= TRI_BOTTOM):
-        return (0, 0, 0, 0)
+        return 0
     if abs(ux - TRI_CENTER_X) > (uy - TRI_TOP) / SQRT3:
-        return (0, 0, 0, 0)
+        return 0
     s = COS30 * ux + 0.5 * uy
     if s <= KERF_MAIN_MAX:
-        return PRIMARY + (255,)
+        return 1
     if s >= KERF_ACCENT_MIN:
+        return 2
+    return 0
+
+
+def pixel(u, v):
+    """RGBA of the canonical transparent Delta mark at unit coordinates (u, v)."""
+    piece = delta_piece(u, v)
+    if piece == 1:
+        return PRIMARY + (255,)
+    if piece == 2:
         return ACCENT + (255,)
     return (0, 0, 0, 0)
+
+
+# macOS: rounded-square teal tile matching Apple's 824/1024 icon grid (100/1024 inset,
+# 185/1024 corner radius) and handcut-sh/brand tenon-tile-512.png, with a 78%-scaled Delta.
+MAC_PAD = 100 / 1024
+MAC_RADIUS = 185 / 1024
+MAC_MARK_SCALE = 0.78
+
+
+def mac_pixel(u, v):
+    """RGBA of the macOS squircle tile icon at unit coordinates (u, v)."""
+    lo, hi = MAC_PAD, 1.0 - MAC_PAD
+    if not rounded_rect(u, v, lo, lo, hi, hi, MAC_RADIUS):
+        return (0, 0, 0, 0)
+    tile_size = hi - lo
+    span = tile_size * MAC_MARK_SCALE
+    mu = (u - 0.5) / span + 0.5
+    mv = (v - 0.5) / span + 0.5
+    piece = delta_piece(mu, mv)
+    if piece == 1:
+        return TILE_PRIMARY + (255,)
+    if piece == 2:
+        return ACCENT + (255,)
+    return mix(TILE_TOP, TILE_BOTTOM, (v - lo) / tile_size) + (255,)
 
 
 def letter(index, x, y):
@@ -91,10 +135,19 @@ def letter(index, x, y):
     return edge <= x <= edge + slanted or edge <= w - x <= edge + slanted
 
 
+def dev_mark_pixel(u, v):
+    """The full Delta mark scaled to sit cleanly above the DEV badge without clipping."""
+    tri_h = (TRI_BOTTOM - TRI_TOP) / 64.0
+    scale = (DEV_MARK_BOTTOM - DEV_MARK_TOP) / tri_h
+    mu = (u - 0.5) / scale + 0.5
+    mv = (v - DEV_MARK_TOP) / scale + (TRI_TOP / 64.0)
+    return pixel(mu, mv)
+
+
 def dev_pixel(u, v):
-    """`pixel` with the development tag."""
-    if v < TAG_TOP - TAG_GAP:
-        return pixel(u, v)
+    """Unclipped Delta mark above the amber DEV badge."""
+    if v < TAG_TOP:
+        return dev_mark_pixel(u, v)
     if not rounded_rect(u, v, 0.0, TAG_TOP, 1.0, 1.0, TAG_RADIUS):
         return (0, 0, 0, 0)
     left = (1.0 - 3 * LETTER_WIDTH - 2 * LETTER_GAP) / 2
@@ -122,11 +175,11 @@ def pixel_tag(rows, height, letters):
 
 
 def dev_icon():
-    plain, tagged = master(), master(draw=dev_pixel)
+    mark_only, tagged = master(draw=dev_mark_pixel), master(draw=dev_pixel)
     images = []
     for size in DEV_SIZES:
         if size in PIXEL_LETTERS:
-            rows = pixel_tag(downsample(plain, size), *PIXEL_LETTERS[size])
+            rows = pixel_tag(downsample(mark_only, size), *PIXEL_LETTERS[size])
         else:
             rows = downsample(tagged, size)
         images.append((size, png(rows)))
@@ -203,9 +256,6 @@ def ico(images):
     return header + entries + b"".join(data for _, data in images)
 
 
-# macOS: inset the mark into Apple's 824 of 1024 pixel icon grid so it sits at native
-# scale in the Dock and Finder.
-MAC_PAD = 100 / 1024
 MAC_SIZES = [16, 32, 64, 128, 256, 512, 1024]
 # Modern PNG-encoded ICNS chunk types supported by macOS 10.7+ (Tenon targets macOS 11+).
 ICNS_CHUNKS = [
@@ -232,7 +282,7 @@ def icns(images):
 
 
 def mac_images():
-    rows = master(MAC_PAD)
+    rows = master(draw=mac_pixel)
     return {size: png(downsample(rows, size)) for size in MAC_SIZES}
 
 
