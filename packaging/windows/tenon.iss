@@ -45,6 +45,8 @@ SolidCompression=yes
 ; A running Tenon keeps tenon.exe locked: Setup offers to close it (and closes it when
 ; silent), then starts it again.
 CloseApplications=yes
+; Makes Windows draw the shortcuts again: it keeps showing an older version's icon otherwise.
+ChangesAssociations=yes
 UninstallDisplayIcon={app}\tenon.exe
 OutputDir={#OutputDir}
 OutputBaseFilename=tenon-{#AppVersion}-windows-x64-setup
