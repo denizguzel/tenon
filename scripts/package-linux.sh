@@ -76,7 +76,7 @@ cat >"$deb/DEBIAN/control" <<CONTROL
 Package: tenon
 Version: $pkgversion
 Architecture: amd64
-Maintainer: Handcut <denizguzel@users.noreply.github.com>
+Maintainer: Handcut <handcut-sh@users.noreply.github.com>
 Installed-Size: $size
 Depends: libc6 (>= 2.35), libgcc-s1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libvulkan1, git (>= 1:2.34)
 Recommends: mesa-vulkan-drivers

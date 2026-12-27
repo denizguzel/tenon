@@ -1,4 +1,6 @@
-; Tenon per-user installer (Inno Setup 6 or 7). Built by the release workflow:
+; Tenon per-user installer (Inno Setup 6 or 7). Follows the shared Handcut Windows
+; installer standard (https://github.com/handcut-sh/.github/blob/main/templates/handcut-windows.iss).
+; Built by the release workflow:
 ;   ISCC /DAppId=<windows-app-id> /DAppVersion=0.3.0 /DExe=tenon.exe /DOutputDir=dist packaging\windows\tenon.iss
 ; AppId comes from `windows-app-id` in crates/tenon/Cargo.toml (the only place it is written).
 ; Never needs administrator rights: it installs for the current user only, into the same
