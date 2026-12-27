@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "assets": "bun scripts/copy-assets.mjs",
+    "social": "bunx handcut-social --config social.json --out ../docs/images/social-preview.png",
     "dev": "bun run assets && bunx --bun astro dev",
     "build": "bun run assets && bunx --bun astro build",
     "preview": "bunx --bun astro preview"

@@ -1,0 +1,15 @@
+{
+  "mode": "product",
+  "slug": "tenon",
+  "kicker": "HANDCUT  /  GIT CLIENT",
+  "name": "Tenon",
+  "headlineTop": "The git client",
+  "headlineAccent": "that keeps up.",
+  "description": "Instant live refresh, native-speed WSL repos, worktrees, and rich previews—built in Rust.",
+  "accent": "#14877a",
+  "accentSoft": "#3cc2b0",
+  "platforms": ["Windows", "WSL", "macOS", "Linux", "No Electron"],
+  "footer": "handcut-sh.github.io/tenon",
+  "icon": "../crates/tenon/assets/tenon.png",
+  "screenshot": "../docs/images/history-dark.png"
+}
