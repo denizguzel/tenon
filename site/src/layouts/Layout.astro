@@ -74,8 +74,18 @@ const structuredData = {
       <Footer />
     </div>
     <script>
-      import "../scripts/download";
-      import "../scripts/dither";
+      import { initDither } from "@handcut/site-kit/scripts/dither";
+      import { initDownload } from "@handcut/site-kit/scripts/download";
+
+      initDownload({
+        repoSlug: "handcut-sh/tenon",
+        files: {
+          macos: /-macos-universal\.dmg$/,
+          windows: /-windows-x64-setup\.exe$/,
+          linux: /-linux-x64\.tar\.gz$/,
+        },
+      });
+      initDither();
     </script>
   </body>
 </html>

@@ -1,94 +1,24 @@
 ---
-import Icon from "./Icon.astro";
+import SiteHeader from "@handcut/site-kit/components/Header.astro";
+import type { NavLink } from "@handcut/site-kit/components/Header.astro";
 import { asset, page, repo } from "../lib/site";
 
-const links = [
-  ["Speed", "#speed"],
-  ["Platforms", "#platforms"],
-  ["Features", "#features"],
-  ["Previews", "#previews"],
-  ["Tour", "#tour"],
-  ["FAQ", "#faq"],
-  ["Changelog", "changelog"],
+const links: NavLink[] = [
+  ["Speed", page("#speed")],
+  ["Platforms", page("#platforms")],
+  ["Features", page("#features")],
+  ["Previews", page("#previews")],
+  ["Tour", page("#tour")],
+  ["FAQ", page("#faq")],
+  ["Changelog", page("changelog")],
 ];
-const here = (href: string) => (!href.startsWith("#") && Astro.url.pathname.includes(`/${href}`) ? "page" : undefined);
 ---
 
-<header class="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur">
-  <div class="flex h-14 items-stretch justify-between">
-    <div class="flex items-stretch">
-      <a href={page("")} class="flex items-center gap-2.5 border-border px-6 sm:border-r text-[17px] font-semibold lg:px-10">
-        <img src={asset("tenon.png")} alt="" width="24" height="24" /> Tenon
-      </a>
-      <nav class="label hidden items-center gap-7 px-8 text-muted-foreground lg:flex" data-sections>
-        {links.map(([name, href]) => <a class="nav" href={page(href)} aria-current={here(href)}>{name}</a>)}
-      </nav>
-    </div>
-    <div class="flex items-stretch">
-      <details class="group lg:hidden" id="menu">
-        <summary class="label flex h-full cursor-pointer list-none items-center gap-2 border-l border-border px-5 text-muted-foreground [&::-webkit-details-marker]:hidden">
-          <Icon name="list" class="text-lg group-open:hidden" />
-          <Icon name="x" class="hidden text-lg group-open:block" />
-          <span class="max-sm:sr-only">Menu</span>
-        </summary>
-        <nav class="label absolute inset-x-0 top-full grid grid-cols-2 border-y border-border bg-background">
-          {links.map(([name, href]) => <a class="border-b border-border px-6 py-4 odd:border-r" href={page(href)}>{name}</a>)}
-        </nav>
-      </details>
-      <a
-        href={repo}
-        aria-label="Tenon on GitHub"
-        class="label flex items-center gap-2 border-l border-border px-5 text-muted-foreground transition-colors hover:text-foreground max-[22rem]:hidden"
-      >
-        <Icon name="github-logo" class="text-lg" /> <span class="max-sm:hidden">GitHub</span>
-      </a>
-      <a
-        href={`${repo}/releases/latest`}
-        data-download-small
-        class="label flex items-center gap-2 bg-foreground px-5 text-background transition-opacity hover:opacity-90"
-      >
-        <Icon name="download-simple" class="text-base" /> Download
-      </a>
-    </div>
-  </div>
-</header>
-
-<style>
-  .nav {
-    display: flex;
-    align-items: center;
-    align-self: stretch;
-    border-block: 1px solid transparent;
-    transition: color 150ms;
-  }
-  .nav:hover,
-  .nav[aria-current] {
-    color: var(--color-foreground);
-  }
-  .nav[aria-current] {
-    border-bottom-color: var(--color-link);
-  }
-</style>
-
-<script>
-  // Marks the section on screen in the menu, and closes the small screens' menu on a choice.
-  const links = [...document.querySelectorAll<HTMLAnchorElement>("[data-sections] a[href*='#']")];
-  const byId = new Map(links.map((link) => [link.hash.slice(1), link]));
-  const watch = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        const link = byId.get(entry.target.id);
-        if (entry.isIntersecting) link?.setAttribute("aria-current", "true");
-        else link?.removeAttribute("aria-current");
-      }
-    },
-    // A line a third down the window: at most one section crosses it.
-    { rootMargin: "-33% 0px -67% 0px" },
-  );
-  for (const id of byId.keys()) {
-    const section = document.getElementById(id);
-    if (section) watch.observe(section);
-  }
-  const menu = document.getElementById("menu") as HTMLDetailsElement | null;
-  menu?.querySelector("nav")?.addEventListener("click", () => (menu.open = false));
-</script>
+<SiteHeader
+  brandName="Tenon"
+  brandHref={page("")}
+  iconSrc={asset("tenon.png")}
+  links={links}
+  githubHref={repo}
+  downloadHref={`${repo}/releases/latest`}
+/>

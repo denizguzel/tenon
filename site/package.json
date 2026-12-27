@@ -9,9 +9,7 @@
     "preview": "bunx --bun astro preview"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "5.3.1",
-    "@fontsource-variable/geist-mono": "5.3.1",
-    "@iconify-json/ph": "1.2.2",
+    "@handcut/site-kit": "github:handcut-sh/site-kit#main",
     "@tailwindcss/vite": "4.3.5",
     "astro": "7.5.1",
     "tailwindcss": "4.3.5"

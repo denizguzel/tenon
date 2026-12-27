@@ -5,9 +5,7 @@
     "": {
       "name": "tenon-website",
       "dependencies": {
-        "@fontsource-variable/geist": "5.3.1",
-        "@fontsource-variable/geist-mono": "5.3.1",
-        "@iconify-json/ph": "1.2.2",
+        "@handcut/site-kit": "github:handcut-sh/site-kit#main",
         "@tailwindcss/vite": "4.3.5",
         "astro": "7.5.1",
         "tailwindcss": "4.3.5",
@@ -96,6 +94,8 @@
     "@fontsource-variable/geist": ["@fontsource-variable/geist@5.3.1", "", {}, "sha512-s87HOQJ5W0CjbcUleorSPFCZHs/P8i/a3Pl/OWU6U0LAKJAY01HuwVe2JRshu0agZCQnuf8SYDZDp0RuBWN38w=="],
 
     "@fontsource-variable/geist-mono": ["@fontsource-variable/geist-mono@5.3.1", "", {}, "sha512-v56FPkAweNYp/9XlfU2pTs+8nDAKDuP8VGyXty/95BDJjEuGftAY7sWQ58C7iQF2MXM4rL2zGlpzPDIEGJWebw=="],
+
+    "@handcut/site-kit": ["@handcut/site-kit@github:handcut-sh/site-kit#a1e11a7", { "dependencies": { "@fontsource-variable/geist": "5.3.1", "@fontsource-variable/geist-mono": "5.3.1", "@iconify-json/ph": "1.2.2" }, "peerDependencies": { "astro": ">=5.0.0", "tailwindcss": ">=4.0.0" } }, "handcut-sh-site-kit-a1e11a7", "sha512-v9uQIxlFHwCVSJXU1hwoOP4ASrhT9+GTecoTs4sFIhFHSkC0iY8HvA2Gpybci5KDs1iHrcr2R0aQW3Wlp86YsA=="],
 
     "@iconify-json/ph": ["@iconify-json/ph@1.2.2", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-PgkEZNtqa8hBGjHXQa4pMwZa93hmfu8FUSjs/nv4oUU6yLsgv+gh9nu28Kqi8Fz9CCVu4hj1MZs9/60J57IzFw=="],
 

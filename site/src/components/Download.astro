@@ -1,7 +1,6 @@
 ---
-// The Download button. A script on the page names the visitor's system on it and points it
-// at the right file; without the script, it leads to the release page.
-import Icon from "./Icon.astro";
+import SiteDownload from "@handcut/site-kit/components/Download.astro";
+import { repo } from "../lib/site";
 
 interface Props {
   id: string;
@@ -9,14 +8,4 @@ interface Props {
 const { id } = Astro.props;
 ---
 
-<a
-  id={id}
-  data-download
-  href="https://github.com/handcut-sh/tenon/releases/latest"
-  class="inline-flex h-12 items-center justify-center max-sm:w-full gap-2.5 bg-primary px-6 font-semibold text-primary-foreground transition hover:brightness-110"
->
-  <span data-download-icon="windows" hidden><Icon name="windows-logo" class="text-lg" /></span>
-  <span data-download-icon="macos" hidden><Icon name="apple-logo" class="text-lg" /></span>
-  <span data-download-icon="linux" hidden><Icon name="linux" class="text-lg" /></span>
-  <span data-download-label>Download</span>
-</a>
+<SiteDownload id={id} href={`${repo}/releases/latest`} />
