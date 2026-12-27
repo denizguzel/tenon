@@ -338,6 +338,12 @@ impl HistoryView {
                 type_events,
                 path_events,
                 cx.observe_global::<super::ViewState>(|this, cx| this.view_changed(cx)),
+                // Another window may now cover the row, with the pointer still over it.
+                cx.observe_window_activation(window, |this, window, cx| {
+                    if !window.is_window_active() {
+                        this.card_reset(cx);
+                    }
+                }),
                 cx.observe_global::<super::repo_view::BranchViews>(|this, cx| {
                     if this.effective_tips(cx) != this.tips {
                         this.reload(cx);
@@ -834,11 +840,13 @@ impl HistoryView {
             })
             .selected(is_selected)
             .focused(paint.focused)
-            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                if event.pressed_button.is_none() {
-                    this.card_pointer(&move_id, event.position, cx);
-                }
-            }))
+            .on_mouse_move(
+                cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
+                    if event.pressed_button.is_none() {
+                        this.card_pointer(&move_id, event.position, window, cx);
+                    }
+                }),
+            )
             .on_hover(move |hovered, _, cx| {
                 if !hovered {
                     hover_view.update(cx, |this, cx| this.card_left(&leave_id, cx));

@@ -2,9 +2,10 @@
 //! author, the date, the id and the refs, without selecting the commit.
 //!
 //! The card shows after [`SHOW_DELAY`] on one row; moving to another row switches its
-//! content at once, and leaving the list, scrolling or pressing a button hides it. The
-//! rows only hold the first line of the message, so the full one is read lazily through
-//! the backend and cached; the first line shows until it arrives.
+//! content at once, and leaving the list or the window, switching to another window,
+//! scrolling or pressing a button hides it. The rows only hold the first line of the
+//! message, so the full one is read lazily through the backend and cached; the first line
+//! shows until it arrives.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -49,6 +50,8 @@ pub(super) struct HoverCard {
     requested: Vec<CommitId>,
     show_task: Option<Task<()>>,
     leave_task: Option<Task<()>>,
+    /// Whether the pointer was over the window when last looked at.
+    in_window: bool,
 }
 
 /// The message the card shows: the full one when it is known, else the row's first line,
@@ -103,9 +106,11 @@ impl HistoryView {
         &mut self,
         id: &CommitId,
         position: Point<Pixels>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) {
         let card = &mut self.card;
+        card.in_window = window.is_window_hovered();
         card.leave_task = None;
         if card
             .hover
@@ -232,10 +237,17 @@ impl HistoryView {
 
     /// The card, drawn at the view's root: inside the list it would be squeezed into it.
     pub(super) fn render_card(
-        &self,
+        &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        // Windows does not tell the row that the pointer left the window, only the window,
+        // which then redraws. The change counts, not the state: the driver's pointer is
+        // never "over the window".
+        let in_window = window.is_window_hovered();
+        if std::mem::replace(&mut self.card.in_window, in_window) && !in_window {
+            self.card_reset(cx);
+        }
         let (id, at) = self.card.shown.clone()?;
         let summary = self.rows.summary(&id)?;
         let theme = cx.theme().clone();
