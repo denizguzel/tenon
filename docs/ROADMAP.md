@@ -198,6 +198,8 @@ A UI review of every panel was carried out.
 - **Requests from the command line** (`tenon [REPO] --commit REV` or `--diff FROM[..TO]`; `src/handoff.rs`):
   - A window that is already open shows it.
   - On Windows an absolute Linux path becomes `\\wsl.localhost\<distro>\...`, or `C:\...` for `/mnt/c/...`, when `WSL_DISTRO_NAME` reaches the process through `WSLENV`.
+- **Arranging tabs from the command line** (`tenon tabs`, `tenon group …`, `tenon close …`; `src/control.rs`, [`COMMAND_LINE.md`](COMMAND_LINE.md)):
+  - An open window carries it out without coming to the front and answers with the new state; without one the saved settings change.
 - Missing:
   - The overview's line counts leave out untracked files.
   - Without `WSL_DISTRO_NAME` in `WSLENV`, a Linux path given to the Windows executable from a folder outside WSL is not translated (use `wslpath -w`).

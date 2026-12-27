@@ -8,6 +8,10 @@ publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
 ### New
 
+- **Arrange tabs from the command line.** `tenon group add NAME REPO...` opens repositories
+  in a tab group, live in the open window; `tenon tabs --json` tells scripts and coding
+  agents what is open. Groups can also be renamed, recolored and collapsed, and tabs closed.
+  See [Command line](https://github.com/handcut-sh/tenon/blob/master/docs/COMMAND_LINE.md).
 - **Handcut Delta app icon.** Updated the Windows, Linux, macOS and dev build icons and
   release metadata for the `handcut-sh` organization.
 - **MIT license.** Tenon is now under the MIT license instead of Apache-2.0, like the

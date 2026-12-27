@@ -1589,7 +1589,22 @@ worktrees-open = Switch
 
 ## Requests from the command line
 
-cli-usage = Usage: tenon [REPO_PATH] [--commit REVISION | --diff FROM[..TO]]
+cli-usage =
+    Usage:
+      tenon [REPO] [--commit REVISION | --diff FROM[..TO]]
+      tenon tabs [--json]
+      tenon group add NAME REPO... [--color COLOR] [--json]
+      tenon group remove REPO... [--json]
+      tenon group rename NAME NEW_NAME [--json]
+      tenon group color NAME COLOR|none [--json]
+      tenon group collapse|expand NAME [--json]
+      tenon close REPO... [--json]
+    Colors: red, orange, yellow, green, blue, purple
+cli-no-folder = There is no folder “{ $path }”.
+cli-no-settings = Tenon found no folder for its settings.
+cli-no-answer = The open Tenon did not answer. It may be an older version: update it, or close it and try again.
+cli-unknown-group = There is no group named “{ $name }”.
+cli-unknown-repo = “{ $path }” is not open in Tenon.
 requested-unknown-revision = There is no commit named “{ $revision }” in this repository.
 worktree-band = Linked worktree · main repository: { $repo }
 worktree-band-open-main = Switch to the main repository

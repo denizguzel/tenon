@@ -209,7 +209,7 @@ pub(crate) fn run(
     settings: Settings,
     settings_path: Option<PathBuf>,
     initial: crate::handoff::Request,
-    requests: Option<flume::Receiver<crate::handoff::Request>>,
+    requests: Option<flume::Receiver<crate::handoff::Incoming>>,
 ) {
     gpui_kit::application()
         .with_assets(icons::TenonAssets)
@@ -267,10 +267,17 @@ pub(crate) fn run(
                     cx.spawn(async move |cx| {
                         while let Ok(request) = requests.recv_async().await {
                             let shown = cx.update_window(handle, |_, window, cx| {
-                                window.activate_window();
+                                use crate::handoff::Incoming;
                                 workspace
-                                    .update(cx, |workspace, cx| {
-                                        workspace.handoff(request, window, cx);
+                                    .update(cx, |workspace, cx| match request {
+                                        Incoming::Show(request) => {
+                                            window.activate_window();
+                                            workspace.handoff(request, window, cx);
+                                        }
+                                        // Whoever sent it may have given up waiting.
+                                        Incoming::Command(command, outcome) => {
+                                            let _ = outcome.send(workspace.carry_out(&command, cx));
+                                        }
                                     })
                                     .is_ok()
                             });

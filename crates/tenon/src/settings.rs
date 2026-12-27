@@ -494,16 +494,18 @@ impl Settings {
 
     /// Loads `path`; a missing or unreadable file gives the defaults.
     pub(crate) fn load(path: &Path) -> Self {
+        Self::read(path).unwrap_or_else(|err| {
+            tracing::warn!("ignoring the settings in {}: {err}", path.display());
+            Self::default()
+        })
+    }
+
+    /// Reads `path`; a missing file gives the defaults, an unreadable one an error.
+    pub(crate) fn read(path: &Path) -> std::io::Result<Self> {
         match std::fs::read(path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|err| {
-                tracing::warn!("ignoring invalid settings in {}: {err}", path.display());
-                Self::default()
-            }),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Self::default(),
-            Err(err) => {
-                tracing::warn!("cannot read {}: {err}", path.display());
-                Self::default()
-            }
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(std::io::Error::other),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(err) => Err(err),
         }
     }
 

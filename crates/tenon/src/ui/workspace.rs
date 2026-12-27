@@ -441,6 +441,16 @@ impl Workspace {
     /// the tab list is not worth interrupting the user.
     fn save(&mut self, cx: &mut Context<Self>) {
         self.publish_open_repos(cx);
+        self.record_tabs();
+        if let Some(path) = &self.settings_path
+            && let Err(err) = self.settings.save(path)
+        {
+            tracing::warn!("cannot save settings to {}: {err}", path.display());
+        }
+    }
+
+    /// Brings the tabs in the settings up to date.
+    fn record_tabs(&mut self) {
         // Start page tabs are not saved; the active tab is counted among the others.
         let saved = |tab: &&Tab| !tab.path.is_empty();
         self.settings.open_tabs = self
@@ -454,11 +464,6 @@ impl Workspace {
             .tabs
             .get(self.active)
             .is_some_and(|tab| matches!(tab.state, TabState::Start(_)));
-        if let Some(path) = &self.settings_path
-            && let Err(err) = self.settings.save(path)
-        {
-            tracing::warn!("cannot save settings to {}: {err}", path.display());
-        }
     }
 
     fn set_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {

@@ -1565,7 +1565,22 @@ worktrees-open = Geç
 
 ## Requests from the command line
 
-cli-usage = Kullanım: tenon [REPO_YOLU] [--commit REVİZYON | --diff BAŞLANGIÇ[..BİTİŞ]]
+cli-usage =
+    Kullanım:
+      tenon [REPO] [--commit REVİZYON | --diff BAŞLANGIÇ[..BİTİŞ]]
+      tenon tabs [--json]
+      tenon group add AD REPO... [--color RENK] [--json]
+      tenon group remove REPO... [--json]
+      tenon group rename AD YENİ_AD [--json]
+      tenon group color AD RENK|none [--json]
+      tenon group collapse|expand AD [--json]
+      tenon close REPO... [--json]
+    Renkler: red, orange, yellow, green, blue, purple
+cli-no-folder = “{ $path }” diye bir klasör yok.
+cli-no-settings = Tenon ayarları için bir klasör bulamadı.
+cli-no-answer = Açık olan Tenon yanıt vermedi. Eski bir sürüm olabilir: güncelleyin ya da kapatıp yeniden deneyin.
+cli-unknown-group = “{ $name }” adında bir grup yok.
+cli-unknown-repo = “{ $path }” Tenon'da açık değil.
 requested-unknown-revision = Bu repoda “{ $revision }” adında bir commit yok.
 worktree-band = Bağlı worktree · ana repo: { $repo }
 worktree-band-open-main = Ana repoya geç

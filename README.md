@@ -195,6 +195,9 @@ upstream, last commit.
 - **Checkpoints:** set one and later see exactly what changed since, new files included.
 - **Hand work over for review:** `tenon REPO --diff main..feature` or
   `tenon REPO --commit HEAD` shows it in the window that is already open.
+- **Let agents arrange the tabs:** `tenon group add NAME REPO...` opens repositories in a
+  tab group and `tenon tabs --json` lists what is open. See
+  [Command line](docs/COMMAND_LINE.md).
 - Switch to a worktree in the same tab or open it in another; create, move, lock and
   remove them from the sidebar.
 

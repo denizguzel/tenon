@@ -423,6 +423,45 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Carries out what a command line asked for (`tenon group add`, `tenon close`…): works
+    /// out the outcome with [`crate::control::apply`] and brings the tabs in line with it.
+    pub(in crate::ui) fn carry_out(
+        &mut self,
+        command: &crate::control::Command,
+        cx: &mut Context<Self>,
+    ) -> crate::handoff::Outcome {
+        self.record_tabs();
+        let mut next = self.settings.clone();
+        crate::control::apply(&mut next, command)?;
+        if *command != crate::control::Command::List {
+            for (name, group) in &next.tab_groups {
+                let now = self.settings.tab_groups.get(name);
+                if now.is_some_and(|now| now.collapsed != group.collapsed) {
+                    // Also leaves the active tab when it is about to be hidden.
+                    self.toggle_group(name, cx);
+                }
+            }
+            self.settings.tab_groups = next.tab_groups;
+            self.settings.repo_labels = next.repo_labels.clone();
+            cx.set_global(crate::ui::RepoLabels(next.repo_labels));
+            for path in &next.open_tabs {
+                self.open(path.clone(), false, cx);
+            }
+            while let Some(ix) = self
+                .tabs
+                .iter()
+                .position(|tab| !tab.path.is_empty() && !next.open_tabs.contains(&tab.path))
+            {
+                self.close(ix, cx);
+            }
+            self.arrange_groups(cx);
+            self.save(cx);
+            cx.notify();
+        }
+        self.record_tabs();
+        Ok(crate::control::state(&self.settings, true))
+    }
+
     pub(super) fn activate(&mut self, ix: usize, cx: &mut Context<Self>) {
         if ix < self.tabs.len() && ix != self.active {
             self.active = ix;

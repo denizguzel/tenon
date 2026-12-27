@@ -212,6 +212,9 @@ The UI. Localization, the embedded agent, the command line, updates, GPUI-free h
   - `src/handoff.rs`: `tenon [REPO] --commit REV | --diff FROM[..TO]`.
     - The request goes to the window that is already open.
     - It travels over a loopback port and token kept in the settings folder's `instance` file.
+  - `src/control.rs`: `tenon tabs`, `tenon group …`, `tenon close …` (user docs: `docs/COMMAND_LINE.md`).
+    - `apply` works on `Settings` and holds every rule; the window (`Workspace::carry_out`) only follows its outcome.
+    - The names in the `--json` output are an interface: add, never rename.
 - Updates and downloads:
   - `src/update/`: updates from GitHub Releases (check, download, verify, swap, restart).
     - `setup.rs`: per-user `--install`/`--uninstall`.

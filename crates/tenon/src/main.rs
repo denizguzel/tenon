@@ -3,6 +3,7 @@
 //! `tenon [REPO_PATH] [--commit REV | --diff FROM[..TO]]` opens the window, or shows the
 //! repository (and the commit or the changes) in the window that is already open;
 //! `tenon --console REPO_PATH` prints the live status in the terminal instead.
+//! `tenon tabs`, `tenon group …` and `tenon close …` arrange its tabs (see `control`).
 
 // Release builds of the window have no console; logs go to a file (see `logging`).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -23,6 +24,8 @@ mod branch_choices;
 mod changes;
 mod commits;
 mod console;
+#[cfg(gui)]
+mod control;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod custom;
 mod diff_cursor;
@@ -120,6 +123,13 @@ fn main() -> ExitCode {
         .map(settings::Settings::load)
         .unwrap_or_default();
     i18n::init(settings.language.as_deref());
+    #[cfg(gui)]
+    if !console && let Some(invocation) = control::parse(&args) {
+        return match invocation {
+            Ok(invocation) => control::run(&invocation, settings_path.as_deref()),
+            Err(handoff::UsageError) => usage(),
+        };
+    }
     // Started from Finder or the Dock, the app has launchd's bare environment: no PATH
     // entries from the shell profile (Homebrew, git-lfs, hooks' tools), no SSH_AUTH_SOCK.
     // A Linux desktop's launcher likewise knows nothing the shell's own files set up.
@@ -135,10 +145,7 @@ fn main() -> ExitCode {
     if !console {
         let request = match handoff::parse(&args) {
             Ok(request) => request,
-            Err(handoff::UsageError) => {
-                eprintln!("{}", i18n::fl!("cli-usage"));
-                return ExitCode::from(2);
-            }
+            Err(handoff::UsageError) => return usage(),
         };
         let config_dir = settings_path.as_deref().and_then(std::path::Path::parent);
         // A window that is already open shows it; a restart after an update must not
@@ -154,6 +161,12 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     console::run(&router, &args)
+}
+
+#[cfg(gui)]
+fn usage() -> ExitCode {
+    eprintln!("{}", i18n::fl!("cli-usage"));
+    ExitCode::from(2)
 }
 
 /// `--install` (copy this executable to the per-user folder, register it, start it) and

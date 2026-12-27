@@ -6,7 +6,8 @@
 //! The running window listens on a loopback port and writes the port and a random token
 //! to the `instance` file in its settings folder, which only the user can read. A new
 //! process sends one line of JSON (the token and the request) and exits when it is
-//! answered with `ok`; with nobody answering it starts the window itself.
+//! answered with `ok`; with nobody answering it starts the window itself. What `control`
+//! asks for travels the same way and is answered with a line of JSON once it is done.
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -14,6 +15,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+
+use crate::control::{Command, CommandError, State};
 
 /// What a command line asks the window to do.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,7 +42,7 @@ impl Request {
 }
 
 /// A command line that cannot be understood.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct UsageError;
 
 /// Reads `[REPO] [--commit REV] [--diff FROM[..TO]]`. Without `REPO`, `--commit` and
@@ -84,7 +87,7 @@ fn revision(arg: Option<&String>) -> Result<String, UsageError> {
 }
 
 /// The running window may have another working directory, so paths travel absolute.
-fn absolute(path: &str) -> String {
+pub(crate) fn absolute(path: &str) -> String {
     #[cfg(windows)]
     let translated = from_wsl_shell(path);
     #[cfg(windows)]
@@ -131,13 +134,38 @@ fn windows_path_of_wsl(distro: &str, path: &str) -> Option<String> {
 #[derive(Serialize, Deserialize)]
 struct Message {
     token: String,
-    request: Request,
+    /// `None` with a command: a Tenon from before there were commands then cannot read the
+    /// message and hangs up, instead of answering `ok` to something it did not do.
+    request: Option<Request>,
+    #[serde(default)]
+    command: Option<Command>,
+}
+
+/// What another process asked the window for.
+pub(crate) enum Incoming {
+    Show(Request),
+    /// The outcome goes back through the sender.
+    Command(Command, flume::Sender<Outcome>),
+}
+
+pub(crate) type Outcome = Result<State, CommandError>;
+
+/// What became of a command handed to the open window.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Answer {
+    Done(Outcome),
+    /// No window is open.
+    NotRunning,
+    /// Something is listening but gave no answer: an older Tenon, or a stuck window.
+    Nothing,
 }
 
 const INSTANCE_FILE: &str = "instance";
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(3);
-/// A request is a path and two revisions; anything much longer is not one.
+/// A window that is still starting carries out commands once it is up.
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
+/// A request is a few paths and names; anything much longer is not one.
 const MAX_REQUEST_BYTES: u64 = 64 * 1024;
 
 /// Hands `request` to the Tenon whose settings are in `config_dir`. `false` when none is
@@ -148,21 +176,52 @@ pub(crate) fn send(config_dir: &Path, request: &Request) -> bool {
     };
     let exchange = || -> std::io::Result<bool> {
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        let mut stream = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT)?;
-        stream.set_read_timeout(Some(REPLY_TIMEOUT))?;
-        stream.set_write_timeout(Some(REPLY_TIMEOUT))?;
+        let stream = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT)?;
         let message = Message {
             token,
-            request: request.clone(),
+            request: Some(request.clone()),
+            command: None,
         };
-        let mut line = serde_json::to_string(&message).map_err(std::io::Error::other)?;
-        line.push('\n');
-        stream.write_all(line.as_bytes())?;
-        let mut reply = String::new();
-        BufReader::new(stream).read_line(&mut reply)?;
-        Ok(reply.trim() == "ok")
+        Ok(exchange_line(stream, &message, REPLY_TIMEOUT)?.trim() == "ok")
     };
     exchange().unwrap_or(false)
+}
+
+/// Has the Tenon whose settings are in `config_dir` carry out `command`.
+pub(crate) fn command(config_dir: &Path, command: &Command) -> Answer {
+    let Some((port, token)) = read_instance(config_dir) else {
+        return Answer::NotRunning;
+    };
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    // The file outlives the window, so nobody listening is the usual "not running".
+    let Ok(stream) = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) else {
+        return Answer::NotRunning;
+    };
+    let message = Message {
+        token,
+        request: None,
+        command: Some(command.clone()),
+    };
+    exchange_line(stream, &message, COMMAND_TIMEOUT + REPLY_TIMEOUT)
+        .ok()
+        .and_then(|reply| serde_json::from_str(&reply).ok())
+        .map_or(Answer::Nothing, Answer::Done)
+}
+
+/// Sends `message` as a line and returns the line that comes back.
+fn exchange_line(
+    mut stream: TcpStream,
+    message: &Message,
+    timeout: Duration,
+) -> std::io::Result<String> {
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(REPLY_TIMEOUT))?;
+    let mut line = serde_json::to_string(message).map_err(std::io::Error::other)?;
+    line.push('\n');
+    stream.write_all(line.as_bytes())?;
+    let mut reply = String::new();
+    BufReader::new(stream).read_line(&mut reply)?;
+    Ok(reply)
 }
 
 fn read_instance(config_dir: &Path) -> Option<(u16, String)> {
@@ -173,7 +232,7 @@ fn read_instance(config_dir: &Path) -> Option<(u16, String)> {
 
 /// Starts listening for requests to the window whose settings are in `config_dir`.
 /// `None` (and a logged warning) when that is not possible; the window works without.
-pub(crate) fn listen(config_dir: &Path) -> Option<flume::Receiver<Request>> {
+pub(crate) fn listen(config_dir: &Path) -> Option<flume::Receiver<Incoming>> {
     let started = || -> std::io::Result<(TcpListener, String)> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let port = listener.local_addr()?.port();
@@ -195,22 +254,23 @@ pub(crate) fn listen(config_dir: &Path) -> Option<flume::Receiver<Request>> {
     let (requests, incoming) = flume::unbounded();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            match receive(stream, &token) {
-                Ok(Some(request)) => {
-                    if requests.send(request).is_err() {
-                        break;
-                    }
-                }
-                Ok(None) => tracing::warn!("ignored a request with the wrong token"),
-                Err(error) => tracing::debug!("unreadable request: {error}"),
+            if let Err(error) = receive(stream, &token, &requests) {
+                tracing::debug!("unreadable request: {error}");
+            }
+            if requests.is_disconnected() {
+                break;
             }
         }
     });
     Some(incoming)
 }
 
-/// Reads one request and answers it; `None` when its token is not this window's.
-fn receive(stream: TcpStream, token: &str) -> std::io::Result<Option<Request>> {
+/// Reads one request, passes it on and answers it, unless its token is not this window's.
+fn receive(
+    stream: TcpStream,
+    token: &str,
+    requests: &flume::Sender<Incoming>,
+) -> std::io::Result<()> {
     stream.set_read_timeout(Some(REPLY_TIMEOUT))?;
     stream.set_write_timeout(Some(REPLY_TIMEOUT))?;
     let mut writer = stream.try_clone()?;
@@ -218,11 +278,25 @@ fn receive(stream: TcpStream, token: &str) -> std::io::Result<Option<Request>> {
     BufReader::new(stream.take(MAX_REQUEST_BYTES)).read_line(&mut line)?;
     let message: Message = serde_json::from_str(&line).map_err(std::io::Error::other)?;
     if message.token != token {
-        writer.write_all(b"refused\n")?;
-        return Ok(None);
+        tracing::warn!("ignored a request with the wrong token");
+        return writer.write_all(b"refused\n");
     }
-    writer.write_all(b"ok\n")?;
-    Ok(Some(message.request))
+    if let Some(command) = message.command {
+        let (outcome, done) = flume::bounded(1);
+        let sent = requests.send(Incoming::Command(command, outcome));
+        // Without an outcome the connection just closes, which says so.
+        if sent.is_ok()
+            && let Ok(outcome) = done.recv_timeout(COMMAND_TIMEOUT)
+        {
+            let mut line = serde_json::to_string(&outcome).map_err(std::io::Error::other)?;
+            line.push('\n');
+            writer.write_all(line.as_bytes())?;
+        }
+    } else if let Some(request) = message.request {
+        writer.write_all(b"ok\n")?;
+        let _ = requests.send(Incoming::Show(request));
+    }
+    Ok(())
 }
 
 /// 128 random bits as hex, from the keys the standard library seeds its hash maps with.
@@ -359,10 +433,8 @@ mod tests {
 
         let incoming = listen(dir.path()).unwrap();
         assert!(send(dir.path(), &request));
-        assert_eq!(
-            incoming.recv_timeout(Duration::from_secs(5)).ok(),
-            Some(request.clone())
-        );
+        let received = incoming.recv_timeout(Duration::from_secs(5));
+        assert!(matches!(received, Ok(Incoming::Show(got)) if got == request));
 
         // Another process that guesses the port but not the token is turned away.
         let (port, token) = read_instance(dir.path()).unwrap();
@@ -372,6 +444,61 @@ mod tests {
         )
         .unwrap();
         assert!(!send(dir.path(), &request));
+        assert_eq!(command(dir.path(), &Command::List), Answer::Nothing);
         assert!(incoming.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_command_is_answered_with_its_outcome() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(command(dir.path(), &Command::List), Answer::NotRunning);
+
+        let incoming = listen(dir.path()).unwrap();
+        let window = std::thread::spawn(move || {
+            let Ok(Incoming::Command(command, outcome)) =
+                incoming.recv_timeout(Duration::from_secs(5))
+            else {
+                panic!("no command arrived");
+            };
+            assert_eq!(command, Command::List);
+            outcome
+                .send(Err(CommandError::UnknownGroup("work".into())))
+                .unwrap();
+        });
+        assert_eq!(
+            command(dir.path(), &Command::List),
+            Answer::Done(Err(CommandError::UnknownGroup("work".into())))
+        );
+        window.join().unwrap();
+        // The window is gone but its file is still there.
+        assert_ne!(
+            command(dir.path(), &Command::List),
+            Answer::Done(Err(CommandError::UnknownGroup("work".into())))
+        );
+    }
+
+    #[test]
+    fn an_older_window_cannot_read_a_command() {
+        #[derive(Deserialize)]
+        #[allow(dead_code)]
+        struct OlderMessage {
+            token: String,
+            request: Request,
+        }
+        let json = |request, command| {
+            serde_json::to_string(&Message {
+                token: "t".into(),
+                request,
+                command,
+            })
+            .unwrap()
+        };
+        let command = json(None, Some(Command::List));
+        assert!(serde_json::from_str::<OlderMessage>(&command).is_err());
+        // What it knows still reaches it, and the other way around.
+        let show = json(Some(Request::default()), None);
+        assert!(serde_json::from_str::<OlderMessage>(&show).is_ok());
+        let older = r#"{"token":"t","request":{"path":"/work/repo","show":null}}"#;
+        assert!(serde_json::from_str::<Message>(older).is_ok());
     }
 }
