@@ -1,0 +1,64 @@
+name: Bug report
+description: Report something that isn't working in Tenon
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Including your platform, Tenon version, and reproduction steps helps narrow it down quickly.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe what went wrong and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a repository in ...
+        2. Click / run ...
+        3. Observe ...
+    validations:
+      required: false
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows (local repository)
+        - Windows + WSL
+        - macOS
+        - Linux
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Tenon version
+      description: Found under Help > About (or run `tenon --version`).
+      placeholder: e.g. 0.20.3
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: OS, WSL distro (if applicable), and Git version
+      placeholder: e.g. Windows 11 + Ubuntu 24.04 (WSL 2), git 2.43.0
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste any relevant error details or attach screenshots.
+    validations:
+      required: false

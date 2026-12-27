@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds Tenon's apt and dnf/zypper repositories from the packages of a release, signed
 # with the "Tenon package signing" key in gpg's keyring. The website workflow (pages.yml)
-# runs it, so the repositories live at https://denizguzel.github.io/tenon/apt and /rpm.
+# runs it, so the repositories live at https://handcut-sh.github.io/tenon/apt and /rpm.
 # Only the given packages are listed: a repository with the latest release is all the
 # system updaters need.
 # Usage: scripts/ci/linux-repo.sh PACKAGE_DIR OUT_DIR

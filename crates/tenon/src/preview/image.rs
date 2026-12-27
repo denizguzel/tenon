@@ -138,11 +138,19 @@ impl Difference {
     }
 }
 
-/// Compares the pixels of two versions (the first frame of an animation). `None` when a
-/// version cannot be decoded or the pictures are too large.
-pub(crate) fn difference(old: &[u8], new: &[u8]) -> Option<Difference> {
-    let old = image::load_from_memory(old).ok()?.to_rgba8();
-    let new = image::load_from_memory(new).ok()?.to_rgba8();
+/// Safety cap on upscaled pixel count (nearest-neighbor texture) to keep memory modest.
+const MAX_UPSCALED_PIXELS: u64 = 24_000_000;
+/// Short-side threshold below which a raster picture is treated as small pixel/sprite art
+/// in `Auto` crisp mode.
+const PIXEL_ART_MAX_SHORT_SIDE: u32 = 256;
+/// Small sprites at or below this size on both sides auto-enlarge to a crisp integer scale
+/// when fitted.
+const SMALL_SPRITE_MAX_SIDE: u32 = 160;
+/// Target short-axis height/width in pixels when fitting an extreme aspect-ratio strip.
+const STRIP_TARGET_SHORT_SIDE: f32 = 160.;
+
+/// Compares the pixels of two decoded [`RgbaImage`]s. Returns `None` if too large.
+pub(crate) fn difference_rgba(old: &RgbaImage, new: &RgbaImage) -> Option<Difference> {
     let width = old.width().max(new.width());
     let height = old.height().max(new.height());
     if u64::from(width) * u64::from(height) > MAX_COMPARED_PIXELS {
@@ -156,7 +164,7 @@ pub(crate) fn difference(old: &[u8], new: &[u8]) -> Option<Difference> {
     let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
     for y in 0..height {
         for x in 0..width {
-            let (a, b) = (pixel(&old, x, y), pixel(&new, x, y));
+            let (a, b) = (pixel(old, x, y), pixel(new, x, y));
             let same = match (a, b) {
                 (Some(a), Some(b)) => a == b || (a[3] == 0 && b[3] == 0),
                 (None, None) => true,
@@ -186,6 +194,76 @@ pub(crate) fn difference(old: &[u8], new: &[u8]) -> Option<Difference> {
     })
 }
 
+/// Compares the pixels of two versions (the first frame of an animation). `None` when a
+/// version cannot be decoded or the pictures are too large.
+pub(crate) fn difference(old: &[u8], new: &[u8]) -> Option<Difference> {
+    let old = image::load_from_memory(old).ok()?.to_rgba8();
+    let new = image::load_from_memory(new).ok()?.to_rgba8();
+    difference_rgba(&old, &new)
+}
+
+/// Whether `size` looks like pixel art or a sprite/strip where crisp nearest-neighbor
+/// rendering is preferable when magnified.
+pub(crate) fn is_pixel_art_size(size: Size) -> bool {
+    let short = size.width.min(size.height);
+    let long = size.width.max(size.height);
+    if short == 0 {
+        return false;
+    }
+    // Small icons/sprites or strips with a short sprite axis.
+    short <= PIXEL_ART_MAX_SHORT_SIDE && (long <= 512 || long / short >= 4)
+}
+
+/// Nearest-neighbor integer upscale of `source` by `factor` (>= 2), clamped so the
+/// resulting image stays under [`MAX_UPSCALED_PIXELS`]. Returns `None` if `factor <= 1`
+/// or the source itself is too large to upscale.
+pub(crate) fn upscale_nearest(source: &RgbaImage, factor: u32) -> Option<RgbaImage> {
+    if factor <= 1 {
+        return None;
+    }
+    let (w, h) = source.dimensions();
+    if w == 0 || h == 0 {
+        return None;
+    }
+    // Pick the largest integer factor <= `factor` that fits under the pixel cap.
+    let mut actual = factor;
+    while actual > 1
+        && u64::from(w) * u64::from(actual) * u64::from(h) * u64::from(actual) > MAX_UPSCALED_PIXELS
+    {
+        actual -= 1;
+    }
+    if actual <= 1 {
+        return None;
+    }
+    let out_w = w * actual;
+    let out_h = h * actual;
+    let mut out = RgbaImage::new(out_w, out_h);
+    let src_raw = source.as_raw();
+    let dst_raw: &mut [u8] = out.as_mut();
+    let row_bytes = (out_w as usize) * 4;
+    for y in 0..h as usize {
+        let row_start = y * (actual as usize) * row_bytes;
+        // Fill first scaled row.
+        for x in 0..w as usize {
+            let s = (y * w as usize + x) * 4;
+            let px = &src_raw[s..s + 4];
+            let base = row_start + x * (actual as usize) * 4;
+            for rep in 0..actual as usize {
+                let d = base + rep * 4;
+                dst_raw[d..d + 4].copy_from_slice(px);
+            }
+        }
+        // Duplicate the scaled row `actual - 1` times.
+        let (first_and_before, after) = dst_raw.split_at_mut(row_start + row_bytes);
+        let first_row = &first_and_before[row_start..row_start + row_bytes];
+        for rep in 1..actual as usize {
+            let d = (rep - 1) * row_bytes;
+            after[d..d + row_bytes].copy_from_slice(first_row);
+        }
+    }
+    Some(out)
+}
+
 /// An unchanged pixel of a difference picture: gray and faint.
 fn faded(pixel: Rgba<u8>) -> Rgba<u8> {
     let [r, g, b, a] = pixel.0;
@@ -199,7 +277,7 @@ fn faded(pixel: Rgba<u8>) -> Rgba<u8> {
 }
 
 /// The zoom levels the preview steps through, 1 being one picture pixel per pixel.
-const ZOOM_STEPS: [f32; 12] = [0.1, 0.25, 0.5, 0.75, 1., 1.5, 2., 3., 4., 6., 8., 16.];
+const ZOOM_STEPS: [f32; 13] = [0.1, 0.25, 0.5, 0.75, 1., 1.5, 2., 3., 4., 6., 8., 16., 32.];
 
 /// The next zoom level up from `current`.
 pub(crate) fn zoom_in(current: f32) -> f32 {
@@ -224,6 +302,45 @@ pub(crate) fn fit_scale(content: Size, available: (f32, f32)) -> f32 {
     (available.0 / width)
         .min(available.1 / height)
         .clamp(0.01, 1.)
+}
+
+/// Smart fit scale for raster images:
+/// - Small sprites (e.g. `32 × 32`) auto-enlarge to a crisp integer scale (`2x`–`8x`) so
+///   they are immediately readable instead of a tiny dot.
+/// - Extreme aspect-ratio strips (e.g. `3936 × 41`) scale by their short axis to a readable
+///   integer factor instead of collapsing to an 11px hairline.
+/// - Normal pictures fit without enlarging, identical to [`fit_scale`].
+pub(crate) fn smart_fit_scale(content: Size, available: (f32, f32), allow_enlarge: bool) -> f32 {
+    let (w, h) = (content.width.max(1), content.height.max(1));
+    if !allow_enlarge {
+        return fit_scale(content, available);
+    }
+    let short = w.min(h);
+    let long = w.max(h);
+    let ratio = (long as f32) / (short as f32);
+
+    // Extreme strip (e.g. 3936 × 41): keep the short axis readable instead of crushing it.
+    if ratio >= 4.0 && short <= PIXEL_ART_MAX_SHORT_SIDE {
+        let max_by_short = if w >= h {
+            available.1 / h as f32
+        } else {
+            available.0 / w as f32
+        };
+        let desired = (STRIP_TARGET_SHORT_SIDE / short as f32)
+            .min(max_by_short * 0.85)
+            .floor()
+            .clamp(1., 8.);
+        return desired;
+    }
+
+    // Small pixel art / icon: enlarge to the largest crisp integer scale within 75% of the pane.
+    if w <= SMALL_SPRITE_MAX_SIDE && h <= SMALL_SPRITE_MAX_SIDE {
+        let max_scale = ((available.0 * 0.75) / w as f32).min((available.1 * 0.75) / h as f32);
+        let integer = max_scale.floor().clamp(1., 8.);
+        return integer;
+    }
+
+    fit_scale(content, available)
 }
 
 #[cfg(test)]
@@ -341,7 +458,8 @@ mod tests {
     fn zoom_steps() {
         assert_eq!(zoom_in(1.), 1.5);
         assert_eq!(zoom_in(0.3), 0.5);
-        assert_eq!(zoom_in(16.), 16.);
+        assert_eq!(zoom_in(16.), 32.);
+        assert_eq!(zoom_in(32.), 32.);
         assert_eq!(zoom_out(1.), 0.75);
         assert_eq!(zoom_out(0.3), 0.25);
         assert_eq!(zoom_out(0.1), 0.1);
@@ -355,5 +473,60 @@ mod tests {
         };
         assert_eq!(fit_scale(size, (100., 100.)), 0.5);
         assert_eq!(fit_scale(size, (1000., 1000.)), 1.);
+    }
+
+    #[test]
+    fn smart_fit_enlarges_small_sprites_and_keeps_strips_readable() {
+        // 32x32 sprite in 800x600 pane -> crisp 8x.
+        assert_eq!(
+            smart_fit_scale(
+                Size {
+                    width: 32,
+                    height: 32
+                },
+                (800., 600.),
+                true
+            ),
+            8.
+        );
+        // 3936x41 strip in 1000x600 pane -> 3x (123px tall) instead of 0.25x (10px tall).
+        assert_eq!(
+            smart_fit_scale(
+                Size {
+                    width: 3936,
+                    height: 41
+                },
+                (1000., 600.),
+                true
+            ),
+            3.
+        );
+        // Large photo -> normal fit without enlarging.
+        assert_eq!(
+            smart_fit_scale(
+                Size {
+                    width: 1200,
+                    height: 800
+                },
+                (600., 600.),
+                true
+            ),
+            0.5
+        );
+    }
+
+    #[test]
+    fn nearest_neighbor_upscale_duplicates_pixels() {
+        let mut src = RgbaImage::new(2, 2);
+        src.put_pixel(0, 0, Rgba([255, 0, 0, 255]));
+        src.put_pixel(1, 0, Rgba([0, 255, 0, 255]));
+        src.put_pixel(0, 1, Rgba([0, 0, 255, 255]));
+        src.put_pixel(1, 1, Rgba([255, 255, 0, 255]));
+        let up = upscale_nearest(&src, 3).unwrap();
+        assert_eq!(up.dimensions(), (6, 6));
+        assert_eq!(up.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        assert_eq!(up.get_pixel(2, 2).0, [255, 0, 0, 255]);
+        assert_eq!(up.get_pixel(3, 0).0, [0, 255, 0, 255]);
+        assert_eq!(up.get_pixel(5, 5).0, [255, 255, 0, 255]);
     }
 }

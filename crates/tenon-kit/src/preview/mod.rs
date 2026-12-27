@@ -28,7 +28,7 @@ mod tree;
 mod zoom;
 
 pub use change::{ChangeKind, ChangeRow};
-pub use checker::CheckerBoard;
+pub use checker::{Backdrop, CheckerBoard, MIN_PIXEL_GRID_SCALE, PixelGrid};
 pub use compare::{
     CompareHandle, CompareMode, ComparePicture, CompareState, ImageCompare, OpacitySlider,
     PictureLabel,

@@ -1,6 +1,6 @@
 # Releasing Tenon
 
-Releases are GitHub Releases of `denizguzel/tenon`, built by GitHub Actions
+Releases are GitHub Releases of `handcut-sh/tenon`, built by GitHub Actions
 (`.github/workflows/release.yml`) when a version tag is pushed. An ordinary commit
 publishes nothing: `ci.yml` only checks.
 
@@ -84,7 +84,7 @@ macOS never holds anything up: it has workflows of its own, since GitHub's macOS
 Installed from the `.deb` or `.rpm`, Tenon never updates itself (`update::package_managed`: it runs from `/usr`). The system's updater gets new versions from Tenon's package repositories.
 
 - After a release is published, `release.yml` starts `pages.yml`.
-  - It puts the release's packages into `https://denizguzel.github.io/tenon/apt` and `/rpm` with `scripts/ci/linux-repo.sh`.
+  - It puts the release's packages into `https://handcut-sh.github.io/tenon/apt` and `/rpm` with `scripts/ci/linux-repo.sh`.
   - They are signed with the `LINUX_REPO_GPG_KEY` secret (the "Tenon package signing" key).
   - Its public half is `site/public/tenon.asc`, which the packages carry too.
   - A new key would have to reach every installed copy by hand, so keep the backup of this one.

@@ -5,16 +5,19 @@
 use std::rc::Rc;
 
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, StyledExt as _, h_flex, scroll::ScrollableElement as _, v_flex,
+    ActiveTheme as _, Icon, StyledExt as _, h_flex,
+    scroll::{ScrollableElement as _, ScrollbarAxis},
+    v_flex,
 };
 use gpui_kit::{
     AnyElement, App, Bounds, CursorStyle, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, Window, div, prelude::FluentBuilder as _, relative, rems,
+    ParentElement as _, Pixels, RenderOnce, Role, ScrollDelta, ScrollEvent, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div,
+    point, prelude::FluentBuilder as _, px, relative, rems,
 };
 
-use super::drag::{FractionHandler, drag_surface};
-use super::{CheckerBoard, metrics};
+use super::drag::{FractionHandler, clamp_scroll_offset, drag_surface, pan_surface};
+use super::{Backdrop, CheckerBoard, PixelGrid, metrics};
 use crate::foundations::Tint;
 use crate::foundations::tokens::{icon, radius, space};
 use crate::icons::Ph;
@@ -159,14 +162,22 @@ impl ComparePicture {
     }
 
     /// The picture as a box of its size.
-    fn sized(self, checkered: bool) -> (AnyElement, Option<PictureLabel>, Pixels, Pixels) {
+    fn sized(
+        self,
+        checkered: bool,
+        backdrop: Backdrop,
+        pixel_grid: Option<f32>,
+    ) -> (AnyElement, Option<PictureLabel>, Pixels, Pixels) {
         let element = div()
             .relative()
             .flex_none()
             .w(self.width)
             .h(self.height)
-            .when(checkered, |this| this.child(CheckerBoard::new()))
+            .when(checkered, |this| {
+                this.child(CheckerBoard::new().backdrop(backdrop))
+            })
             .child(div().absolute().inset_0().child(self.element))
+            .when_some(pixel_grid, |this, scale| this.child(PixelGrid::new(scale)))
             .into_any_element();
         (element, self.label, self.width, self.height)
     }
@@ -352,7 +363,7 @@ impl RenderOnce for OpacitySlider {
     }
 }
 
-/// Two versions of a picture laid out in a [`CompareMode`], on a checkerboard.
+/// Two versions of a picture laid out in a [`CompareMode`], on a backdrop.
 #[derive(IntoElement)]
 pub struct ImageCompare {
     id: ElementId,
@@ -362,6 +373,9 @@ pub struct ImageCompare {
     state: CompareState,
     on_split: Option<FractionHandler>,
     checkered: bool,
+    backdrop: Backdrop,
+    pixel_grid: Option<f32>,
+    scroll_handles: Option<(ScrollHandle, ScrollHandle)>,
     handle_label: SharedString,
     mark: Option<Bounds<Pixels>>,
 }
@@ -384,6 +398,9 @@ impl ImageCompare {
             state: CompareState::default(),
             on_split: None,
             checkered: true,
+            backdrop: Backdrop::default(),
+            pixel_grid: None,
+            scroll_handles: None,
             handle_label: "Swipe position".into(),
             mark: None,
         }
@@ -406,9 +423,28 @@ impl ImageCompare {
         self
     }
 
-    /// Whether a checkerboard lies behind the pictures (on by default).
+    /// Whether a backdrop lies behind the pictures (on by default).
     pub fn checkered(mut self, checkered: bool) -> Self {
         self.checkered = checkered;
+        self
+    }
+
+    /// The backdrop painted behind transparent pictures.
+    pub fn backdrop(mut self, backdrop: Backdrop) -> Self {
+        self.backdrop = backdrop;
+        self
+    }
+
+    /// Draws a crisp 1px pixel grid over the pictures when `Some(scale)` (`scale >= 4`).
+    pub fn pixel_grid(mut self, scale: Option<f32>) -> Self {
+        self.pixel_grid = scale;
+        self
+    }
+
+    /// Scroll handles owned by the view: enables drag-to-pan, synchronized side-by-side
+    /// scrolling, and programmatic jump-to-change scrolling.
+    pub fn scroll_handles(mut self, primary: ScrollHandle, secondary: ScrollHandle) -> Self {
+        self.scroll_handles = Some((primary, secondary));
         self
     }
 
@@ -441,38 +477,112 @@ impl RenderOnce for ImageCompare {
 }
 
 /// A scrolling area that keeps `child` in the middle while it is smaller than the area.
-fn centered_scroll(id: impl Into<ElementId>, child: impl IntoElement) -> AnyElement {
+/// When `handle` is supplied, adds drag-to-pan, Shift+wheel horizontal scrolling and
+/// optional peer scroll synchronization.
+fn centered_scroll(
+    id: impl Into<ElementId>,
+    child: impl IntoElement,
+    handle: Option<(ScrollHandle, Option<ScrollHandle>, bool)>,
+) -> AnyElement {
+    let id = id.into();
+    let centered = div()
+        .min_w_full()
+        .min_h_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(child);
+    let Some((handle, peer, allow_left_pan)) = handle else {
+        return div()
+            .id(id)
+            .flex_1()
+            .min_h_0()
+            .overflow_scrollbar()
+            .child(centered)
+            .into_any_element();
+    };
+    let scroll_handle = handle.clone();
+    let scroll_peer = peer.clone();
+    let scroll_area = div()
+        .id((id.clone(), "scroll-area"))
+        .size_full()
+        .flex()
+        .items_start()
+        .overflow_scroll()
+        .track_scroll(&handle)
+        .on_scroll(move |event: &ScrollEvent, window, _| {
+            // Shift + vertical wheel scrolls horizontally (crucial for long sprite strips).
+            if event.modifiers.shift {
+                let dy = match event.delta {
+                    ScrollDelta::Pixels(delta) => f32::from(delta.y),
+                    ScrollDelta::Lines(delta) => delta.y * 40.,
+                };
+                if dy.abs() > 0.01 {
+                    let current = scroll_handle.offset();
+                    let next = clamp_scroll_offset(
+                        point(current.x + px(dy), current.y),
+                        scroll_handle.max_offset(),
+                    );
+                    scroll_handle.set_offset(next);
+                }
+            }
+            // Keep the paired side-by-side pane scrolled in lockstep.
+            if let Some(peer) = &scroll_peer {
+                let src = scroll_handle.clone();
+                let dst = peer.clone();
+                window.on_next_frame(move |_, _| {
+                    let next = clamp_scroll_offset(src.offset(), dst.max_offset());
+                    dst.set_offset(next);
+                });
+            }
+        })
+        .child(centered);
     div()
-        .id(id)
+        .id(id.clone())
+        .relative()
         .flex_1()
         .min_h_0()
-        .overflow_scrollbar()
-        .child(
-            div()
-                .min_w_full()
-                .min_h_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(child),
-        )
+        .min_w_0()
+        .child(scroll_area)
+        .child(pan_surface(
+            (id, "pan"),
+            handle.clone(),
+            peer,
+            allow_left_pan,
+        ))
+        .scrollbar(&handle, ScrollbarAxis::Both)
         .into_any_element()
 }
 
 impl ImageCompare {
     fn side_by_side(self) -> AnyElement {
         let checkered = self.checkered;
-        let columns = [("before", self.before), ("after", self.after)]
+        let backdrop = self.backdrop;
+        let pixel_grid = self.pixel_grid;
+        let both = self.before.is_some() && self.after.is_some();
+        let handles = self.scroll_handles;
+        let columns = [("before", self.before, true), ("after", self.after, false)]
             .into_iter()
-            .filter_map(|(name, picture)| picture.map(|picture| (name, picture)))
-            .map(|(name, picture)| {
-                let (element, label, _, _) = picture.sized(checkered);
+            .filter_map(|(name, picture, is_before)| {
+                picture.map(|picture| (name, picture, is_before))
+            })
+            .map(|(name, picture, is_before)| {
+                let (element, label, _, _) = picture.sized(checkered, backdrop, pixel_grid);
+                let scroll = handles.as_ref().map(|(primary, secondary)| {
+                    if !both {
+                        (primary.clone(), None, true)
+                    } else if is_before {
+                        (primary.clone(), Some(secondary.clone()), true)
+                    } else {
+                        (secondary.clone(), Some(primary.clone()), true)
+                    }
+                });
                 v_flex()
                     .flex_1()
                     .min_w_0()
                     .h_full()
                     .children(label)
-                    .child(centered_scroll((self.id.clone(), name), element))
+                    .child(centered_scroll((self.id.clone(), name), element, scroll))
             });
         h_flex()
             .size_full()
@@ -491,7 +601,7 @@ impl ImageCompare {
         // Each version is centered on the larger one.
         let place = move |picture: ComparePicture| {
             let (left, top) = ((width - picture.width) / 2., (height - picture.height) / 2.);
-            let (element, label, _, _) = picture.sized(false);
+            let (element, label, _, _) = picture.sized(false, self.backdrop, None);
             (div().absolute().left(left).top(top).child(element), label)
         };
         let (before, before_label) = place(before);
@@ -503,8 +613,10 @@ impl ImageCompare {
             .flex_none()
             .w(width)
             .h(height)
-            // One checkerboard under both versions, so the onion skin does not show it twice.
-            .when(self.checkered, |this| this.child(CheckerBoard::new()))
+            // One backdrop under both versions, so the onion skin does not show it twice.
+            .when(self.checkered, |this| {
+                this.child(CheckerBoard::new().backdrop(self.backdrop))
+            })
             .child(before);
         if swipe {
             layers = layers
@@ -527,6 +639,9 @@ impl ImageCompare {
                                 .child(after),
                         ),
                 )
+                .when_some(self.pixel_grid, |this, scale| {
+                    this.child(PixelGrid::new(scale))
+                })
                 .child(CompareHandle::new(
                     (self.id.clone(), "handle"),
                     self.handle_label,
@@ -540,19 +655,26 @@ impl ImageCompare {
                     ))
                 });
         } else {
-            layers = layers.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .opacity(self.state.opacity)
-                    .child(after),
-            );
+            layers = layers
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .opacity(self.state.opacity)
+                        .child(after),
+                )
+                .when_some(self.pixel_grid, |this, scale| {
+                    this.child(PixelGrid::new(scale))
+                });
         }
         let _ = theme;
+        let scroll = self
+            .scroll_handles
+            .map(|(primary, _)| (primary, None, !swipe));
         v_flex()
             .size_full()
             .p(rems(space::L))
-            .child(centered_scroll((self.id.clone(), "scroll"), layers))
+            .child(centered_scroll((self.id.clone(), "scroll"), layers, scroll))
             .when(before_label.is_some() || after_label.is_some(), |this| {
                 this.child(
                     h_flex()
@@ -570,7 +692,7 @@ impl ImageCompare {
         let Some(picture) = self.after else {
             return div().into_any_element();
         };
-        let (element, _, _, _) = picture.sized(self.checkered);
+        let (element, _, _, _) = picture.sized(self.checkered, self.backdrop, self.pixel_grid);
         let frame = self.mark.map(|mark| {
             div()
                 .absolute()
@@ -584,12 +706,15 @@ impl ImageCompare {
         });
         // The frame sits over the picture, in its coordinates.
         let layers = div().relative().flex_none().child(element).children(frame);
+        let scroll = self
+            .scroll_handles
+            .map(|(primary, _)| (primary, None, true));
         div()
             .size_full()
             .p(rems(space::L))
             .flex()
             .flex_col()
-            .child(centered_scroll((self.id.clone(), "scroll"), layers))
+            .child(centered_scroll((self.id.clone(), "scroll"), layers, scroll))
             .into_any_element()
     }
 }

@@ -830,6 +830,36 @@ image-frames = { $count ->
     [one] 1 kare
    *[other] { $count } kare
 }
+image-layers = { $count ->
+    [one] 1 katman
+   *[other] { $count } katman
+}
+image-view-image = Resim
+image-view-grid = Izgara
+image-view-animate = Animasyon
+image-pixel-crisp = Keskin pikseller (en yakın komşu)
+image-pixel-smooth = Yumuşak pikseller
+image-pixel-grid = Piksel ızgarası (%400+)
+image-backdrop-checker = Arka plan: Dama tahtası
+image-backdrop-checker-light = Arka plan: Açık dama tahtası
+image-backdrop-solid-dark = Arka plan: Koyu
+image-backdrop-solid-light = Arka plan: Açık
+image-backdrop-solid-neutral = Arka plan: Nötr gri
+image-jump-change = Değişen alana odaklan
+image-next-changed-frame = Sonraki değişen kare
+image-changed-frames = { $count ->
+    [one] 1 kare değişti
+   *[other] { $count } kare değişti
+}
+image-frame-counter = { $current } / { $total }
+image-prev-frame = Önceki kare
+image-next-frame = Sonraki kare
+image-fps = { $fps } fps
+image-fps-tooltip = Animasyon hızı (değiştirmek için tıkla)
+image-sheet-grid = { $width } × { $height } · { $count }k
+image-sheet-grid-tooltip = Sprite kare boyutu (algılanan boyutlar arasında geçmek için tıkla)
+image-tag-all = Tüm kareler
+image-tag-tooltip = Animasyon etiketi (değiştirmek için tıkla)
 image-difference-comparing = Pikseller karşılaştırılıyor…
 image-difference-none = Hiçbir piksel değişmedi
 image-difference-changed = { $count ->

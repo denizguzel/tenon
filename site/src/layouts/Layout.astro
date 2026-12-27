@@ -1,9 +1,10 @@
 ---
 // The page frame: head, header and footer around the sections.
 import "../styles/global.css";
+import cargo from "../../../Cargo.toml?raw";
 import Footer from "../components/Footer.astro";
 import Header from "../components/Header.astro";
-import { asset } from "../lib/site";
+import { asset, repo } from "../lib/site";
 
 interface Props {
   title?: string;
@@ -13,6 +14,31 @@ const {
   title = "Tenon: the git client that keeps up",
   description = "A free, open-source git client for Windows, macOS and Linux that updates the moment anything changes, including repositories inside WSL.",
 } = Astro.props;
+
+const canonical = new URL(Astro.url.pathname, Astro.site).toString();
+const ogImage = new URL(asset("images/social-preview.png"), Astro.site).toString();
+const version = /^version = "(.+)"/m.exec(cargo)?.[1];
+const structuredData = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "Tenon",
+  description,
+  url: new URL(asset(""), Astro.site).toString(),
+  downloadUrl: `${repo}/releases/latest`,
+  ...(version ? { softwareVersion: version } : {}),
+  applicationCategory: "DeveloperApplication",
+  operatingSystem: "Windows, WSL, macOS, Linux",
+  license: "https://www.apache.org/licenses/LICENSE-2.0",
+  isAccessibleForFree: true,
+  offers: {
+    "@type": "Offer",
+    price: "0",
+    priceCurrency: "USD",
+  },
+  screenshot: ogImage,
+  softwareHelp: `${repo}/discussions`,
+  sameAs: [repo],
+};
 ---
 
 <!doctype html>
@@ -22,12 +48,22 @@ const {
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <meta property="og:site_name" content="Tenon" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content={new URL(asset("images/social-preview.png"), Astro.site)} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta property="og:image:alt" content="Tenon: the git client that keeps up on Windows, WSL, macOS and Linux" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
     <link rel="icon" type="image/png" href={asset("tenon.png")} />
+    <script is:inline type="application/ld+json" set:html={JSON.stringify(structuredData)} />
   </head>
   <body>
     <div class="page">

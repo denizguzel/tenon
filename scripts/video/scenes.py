@@ -77,6 +77,7 @@ def history(d):
 
 def previews(d, caption=True, notebook=False):
     """lighthouse's uncommitted changes, from its Local Changes."""
+    d.click(('role:listitem label:"Cargo.lock"', 90), move=0.4, hold=0.1, wait=600)
     d.click("role:tab label:Packages", move=0.4, hold=0.1)
     if caption:
         d.caption("Previews that read the file: ", "lockfiles, images", seconds=4.6)
@@ -199,10 +200,59 @@ def tour(d):
     d.end(4.0, "Tenon", "A git client for Windows, macOS and Linux")
 
 
+def sprites(d):
+    """Focused demo of pixel art, sprite sheet Grid/Animate and native .aseprite diffing."""
+    d.setup(tab("lighthouse"), wait=1500)
+    d.setup(('role:listitem label:"assets/hero_run.png"', 90), wait=1200)
+    d.snap(wait=300, fade=0)
+    d.caption("Sprite sheets wrap into a crisp grid, ", "automatically", seconds=2.8, delay=0.2)
+    d.cam((1300, 480, 1.25), seconds=0.8)
+    d.wait(1.6)
+
+    d.cursor_on()
+    d.caption("Step through or animate frames ", "side by side", seconds=3.4, delay=0.2)
+    d.click("role:tab label:Animate", move=0.45, hold=0.2, wait=900)
+    d.cam((1300, 480, 1.3), seconds=0.6)
+    d.wait(1.4)
+
+    d.caption("Crisp pixels, pixel grid, ", "and instant backdrop switching", seconds=3.2, delay=0.1)
+    d.click('role:button label:"Pause animation"', move=0.4, hold=0.15, wait=300)
+    d.click('role:button label:"Pixel grid (400%+)"', move=0.4, hold=0.2, wait=500)
+    d.click('role:button label:"Backdrop: Checkerboard"', move=0.35, hold=0.2, wait=700)
+    d.wait(1.2)
+
+    d.caption("Inspect changed pixels frame by frame", seconds=2.4, delay=0.1)
+    d.click("role:tab label:Difference", move=0.4, hold=0.2, wait=800)
+    d.wait(1.4)
+
+    # Restore clean side-by-side + dark checker, then showcase native .aseprite diffing.
+    d.click("role:tab label:\"Side by side\"", move=0.35, hold=0.1, wait=400)
+    d.click('role:button label:"Pixel grid (400%+)"', move=0.3, hold=0.1, wait=200)
+    for label in (
+        "Backdrop: Light checkerboard",
+        "Backdrop: Dark",
+        "Backdrop: Light",
+        "Backdrop: Neutral gray",
+    ):
+        d.setup(f'role:button label:"{label}"', wait=150)
+
+    d.cam(FULL, seconds=0.5)
+    d.caption("Native .aseprite previews, ", "with layers, frames and tags", seconds=3.6, delay=0.15)
+    d.click(('role:listitem label:"assets/beacon.aseprite"', 90), move=0.5, hold=0.2, wait=1000)
+    d.cam((1300, 480, 1.3), seconds=0.6)
+    d.wait(1.2)
+    d.click('role:button label:"All frames"', move=0.45, hold=0.2, wait=700)
+    d.click('role:button label:"Idle"', move=0.3, hold=0.2, wait=900)
+    d.click("role:tab label:Grid", move=0.4, hold=0.2, wait=900)
+    d.cursor_off()
+    d.cam(FULL, seconds=0.5)
+    d.wait(1.2)
+
+
 if __name__ == "__main__":
     name, out = sys.argv[1], sys.argv[2]
     repos = sys.argv[3] if len(sys.argv) > 3 else "/tmp/tenon-video/repos"
     d = Director(out, repos)
-    {"hero": hero, "tour": tour}[name](d)
+    {"hero": hero, "tour": tour, "sprites": sprites}[name](d)
     d.save()
     print(f"{name}: {d.shots} screenshots, {d.t:.1f} s")

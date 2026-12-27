@@ -2,7 +2,7 @@
 # Packs the Linux executable as a .deb (Debian, Ubuntu, Mint) and an .rpm (Fedora,
 # openSUSE), what a release publishes next to the tar.gz. Both install Tenon under /usr,
 # declare the libraries it needs, and add Tenon's own package repository
-# (https://denizguzel.github.io/tenon/apt and /rpm, built by .github/workflows/pages.yml)
+# (https://handcut-sh.github.io/tenon/apt and /rpm, built by .github/workflows/pages.yml)
 # so that updates come with the system's updates. A package-installed Tenon does not
 # update itself (`update::package_managed`).
 # Usage: scripts/package-linux.sh EXECUTABLE [--out DIR] [--no-rpm]
@@ -25,7 +25,7 @@ mkdir -p "$out"; out=$(realpath "$out")
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
 # 0.11.0-rc.1 sorts before 0.11.0 in both formats only as 0.11.0~rc.1.
 pkgversion=$(printf '%s' "$version" | tr - '~')
-site=https://denizguzel.github.io/tenon
+site=https://handcut-sh.github.io/tenon
 key_name="Tenon package signing"
 
 stage=$(mktemp -d)
@@ -76,13 +76,13 @@ cat >"$deb/DEBIAN/control" <<CONTROL
 Package: tenon
 Version: $pkgversion
 Architecture: amd64
-Maintainer: Tenon <https://github.com/denizguzel/tenon>
+Maintainer: Handcut <denizguzel@users.noreply.github.com>
 Installed-Size: $size
 Depends: libc6 (>= 2.35), libgcc-s1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libvulkan1, git (>= 1:2.34)
 Recommends: mesa-vulkan-drivers
 Section: vcs
 Priority: optional
-Homepage: $site/
+Homepage: https://github.com/handcut-sh/tenon
 Description: Git client that shows every change the moment it is made
  Tenon refreshes repositories live, without pressing F5, on Linux, macOS,
  Windows and inside WSL.
@@ -116,7 +116,7 @@ Version: $pkgversion
 Release: 1
 Summary: Git client that shows every change the moment it is made
 License: Apache-2.0
-URL: $site/
+URL: https://github.com/handcut-sh/tenon
 # The libraries ldd lists are found by rpm itself; these two are opened at run time.
 Requires: git-core >= 2.34
 Requires: libxkbcommon-x11.so.0()(64bit)

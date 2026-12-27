@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the latest Tenon on macOS or Linux:
 #
-#   curl -fsSL https://denizguzel.github.io/tenon/install.sh | sh
+#   curl -fsSL https://handcut-sh.github.io/tenon/install.sh | sh
 #
 # macOS: Tenon.app goes to /Applications (~/Applications if that is not writable) and
 # starts. Files downloaded by curl carry no quarantine flag, so Gatekeeper does not stop
@@ -15,7 +15,7 @@
 
 set -eu
 
-repo=denizguzel/tenon
+repo=handcut-sh/tenon
 
 say() {
     printf 'tenon: %s\n' "$*"

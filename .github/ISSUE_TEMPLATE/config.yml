@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions & ideas
+    url: https://github.com/handcut-sh/tenon/discussions
+    about: Ask how something works, share workflows, or discuss ideas before opening an issue.

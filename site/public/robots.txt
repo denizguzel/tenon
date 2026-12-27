@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://handcut-sh.github.io/tenon/sitemap.xml

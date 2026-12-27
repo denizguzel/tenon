@@ -18,9 +18,10 @@ size="1536 828"
 case "$name" in
     hero) media=tenon-demo poster=105 ;;
     tour) media=tenon-tour poster=825 ;;
+    sprites) media=tenon-sprites poster=60 ;;
     shots) size="1440 860" ;;
     gif) size="880 520" ;;
-    *) echo "make.sh: hero, tour, shots or gif" >&2; exit 2 ;;
+    *) echo "make.sh: hero, tour, sprites, shots or gif" >&2; exit 2 ;;
 esac
 
 "$here/demo-repos.sh" "$repos"
@@ -31,7 +32,7 @@ case "$name" in
     shots)
         uv run -q --with pillow python "$here/shots.py" "$scene" "$repos"
         for image in history-dark history-light local-changes ai-commit merge-dialog \
-            conflict-editor worktrees previews social-preview; do
+            conflict-editor worktrees previews pixel-previews social-preview; do
             cp "$scene/$image.png" "$images/$image.png"
         done
         exit 0 ;;

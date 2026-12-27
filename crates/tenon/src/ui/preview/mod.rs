@@ -81,11 +81,11 @@ pub(crate) fn diff(
         _ => Default::default(),
     };
     // A picture kept in Git LFS: its diff is the pointer's, its sides the picture.
-    let lfs_picture = facts.lfs.is_some() && image::format(path).is_some();
+    let lfs_picture = facts.lfs.is_some() && image::is_supported(path);
     let kind = match &diff.content {
         // A link or a submodule is not the file its name suggests.
         _ if facts.link.is_some() || facts.submodule.is_some() => None,
-        DiffContent::Binary if image::format(path).is_some() => Some(Kind::Image),
+        DiffContent::Binary if image::is_supported(path) => Some(Kind::Image),
         DiffContent::Binary => Some(Kind::Binary),
         DiffContent::Text { .. } if lfs_picture => Some(Kind::Image),
         DiffContent::Text { .. } if image::format(path) == Some(ImageFormat::Svg) => {

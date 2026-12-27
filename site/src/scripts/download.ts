@@ -28,7 +28,7 @@ if (system) {
     icon.hidden = icon.dataset.downloadIcon !== system;
   });
 }
-fetch("https://api.github.com/repos/denizguzel/tenon/releases/latest")
+fetch("https://api.github.com/repos/handcut-sh/tenon/releases/latest")
   .then((response) => (response.ok ? response.json() : null))
   .then((release) => {
     if (!release) return;

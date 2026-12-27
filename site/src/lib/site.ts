@@ -8,7 +8,7 @@ export const asset = (path: string) => `${base}${path}`;
 /** The address of a page ("changelog") or of a section of the home page ("#speed"). */
 export const page = (path: string) => `${base}${path}`;
 
-export const repo = "https://github.com/denizguzel/tenon";
+export const repo = "https://github.com/handcut-sh/tenon";
 
 /** Classes of a secondary (outlined) button. */
 export const secondary =

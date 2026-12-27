@@ -10,10 +10,11 @@ use tenon_kit::foundations::{Badge, Tone};
 use tenon_kit::icons::Ph;
 use tenon_kit::preview::hex::{self, ROW_BYTES};
 use tenon_kit::preview::{
-    ChangeKind, ChangeRow, CheckerBoard, CollapsedRow, CompareHandle, CompareMode, ComparePicture,
-    CompareState, DataTreeRow, Delta, DiffLine, FactRow, HexRow, ImageCompare, LineTag,
-    MarkdownBody, NotebookCell, NotebookCellHeader, OpacitySlider, OutputLabel, PaneLabel,
-    PictureLabel, PreviewCard, PreviewFrame, SummaryBar, Transition, ValueKind, ZoomBar, ZoomStep,
+    Backdrop, ChangeKind, ChangeRow, CheckerBoard, CollapsedRow, CompareHandle, CompareMode,
+    ComparePicture, CompareState, DataTreeRow, Delta, DiffLine, FactRow, HexRow, ImageCompare,
+    LineTag, MarkdownBody, NotebookCell, NotebookCellHeader, OpacitySlider, OutputLabel, PaneLabel,
+    PictureLabel, PixelGrid, PreviewCard, PreviewFrame, SummaryBar, Transition, ValueKind, ZoomBar,
+    ZoomStep,
 };
 
 use super::{Story, specimen, stateless, variants};
@@ -177,12 +178,12 @@ fn frames(_: &mut Window, cx: &mut App) -> AnyElement {
 
 fn checker_boards(_: &mut Window, cx: &mut App) -> AnyElement {
     let theme = cx.theme();
-    let tile = |size: f32, content: AnyElement| {
+    let tile = |size: f32, backdrop: Backdrop, content: AnyElement| {
         div()
             .relative()
             .w(rems(size))
             .h(rems(size / 1.5))
-            .child(CheckerBoard::new())
+            .child(CheckerBoard::new().backdrop(backdrop))
             .child(content)
     };
     let shape = div()
@@ -193,15 +194,30 @@ fn checker_boards(_: &mut Window, cx: &mut App) -> AnyElement {
         .rounded_full()
         .bg(theme.primary.opacity(0.6))
         .into_any_element();
-    specimen(
-        "Checker board",
-        "Behind pictures that may be transparent; it fills its relatively positioned parent.",
-        variants()
-            .variant("Empty", tile(12., div().into_any_element()))
-            .variant("Under a half see-through shape", tile(12., shape))
-            .variant("Wide", tile(24., div().into_any_element())),
-    )
-    .into_any_element()
+    let grid_box = div()
+        .relative()
+        .w(rems(12.))
+        .h(rems(8.))
+        .child(CheckerBoard::new().backdrop(Backdrop::SolidDark))
+        .child(PixelGrid::new(8.));
+    v_flex()
+        .w_full()
+        .child(specimen(
+            "Backdrops",
+            "Behind pictures that may be transparent; switches between theme checker, light checker and solid surfaces.",
+            variants()
+                .variant("Checker", tile(10., Backdrop::Checker, div().into_any_element()))
+                .variant("Light checker", tile(10., Backdrop::CheckerLight, div().into_any_element()))
+                .variant("Solid dark", tile(10., Backdrop::SolidDark, shape))
+                .variant("Solid light", tile(10., Backdrop::SolidLight, div().into_any_element()))
+                .variant("Neutral gray", tile(10., Backdrop::SolidNeutral, div().into_any_element())),
+        ))
+        .child(specimen(
+            "Pixel grid",
+            "Crisp 1px grid painted over magnified pixel art (400% and above).",
+            variants().variant("8× pixel grid", grid_box),
+        ))
+        .into_any_element()
 }
 
 /// A stand-in for a picture: a colored box with a shape on it, partly see-through.

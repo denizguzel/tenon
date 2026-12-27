@@ -12,7 +12,7 @@ publish.workspace = true
 windows-app-id = "8C96D21D-DDC0-4341-A9E4-9A24382FD94F"
 # The macOS bundle identifier (Info.plist, written by scripts/build-macos.sh). Settings
 # and permissions macOS keeps per app hang on it; never change it.
-macos-bundle-id = "io.github.denizguzel.tenon"
+macos-bundle-id = "io.github.handcut-sh.tenon"
 
 [dependencies]
 tenon-model.workspace = true

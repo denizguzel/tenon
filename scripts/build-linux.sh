@@ -62,7 +62,7 @@ it says a library cannot be found, install these (most desktops have them alread
     Arch:            sudo pacman -S libxkbcommon-x11 vulkan-icd-loader
     openSUSE:        sudo zypper install libxkbcommon-x11-0 libvulkan1
 
-https://github.com/denizguzel/tenon
+https://github.com/handcut-sh/tenon
 README
 tar -C "$stage" --owner=0 --group=0 -czf "$out/$name.tar.gz" "$name"
 ls -l "$out/$name" "$out/$name.tar.gz"

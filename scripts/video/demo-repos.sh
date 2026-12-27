@@ -76,9 +76,11 @@ c "$MIRA" $MIRA_MAIL README.md "Add a quick start to the README"
 c "$BEN" $BEN_MAIL main.rs "Add --json output"
 c "$BEN" $BEN_MAIL main.rs "Add shell completions"
 py "$here/fixtures/banner.py" assets/banner.png 1
+py "$here/fixtures/spritesheet.py" assets/hero_run.png 1
+python3 "$here/fixtures/aseprite.py" assets/beacon.aseprite 1
 cp "$here/fixtures/Cargo.before.lock" Cargo.lock
 py "$here/fixtures/notebook.py" analysis/startup.ipynb 1
-git add -A && as "$MIRA" $MIRA_MAIL "Banner, lockfile and startup notebook"
+git add -A && as "$MIRA" $MIRA_MAIL "Banner, sprites, lockfile and startup notebook"
 git tag v0.2.0
 origin lighthouse
 # A branch to merge: it changes the parser, as main does afterwards.
@@ -106,6 +108,8 @@ git worktree add -q -b fix/locale-numbers ../lighthouse-locale
  seq -f "Locale test %g" 14 >> src/tests.rs)
 # The uncommitted changes the previews show.
 py "$here/fixtures/banner.py" assets/banner.png 2
+py "$here/fixtures/spritesheet.py" assets/hero_run.png 2
+python3 "$here/fixtures/aseprite.py" assets/beacon.aseprite 2
 cp "$here/fixtures/Cargo.after.lock" Cargo.lock
 py "$here/fixtures/notebook.py" analysis/startup.ipynb 2
 }

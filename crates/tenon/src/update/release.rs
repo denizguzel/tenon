@@ -224,8 +224,8 @@ pub(super) fn sha256_file(path: &Path) -> io::Result<String> {
 mod tests {
     use super::*;
 
-    const PAGE: &str = "https://github.com/denizguzel/tenon/releases/tag/v0.3.0";
-    const BASE: &str = "https://github.com/denizguzel/tenon/releases/download/v0.3.0";
+    const PAGE: &str = "https://github.com/handcut-sh/tenon/releases/tag/v0.3.0";
+    const BASE: &str = "https://github.com/handcut-sh/tenon/releases/download/v0.3.0";
 
     /// One release of GitHub's answer.
     fn release(tag: &str, url: &str, extra: &str) -> String {
@@ -272,13 +272,13 @@ mod tests {
 
     #[test]
     fn every_release_since_the_running_one_brings_its_notes() {
-        let page = |v: &str| format!("https://github.com/denizguzel/tenon/releases/tag/v{v}");
+        let page = |v: &str| format!("https://github.com/handcut-sh/tenon/releases/tag/v{v}");
         let json = format!(
             "[{},{},{},{},{},{}]",
             release("v0.4.0", &page("0.4.0"), ""),
             release("v0.4.2", &page("0.4.2"), ""),
-            r#"{"tag_name":"v0.4.1","html_url":"https://github.com/denizguzel/tenon/releases/tag/v0.4.1","body":"fixes"}"#,
-            r#"{"tag_name":"v0.3.0","html_url":"https://github.com/denizguzel/tenon/releases/tag/v0.3.0","body":"  "}"#,
+            r#"{"tag_name":"v0.4.1","html_url":"https://github.com/handcut-sh/tenon/releases/tag/v0.4.1","body":"fixes"}"#,
+            r#"{"tag_name":"v0.3.0","html_url":"https://github.com/handcut-sh/tenon/releases/tag/v0.3.0","body":"  "}"#,
             release("v0.5.0", &page("0.5.0"), r#","prerelease":true"#),
             release("v0.2.1", &page("0.2.1"), ""),
         );
@@ -314,12 +314,12 @@ mod tests {
     #[test]
     fn only_this_repositorys_pages_are_trusted() {
         for url in [
-            "https://evil.example/denizguzel/tenon/releases",
-            "http://github.com/denizguzel/tenon/releases",
-            "https://github.com/denizguzel/tenon-evil/releases",
-            "https://github.com/denizguzel/tenon/releases?x=1&y=2",
-            "https://github.com/denizguzel/tenon/",
-            "https://github.com/denizguzel/tenon/releases/tag/v1 & calc",
+            "https://evil.example/handcut-sh/tenon/releases",
+            "http://github.com/handcut-sh/tenon/releases",
+            "https://github.com/handcut-sh/tenon-evil/releases",
+            "https://github.com/handcut-sh/tenon/releases?x=1&y=2",
+            "https://github.com/handcut-sh/tenon/",
+            "https://github.com/handcut-sh/tenon/releases/tag/v1 & calc",
         ] {
             assert!(!is_release_url(url), "{url}");
             assert_eq!(decide("0.2.0", &answer("v9.0.0", url, "")).unwrap(), None);
@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn waiting_for_the_file_skips_a_release_until_it_is_there() {
-        let page = |v: &str| format!("https://github.com/denizguzel/tenon/releases/tag/v{v}");
+        let page = |v: &str| format!("https://github.com/handcut-sh/tenon/releases/tag/v{v}");
         let with_file = |v: &str| {
             release(
                 &format!("v{v}"),

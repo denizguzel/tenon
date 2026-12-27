@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 pub(crate) use release::{Available, Download, is_release_url};
 
 /// The GitHub repository that publishes the releases.
-pub(crate) const REPO: &str = "denizguzel/tenon";
+pub(crate) const REPO: &str = "handcut-sh/tenon";
 
 /// What the restarted process is given, so it waits for the old one and tidies up.
 pub(crate) const UPDATED_ARG: &str = "--updated";

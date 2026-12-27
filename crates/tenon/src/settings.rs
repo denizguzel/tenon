@@ -228,6 +228,12 @@ pub(crate) struct DiffPreferences {
     pub(crate) clock_style: crate::commits::ClockStyle,
     /// How two versions of a changed picture are compared.
     pub(crate) image_mode: ImageMode,
+    /// Backdrop behind transparent pictures (checkerboard or solid surface).
+    pub(crate) image_backdrop: ImageBackdrop,
+    /// Pixel rendering mode: automatic crisp pixels for sprites, always crisp, or smooth.
+    pub(crate) image_pixel_mode: ImagePixelMode,
+    /// Draw a 1px pixel grid over magnified pictures (when zoomed to 400% or higher).
+    pub(crate) image_pixel_grid: bool,
     /// How files with a preview of their own (Markdown, data files…) show their changes.
     pub(crate) preview_mode: PreviewMode,
     /// Where a repository's views (Local Changes, History, References) are switched.
@@ -280,6 +286,49 @@ pub(crate) enum ImageMode {
     Difference,
 }
 
+/// Backdrop behind transparent pictures.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ImageBackdrop {
+    /// Theme-aware checkerboard.
+    #[default]
+    Checker,
+    /// Light checkerboard (high contrast for dark pixel art in dark mode).
+    CheckerLight,
+    /// Solid dark surface (high contrast for bright/glow sprites).
+    SolidDark,
+    /// Solid light surface (high contrast for dark outlines).
+    SolidLight,
+    /// Neutral mid-gray surface.
+    SolidNeutral,
+}
+
+#[cfg_attr(not(gui), allow(dead_code))]
+impl ImageBackdrop {
+    pub(crate) fn next(self) -> Self {
+        match self {
+            Self::Checker => Self::CheckerLight,
+            Self::CheckerLight => Self::SolidDark,
+            Self::SolidDark => Self::SolidLight,
+            Self::SolidLight => Self::SolidNeutral,
+            Self::SolidNeutral => Self::Checker,
+        }
+    }
+}
+
+/// Whether magnified raster pictures use crisp nearest-neighbor pixels or smooth scaling.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ImagePixelMode {
+    /// Crisp nearest-neighbor for small sprites, strips and Aseprite files; smooth for photos.
+    #[default]
+    Auto,
+    /// Always crisp nearest-neighbor when magnified.
+    Crisp,
+    /// Always smooth scaling.
+    Smooth,
+}
+
 impl Default for DiffPreferences {
     fn default() -> Self {
         Self {
@@ -299,6 +348,9 @@ impl Default for DiffPreferences {
             date_style: crate::commits::DateStyle::DayMonthYearSlash,
             clock_style: crate::commits::ClockStyle::TwentyFourHour,
             image_mode: ImageMode::SideBySide,
+            image_backdrop: ImageBackdrop::Checker,
+            image_pixel_mode: ImagePixelMode::Auto,
+            image_pixel_grid: false,
             preview_mode: PreviewMode::Changes,
             view_switcher: ViewSwitcher::Sidebar,
         }

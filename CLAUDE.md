@@ -306,7 +306,7 @@ The prototype (agent in WSL, live status in a gpui-kit window) is done. [`docs/R
 
 ## Status
 
-- GitHub repo: `denizguzel/tenon` (public), default branch `master`.
+- GitHub repo: `handcut-sh/tenon` (public), default branch `master`.
 - 2026-12-09, change to event in this repo (release): ~16 ms, of which 10 ms is debounce and ~5.6 ms is status.
 - 2026-12-09: Rust 1.100 (MSVC) installed on Windows via winget/rustup. VS Build Tools 2026 was already there.
   - Measured from Windows (release builds, this repo): Windows `tenon-probe` → `wsl.exe --exec` → Linux agent has change-to-event p50 16.8 ms, p95 18.5 ms.

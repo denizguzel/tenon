@@ -66,6 +66,7 @@ def commit_message(d):
 def previews(d):
     """A lockfile and an image, side by side in one picture."""
     d.setup(tab("lighthouse"), wait=1500)
+    d.setup(('role:listitem label:"Cargo.lock"', 90), wait=1000)
     d.setup("role:tab label:Packages", wait=800)
     d.settle("lockfile")
     height = 384
@@ -85,6 +86,47 @@ def previews(d):
         ImageDraw.Draw(sheet).rounded_rectangle((x, 0, x + picture.width - 1, height - 1), 12,
                                                 outline=(80, 82, 92, 255), width=2)
     sheet.save(os.path.join(d.out, "previews.png"))
+
+
+def pixel_previews(d):
+    """A sprite sheet wrapped into a Grid and a multi-layer .aseprite preview side by side."""
+    d.setup(('role:listitem label:"assets/hero_run.png"', 90), wait=1400)
+    d.settle("sprite-grid")
+    box = d.box('role:tab label:"Side by side"')
+    sprite = d.open("sprite-grid")
+    height = 500
+    x0, y0 = box[0] - 14, box[1] - 8
+    sprite = sprite.crop((x0, y0, sprite.width, min(sprite.height, y0 + height)))
+
+    d.setup(('role:listitem label:"assets/beacon.aseprite"', 90), wait=1400)
+    # Pause on a bright beam frame and turn on Pixel grid for a crisp pixel-art showcase.
+    d.setup('role:button label:"Pause animation"', wait=300)
+    d.setup('role:button label:"Pixel grid (400%+)"', wait=400)
+    d.settle("aseprite-view")
+    box2 = d.box('role:tab label:"Side by side"')
+    ase = d.open("aseprite-view")
+    x1, y1 = box2[0] - 14, box2[1] - 8
+    ase = ase.crop((x1, y1, ase.width, min(ase.height, y1 + height)))
+    # Restore Pixel grid off so later shots stay clean.
+    d.setup('role:button label:"Pixel grid (400%+)"', wait=200)
+
+    gap = 20
+    w = sprite.width + gap + ase.width
+    h = max(sprite.height, ase.height)
+    sheet = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    for picture, x in ((sprite, 0), (ase, sprite.width + gap)):
+        mask = Image.new("L", picture.size, 0)
+        ImageDraw.Draw(mask).rounded_rectangle(
+            (0, 0, picture.width - 1, picture.height - 1), 12, fill=255
+        )
+        sheet.paste(picture, (x, 0), mask)
+        ImageDraw.Draw(sheet).rounded_rectangle(
+            (x, 0, x + picture.width - 1, picture.height - 1),
+            12,
+            outline=(80, 82, 92, 255),
+            width=2,
+        )
+    sheet.save(os.path.join(d.out, "pixel-previews.png"))
 
 
 def merge(d):
@@ -137,5 +179,15 @@ def social_preview(d):
 if __name__ == "__main__":
     out = sys.argv[1]
     d = Director(out, sys.argv[2] if len(sys.argv) > 2 else "/tmp/tenon-video/repos")
-    for picture in (history, changes, commit_message, previews, merge, worktrees, conflict, social_preview):
+    for picture in (
+        history,
+        changes,
+        commit_message,
+        previews,
+        pixel_previews,
+        merge,
+        worktrees,
+        conflict,
+        social_preview,
+    ):
         picture(d)

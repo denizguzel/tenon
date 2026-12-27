@@ -10,7 +10,7 @@ use super::CREATE_NO_WINDOW;
 
 const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tenon";
 const EXECUTABLE: &str = "tenon.exe";
-const PUBLISHER: &str = "Tenon";
+const PUBLISHER: &str = "Handcut";
 
 pub(crate) fn dir() -> Option<PathBuf> {
     Some(

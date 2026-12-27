@@ -9,18 +9,20 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/denizguzel/tenon/releases/latest"><img src="https://img.shields.io/github/v/release/denizguzel/tenon?label=download&color=1f9d74" alt="Latest release"></a>
+  <a href="https://github.com/handcut-sh/tenon/releases/latest"><img src="https://img.shields.io/github/v/release/handcut-sh/tenon?label=download&color=1f9d74" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Windows%20%C2%B7%20WSL%20%C2%B7%20macOS%20%C2%B7%20Linux-555" alt="Windows, WSL, macOS and Linux">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-555" alt="Apache-2.0"></a>
 </p>
 
 <p align="center">
+  <a href="https://handcut-sh.github.io/tenon/"><b>Website</b></a> ·
   <a href="#install"><b>Install</b></a> ·
   <a href="#no-refresh-button-needed">Live refresh</a> ·
   <a href="#everything-you-do-in-git-every-day">Features</a> ·
   <a href="#commit-messages-written-by-ai-if-you-want-them">AI messages</a> ·
   <a href="#previews-that-read-the-file-for-you">Previews</a> ·
-  <a href="#how-it-works">How it works</a>
+  <a href="#how-it-works">How it works</a> ·
+  <a href="https://github.com/handcut-sh/tenon/discussions">Discussions</a>
 </p>
 
 <p align="center">
@@ -35,11 +37,11 @@
 **macOS and Linux:** run this in a terminal.
 
 ```sh
-curl -fsSL https://denizguzel.github.io/tenon/install.sh | sh
+curl -fsSL https://handcut-sh.github.io/tenon/install.sh | sh
 ```
 
 **Debian, Ubuntu, Mint, Fedora, openSUSE:** download the `.deb` or the `.rpm` from the
-[latest release](https://github.com/denizguzel/tenon/releases/latest) and install it:
+[latest release](https://github.com/handcut-sh/tenon/releases/latest) and install it:
 
 ```sh
 sudo apt install ./tenon_*_amd64.deb        # Debian, Ubuntu, Mint
@@ -51,7 +53,7 @@ The package brings the libraries Tenon needs and adds Tenon's signed package
 repository, so later versions come with your system's updates.
 
 **Windows:** download `tenon-<version>-windows-x64-setup.exe` from the
-[latest release](https://github.com/denizguzel/tenon/releases/latest) and run it. If
+[latest release](https://github.com/handcut-sh/tenon/releases/latest) and run it. If
 SmartScreen warns, choose **More info**, then **Run anyway**.
 
 You need Git 2.34 or newer. Apart from the Linux packages nothing needs administrator
@@ -275,8 +277,10 @@ cargo build -p tenon             # macOS, Windows and Linux (scripts/linux-deps.
 scripts/build-windows.sh         # Windows build from WSL, with the Linux companion embedded
 ```
 
-The plan and what's done so far are in [docs/ROADMAP.md](docs/ROADMAP.md), releases in
-[RELEASING.md](RELEASING.md), changes in [CHANGELOG.md](CHANGELOG.md).
+The plan and what's done so far are in [docs/ROADMAP.md](docs/ROADMAP.md), contributing
+notes in [CONTRIBUTING.md](CONTRIBUTING.md), releases in [RELEASING.md](RELEASING.md),
+changes in [CHANGELOG.md](CHANGELOG.md). Questions and ideas are welcome in
+[Discussions](https://github.com/handcut-sh/tenon/discussions).
 
 ## License
 

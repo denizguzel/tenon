@@ -25,10 +25,10 @@ AppName=Tenon
 ; "Installed apps" shows this name; without it Inno appends "version <AppVersion>".
 AppVerName=Tenon
 AppVersion={#AppVersion}
-AppPublisher=Tenon
-AppPublisherURL=https://github.com/denizguzel/tenon
-AppSupportURL=https://github.com/denizguzel/tenon/issues
-AppUpdatesURL=https://github.com/denizguzel/tenon/releases
+AppPublisher=Handcut
+AppPublisherURL=https://github.com/handcut-sh/tenon
+AppSupportURL=https://github.com/handcut-sh/tenon/issues
+AppUpdatesURL=https://github.com/handcut-sh/tenon/releases
 DefaultDirName={userpf}\Tenon
 DefaultGroupName=Tenon
 DisableProgramGroupPage=yes

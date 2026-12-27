@@ -3,7 +3,7 @@ import { defineConfig } from "astro/config";
 import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
-  site: "https://denizguzel.github.io",
+  site: "https://handcut-sh.github.io",
   base: "/tenon",
   vite: { plugins: [tailwindcss()] },
 });

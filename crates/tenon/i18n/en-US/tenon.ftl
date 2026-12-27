@@ -766,6 +766,36 @@ image-frames = { $count ->
     [one] 1 frame
    *[other] { $count } frames
 }
+image-layers = { $count ->
+    [one] 1 layer
+   *[other] { $count } layers
+}
+image-view-image = Image
+image-view-grid = Grid
+image-view-animate = Animate
+image-pixel-crisp = Crisp pixels (nearest-neighbor)
+image-pixel-smooth = Smooth pixels
+image-pixel-grid = Pixel grid (400%+)
+image-backdrop-checker = Backdrop: Checkerboard
+image-backdrop-checker-light = Backdrop: Light checkerboard
+image-backdrop-solid-dark = Backdrop: Dark
+image-backdrop-solid-light = Backdrop: Light
+image-backdrop-solid-neutral = Backdrop: Neutral gray
+image-jump-change = Focus changed area
+image-next-changed-frame = Next changed frame
+image-changed-frames = { $count ->
+    [one] 1 frame changed
+   *[other] { $count } frames changed
+}
+image-frame-counter = { $current } / { $total }
+image-prev-frame = Previous frame
+image-next-frame = Next frame
+image-fps = { $fps } fps
+image-fps-tooltip = Animation speed (click to change)
+image-sheet-grid = { $width } × { $height } · { $count }f
+image-sheet-grid-tooltip = Sprite frame size (click to cycle detected sizes)
+image-tag-all = All frames
+image-tag-tooltip = Animation tag (click to switch)
 image-difference-comparing = Comparing pixels…
 image-difference-none = No pixels changed
 image-difference-changed = { $count ->
