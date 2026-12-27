@@ -82,7 +82,7 @@ cat >"$app/Contents/Info.plist" <<EOF
     <key>LSMinimumSystemVersion</key><string>11.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
-    <key>NSHumanReadableCopyright</key><string>Apache-2.0</string>
+    <key>NSHumanReadableCopyright</key><string>MIT</string>
 </dict>
 </plist>
 EOF

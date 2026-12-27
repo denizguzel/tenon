@@ -41,4 +41,4 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the architecture and [docs/ROADMAP.md](
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the [Apache-2.0](LICENSE) license.
+By contributing, you agree that your contributions will be licensed under the [MIT](LICENSE) license.

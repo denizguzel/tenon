@@ -14,7 +14,7 @@ Name: *tenon*, the projecting piece of a mortise-and-tenon joint that locks two 
 - **i18n:** Fluent via `i18n-embed`. Every user-visible string goes through `fl!` in the `tenon` crate, which checks ids and arguments against `en-US` at compile time. Add the same message (same variables) to every locale; a test enforces parity. No sentence building by concatenation; selectors for plurals; keep variables free of suffixes (`Branch: { $branch }`) so Turkish needs no vowel harmony on them. Logs are not localized.
 - **Lints:** workspace lints in the root `Cargo.toml` (`unsafe_code` forbidden, `unwrap()` warned outside tests). Keep `cargo clippy --workspace --all-targets` warning-free and run `cargo fmt --all`.
 - **Tests** create real repositories with the git CLI in temp dirs; no mocks of git.
-- **Licenses:** Tenon is Apache-2.0 (`LICENSE`). `THIRD_PARTY_LICENSES.md` lists everything shipped and is shown in Help > About; rerun `scripts/third-party-licenses.py` whenever `Cargo.lock` changes (CI checks it) and add non-crate components (vendored assets, downloaded content) to its `OTHERS`.
+- **Licenses:** Tenon is MIT (`LICENSE`). `THIRD_PARTY_LICENSES.md` lists everything shipped and is shown in Help > About; rerun `scripts/third-party-licenses.py` whenever `Cargo.lock` changes (CI checks it) and add non-crate components (vendored assets, downloaded content) to its `OTHERS`.
 
 ## Motivation
 

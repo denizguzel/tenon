@@ -115,7 +115,7 @@ Name: tenon
 Version: $pkgversion
 Release: 1
 Summary: Git client that shows every change the moment it is made
-License: Apache-2.0
+License: MIT
 URL: https://github.com/handcut-sh/tenon
 # The libraries ldd lists are found by rpm itself; these two are opened at run time.
 Requires: git-core >= 2.34

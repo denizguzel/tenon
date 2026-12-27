@@ -28,7 +28,7 @@ impl Entry {
 pub(crate) fn entries() -> Vec<Entry> {
     let mut entries = vec![Entry {
         covers: "Tenon".to_owned(),
-        note: "Apache License 2.0".to_owned(),
+        note: "MIT License".to_owned(),
         text: TENON.trim().to_owned(),
     }];
     entries.extend(parse(THIRD_PARTY));
@@ -94,7 +94,7 @@ mod tests {
     fn reads_the_generated_file() {
         let entries = entries();
         assert_eq!(entries[0].covers, "Tenon");
-        assert!(entries[0].text.contains("Apache License"));
+        assert!(entries[0].text.contains("MIT License"));
         let phosphor = entries
             .iter()
             .find(|e| e.covers == "Phosphor Icons")

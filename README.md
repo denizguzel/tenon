@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/handcut-sh/tenon/releases/latest"><img src="https://img.shields.io/github/v/release/handcut-sh/tenon?label=download&color=1f9d74" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Windows%20%C2%B7%20WSL%20%C2%B7%20macOS%20%C2%B7%20Linux-555" alt="Windows, WSL, macOS and Linux">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-555" alt="Apache-2.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555" alt="MIT"></a>
 </p>
 
 <p align="center">
@@ -310,7 +310,7 @@ changes in [CHANGELOG.md](CHANGELOG.md). Questions and ideas are welcome in
 
 ## License
 
-[Apache-2.0](LICENSE). Third-party components are listed in
+[MIT](LICENSE). Third-party components are listed in
 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) and under Help > About.
 
 *Tenon* is the tongue of a mortise-and-tenon joint, the piece that locks two pieces of
