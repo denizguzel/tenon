@@ -4,6 +4,21 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.21.1 — 2026-12-27
+
+### New
+
+- **Handcut Delta app icon.** Updated the Windows, Linux, macOS and dev build icons and
+  release metadata for the `handcut-sh` organization.
+
+### Fixes
+
+- **Swipe image comparison no longer bleeds through transparent pixels.** Clipping the
+  old version to the left of the handle keeps transparent `.ico` and `.png` diffs clean
+  instead of showing the previous image behind the new one.
+- **Uninstalling on Windows removes pinned taskbar shortcuts.** The uninstaller and
+  `tenon --uninstall` now unpin Tenon from the Windows taskbar and Start menu.
+
 ## 0.21.0 — 2026-12-27
 
 ### New

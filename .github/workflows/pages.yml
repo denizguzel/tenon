@@ -29,6 +29,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
+      - run: bun run social
       - run: bun run build
       # Tenon's apt and rpm repositories (scripts/ci/linux-repo.sh): the packages of the
       # latest release, signed. release.yml starts this workflow after publishing.

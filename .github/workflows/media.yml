@@ -1,0 +1,27 @@
+name: Media
+
+# Automatically regenerates icons and the 1280x640 social preview card whenever their
+# sources change on master (or when triggered manually). Desktop screenshots and demo
+# videos are still captured locally via `cd site && bun run media`.
+on:
+  push:
+    branches: [master]
+    paths:
+      - scripts/make-icon.py
+      - docs/images/history-dark.png
+      - site/social.json
+      - .github/workflows/media.yml
+  workflow_dispatch:
+
+concurrency:
+  group: media-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    uses: handcut-sh/.github/.github/workflows/refresh-media.yml@main
+    with:
+      refresh_cmd: scripts/refresh-media.sh --skip-shots
+      commit_paths: crates/tenon/assets docs/images/social-preview.png
+      branch: master
+      pages_workflow: pages.yml
