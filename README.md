@@ -34,7 +34,13 @@
 
 ## Install
 
-**macOS and Linux:** run this in a terminal.
+**macOS (Homebrew):**
+
+```sh
+brew install --cask handcut-sh/tap/tenon
+```
+
+**macOS and Linux (install script):**
 
 ```sh
 curl -fsSL https://handcut-sh.github.io/tenon/install.sh | sh
@@ -52,7 +58,14 @@ sudo zypper install ./tenon-*.x86_64.rpm    # openSUSE
 The package brings the libraries Tenon needs and adds Tenon's signed package
 repository, so later versions come with your system's updates.
 
-**Windows:** download `tenon-<version>-windows-x64-setup.exe` from the
+**Windows (Scoop or installer):**
+
+```sh
+scoop bucket add handcut https://github.com/handcut-sh/scoop-bucket
+scoop install handcut/tenon
+```
+
+Or download `tenon-<version>-windows-x64-setup.exe` from the
 [latest release](https://github.com/handcut-sh/tenon/releases/latest) and run it. If
 SmartScreen warns, choose **More info**, then **Run anyway**.
 
@@ -281,6 +294,11 @@ The plan and what's done so far are in [docs/ROADMAP.md](docs/ROADMAP.md), contr
 notes in [CONTRIBUTING.md](CONTRIBUTING.md), releases in [RELEASING.md](RELEASING.md),
 changes in [CHANGELOG.md](CHANGELOG.md). Questions and ideas are welcome in
 [Discussions](https://github.com/handcut-sh/tenon/discussions).
+
+## More from Handcut
+
+- [**Shinku**](https://handcut-sh.github.io/shinku/) ([GitHub](https://github.com/handcut-sh/shinku)) —
+  a fast, native disk usage analyzer and cleaner for Windows, macOS, Linux and WSL.
 
 ## License
 

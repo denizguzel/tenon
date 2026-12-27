@@ -14,6 +14,16 @@ import { asset, repo, secondary } from "../lib/site";
       <Download id="download-bottom" />
       <a href={`${repo}/releases`} class={secondary}><Icon name="list" class="text-lg" /> All downloads</a>
     </div>
+    <div class="mx-auto mt-8 grid max-w-3xl gap-2 text-left sm:grid-cols-2">
+      <div class="border border-border bg-background/90 px-4 py-3">
+        <p class="label text-muted-foreground">macOS · Homebrew</p>
+        <code class="mt-1.5 block overflow-x-auto whitespace-pre font-mono text-xs text-foreground">brew install --cask handcut-sh/tap/tenon</code>
+      </div>
+      <div class="border border-border bg-background/90 px-4 py-3">
+        <p class="label text-muted-foreground">Windows · Scoop</p>
+        <code class="mt-1.5 block overflow-x-auto whitespace-pre font-mono text-xs text-foreground">{"scoop bucket add handcut https://github.com/handcut-sh/scoop-bucket\nscoop install handcut/tenon"}</code>
+      </div>
+    </div>
     <p id="version-note" class="label mt-6 text-muted-foreground"></p>
   </div>
 </section>
