@@ -119,7 +119,10 @@ Files with a preview of their own switch between the text diff and the preview.
 - `preview/` holds the GPUI-free readers, `ui/preview/` the views.
 - Sides come from `Backend::diff_sides`, which reads at most 10 MB per side.
 - Previews:
-  - **Images:** side by side, swiped, faded or as a difference; also from Git LFS. SVG pictures go over their text diff.
+  - **Images, sprite sheets and Aseprite:** side by side, swiped, faded or as a difference; also from Git LFS. SVG pictures go over their text diff.
+    - Smart fit enlarges small pixel sprites to crisp integer multiples (`2x`–`8x`) and keeps extreme aspect-ratio strips readable; crisp nearest-neighbor scaling, optional 1px pixel grid (400%+), switchable backdrops (checkerboard, light checkerboard, solid dark/light/neutral), drag-to-pan, Shift+wheel horizontal scroll, synchronized side-by-side scrolling and jump-to-change.
+    - Sprite sheets (`preview/spritesheet.rs`): automatic frame-size detection via divisors, transparent gutters and periodic alpha correlation; wraps strips into a contact-sheet **Grid** by default and plays synchronized before/after frames in **Animate** mode with FPS selection and changed-frame jumping.
+    - Aseprite (`preview/aseprite.rs`): pure-Rust decoder for `.aseprite` and `.ase` files (RGBA, grayscale and indexed palettes, group visibility, linked and compressed cels, blend modes, frame durations and animation tags).
   - **Markdown:** rendered, with before and after scrolled together.
     - HTML blocks with pictures (a centered logo, a row of badges, a `<picture>` per theme) are drawn by Tenon (`preview/html.rs`), since the renderer stacks their pictures and ignores `align`.
     - Pictures on the web come through the system curl into a cache.

@@ -5,11 +5,12 @@ real Tenon window, not edited by hand:
 
 - `hero`: about 23 s, loops at the top of the page (`site/public/media/tenon-demo.*`).
 - `tour`: about a minute, in the Tour section (`site/public/media/tenon-tour.*`).
+- `sprites`: about 20 s, pixel art, sprite sheet Grid/Animate and `.aseprite` preview in the Previews section (`site/public/media/tenon-sprites.*`).
 - `shots`: every screenshot in `docs/images/`, which the site copies when it is built.
 - `gif`: `docs/images/live-refresh.gif`, five terminal commands and the window following.
 
 ```sh
-scripts/video/make.sh hero          # or: tour, shots, gif
+scripts/video/make.sh hero          # or: tour, sprites, shots, gif
 ```
 
 That runs every step below. Work files go to `/tmp/tenon-video` (`VIDEO_OUT` changes it).

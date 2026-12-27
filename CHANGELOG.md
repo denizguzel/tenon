@@ -4,6 +4,33 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.21.0 — 2026-12-27
+
+### New
+
+- **Crisp pixel art previews.** Small sprites open automatically at a sharp integer scale
+  instead of a tiny 100% dot, and magnified raster images use nearest-neighbor scaling
+  with an optional 1px **Pixel grid** (at 400%+) and a **Crisp / Smooth** toggle.
+- **Switchable backdrops.** Cycle behind transparent pictures between theme checkerboard,
+  light checkerboard, solid dark, solid light and neutral gray so dark outlines and bright
+  glows both stay legible.
+- **Sprite sheet Grid and Animate modes.** Horizontal and vertical sprite strips (such as
+  `3936 × 41`) are detected automatically and wrapped into a readable contact-sheet
+  **Grid** instead of being crushed to a thin hairline. Switch to **Animate** for
+  frame-by-frame synchronized before/after playback with FPS selection, detected frame
+  size cycling, per-frame pixel difference and **Next changed frame** navigation.
+- **Native `.aseprite` and `.ase` previews.** Inspect Aseprite files directly with
+  composited layers (RGBA, grayscale and indexed palettes, group visibility, linked cels
+  and blend modes), frame durations, animation tags and full visual diffing.
+- **Drag-to-pan, synchronized side-by-side scrolling and jump to change.** Pan zoomed
+  pictures by dragging (or Shift + wheel horizontally), scroll Before and After together,
+  and jump straight to the changed pixel region in Difference mode.
+
+### Fixes
+
+- **Ctrl + wheel zoom now steps smoothly from the current fitted scale** instead of
+  jumping from 100%.
+
 ## 0.20.3 — 2026-12-27
 
 ### Fixes

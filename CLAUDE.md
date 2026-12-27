@@ -241,7 +241,7 @@ The UI. Localization, the embedded agent, the command line, updates, GPUI-free h
   - `tab_titles.rs`: what tells same-named tabs apart.
   - `ref_selection.rs`: the sidebar's picked refs and its bulk actions.
 - `src/preview/`: GPUI-free readers behind the file previews.
-  - Formats: images, Markdown, data files, tables, lockfiles, git facts, binary files, media headers, notebooks.
+  - Formats: images, sprite sheets, Aseprite (`.aseprite`/`.ase`), Markdown, data files, tables, lockfiles, git facts, binary files, media headers, notebooks.
   - Their views are in `src/ui/preview/`.
 - `src/ai/`: AI commit messages, without GPUI.
   - `AiSettings`, with the checks a request passes: AI on, a provider, the repository and its remotes not excluded, consent per provider.

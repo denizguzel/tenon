@@ -2,14 +2,19 @@
 import Crop from "../components/Crop.astro";
 import Icon from "../components/Icon.astro";
 import Section from "../components/Section.astro";
+import { asset } from "../lib/site";
 
 const previews = [
   { icon: "image", name: "Images", how: "side by side, swipe, onion skin or difference" },
+  {
+    icon: "grid-four",
+    name: "Sprites & Aseprite",
+    how: "crisp pixels, contact-sheet grid, flipbook & .aseprite",
+  },
   { icon: "package", name: "Lockfiles", how: "packages added, updated and removed" },
   { icon: "markdown-logo", name: "Markdown", how: "rendered, before and after" },
   { icon: "brackets-curly", name: "JSON, YAML, TOML", how: "the keys that changed" },
-  { icon: "table", name: "CSV and TSV", how: "as tables" },
-  { icon: "notebook", name: "Jupyter notebooks", how: "cell by cell" },
+  { icon: "notebook", name: "Tables & notebooks", how: "CSV/TSV tables and Jupyter cells" },
   { icon: "film-strip", name: "Audio and video", how: "duration, resolution, codecs" },
   { icon: "link-simple", name: "LFS, submodules, symlinks", how: "in plain words" },
 ];
@@ -35,6 +40,60 @@ const previews = [
       <Crop image="previews.png" size={[1592, 384]} box={[536, 2, 1054, 379]} alt="Two versions of an image side by side" />
     </div>
   </div>
+
+  <div class="mt-14 lg:mt-20">
+    <div class="grid items-end gap-x-16 gap-y-4 lg:grid-cols-[1.15fr_1fr]">
+      <div>
+        <span class="label text-link">Pixel art & game assets</span>
+        <h3 class="mt-4 text-3xl font-semibold tracking-tight">
+          Sprite sheets and Aseprite, without the blur
+        </h3>
+      </div>
+      <p class="leading-relaxed text-muted-foreground">
+        Small sprites open crisp at integer zoom; long strips wrap automatically into a
+        contact-sheet grid or play frame by frame side by side. Native{" "}
+        <code class="font-mono text-sm text-foreground">.aseprite</code> files preview directly
+        with layers, tags and pixel-grid inspection.
+      </p>
+    </div>
+    <div class="mt-8 grid gap-5 md:grid-cols-2">
+      <div class="border border-border">
+        <Crop
+          image="pixel-previews.png"
+          size={[2136, 500]}
+          box={[2, 2, 1054, 496]}
+          alt="A 512×32 horizontal sprite sheet automatically wrapped into a crisp before-and-after contact-sheet grid"
+        />
+      </div>
+      <div class="border border-border">
+        <Crop
+          image="pixel-previews.png"
+          size={[2136, 500]}
+          box={[1080, 2, 1054, 496]}
+          alt="A multi-layer animated Aseprite file compared side by side with crisp pixels and a pixel grid"
+        />
+      </div>
+    </div>
+    <div class="shot mx-auto mt-8 max-w-5xl">
+      <video
+        id="sprites-video"
+        class="aspect-video"
+        controls
+        muted
+        loop
+        playsinline
+        preload="none"
+        poster={asset("media/tenon-sprites-poster.jpg")}
+        width="1920"
+        height="1080"
+        aria-label="Tenon previewing pixel art assets: a horizontal sprite sheet wrapped into a contact-sheet grid, animated frame by frame side by side with pixel grid and backdrop switching, pixel difference mode, and a multi-layer Aseprite animation with tags"
+      >
+        <source src={asset("media/tenon-sprites.webm")} type="video/webm" />
+        <source src={asset("media/tenon-sprites.mp4")} type="video/mp4" />
+      </video>
+    </div>
+  </div>
+
   <ul class="mt-10 grid border-l border-t border-border sm:grid-cols-2 lg:grid-cols-4">
     {
       previews.map((preview) => (
@@ -49,3 +108,28 @@ const previews = [
     }
   </ul>
 </Section>
+
+<script>
+  // Plays the sprite preview clip, muted, while it is on screen, unless the visitor paused it.
+  const video = document.getElementById("sprites-video") as HTMLVideoElement | null;
+  if (video && "IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    let pausedByVisitor = false;
+    let pausing = false;
+    video.addEventListener("pause", () => {
+      if (!pausing) pausedByVisitor = true;
+      pausing = false;
+    });
+    video.addEventListener("play", () => (pausedByVisitor = false));
+    new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && !pausedByVisitor) {
+          video.play().catch(() => {});
+        } else if (!entry.isIntersecting && !video.paused) {
+          pausing = true;
+          video.pause();
+        }
+      },
+      { threshold: 0.45 },
+    ).observe(video);
+  }
+</script>

@@ -487,9 +487,9 @@ fn centered_scroll(
     let id = id.into();
     let centered = div()
         .min_w_full()
-        .min_h_full()
+        .pt_2()
         .flex()
-        .items_center()
+        .items_start()
         .justify_center()
         .child(child);
     let Some((handle, peer, allow_left_pan)) = handle else {

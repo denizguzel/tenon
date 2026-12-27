@@ -200,11 +200,19 @@ upstream, last commit.
 
 ### Previews that read the file for you
 
-A diff of a lockfile or a PNG tells you little. Tenon shows what actually changed:
+A diff of a lockfile, a PNG or a sprite sheet tells you little. Tenon shows what actually
+changed:
 
 <p align="center"><img src="docs/images/previews.png" alt="A Cargo.lock change listed as added, updated and removed packages, and two versions of an image side by side" width="900"></p>
 
-- **Images** side by side, with a swipe, as an onion skin or as a difference map.
+<p align="center"><img src="docs/images/pixel-previews.png" alt="A horizontal pixel-art sprite sheet wrapped into a crisp contact-sheet grid and a multi-layer Aseprite animation compared side by side with a pixel grid" width="900"></p>
+
+- **Images** side by side, with a swipe, as an onion skin or as a difference map — with
+  crisp nearest-neighbor magnification, optional pixel grid, switchable backdrops,
+  drag-to-pan, synchronized scrolling and jump-to-change.
+- **Sprite sheets & Aseprite** (`.aseprite` / `.ase`): long strips wrap automatically
+  into a readable contact-sheet **Grid**, or play frame by frame in **Animate** mode with
+  synchronized before/after playback, FPS control, changed-frame jumping, layers and tags.
 - **Lockfiles** (Cargo, npm, pnpm, Yarn, Bun and more) as packages added, updated and
   removed, with major version jumps marked.
 - **Markdown** rendered, **JSON, YAML and TOML** as changed keys, **CSV and TSV** as
