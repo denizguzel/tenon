@@ -17,6 +17,10 @@ concurrency:
   group: media-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+  actions: write
+
 jobs:
   refresh:
     uses: handcut-sh/.github/.github/workflows/refresh-media.yml@main
