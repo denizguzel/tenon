@@ -98,7 +98,64 @@ begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM tenon.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
+// Locale-independent Windows 10/11 taskbar & Start unpin via IStartMenuPinnedList::RemoveFromList.
+procedure UnpinFromTaskbar();
+var
+  ScriptPath: String;
+  Script: String;
+  Code: Integer;
+begin
+  ScriptPath := ExpandConstant('{tmp}\handcut-unpin.ps1');
+  Script :=
+    'param([string]$TargetExe, [string]$StartLnk)' + #13#10 +
+    'try {' + #13#10 +
+    '  Add-Type -TypeDefinition @"' + #13#10 +
+    'using System;' + #13#10 +
+    'using System.Runtime.InteropServices;' + #13#10 +
+    'public static class HandcutUnpin {' + #13#10 +
+    '  [ComImport, Guid("4CD19ADA-25A5-4A32-B3B7-347BEE5BE36B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]' + #13#10 +
+    '  interface IStartMenuPinnedList { [PreserveSig] int RemoveFromList(IShellItem pitem); }' + #13#10 +
+    '  [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]' + #13#10 +
+    '  interface IShellItem {}' + #13#10 +
+    '  [DllImport("shell32.dll", CharSet = CharSet.Unicode)]' + #13#10 +
+    '  static extern int SHCreateItemFromParsingName(string p, IntPtr b, ref Guid r, out IShellItem i);' + #13#10 +
+    '  public static void Unpin(string path) {' + #13#10 +
+    '    if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return;' + #13#10 +
+    '    Guid clsid = new Guid("A2A9545D-A0C2-42B4-9708-A0B2BADD77C8");' + #13#10 +
+    '    Guid iid = new Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE");' + #13#10 +
+    '    IShellItem item;' + #13#10 +
+    '    if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out item) != 0 || item == null) return;' + #13#10 +
+    '    object obj = Activator.CreateInstance(Type.GetTypeFromCLSID(clsid));' + #13#10 +
+    '    ((IStartMenuPinnedList)obj).RemoveFromList(item);' + #13#10 +
+    '    Marshal.ReleaseComObject(obj); Marshal.ReleaseComObject(item);' + #13#10 +
+    '  }' + #13#10 +
+    '}' + #13#10 +
+    '"@' + #13#10 +
+    '  $tb = Join-Path $env:APPDATA "Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"' + #13#10 +
+    '  $ws = New-Object -ComObject WScript.Shell' + #13#10 +
+    '  Get-ChildItem -LiteralPath $tb -Filter "*.lnk" -ErrorAction SilentlyContinue | ForEach-Object {' + #13#10 +
+    '    if ($ws.CreateShortcut($_.FullName).TargetPath -ieq $TargetExe) { [HandcutUnpin]::Unpin($_.FullName) }' + #13#10 +
+    '  }' + #13#10 +
+    '  [HandcutUnpin]::Unpin($StartLnk)' + #13#10 +
+    '  [HandcutUnpin]::Unpin($TargetExe)' + #13#10 +
+    '} catch {}' + #13#10;
+  if SaveStringToFile(ScriptPath, Script, False) then
+  begin
+    Exec(
+      ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptPath + '" "' +
+      ExpandConstant('{app}\tenon.exe') + '" "' + ExpandConstant('{userprograms}\Tenon.lnk') + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, Code
+    );
+    DeleteFile(ScriptPath);
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  if CurUninstallStep = usUninstall then StopTenon();
+  if CurUninstallStep = usUninstall then
+  begin
+    StopTenon();
+    UnpinFromTaskbar();
+  end;
 end;

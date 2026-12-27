@@ -225,14 +225,79 @@ pub(crate) fn refresh_version(exe: &Path) {
     }
 }
 
-/// Removes the registration and the shortcut, then the folder once this process has
-/// exited. Settings in `%APPDATA%\tenon` stay.
+/// Locale-independent Windows 10/11 taskbar and Start unpin via
+/// `IStartMenuPinnedList::RemoveFromList`. Must run while the target files still exist.
+const UNPIN_SCRIPT: &str = r#"param([string]$TargetExe, [string]$StartLnk)
+try {
+  Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class HandcutUnpin {
+  [ComImport, Guid("4CD19ADA-25A5-4A32-B3B7-347BEE5BE36B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IStartMenuPinnedList { [PreserveSig] int RemoveFromList(IShellItem pitem); }
+  [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IShellItem {}
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+  static extern int SHCreateItemFromParsingName(string p, IntPtr b, ref Guid r, out IShellItem i);
+  public static void Unpin(string path) {
+    if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return;
+    Guid clsid = new Guid("A2A9545D-A0C2-42B4-9708-A0B2BADD77C8");
+    Guid iid = new Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE");
+    IShellItem item;
+    if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out item) != 0 || item == null) return;
+    object obj = Activator.CreateInstance(Type.GetTypeFromCLSID(clsid));
+    ((IStartMenuPinnedList)obj).RemoveFromList(item);
+    Marshal.ReleaseComObject(obj); Marshal.ReleaseComObject(item);
+  }
+}
+"@
+  $tb = Join-Path $env:APPDATA "Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
+  $ws = New-Object -ComObject WScript.Shell
+  Get-ChildItem -LiteralPath $tb -Filter "*.lnk" -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($ws.CreateShortcut($_.FullName).TargetPath -ieq $TargetExe) { [HandcutUnpin]::Unpin($_.FullName) }
+  }
+  [HandcutUnpin]::Unpin($StartLnk)
+  [HandcutUnpin]::Unpin($TargetExe)
+} catch {}
+"#;
+
+/// Removes any taskbar or Start pins pointing at Tenon. Best-effort: failures never stop
+/// uninstall.
+fn unpin_from_taskbar(exe: &Path, start_link: Option<&Path>) {
+    let script_path = std::env::temp_dir().join(format!("tenon-unpin-{}.ps1", std::process::id()));
+    if std::fs::write(&script_path, UNPIN_SCRIPT).is_err() {
+        return;
+    }
+    let script_str = script_path.to_string_lossy().into_owned();
+    let exe_str = exe.to_string_lossy().into_owned();
+    let start_str = start_link.map_or_default(|p| p.to_string_lossy().into_owned());
+    let _ = run(
+        "powershell.exe",
+        &[
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            &script_str,
+            &exe_str,
+            &start_str,
+        ],
+    );
+    let _ = std::fs::remove_file(script_path);
+}
+
+/// Removes taskbar pins, the registration and the shortcut, then the folder once this
+/// process has exited. Settings in `%APPDATA%\tenon` stay.
 pub(crate) fn uninstall() -> io::Result<()> {
+    let dir = dir().ok_or_else(|| missing("LOCALAPPDATA"))?;
+    let link = shortcut();
+    // Unpin while the executable and Start menu shortcut still exist.
+    unpin_from_taskbar(&dir.join(EXECUTABLE), link.as_deref());
     let _ = run("reg.exe", &["delete", UNINSTALL_KEY, "/f"]);
-    if let Some(link) = shortcut() {
+    if let Some(link) = link {
         let _ = std::fs::remove_file(link);
     }
-    let dir = dir().ok_or_else(|| missing("LOCALAPPDATA"))?;
     // The running executable cannot delete itself; cmd waits a moment, then does it.
     Command::new("cmd.exe")
         .raw_arg(format!(
