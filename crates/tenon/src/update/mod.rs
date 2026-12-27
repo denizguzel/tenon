@@ -175,7 +175,10 @@ pub(crate) fn finish(exe: &Path) {
         std::thread::sleep(Duration::from_millis(100));
     }
     #[cfg(windows)]
-    setup::refresh_version(exe);
+    {
+        setup::refresh_version(exe);
+        setup::refresh_icon();
+    }
 }
 
 /// Removes what an earlier update left behind; harmless when there is nothing.

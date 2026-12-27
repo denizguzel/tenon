@@ -29,7 +29,8 @@ cargo test --workspace
 
 # The checks above run where this script runs (the window is not built on Linux); CI
 # also checks Windows and macOS. HEAD must be on GitHub and covered by a green CI run: the last one on master,
-# with only documentation changed since (CI skips such commits).
+# with only documentation, pictures and videos changed since (CI does not run for the
+# commits of media.yml).
 echo "== CI"
 head=$(git rev-parse HEAD)
 git fetch -q origin master
@@ -42,7 +43,7 @@ if [ -z "$green" ] || ! git merge-base --is-ancestor "$green" "$head"; then
   echo "no green CI run on master leads to $head" >&2
   exit 1
 fi
-unchecked=$(git diff --name-only "$green" "$head" | grep -v -E '\.md$|^docs/|^LICENSE' || true)
+unchecked=$(git diff --name-only "$green" "$head" | grep -v -E '\.md$|^docs/|^site/public/media/|^LICENSE' || true)
 if [ -n "$unchecked" ]; then
   echo "CI has not passed for ${head%"${head#???????}"} yet (last green: ${green%"${green#???????}"})." >&2
   echo "Changed since: $(echo "$unchecked" | tr '\n' ' ')" >&2

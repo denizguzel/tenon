@@ -225,6 +225,15 @@ pub(crate) fn refresh_version(exe: &Path) {
     }
 }
 
+/// Windows keeps showing the icon of the old executable in the taskbar, on the desktop and
+/// in the Start menu until something tells it to read the icons again. The installer does
+/// that itself (`ChangesAssociations` in `packaging/windows/tenon.iss`).
+pub(crate) fn refresh_icon() {
+    if let Err(err) = run("ie4uinit.exe", &["-show"]) {
+        tracing::warn!("could not refresh the icon: {err}");
+    }
+}
+
 /// Locale-independent Windows 10/11 taskbar and Start unpin via
 /// `IStartMenuPinnedList::RemoveFromList`. Must run while the target files still exist.
 const UNPIN_SCRIPT: &str = r#"param([string]$TargetExe, [string]$StartLnk)
