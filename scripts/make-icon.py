@@ -1,46 +1,47 @@
 #!/usr/bin/env python3
-"""Draws Tenon's app icon (crates/tenon/assets/tenon.ico; with `--iconset DIR`, the PNGs of
-the macOS icon, crates/tenon/assets/tenon.icns; with `--dev`, crates/tenon/assets/
-tenon-dev.ico, the icon of development builds) without third-party packages.
+"""Draws Tenon's Delta app icon without third-party packages:
+  - default: crates/tenon/assets/tenon.ico and crates/tenon/assets/tenon.png
+  - --dev [OUT]: crates/tenon/assets/tenon-dev.ico (development builds, with amber DEV tag)
+  - --icns [OUT]: crates/tenon/assets/tenon.icns (macOS app icon bundle)
+  - --iconset DIR: macOS .iconset PNG folder for `iconutil -c icns`
 
-Two rounded cards in the accent teal, a bright one at the top left and a deep one at the
-bottom right, overlap diagonally: the two worlds Tenon joins. Where they overlap, a white
-square is set into a dark seat: the tenon seen head-on, pinning both cards together, and
-at the same time a square commit node like the ones in the history graph. There is no
-background tile; the pair of cards is the silhouette. Edges sit on the 16 and 32 pixel
-grids so the small sizes stay crisp. Shapes are drawn at a high resolution and
-box-filtered down to each icon size.
-
-The development icon has an amber tag with "DEV" along its bottom, in the color of the
-line on top of a development window. The smallest sizes get it from pixel letters.
+The mark is Tenon's canonical Handcut Delta silhouette (viewBox 0 0 64 64): an equilateral
+triangle split by a 4-unit 60-degree kerf into a teal primary piece (#1ca394) and a mint
+accent piece (#7fdccf). Shapes are rasterized at SUPER resolution and premultiplied
+box-filtered down to each target size so edges stay crisp at every DPI.
 """
+import math
+import os
 import struct
 import sys
 import zlib
 
-BRIGHT = ((0x56, 0xDB, 0xC8), (0x27, 0xA4, 0x93))  # top left card, top to bottom
-DEEP = ((0x16, 0x8C, 0x7F), (0x0A, 0x5B, 0x52))  # bottom right card, top to bottom
-SEAT = (0x0A, 0x40, 0x3A)  # the overlap around the node
-NODE = (0xFF, 0xFF, 0xFF)
+# Canonical Handcut Delta palette (matches handcut-sh/brand products/tenon).
+PRIMARY = (0x1C, 0xA3, 0x94)  # #1ca394 teal
+ACCENT = (0x7F, 0xDC, 0xCF)   # #7fdccf mint
 SIZES = [256, 64, 48, 32, 24, 16]
 SUPER = 1024
 
-CARD = 0.6875  # side of a card; the overlap is 2 * CARD - 1
-RADIUS = 0.18
-NODE_BOX = (0.40625, 0.59375)
-NODE_RADIUS = 0.04
+SQRT3 = math.sqrt(3.0)
+COS30 = SQRT3 / 2.0
+# Analytical Delta bounds in the canonical 64x64 coordinate space.
+TRI_TOP = 9.0
+TRI_BOTTOM = 53.0
+TRI_CENTER_X = 32.0
+KERF_MAIN_MAX = 46.215
+KERF_ACCENT_MIN = 50.222
 
-# The development build's tag: the dark theme's warning color and the text on it.
+# Development build badge: the dark theme's warning color and the text on it.
 TAG = (0xD9, 0xB1, 0x5C)
 TAG_TEXT = (0x16, 0x17, 0x1A)
 TAG_TOP = 0.655
-TAG_GAP = 0.035  # cleared around the tag, so it stands apart from the cards
+TAG_GAP = 0.035  # cleared around the tag so it stands apart from the mark
 TAG_RADIUS = 0.09
 LETTER_TOP, LETTER_BOTTOM = 0.72, 0.935
 LETTER_WIDTH, LETTER_GAP, STROKE = 0.20, 0.07, 0.06
-# The sizes Windows asks for between 100% and 250% scaling.
+# Sizes Windows requests between 100% and 250% scaling.
 DEV_SIZES = [256, 64, 48, 40, 36, 32, 30, 24, 20, 16]
-# Below 30 pixels: size to (tag height, letters).
+# Below 30 pixels: size to (tag height, pixel letters).
 PIXEL_LETTERS = {
     24: (9, ("11110 11111 10001", "10001 10000 10001", "10001 10000 10001", "10001 11110 10001",
              "10001 10000 01010", "10001 10000 01010", "11110 11111 00100")),
@@ -57,41 +58,34 @@ def rounded_rect(x, y, x0, y0, x1, y1, r):
     return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
 
 
-def mix(pair, t):
-    t = min(max(t, 0.0), 1.0)
-    return tuple(round(a + (b - a) * t) for a, b in zip(*pair)) + (255,)
-
-
 def pixel(u, v):
-    """RGBA of the master drawing at unit coordinates (u, v)."""
-    lo, hi = NODE_BOX
-    if rounded_rect(u, v, lo, lo, hi, hi, NODE_RADIUS):
-        return NODE + (255,)
-    first = rounded_rect(u, v, 0.0, 0.0, CARD, CARD, RADIUS)
-    second = rounded_rect(u, v, 1.0 - CARD, 1.0 - CARD, 1.0, 1.0, RADIUS)
-    if first and second:
-        return SEAT + (255,)
-    if first:
-        return mix(BRIGHT, v / CARD)
-    if second:
-        return mix(DEEP, (v - (1.0 - CARD)) / CARD)
+    """RGBA of the canonical Delta mark at unit coordinates (u, v)."""
+    ux = u * 64.0
+    uy = v * 64.0
+    if not (TRI_TOP <= uy <= TRI_BOTTOM):
+        return (0, 0, 0, 0)
+    if abs(ux - TRI_CENTER_X) > (uy - TRI_TOP) / SQRT3:
+        return (0, 0, 0, 0)
+    s = COS30 * ux + 0.5 * uy
+    if s <= KERF_MAIN_MAX:
+        return PRIMARY + (255,)
+    if s >= KERF_ACCENT_MIN:
+        return ACCENT + (255,)
     return (0, 0, 0, 0)
 
 
 def letter(index, x, y):
-    """Whether (x, y), from the top left of the letter, is on the D, E or V."""
+    """Whether (x, y), from the top left of the letter, is on D, E or V."""
     w, h, s = LETTER_WIDTH, LETTER_BOTTOM - LETTER_TOP, STROKE
     if not (0 <= x <= w and 0 <= y <= h):
         return False
     if index == 0:
-        # Square on the left, round on the right.
         outer = x <= w / 2 or rounded_rect(x, y, 0, 0, w, h, w / 2)
         inner = s <= x <= w - s and s <= y <= h - s
         inner = inner and (x <= w / 2 or rounded_rect(x, y, 0, s, w - s, h - s, w / 2 - s))
         return outer and not inner
     if index == 1:
         return x <= s or y <= s or y >= h - s or abs(y - h / 2) <= s / 2
-    # The arms meet at the bottom center; a slanted stroke is wider across.
     slanted = s * 1.1
     edge = (w - slanted) / 2 * y / h
     return edge <= x <= edge + slanted or edge <= w - x <= edge + slanted
@@ -150,7 +144,6 @@ def master(pad=0.0, draw=pixel):
 
 
 def downsample(rows, size):
-    step = SUPER // size if SUPER % size == 0 else None
     out = []
     for j in range(size):
         y0, y1 = j * SUPER // size, (j + 1) * SUPER // size
@@ -163,7 +156,7 @@ def downsample(rows, size):
                 row = rows[y]
                 for x in range(x0, x1):
                     r, g, b, a = row[x]
-                    # Premultiply so transparent corners do not darken the edge.
+                    # Premultiply so transparent corners do not darken edges.
                     acc[0] += r * a
                     acc[1] += g * a
                     acc[2] += b * a
@@ -175,7 +168,6 @@ def downsample(rows, size):
             else:
                 line.append((0, 0, 0, 0))
         out.append(line)
-    del step
     return out
 
 
@@ -211,19 +203,43 @@ def ico(images):
     return header + entries + b"".join(data for _, data in images)
 
 
-# macOS: the drawing fills Apple's 824 of 1024 pixel icon grid, so it sits as large as
-# other apps' icons in the Dock and Finder.
+# macOS: inset the mark into Apple's 824 of 1024 pixel icon grid so it sits at native
+# scale in the Dock and Finder.
 MAC_PAD = 100 / 1024
 MAC_SIZES = [16, 32, 64, 128, 256, 512, 1024]
+# Modern PNG-encoded ICNS chunk types supported by macOS 10.7+ (Tenon targets macOS 11+).
+ICNS_CHUNKS = [
+    (b"icp4", 16),
+    (b"icp5", 32),
+    (b"icp6", 64),
+    (b"ic07", 128),
+    (b"ic08", 256),
+    (b"ic09", 512),
+    (b"ic10", 1024),
+    (b"ic11", 32),
+    (b"ic12", 64),
+    (b"ic13", 256),
+    (b"ic14", 512),
+]
+
+
+def icns(images):
+    body = b"".join(
+        tag + struct.pack(">I", 8 + len(images[size])) + images[size]
+        for tag, size in ICNS_CHUNKS
+    )
+    return b"icns" + struct.pack(">I", 8 + len(body)) + body
+
+
+def mac_images():
+    rows = master(MAC_PAD)
+    return {size: png(downsample(rows, size)) for size in MAC_SIZES}
 
 
 def iconset(out_dir):
     """Writes an `.iconset` folder for `iconutil -c icns` (scripts/build-macos.sh)."""
-    import os
-
     os.makedirs(out_dir, exist_ok=True)
-    rows = master(MAC_PAD)
-    images = {size: png(downsample(rows, size)) for size in MAC_SIZES}
+    images = mac_images()
     for size in MAC_SIZES[:-1]:
         with open(os.path.join(out_dir, f"icon_{size}x{size}.png"), "wb") as f:
             f.write(images[size])
@@ -234,6 +250,11 @@ def iconset(out_dir):
 def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--iconset":
         iconset(sys.argv[2])
+        return
+    if sys.argv[1:2] == ["--icns"]:
+        out = sys.argv[2] if len(sys.argv) > 2 else "crates/tenon/assets/tenon.icns"
+        with open(out, "wb") as f:
+            f.write(icns(mac_images()))
         return
     if sys.argv[1:2] == ["--dev"]:
         out = sys.argv[2] if len(sys.argv) > 2 else "crates/tenon/assets/tenon-dev.ico"

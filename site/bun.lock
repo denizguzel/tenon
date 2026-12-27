@@ -95,7 +95,7 @@
 
     "@fontsource-variable/geist-mono": ["@fontsource-variable/geist-mono@5.3.1", "", {}, "sha512-v56FPkAweNYp/9XlfU2pTs+8nDAKDuP8VGyXty/95BDJjEuGftAY7sWQ58C7iQF2MXM4rL2zGlpzPDIEGJWebw=="],
 
-    "@handcut/site-kit": ["@handcut/site-kit@github:handcut-sh/site-kit#172261c", { "dependencies": { "@fontsource-variable/geist": "5.3.1", "@fontsource-variable/geist-mono": "5.3.1", "@iconify-json/ph": "1.2.2", "@resvg/resvg-js": "^2.6.2" }, "peerDependencies": { "astro": ">=5.0.0", "tailwindcss": ">=4.0.0" }, "bin": { "handcut-social": "./bin/handcut-social.mjs" } }, "handcut-sh-site-kit-172261c", "sha512-AMK8huFu9ZB3hG/w+GUDaCc5MRAl5E0Cm/Jk50wPaXXNNFnz8uX+4+4If09uAsnXAWQf0/sbF52ZISC29MFQZA=="],
+    "@handcut/site-kit": ["@handcut/site-kit@github:handcut-sh/site-kit#0800ada", { "dependencies": { "@fontsource-variable/geist": "5.3.1", "@fontsource-variable/geist-mono": "5.3.1", "@iconify-json/ph": "1.2.2", "@resvg/resvg-js": "^2.6.2" }, "peerDependencies": { "astro": ">=5.0.0", "tailwindcss": ">=4.0.0" }, "bin": { "handcut-social": "./bin/handcut-social.mjs" } }, "handcut-sh-site-kit-0800ada", "sha512-ms/JgmzdVYwHtEgHCX8Kcm7L/i7qSQpkl7B5sKv51+Bui+HRlc6v3IwB53E9nX05faEfyoRTRPwnYv/jN2gcqQ=="],
 
     "@iconify-json/ph": ["@iconify-json/ph@1.2.2", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-PgkEZNtqa8hBGjHXQa4pMwZa93hmfu8FUSjs/nv4oUU6yLsgv+gh9nu28Kqi8Fz9CCVu4hj1MZs9/60J57IzFw=="],
 

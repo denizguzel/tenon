@@ -9,13 +9,10 @@ they run in order.
 import os
 import sys
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
-from director import DEV, Director
+from director import Director
 from scenes import CHANGES, HISTORY, PAGER_COMMENT, PAGER_EDIT, tab
-
-LOGO = os.path.join(DEV, "..", "..", "crates", "tenon", "assets", "tenon.png")
-FONTS = os.environ.get("TENON_VIDEO_FONTS", "/mnt/c/Windows/Fonts")
 
 
 def theme(d, name):
@@ -154,28 +151,6 @@ def conflict(d):
     d.settle("conflict-editor")
 
 
-def social_preview(d):
-    """The picture links to the site show: name, line, platforms and the window's corner."""
-    card = Image.new("RGB", (1280, 640), (18, 19, 24))
-    draw = ImageDraw.Draw(card)
-    logo = Image.open(LOGO).convert("RGBA").resize((104, 104), Image.LANCZOS)
-    card.paste(logo, (68, 66), logo)
-
-    def text(xy, words, face, size, fill):
-        draw.text(xy, words, font=ImageFont.truetype(os.path.join(FONTS, face), size), fill=fill)
-
-    text((192, 60), "Tenon", "seguisb.ttf", 82, (240, 242, 246))
-    text((72, 190), "The git client that keeps up.", "segoeui.ttf", 34, (220, 223, 230))
-    text((72, 238), "Windows · WSL · macOS · Linux", "segoeui.ttf", 34, (86, 214, 180))
-    window = d.open("history-dark")
-    window = window.resize((1140, round(window.height * 1140 / window.width)), Image.LANCZOS)
-    mask = Image.new("L", window.size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, window.width + 20, window.height), 14, fill=255)
-    card.paste(window, (420, 318), mask)
-    draw.rounded_rectangle((419, 317, 1300, 900), 15, outline=(72, 74, 86), width=2)
-    card.save(os.path.join(d.out, "social-preview.png"))
-
-
 if __name__ == "__main__":
     out = sys.argv[1]
     d = Director(out, sys.argv[2] if len(sys.argv) > 2 else "/tmp/tenon-video/repos")
@@ -188,6 +163,5 @@ if __name__ == "__main__":
         merge,
         worktrees,
         conflict,
-        social_preview,
     ):
         picture(d)

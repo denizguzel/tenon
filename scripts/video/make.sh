@@ -32,7 +32,7 @@ case "$name" in
     shots)
         uv run -q --with pillow python "$here/shots.py" "$scene" "$repos"
         for image in history-dark history-light local-changes ai-commit merge-dialog \
-            conflict-editor worktrees previews pixel-previews social-preview; do
+            conflict-editor worktrees previews pixel-previews; do
             cp "$scene/$image.png" "$images/$image.png"
         done
         exit 0 ;;
