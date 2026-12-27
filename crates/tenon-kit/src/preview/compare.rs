@@ -28,7 +28,7 @@ pub enum CompareMode {
     /// Next to each other, each with its label.
     #[default]
     SideBySide,
-    /// Overlaid, the new one cut at a draggable handle.
+    /// Split at a draggable handle: the old version on the left, the new one on the right.
     Swipe,
     /// Overlaid, the new one see-through ([`CompareState::opacity`]).
     Onion,
@@ -606,7 +606,7 @@ impl ImageCompare {
         };
         let (before, before_label) = place(before);
         let (after, after_label) = place(after);
-        let split = width * self.state.split;
+        let (before_width, after_width) = swipe_split(width, self.state.split);
         let mut layers = div()
             .id((self.id.clone(), "overlay"))
             .relative()
@@ -616,24 +616,43 @@ impl ImageCompare {
             // One backdrop under both versions, so the onion skin does not show it twice.
             .when(self.checkered, |this| {
                 this.child(CheckerBoard::new().backdrop(self.backdrop))
-            })
-            .child(before);
+            });
         if swipe {
             layers = layers
                 .child(
-                    // The new version, shown right of the handle.
+                    // The old version, clipped to the left of the handle so its pixels do not
+                    // bleed through transparent areas of the new version.
                     div()
                         .absolute()
                         .top_0()
-                        .left(split)
-                        .w(width - split)
+                        .left_0()
+                        .w(before_width)
                         .h(height)
                         .overflow_hidden()
                         .child(
                             div()
                                 .absolute()
                                 .top_0()
-                                .left(-split)
+                                .left_0()
+                                .w(width)
+                                .h(height)
+                                .child(before),
+                        ),
+                )
+                .child(
+                    // The new version, clipped to the right of the handle.
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(before_width)
+                        .w(after_width)
+                        .h(height)
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left(-before_width)
                                 .w(width)
                                 .h(height)
                                 .child(after),
@@ -656,6 +675,7 @@ impl ImageCompare {
                 });
         } else {
             layers = layers
+                .child(before)
                 .child(
                     div()
                         .absolute()
@@ -716,5 +736,29 @@ impl ImageCompare {
             .flex_col()
             .child(centered_scroll((self.id.clone(), "scroll"), layers, scroll))
             .into_any_element()
+    }
+}
+
+/// Partition `width` into disjoint left (`before`) and right (`after`) clip spans at `fraction`.
+fn swipe_split(width: Pixels, fraction: f32) -> (Pixels, Pixels) {
+    let left = width * fraction.clamp(0., 1.);
+    (left, width - left)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swipe_split_partitions_without_overlap() {
+        assert_eq!(swipe_split(px(256.), 0.0), (px(0.), px(256.)));
+        assert_eq!(swipe_split(px(256.), 0.5), (px(128.), px(128.)));
+        assert_eq!(swipe_split(px(256.), 1.0), (px(256.), px(0.)));
+    }
+
+    #[test]
+    fn swipe_split_clamps_out_of_range_fractions() {
+        assert_eq!(swipe_split(px(200.), -0.5), (px(0.), px(200.)));
+        assert_eq!(swipe_split(px(200.), 1.5), (px(200.), px(0.)));
     }
 }
