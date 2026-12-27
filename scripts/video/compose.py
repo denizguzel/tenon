@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.environ.get("TENON_VIDEO_FONTS", "/mnt/c/Windows/Fonts")
-LOGO = os.path.join(HERE, "..", "..", "site", "public", "tenon.png")
+LOGO = os.path.join(HERE, "..", "..", "crates", "tenon", "assets", "tenon.png")
 W, H = 1920, 1080
 SW, SH = 1920, 1026                      # the window's screenshot (load_timeline)
 WW = 1680                                # the window's width on the stage

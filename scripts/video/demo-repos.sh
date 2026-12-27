@@ -10,7 +10,9 @@
 # - conflict: in the middle of a merge whose two sides changed the same lines.
 # - rebase: a pushed branch with fixup commits, for interactive rebase and the force push
 #   after it.
-# Every commit made here uses made-up names and example.com addresses.
+# Every commit made here uses made-up names and example.com addresses. They are a minute
+# apart, so their order in the history is always the same, and the last commits and fetches
+# are two hours old, so pictures say the same however long the window takes to build.
 # Usage: scripts/video/demo-repos.sh [DIR]
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -21,12 +23,16 @@ py() { uv run -q --with pillow python "$@"; }
 mkdir -p "$dir/remotes"
 cd "$dir"
 
+now=$(date +%s)
 # Commits as one of the made-up people: as NAME EMAIL MESSAGE [git commit args...]
 as() {
     name=$1 email=$2 message=$3
     shift 3
+    # The worktrees of a repository count the same commits.
+    when="@$((now - 9000 + 60 * $(git rev-list --all --count))) +0000"
     GIT_AUTHOR_NAME="$name" GIT_AUTHOR_EMAIL="$email" GIT_COMMITTER_NAME="$name" \
-        GIT_COMMITTER_EMAIL="$email" git commit -q -m "$message" "$@"
+        GIT_COMMITTER_EMAIL="$email" GIT_AUTHOR_DATE="$when" GIT_COMMITTER_DATE="$when" \
+        git commit -q -m "$message" "$@"
 }
 ADA="Ada Stone"; ADA_MAIL=ada@example.com
 BEN="Ben Okafor"; BEN_MAIL=ben@example.com
@@ -118,6 +124,7 @@ py "$here/fixtures/notebook.py" analysis/startup.ipynb 2
 make_conflict() {
 rm -rf conflict && mkdir -p conflict/src && cd conflict
 git init -q -b main && identity
+git config merge.conflictStyle merge # whatever the user's own git does
 cat > src/pager.rs <<'EOF'
 use crate::config::{Config, Wrap};
 
@@ -186,5 +193,6 @@ for name in bat lighthouse conflict rebase; do
     pids="$pids $!"
 done
 for pid in $pids; do wait "$pid"; done
+touch -d "@$((now - 7500))" ./*/.git/FETCH_HEAD
 
 echo "demo repositories in $dir: bat lighthouse conflict rebase"

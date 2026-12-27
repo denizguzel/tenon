@@ -1,31 +1,103 @@
 name: Media
 
-# Automatically regenerates icons and the 1280x640 social preview card whenever their
-# sources change on master (or when triggered manually). Desktop screenshots and demo
-# videos are still captured locally via `cd site && bun run media`.
+# Keeps the screenshots, the videos, the icons and the social preview card up to date, and
+# commits what changed. Once CI has passed for a push to master that changed the window,
+# scripts/ci/pictures.sh takes the pictures again in a Windows runner's WSL. The videos are
+# large and git keeps every version, so they are only recorded for a new minor version
+# (0.21 to 0.22), or when this is started by hand with "videos".
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
   push:
     branches: [master]
     paths:
       - scripts/make-icon.py
-      - docs/images/history-dark.png
       - site/social.json
       - .github/workflows/media.yml
   workflow_dispatch:
+    inputs:
+      videos:
+        description: Record the site's videos too
+        type: boolean
+        default: false
 
+# One at a time, because each of them can push a commit.
 concurrency:
   group: media-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
-  contents: write
-  actions: write
+  contents: read
 
 jobs:
+  pictures:
+    name: Take the pictures
+    # A pull request can come from a branch that is named master too.
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: windows-2025
+    timeout-minutes: 90
+    outputs:
+      taken: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: See if the window changed since the last pictures
+        id: window
+        shell: bash
+        env:
+          VIDEOS: ${{ inputs.videos }}
+        run: |
+          minor() { git show "$1:Cargo.toml" | sed -n 's/^version = "\([0-9]*\.[0-9]*\).*/\1/p' | head -1; }
+          filmed=$(git log -1 --format=%H -- site/public/media)
+          [ "$(minor "$filmed")" = "$(minor HEAD)" ] || VIDEOS=true
+          if [ "$VIDEOS" = true ]; then echo videos=videos >> "$GITHUB_OUTPUT"; fi
+          last=$(git log -1 --format=%H -- docs/images ':!docs/images/social-preview.png')
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ "$VIDEOS" != true ] &&
+             git diff --quiet "$last" HEAD -- crates Cargo.lock scripts/video scripts/ci/pictures.sh; then
+            echo "Nothing changed since $last"
+          else
+            echo changed=true >> "$GITHUB_OUTPUT"
+          fi
+      - uses: handcut-sh/.github/actions/display@main
+        if: steps.window.outputs.changed
+      - name: Take the pictures
+        if: steps.window.outputs.changed
+        shell: pwsh
+        env:
+          WSL_UTF8: "1"
+          VIDEOS: ${{ steps.window.outputs.videos }}
+        run: |
+          wsl --install Ubuntu-24.04 --name Ubuntu --no-launch # the name is in the pictures
+          if ($LASTEXITCODE) { throw "No WSL" }
+          New-Item -ItemType Directory pictures | Out-Null
+          $here = (wsl -d Ubuntu -u root -- wslpath -a $PWD.Path.Replace('\', '/')).Trim()
+          # Git on the runner may have written Windows line ends.
+          wsl -d Ubuntu -u root -- sh -c "tr -d '\r' < $here/scripts/ci/pictures.sh > /tmp/pictures.sh && sh /tmp/pictures.sh $here $here/pictures $env:VIDEOS"
+          if ($LASTEXITCODE) { throw "The pictures failed" }
+      - id: upload
+        uses: actions/upload-artifact@v7
+        if: steps.window.outputs.changed
+        with:
+          name: pictures
+          path: pictures/
+
   refresh:
+    name: Commit what changed
+    needs: pictures
+    if: ${{ !cancelled() && (needs.pictures.outputs.taken || github.event_name == 'push') }}
+    permissions:
+      contents: write
+      actions: write
     uses: handcut-sh/.github/.github/workflows/refresh-media.yml@main
     with:
       refresh_cmd: scripts/refresh-media.sh --skip-shots
-      commit_paths: crates/tenon/assets docs/images/social-preview.png
-      branch: master
-      pages_workflow: pages.yml
+      commit_paths: crates/tenon/assets docs/images site/public/media
+      pictures: ${{ needs.pictures.outputs.taken && 'pictures' || '' }}
+      branch: ${{ github.ref_name }}
+      pages_workflow: ${{ github.ref_name == 'master' && 'pages.yml' || '' }}

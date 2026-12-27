@@ -51,11 +51,12 @@ That runs every step below. Work files go to `/tmp/tenon-video` (`VIDEO_OUT` cha
    these videos.)
 4. `compose.py OUT FRAMES` draws the frames at 1920x1080, 30 fps: the window on a dark
    stage, the camera's eased zooms, the cursor and its click ripples, rings, the terminal
-   card, captions and the tour's end card (logo from `site/public/tenon.png`).
+   card, captions and the tour's end card (logo from `crates/tenon/assets/tenon.png`).
 5. `encode.sh FRAMES OUT NAME [POSTER_FRAME]` makes the VP9 WebM, the H.264 MP4 and the
    poster.
 
-`shots.py` and `live_gif.py` replace steps 3 to 5 for the pictures.
+`shots.py` and `live_gif.py` replace steps 3 to 5 for the pictures. On a runner, `keep_same.py`
+then puts back those that only differ in how long a search took.
 
 `make.sh NAME --check` stops after step 3; look at the screenshots in
 `/tmp/tenon-video/NAME/` before spending time on frames. To try a few frames:
