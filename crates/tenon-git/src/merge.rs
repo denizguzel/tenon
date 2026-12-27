@@ -95,7 +95,7 @@ impl GitRepo {
             None,
             &env,
             &CancelToken::default(),
-            &mut |_, _| {},
+            &mut |_| {},
         )?;
         match finished.code {
             Some(0) => Ok(Some(Vec::new())),
@@ -136,7 +136,7 @@ impl GitRepo {
             Some(input.as_bytes()),
             &[],
             &CancelToken::default(),
-            &mut |_, _| {},
+            &mut |_| {},
         )?;
         if !finished.success() {
             return Err(finished.into_error("fmt-merge-msg"));

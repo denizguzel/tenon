@@ -49,18 +49,11 @@ impl Workspace {
                 let phase = cloning
                     .progress
                     .as_ref()
-                    .map(|progress| match progress.percent {
-                        Some(percent) => fl!(
-                            "progress-percent",
-                            action = progress.phase.clone(),
-                            percent = u32::from(percent)
-                        ),
-                        None => progress.phase.clone(),
-                    });
+                    .map(|progress| crate::text::progress(&progress.step.phase, &progress.step));
                 let fraction = cloning
                     .progress
                     .as_ref()
-                    .and_then(|progress| progress.percent)
+                    .and_then(|progress| crate::text::progress_percent(&progress.step))
                     .map(|percent| f32::from(percent) / 100.);
                 centered()
                     .child(

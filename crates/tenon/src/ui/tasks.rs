@@ -1,7 +1,7 @@
 //! Long-running work, visible from anywhere in the window: an app-wide list of running
 //! tasks that any view adds to ([`NewTask::start`]), updates through the [`TaskHandle`] it
 //! gets back and ends by dropping or [`TaskHandle::finish`]ing it. The title bar shows a
-//! pill while something runs ("2 tasks · 34%") whose popover lists them, each with its
+//! pill while something runs ("Pushing · 34%", "2 tasks · 34%") whose popover lists them, each with its
 //! repository, progress and a Cancel where the task can be stopped (`workspace/chrome.rs`).
 //!
 //! A task lives as long as its handle: one dropped with the view or future holding it
@@ -10,10 +10,13 @@
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
+use tenon_model::ProgressStep;
+
 use gpui_kit::{App, BorrowAppContext as _, Global, SharedString, Window, actions};
 
 use super::icons::Ph;
 use super::repo::RepoHandle;
+use crate::text;
 
 actions!(
     tenon,
@@ -217,6 +220,16 @@ impl TaskHandle {
             info.detail = detail;
             changed
         });
+    }
+
+    /// Shows where git is. A phase that is not the work itself moves only the detail line,
+    /// so the task's own percentage never stands at 100% while the work goes on.
+    pub(in crate::ui) fn set_step(&self, step: &ProgressStep, cx: &mut App) {
+        let progress = text::progress_percent(step).map_or(TaskProgress::Unknown, |percent| {
+            TaskProgress::Fraction(f32::from(percent) / 100.)
+        });
+        self.set_progress(progress, cx);
+        self.set_detail(Some(text::progress_detail(step).into()), cx);
     }
 
     /// Ends the task now.

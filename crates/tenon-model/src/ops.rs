@@ -372,7 +372,25 @@ pub struct CredentialRequest {
 pub struct OpProgress {
     pub repo: RepoId,
     pub op: OpId,
+    pub step: ProgressStep,
+}
+
+/// Where git is: one of the phases it goes through one after another, each from 0 to 100%.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgressStep {
     /// git's own phase label, e.g. `Receiving objects`; not localized.
     pub phase: String,
+    /// How far this phase is, if known.
     pub percent: Option<u8>,
+    /// What went over the network, in the phases that say.
+    pub transfer: Option<Transfer>,
+}
+
+/// Bytes sent or received so far.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Transfer {
+    pub bytes: u64,
+    /// About how many there will be, if known.
+    pub total: Option<u64>,
+    pub per_second: Option<u64>,
 }

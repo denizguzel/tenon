@@ -11,8 +11,8 @@ use tenon_model::{
     CommitDetails, CommitId, CommitSummary, ConfigValue, DiffOptions, DiffSides, DiffTarget, Error,
     ErrorKind, FileContent, FileDiff, GraphOpened, GraphPosition, GraphRows, GraphSessionId,
     LogChunk, LogPage, LogQuery, LogSessionId, MergePreview, OpId, OpProgress, Operation,
-    RefDetails, RefreshTiming, RefsSnapshot, RepoEvent, RepoId, RepoInfo, RepoMetrics,
-    RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
+    ProgressStep, RefDetails, RefreshTiming, RefsSnapshot, RepoEvent, RepoId, RepoInfo,
+    RepoMetrics, RepoOverview, RepoStatistics, RepoStatus, Result, TreeEntry, WorktreeStatus,
 };
 use tenon_watch::{RepoWatcher, WatchConfig, WatchSignal};
 
@@ -195,13 +195,8 @@ impl LocalBackend {
         lock(&self.shared.ops).insert(op, (repo, cancel.clone()));
         let env = self.askpass_env(op);
         let events = &self.shared.events;
-        let mut progress = |phase: &str, percent: Option<u8>| {
-            events.send(&RepoEvent::Progress(OpProgress {
-                repo,
-                op,
-                phase: phase.to_owned(),
-                percent,
-            }));
+        let mut progress = |step: ProgressStep| {
+            events.send(&RepoEvent::Progress(OpProgress { repo, op, step }));
         };
         let result = run(&git, &env, &cancel, &mut progress);
         self.finish_op(op);
@@ -522,12 +517,11 @@ impl Backend for LocalBackend {
         lock(&self.shared.ops).insert(op, (RepoId::NONE, cancel.clone()));
         let env = self.askpass_env(op);
         let events = &self.shared.events;
-        let mut progress = |phase: &str, percent: Option<u8>| {
+        let mut progress = |step: ProgressStep| {
             events.send(&RepoEvent::Progress(OpProgress {
                 repo: RepoId::NONE,
                 op,
-                phase: phase.to_owned(),
-                percent,
+                step,
             }));
         };
         let result = tenon_git::clone_repository(

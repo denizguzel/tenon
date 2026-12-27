@@ -76,6 +76,10 @@ Git logic. Reads with gix, writes through the git CLI.
   - The plans include git-flow (as plain git commands) and Git LFS, with progress, cancel and askpass env.
 - Modules:
   - `failure.rs`: reads a failed command's output into a `GitFailure`. Git runs with `LC_ALL=C`.
+  - `progress.rs`: reads git's and git-lfs's progress lines and makes the percentages follow the bytes moved.
+    - Pushes: the totals come from `git rev-list --disk-usage` and the LFS pointers.
+    - LFS downloads in a pull or clone: git-lfs is silent there, so `progress/lfs.rs` looks at `lfs/incomplete`.
+    - What git itself receives has no known total: a percentage that stands still while bytes arrive is dropped. Fetches run with `fetch.unpackLimit=1`, since git reports bytes only for packs it keeps.
   - `bisect.rs`: checks that `git bisect run` can start and reads why it stopped (`BisectRunStop`).
     - The user's command goes to git as `eval <command>`, so git's own shell runs it as typed.
   - `overview.rs`: feeds the Repository Manager and the Worktrees overview.

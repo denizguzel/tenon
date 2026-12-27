@@ -5,7 +5,7 @@
 
 use tenon_model::{
     BisectRunStop, ConflictKind, Error, ErrorKind, FileChange, GitFailure, Head, LfsCommand,
-    Operation,
+    Operation, ProgressStep, Transfer,
 };
 
 use crate::i18n::fl;
@@ -290,8 +290,77 @@ pub(crate) fn file_size(bytes: u64) -> String {
         fl!("size-bytes", n = bytes.to_string())
     } else if size < KB * KB {
         fl!("size-kilobytes", n = format!("{:.1}", size / KB))
-    } else {
+    } else if size < KB * KB * KB {
         fl!("size-megabytes", n = format!("{:.1}", size / KB / KB))
+    } else {
+        fl!("size-gigabytes", n = format!("{:.2}", size / KB / KB / KB))
+    }
+}
+
+/// How far the work itself is. `None` in the phases before it (git counts and compresses
+/// what it is about to send) and once a phase is through, while the other side works on
+/// what it got: 100% would look finished.
+#[cfg_attr(not(gui), allow(dead_code))]
+pub(crate) fn progress_percent(step: &ProgressStep) -> Option<u8> {
+    let preparing = matches!(
+        step.phase.as_str(),
+        "Enumerating objects" | "Counting objects" | "Compressing objects"
+    );
+    step.percent.filter(|percent| !preparing && *percent < 100)
+}
+
+/// "35.9 MB / ~76.3 MB · 17.9 MB/s", with what is known of it.
+fn transfer(transfer: &Transfer) -> String {
+    let done = file_size(transfer.bytes);
+    // Nothing moved yet, or all of it at once: a speed of 0 says nothing.
+    let speed = transfer.per_second.filter(|speed| *speed > 0);
+    match (transfer.total.map(file_size), speed.map(file_size)) {
+        (Some(total), Some(speed)) => {
+            fl!(
+                "transfer-total-speed",
+                done = done,
+                total = total,
+                speed = speed
+            )
+        }
+        (Some(total), None) => fl!("transfer-total", done = done, total = total),
+        (None, Some(speed)) => fl!("transfer-speed", done = done, speed = speed),
+        (None, None) => done,
+    }
+}
+
+/// git's phase with what it transferred: "Writing objects · 35.9 MB / ~76.3 MB". For
+/// places that show [`progress_percent`] on their own.
+#[cfg_attr(not(gui), allow(dead_code))]
+pub(crate) fn progress_detail(step: &ProgressStep) -> String {
+    match step.transfer.filter(|transfer| transfer.bytes > 0) {
+        Some(moved) => fl!(
+            "progress-transfer",
+            action = step.phase.as_str(),
+            transfer = transfer(&moved)
+        ),
+        None => step.phase.clone(),
+    }
+}
+
+/// `action` with how far it is: "Pushing… 45% · 35.9 MB / ~76.3 MB · 17.9 MB/s".
+#[cfg_attr(not(gui), allow(dead_code))]
+pub(crate) fn progress(action: &str, step: &ProgressStep) -> String {
+    let action = match progress_percent(step) {
+        Some(percent) => fl!(
+            "progress-percent",
+            action = action,
+            percent = u32::from(percent)
+        ),
+        None => action.to_owned(),
+    };
+    match step.transfer.filter(|transfer| transfer.bytes > 0) {
+        Some(moved) => fl!(
+            "progress-transfer",
+            action = action,
+            transfer = transfer(&moved)
+        ),
+        None => action,
     }
 }
 
@@ -436,6 +505,44 @@ fn ai_failure(provider: tenon_model::AiProvider, failure: &tenon_model::AiFailur
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn progress_says_how_far_the_work_itself_is() {
+        const MB: u64 = 1024 * 1024;
+        let step = |phase: &str, percent, transfer| ProgressStep {
+            phase: phase.into(),
+            percent: Some(percent),
+            transfer,
+        };
+        // Each of these reaches 100% while everything is still to be sent.
+        let counted = step("Compressing objects", 100, None);
+        assert_eq!(progress_percent(&counted), None);
+        assert_eq!(progress("Pushing…", &counted), "Pushing…");
+        assert_eq!(progress_detail(&counted), "Compressing objects");
+
+        let sending = Transfer {
+            bytes: 36 * MB,
+            total: Some(76 * MB),
+            per_second: Some(18 * MB),
+        };
+        let sending = step("Writing objects", 47, Some(sending));
+        assert_eq!(progress_percent(&sending), Some(47));
+        assert_eq!(
+            progress("Pushing…", &sending),
+            "Pushing… 47% · 36.0 MB / ~76.0 MB · 18.0 MB/s"
+        );
+        assert_eq!(
+            progress_detail(&sending),
+            "Writing objects · 36.0 MB / ~76.0 MB · 18.0 MB/s"
+        );
+
+        // All sent: the server still works on it.
+        let nothing_yet = Transfer::default();
+        let sent = step("Uploading LFS objects", 100, Some(nothing_yet));
+        assert_eq!(progress_percent(&sent), None);
+        assert_eq!(progress_detail(&sent), "Uploading LFS objects");
+        assert_eq!(file_size(3 * 1024 * MB / 2), "1.50 GB");
+    }
 
     #[test]
     fn shortens_in_the_middle() {

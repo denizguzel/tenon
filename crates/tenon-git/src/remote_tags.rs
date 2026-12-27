@@ -119,7 +119,7 @@ impl GitRepo {
                 break;
             }
             let args = ["ls-remote", "--tags", "--refs", remote.as_str()].map(str::to_owned);
-            let finished = match exec(self.workdir(), &args, None, env, cancel, &mut |_, _| {}) {
+            let finished = match exec(self.workdir(), &args, None, env, cancel, &mut |_| {}) {
                 Ok(finished) if finished.success() => finished,
                 Ok(finished) => {
                     tracing::warn!("ls-remote {remote} failed: {}", finished.stderr.trim_end());

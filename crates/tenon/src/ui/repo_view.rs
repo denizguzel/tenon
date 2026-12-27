@@ -567,12 +567,8 @@ impl RepoView {
                 RunningKind::Pull => fl!("progress-pulling"),
                 RunningKind::Push => fl!("progress-pushing"),
             };
-            match running.progress.as_ref().and_then(|p| p.percent) {
-                Some(percent) => fl!(
-                    "progress-percent",
-                    action = action,
-                    percent = u32::from(percent)
-                ),
+            match &running.progress {
+                Some(progress) => text::progress(&action, &progress.step),
                 None => action,
             }
             .into()
@@ -661,17 +657,7 @@ impl RepoView {
                 if let Some(running) = &mut self.running
                     && running.op == progress.op
                 {
-                    running.task.set_progress(
-                        progress
-                            .percent
-                            .map_or(super::tasks::TaskProgress::Unknown, |percent| {
-                                super::tasks::TaskProgress::Fraction(f32::from(percent) / 100.)
-                            }),
-                        cx,
-                    );
-                    running
-                        .task
-                        .set_detail(Some(progress.phase.clone().into()), cx);
+                    running.task.set_step(&progress.step, cx);
                     running.progress = Some(progress);
                     cx.notify();
                 }

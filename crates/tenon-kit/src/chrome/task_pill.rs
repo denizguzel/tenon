@@ -142,13 +142,17 @@ impl RenderOnce for TaskRow {
             )
             .when(repo.is_some() || self.detail.is_some(), |this| {
                 this.child(
-                    h_flex()
-                        .gap_2()
+                    // One under the other: a long repository name would cut off the detail,
+                    // whose end says how much was sent and how fast.
+                    v_flex()
+                        .gap_0p5()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .children(repo)
+                        .when_some(repo, |this, repo| {
+                            this.child(h_flex().min_w_0().child(repo))
+                        })
                         .when_some(self.detail, |this, detail| {
-                            this.child(div().flex_1().min_w_0().truncate().child(detail))
+                            this.child(div().w_full().truncate().child(detail))
                         }),
                 )
             })

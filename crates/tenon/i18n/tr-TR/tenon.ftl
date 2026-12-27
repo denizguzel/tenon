@@ -285,6 +285,12 @@ progress-pulling = Pull yapılıyor…
 progress-pushing = Push yapılıyor…
 # e.g. "Fetching… 45%"
 progress-percent = { $action } %{ $percent }
+# An action or git's phase with the bytes moved, e.g. "Pushing… 45% · 35.9 MB / ~76.3 MB"
+progress-transfer = { $action } · { $transfer }
+# Bytes moved, of about how many, and per second; sizes come with their unit.
+transfer-total-speed = { $done } / ~{ $total } · { $speed }/sn
+transfer-total = { $done } / ~{ $total }
+transfer-speed = { $done } · { $speed }/sn
 
 ## Running tasks: the title bar's pill and its list
 
@@ -297,6 +303,8 @@ tasks-pill-percent = { $count ->
     [one] 1 görev · %{ $percent }
    *[other] { $count } görev · %{ $percent }
 }
+# The pill while one task runs, e.g. "Pushing · 34%".
+tasks-pill-single = { $task } · %{ $percent }
 # The pill once the last task ended while its list was open.
 tasks-none = Görev yok
 tasks-tooltip = Süren görevler
@@ -691,6 +699,7 @@ commit-detail-unchanged = İçerik değişmedi.
 size-bytes = { $n } B
 size-kilobytes = { $n } KB
 size-megabytes = { $n } MB
+size-gigabytes = { $n } GB
 image-before = Önce
 image-after = Sonra
 image-added = Eklendi

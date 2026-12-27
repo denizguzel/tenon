@@ -15,7 +15,7 @@ use crate::ui::icons::Ph;
 use crate::ui::repo::next_op_id;
 use crate::ui::repo_view::{OpenedRepo, RepoView, RepoViewEvent, repo_title};
 use crate::ui::start::{StartEvent, StartView};
-use crate::ui::tasks::{self, TaskProgress};
+use crate::ui::tasks;
 use crate::ui::{clone, dialogs};
 
 use super::{Cloning, Tab, TabState, Workspace};
@@ -584,15 +584,7 @@ impl Workspace {
                             .find(|tab| tab.key == key)
                             .map(|tab| &mut tab.state)
                         {
-                            cloning.task.set_progress(
-                                progress.percent.map_or(TaskProgress::Unknown, |percent| {
-                                    TaskProgress::Fraction(f32::from(percent) / 100.)
-                                }),
-                                cx,
-                            );
-                            cloning
-                                .task
-                                .set_detail(Some(progress.phase.clone().into()), cx);
+                            cloning.task.set_step(&progress.step, cx);
                             cloning.progress = Some(progress);
                             cx.notify();
                         }

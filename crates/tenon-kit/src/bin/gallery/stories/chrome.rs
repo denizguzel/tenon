@@ -542,7 +542,7 @@ impl Render for TaskDemo {
                         "Percent",
                         TaskPill::new("tp-1", "2 tasks · 34%").progress(34),
                     )
-                    .variant("Unknown", TaskPill::new("tp-2", "1 task"))
+                    .variant("Unknown", TaskPill::new("tp-2", "Pushing"))
                     .variant("Idle", TaskPill::new("tp-3", "No tasks").idle(true)),
             ))
             .child(specimen(
@@ -794,7 +794,7 @@ impl Render for WindowDemo {
                     .preview(true)
                     .title("Tenon")
                     .leading(menu_bar(None))
-                    .trailing(TaskPill::new("w-tasks", "1 task · 34%").progress(34))
+                    .trailing(TaskPill::new("w-tasks", "Pushing · 34%").progress(34))
                     .trailing(UpdateBadge::new("w-update", "Update"))
                     .trailing(IconButton::new("w-theme", Ph::Moon, "Theme").small())
                     .trailing(IconButton::new("w-prefs", Ph::Gear, "Preferences").small()),

@@ -21,6 +21,7 @@ mod ops;
 mod overview;
 mod process;
 mod program;
+mod progress;
 mod ref_details;
 mod refs;
 mod remote_tags;

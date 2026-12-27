@@ -120,7 +120,7 @@ impl GitRepo {
             None,
             &env,
             &CancelToken::default(),
-            &mut |_, _| {},
+            &mut |_| {},
         )?;
         if !finished.success() {
             return Err(finished.into_error(&args[0]));

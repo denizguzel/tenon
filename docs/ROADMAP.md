@@ -172,6 +172,7 @@ A UI review of every panel was carried out.
 
 - Operations: checkout, branch (New branch dialog), tag, rename, delete, merge, rebase, cherry-pick, revert, reset.
 - Fetch, pull and push dialogs with progress, cancel and credential prompts; automatic fetch.
+  - Percentages follow the bytes moved, not git's count of objects: pushes, and everything git-lfs sends or fetches. A fetch or clone shows the bytes and the speed, and no percentage while one large object arrives (its size is not known). See `tenon-git/src/progress.rs`.
 - Upstreams, and fast-forward without checkout (the checked-out branch uses `merge --ff-only`).
 - Branches and tags that no remote has are faded, with a crossed-out cloud.
   - Tags come from `git ls-remote --tags` after each fetch, pull or push.

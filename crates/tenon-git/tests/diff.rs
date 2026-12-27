@@ -30,7 +30,7 @@ fn apply(dir: &std::path::Path, patch: String, target: PatchTarget, reverse: boo
                 reverse,
             },
             &CancelToken::default(),
-            &mut |_, _| {},
+            &mut |_| {},
         )
         .unwrap();
 }

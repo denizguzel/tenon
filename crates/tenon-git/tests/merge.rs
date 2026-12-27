@@ -11,7 +11,7 @@ use tenon_test_support::*;
 fn run(dir: &Path, op: Op) -> Result<()> {
     GitRepo::discover(dir)
         .unwrap()
-        .run(&op, &CancelToken::default(), &mut |_, _| {})
+        .run(&op, &CancelToken::default(), &mut |_| {})
 }
 
 fn preview(dir: &Path, rev: &str) -> MergePreview {

@@ -135,7 +135,7 @@ fn scenario(backend: &dyn Backend) {
     while let Ok(event) = events.recv_timeout(Duration::from_millis(300)) {
         if let RepoEvent::Progress(p) = event {
             assert_eq!((p.repo, p.op), (repo, OpId(4)));
-            progress.push(p.phase);
+            progress.push(p.step);
         }
     }
     assert!(

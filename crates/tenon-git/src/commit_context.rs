@@ -319,7 +319,7 @@ impl GitRepo {
             Some(&input),
             &[],
             &CancelToken::default(),
-            &mut |_, _| {},
+            &mut |_| {},
         )?;
         let finished = run_ok(finished, "check-attr")?;
         let fields: Vec<String> = finished

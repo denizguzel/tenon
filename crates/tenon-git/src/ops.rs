@@ -9,10 +9,11 @@ use std::time::{Duration, Instant};
 
 use tenon_model::{
     ConflictResolution, Error, ErrorKind, Head, LfsCommand, MergeMode, Operation, PatchTarget,
-    RebaseAction, RebaseStep, ResetMode, Result,
+    ProgressStep, RebaseAction, RebaseStep, ResetMode, Result,
 };
 
 use crate::GitRepo;
+use crate::progress::{Reporter, Tracker};
 
 /// Lets another thread cancel a running [`GitRepo::run`]. Cheap to clone.
 #[derive(Debug, Clone, Default)]
@@ -28,8 +29,8 @@ impl CancelToken {
     }
 }
 
-/// Progress reported by git: its phase label and, if known, a percentage.
-pub type ProgressFn<'a> = dyn FnMut(&str, Option<u8>) + 'a;
+/// Hears of the progress git reports.
+pub type ProgressFn<'a> = dyn FnMut(ProgressStep) + 'a;
 
 /// How often the supervising loop looks at the cancel token and the child.
 const POLL: Duration = Duration::from_millis(10);
@@ -82,20 +83,6 @@ enum Chunk {
     Err(String),
 }
 
-/// Parses git's progress lines, e.g. `remote: Receiving objects:  45% (450/1000)`.
-pub(crate) fn parse_progress(line: &str) -> Option<(&str, u8)> {
-    let line = line.trim();
-    let line = line.strip_prefix("remote:").unwrap_or(line).trim_start();
-    let (label, rest) = line.split_once(':')?;
-    let rest = rest.trim_start();
-    let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    if digits == 0 || !rest[digits..].starts_with('%') || label.is_empty() {
-        return None;
-    }
-    let percent = rest[..digits].parse::<u32>().ok()?.min(100) as u8;
-    Some((label.trim(), percent))
-}
-
 fn spawn_error(err: std::io::Error) -> Error {
     if err.kind() == std::io::ErrorKind::NotFound {
         Error::new(ErrorKind::GitNotFound, err.to_string())
@@ -125,7 +112,8 @@ pub fn clone_repository(
         args.push("--recurse-submodules".into());
     }
     args.extend(["--".into(), url.to_owned(), dest.display().to_string()]);
-    let finished = exec_action(parent, &args, None, env, cancel, progress)?;
+    let mut tracker = Tracker::of_clone(dest, progress);
+    let finished = exec_action(parent, &args, None, env, cancel, &mut tracker)?;
     if cancel.is_cancelled() {
         // git leaves nothing behind when killed early, but may when killed late.
         let _ = std::fs::remove_dir_all(dest);
@@ -181,7 +169,7 @@ pub(crate) fn exec_quiet(workdir: &Path, args: &[String]) -> Result<Finished> {
         None,
         &[],
         &CancelToken::default(),
-        &mut |_, _| {},
+        &mut |_| {},
     )
 }
 
@@ -197,7 +185,8 @@ pub(crate) fn exec(
     progress: &mut ProgressFn<'_>,
 ) -> Result<Finished> {
     let wait = Some(OUTPUT_WAIT);
-    supervise(workdir, args, stdin, env, cancel, progress, wait)
+    let mut progress = |step: ProgressStep| progress(step);
+    supervise(workdir, args, stdin, env, cancel, &mut progress, wait)
 }
 
 /// Like [`exec`] for commands run for what they do. They may run hooks, which may leave a
@@ -209,7 +198,7 @@ fn exec_action(
     stdin: Option<&[u8]>,
     env: &[(String, String)],
     cancel: &CancelToken,
-    progress: &mut ProgressFn<'_>,
+    progress: &mut dyn Reporter,
 ) -> Result<Finished> {
     supervise(workdir, args, stdin, env, cancel, progress, None)
 }
@@ -222,11 +211,16 @@ fn supervise(
     stdin: Option<&[u8]>,
     env: &[(String, String)],
     cancel: &CancelToken,
-    progress: &mut ProgressFn<'_>,
+    progress: &mut dyn Reporter,
     output_wait: Option<Duration>,
 ) -> Result<Finished> {
+    let action = output_wait.is_none();
     let mut command = crate::process::command(crate::program::program());
     crate::env::apply(&mut command);
+    if action {
+        // Without a terminal git-lfs says nothing until it is done.
+        command.env("GIT_LFS_FORCE_PROGRESS", "1");
+    }
     command
         .envs(env.iter().map(|(k, v)| (k, v)))
         .args(["-c", "color.ui=false", "-c", "core.quotepath=false"])
@@ -307,13 +301,27 @@ fn supervise(
     drop(tx);
 
     let mut stdout = Vec::new();
+    // An action's stdout by line, to take git-lfs's progress out of it.
+    let mut out_line = Vec::new();
     let mut stderr = String::new();
     let stdout_ended = Cell::new(false);
-    let mut absorb = |chunk: Chunk, progress: &mut ProgressFn<'_>| match chunk {
+    let mut absorb = |chunk: Chunk, progress: &mut dyn Reporter| match chunk {
+        Chunk::Out(bytes) if action => {
+            for byte in bytes {
+                out_line.push(byte);
+                if byte == b'\r' || byte == b'\n' {
+                    match crate::progress::parse_lfs(&out_line) {
+                        Some(step) => progress.step(step),
+                        None => stdout.extend_from_slice(&out_line),
+                    }
+                    out_line.clear();
+                }
+            }
+        }
         Chunk::Out(bytes) => stdout.extend_from_slice(&bytes),
         Chunk::OutEnd => stdout_ended.set(true),
-        Chunk::Err(line) => match parse_progress(&line) {
-            Some((label, percent)) => progress(label, Some(percent)),
+        Chunk::Err(line) => match crate::progress::parse(&line) {
+            Some(step) => progress.step(step),
             None => {
                 stderr.push_str(&line);
                 stderr.push('\n');
@@ -329,6 +337,7 @@ fn supervise(
             // reader threads end on their own once it is gone.
             return Err(Error::new(ErrorKind::Cancelled, "cancelled by the user"));
         }
+        progress.tick();
         if pipes_open {
             match rx.recv_timeout(POLL) {
                 Ok(chunk) => absorb(chunk, progress),
@@ -367,6 +376,7 @@ fn supervise(
             subcommand.map_or("", String::as_str)
         )));
     }
+    stdout.append(&mut out_line);
     Ok(Finished {
         code: status.code(),
         stdout,
@@ -499,18 +509,32 @@ impl GitRepo {
             Operation::SubmoduleRemove { path } => self.submodule_git_dir(path),
             _ => None,
         };
+        let mut tracker = Tracker::of_operation(
+            self.workdir().to_owned(),
+            self.common_dir(),
+            self.inner.head_id().ok().map(|id| id.to_string()),
+            operation,
+            progress,
+        );
+        let receives = matches!(operation, Operation::Fetch { .. } | Operation::Pull { .. });
+        let options = if receives {
+            self.receive_options()
+        } else {
+            Vec::new()
+        };
         for invocation in self.plan(operation, cancel)? {
             if cancel.is_cancelled() {
                 return Err(Error::new(ErrorKind::Cancelled, "cancelled by the user"));
             }
             let env: Vec<(String, String)> = env.iter().chain(&invocation.env).cloned().collect();
+            let args: Vec<String> = options.iter().chain(&invocation.args).cloned().collect();
             let finished = exec_action(
                 self.workdir(),
-                &invocation.args,
+                &args,
                 invocation.stdin.as_deref(),
                 &env,
                 cancel,
-                progress,
+                &mut tracker,
             )?;
             if !finished.success() {
                 if matches!(operation, Operation::BisectRun { .. }) {
@@ -526,6 +550,22 @@ impl GitRepo {
         }
         self.refresh_remote_tags_after(operation, env, cancel);
         Ok(())
+    }
+
+    /// What git is told on top of the user's config when it fetches. It writes the objects of
+    /// a small fetch one by one and says nothing until it is done, which takes long when one
+    /// of them is large; for a pack it keeps, it reports the bytes. `git maintenance` joins
+    /// the packs, as it does those of larger fetches.
+    fn receive_options(&self) -> Vec<String> {
+        let config = self.inner.config_snapshot();
+        let chosen = ["fetch.unpackLimit", "transfer.unpackLimit"]
+            .iter()
+            .any(|key| config.string(*key).is_some());
+        if chosen {
+            Vec::new()
+        } else {
+            vec!["-c".into(), "fetch.unpackLimit=1".into()]
+        }
     }
 
     /// Where git keeps the repository of the submodule at `path` (`.git/modules/<name>`),
@@ -554,7 +594,14 @@ impl GitRepo {
         let Some(first) = args.first() else {
             return Err(Error::internal("no git arguments"));
         };
-        let finished = exec_action(self.workdir(), args, None, env, cancel, progress)?;
+        let finished = exec_action(
+            self.workdir(),
+            args,
+            None,
+            env,
+            cancel,
+            &mut Tracker::new(progress),
+        )?;
         if cancel.is_cancelled() {
             return Err(Error::new(ErrorKind::Cancelled, "cancelled by the user"));
         }
@@ -575,7 +622,7 @@ impl GitRepo {
     /// Runs git and returns stdout, failing like [`Self::run`] on a non-zero exit.
     pub(crate) fn query(&self, args: &[&str], cancel: &CancelToken) -> Result<Vec<u8>> {
         let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
-        let finished = exec(self.workdir(), &args, None, &[], cancel, &mut |_, _| {})?;
+        let finished = exec(self.workdir(), &args, None, &[], cancel, &mut |_| {})?;
         if finished.success() {
             Ok(finished.stdout)
         } else {
@@ -589,7 +636,7 @@ impl GitRepo {
 
     fn ref_exists(&self, name: &str, cancel: &CancelToken) -> Result<bool> {
         let args = ["show-ref", "--verify", "--quiet", name].map(str::to_owned);
-        let finished = exec(self.workdir(), &args, None, &[], cancel, &mut |_, _| {})?;
+        let finished = exec(self.workdir(), &args, None, &[], cancel, &mut |_| {})?;
         Ok(finished.success())
     }
 
@@ -1234,9 +1281,7 @@ fn plan_from_options(operation: &Operation) -> Option<Result<Vec<Invocation>>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        CancelToken, Finished, OUTPUT_WAIT, command_lines, command_text, parse_progress, supervise,
-    };
+    use super::{CancelToken, Finished, OUTPUT_WAIT, command_lines, command_text, supervise};
     use std::time::{Duration, Instant};
     use tenon_model::{
         CommitId, ErrorKind, MergeMode, Operation, PushBranch, RebaseAction, RebaseStep, Result,
@@ -1252,7 +1297,7 @@ mod tests {
             None,
             &[],
             &CancelToken::default(),
-            &mut |_, _| {},
+            &mut |_| {},
             output_wait,
         )
     }
@@ -1433,23 +1478,5 @@ mod tests {
             command_text(&["commit", "-m", "two words", ""]),
             "git commit -m 'two words' ''"
         );
-    }
-
-    #[test]
-    fn parses_progress_lines() {
-        assert_eq!(
-            parse_progress("Receiving objects:  45% (450/1000)"),
-            Some(("Receiving objects", 45))
-        );
-        assert_eq!(
-            parse_progress("remote: Counting objects: 100% (3/3), done."),
-            Some(("Counting objects", 100))
-        );
-        assert_eq!(
-            parse_progress("Resolving deltas:   7% (1/14)"),
-            Some(("Resolving deltas", 7))
-        );
-        assert_eq!(parse_progress("fatal: repository not found"), None);
-        assert_eq!(parse_progress("From /tmp/x"), None);
     }
 }

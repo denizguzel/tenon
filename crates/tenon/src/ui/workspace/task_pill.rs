@@ -1,4 +1,4 @@
-//! The title bar's task indicator: a pill while something runs ("2 tasks · 34%") and its
+//! The title bar's task indicator: a pill while something runs ("Pushing · 34%", "2 tasks · 34%") and its
 //! popover listing each task with its repository, progress and Cancel. The tasks
 //! themselves come from `ui/tasks.rs`.
 
@@ -66,6 +66,13 @@ impl Workspace {
         let summary = tasks::summarize(&progress);
         let label = match (summary.count, summary.percent) {
             (0, _) => fl!("tasks-none"),
+            // One task says what it is.
+            (1, Some(percent)) => fl!(
+                "tasks-pill-single",
+                task = running[0].title.as_ref(),
+                percent = u32::from(percent)
+            ),
+            (1, None) => running[0].title.to_string(),
             (count, Some(percent)) => {
                 fl!(
                     "tasks-pill-percent",

@@ -19,7 +19,7 @@ use tenon_model::{
 };
 
 /// Bump it on every incompatible change to the types in this crate or in `tenon-model`.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CallId(pub u64);

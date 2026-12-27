@@ -4,6 +4,29 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.20.3 — 2026-12-27
+
+### Fixes
+
+- **Pushing large files shows how far it really is.** The percentage follows the bytes sent
+  instead of git's count of objects, which stood still during a large file and reached 100%
+  before anything was sent. The task list and the status bar add the size and the speed:
+  `111 MB / ~382 MB · 11 MB/s`.
+- **Git LFS transfers show their progress.** Uploads and downloads, also those in a pull or
+  a clone, have a percentage, a size and a speed.
+- **Fetching a large file shows what arrived.** Git does not say how large a download will
+  be, so you see the size so far and the speed, without a percentage that stands still.
+- **The title bar names the task.** With one task running it says "Pushing · 29%" instead of
+  "1 task · 29%".
+- **The commit card in History no longer stays open** when the pointer leaves the window or
+  you switch to another one.
+
+### Notes
+
+- Fetch and pull now keep what they receive as a pack, also when it is small; git joins
+  these packs in its automatic maintenance. Set `fetch.unpackLimit` in your git config to
+  choose otherwise.
+
 ## 0.20.2 — 2026-12-26
 
 ### Fixes

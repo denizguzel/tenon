@@ -40,7 +40,7 @@ pub use merge::{MergeMode, MergePreview, MergeRelation};
 pub use metrics::RepoMetrics;
 pub use ops::{
     ConflictResolution, CredentialRequest, LfsCommand, OpId, OpProgress, Operation, PatchTarget,
-    PushBranch, RebaseAction, RebaseStep, ResetMode,
+    ProgressStep, PushBranch, RebaseAction, RebaseStep, ResetMode, Transfer,
 };
 pub use overview::{AuthorCommits, MonthlyCommits, RefSummary, RepoOverview, RepoStatistics};
 pub use refs::{

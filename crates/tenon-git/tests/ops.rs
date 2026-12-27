@@ -13,7 +13,7 @@ use tenon_test_support::*;
 fn run(dir: &Path, op: Op) -> Result<()> {
     GitRepo::discover(dir)
         .unwrap()
-        .run(&op, &CancelToken::default(), &mut |_, _| {})
+        .run(&op, &CancelToken::default(), &mut |_| {})
 }
 
 fn ok(dir: &Path, op: Op) {
@@ -977,7 +977,7 @@ fn progress_is_reported_for_fetch() {
                 prune: false,
             },
             &CancelToken::default(),
-            &mut |phase, percent| seen.push((phase.to_owned(), percent)),
+            &mut |step| seen.push(step),
         )
         .unwrap();
     eprintln!("progress: {seen:?}");
@@ -985,7 +985,15 @@ fn progress_is_reported_for_fetch() {
         !seen.is_empty(),
         "git printed no progress for a local fetch"
     );
-    assert!(seen.iter().all(|(_, p)| p.is_some_and(|p| p <= 100)));
+    assert!(
+        seen.iter()
+            .all(|step| step.percent.is_some_and(|p| p <= 100))
+    );
+    // Said only for a pack that git keeps, which it would not do for so few objects.
+    assert!(
+        seen.iter().any(|step| step.phase == "Receiving objects"),
+        "{seen:?}"
+    );
 }
 
 #[test]
@@ -1030,7 +1038,7 @@ fn cancelling_kills_a_slow_push() {
                 tags: false,
             },
             &cancel,
-            &mut |_, _| {},
+            &mut |_| {},
         )
         .unwrap_err();
     assert_eq!(err.kind, ErrorKind::Cancelled);
@@ -1371,7 +1379,7 @@ fn ignoring_appends_to_the_root_gitignore_once() {
                 pattern: pattern.into(),
             },
             &CancelToken::default(),
-            &mut |_, _| {},
+            &mut |_| {},
         )
     };
     ignore("*.log").unwrap();
@@ -1551,6 +1559,54 @@ fn lfs_install_track_untrack() {
         force: true,
     });
     assert!(run(dir, unlock).is_err());
+}
+
+#[test]
+fn a_push_reports_what_git_lfs_uploads() {
+    use tenon_model::LfsCommand;
+    if std::process::Command::new("git")
+        .args(["lfs", "version"])
+        .output()
+        .map_or(true, |out| !out.status.success())
+    {
+        eprintln!("git-lfs is not installed; skipping");
+        return;
+    }
+    let repo = repo_with_commit();
+    let dir = repo.path();
+    let remote = with_remote(dir);
+    // git-lfs copies to a remote on this disk by itself, when its URL says so.
+    let path = remote.path().display().to_string().replace('\\', "/");
+    let url = format!("file:///{}", path.trim_start_matches('/'));
+    git(dir, &["remote", "set-url", "origin", &url]);
+    ok(dir, Op::Lfs(LfsCommand::Install));
+    ok(
+        dir,
+        Op::Lfs(LfsCommand::Track {
+            pattern: "*.bin".into(),
+        }),
+    );
+    write(dir, "large.bin", &"large".repeat(10_000));
+    commit_all(dir, "large");
+    let mut seen = Vec::new();
+    GitRepo::discover(dir)
+        .unwrap()
+        .run(
+            &Op::Push {
+                remote: Some("origin".into()),
+                branches: vec![],
+                force_with_lease: false,
+                tags: false,
+            },
+            &CancelToken::default(),
+            &mut |step| seen.push(step),
+        )
+        .unwrap();
+    assert!(
+        seen.iter()
+            .any(|step| step.phase == "Uploading LFS objects" && step.transfer.is_some()),
+        "{seen:?}"
+    );
 }
 
 #[test]
@@ -1782,7 +1838,7 @@ fn cancelling_stops_a_slow_bisect_run() {
                 command: "sleep 30".into(),
             },
             &cancel,
-            &mut |_, _| {},
+            &mut |_| {},
         )
         .unwrap_err();
     assert_eq!(err.kind, ErrorKind::Cancelled);

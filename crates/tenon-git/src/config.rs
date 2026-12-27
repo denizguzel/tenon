@@ -212,7 +212,7 @@ fn config_git(
         None,
         env,
         &CancelToken::default(),
-        &mut |_, _| {},
+        &mut |_| {},
     )
 }
 
