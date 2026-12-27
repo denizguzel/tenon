@@ -487,18 +487,13 @@ preferences-fetch-minutes = { $minutes ->
 preferences-tab-general = Genel
 preferences-tab-appearance = Görünüm
 preferences-tab-git = Git
-preferences-tab-integrations = Entegrasyonlar
-preferences-general-hint = Dil ve repolar.
-preferences-appearance-hint = Tema, yerleşim, kod ve avatarlar.
-preferences-git-hint = Kimliğiniz, pull ve git programı.
-preferences-integrations-hint = Özel komutlar ve hosting servisleri.
 preferences-change-signs = + ve − işaretleri
 preferences-change-signs-description = Eklenen ve silinen satırların başında, renklere ek olarak gösterilir.
 preferences-avatars = Avatarlar
 preferences-gravatar = Resimleri Gravatar'dan yükle
 preferences-gravatar-description = Yazarın e-postasının hash'i gönderilir. GitHub'ın gizli adresleri için resim GitHub'dan gelir.
 preferences-avatar-style = Varsayılan avatar
-preferences-avatar-style-description = Gravatar kapalıyken ya da yazarın Gravatar resmi yokken kullanılır. Üretilen stiller e-postanın hash'iyle DiceBear'dan indirilir; Baş harfler hiçbir şey indirmez.
+preferences-avatar-style-description = Gravatar kapalıysa veya görsel yoksa kullanılır. Baş harfler dışındakiler, e-posta adresinin özetiyle DiceBear'dan indirilir.
 avatar-style-initials = Baş harfler (indirme yok)
 avatar-style-glass = Cam
 avatar-style-shapes = Şekiller
@@ -510,7 +505,6 @@ avatar-style-lorelei = Lorelei
 avatar-style-bottts = Robotlar
 avatar-style-fun-emoji = Emoji
 preferences-sidebar-counts = Kenar çubuğu sayıları
-preferences-sidebar-counts-description = Her bölümde kaç öğe olduğunu gösterir.
 preferences-commit-order = Commit sırası
 preferences-git-program = Git programı
 preferences-git-program-description = Windows diskindeki repolar için kullanılır. Boşsa PATH'teki git ya da Git for Windows'un klasöründeki git bulunur. WSL'deki repolar WSL'in kendi git'ini kullanır.
@@ -518,7 +512,6 @@ preferences-git-program-description-macos = Boşsa PATH'teki git bulunur (Homebr
 preferences-git-program-description-linux = Boşsa PATH'teki git bulunur.
 preferences-git-program-placeholder = Otomatik bul
 preferences-git-program-browse = Gözat…
-preferences-program = Program
 preferences-git-program-pick = git.exe seçin
 git-status-checking = git aranıyor…
 git-status-path = PATH'teki Git { $version }.
@@ -544,7 +537,6 @@ git-check-again = Yeniden dene
 git-not-now = Şimdi değil
 git-winget-started = winget kendi penceresinde çalışıyor. Pencere kapanınca Tenon git'i yeniden arar.
 git-winget-failed = winget başlatılamadı. Git'i git-scm.com adresinden indirin.
-preferences-pull = Pull
 preferences-pull-mode = Pull yöntemi
 preferences-pull-merge = Merge
 preferences-pull-rebase = Rebase
@@ -2096,6 +2088,30 @@ ai-sent-copy = İsteği kopyala
 ## Preferences > AI
 preferences-tab-ai = Yapay zekâ
 preferences-ai-enabled = Commit mesajlarını yapay zekâyla yaz
+preferences-sync = Çekme ve getirme
+preferences-tools = Komutlar ve barındırma
+preferences-ai-where = Sağlayıcı
+preferences-ai-choose = Bir sağlayıcı seçin
+preferences-ai-privacy-cost = Gizlilik ve maliyet
+preferences-ai-privacy-remotes = { $count ->
+    [one] 1 remote kuralında kapalı
+   *[other] { $count } remote kuralında kapalı
+}
+preferences-ai-state-needs-key = API anahtarı gerekiyor.
+preferences-ai-state-ready = Hazır. Her istek anahtarınıza faturalanır.
+preferences-ai-state-no-model = Henüz model seçilmedi.
+preferences-ai-state-pick-one = { $count ->
+    [one] Bağlandı. Sunucunun sunduğu modeli seçin.
+   *[other] Bağlandı. Sunucunun sunduğu { $count } modelden birini seçin.
+}
+preferences-ai-state-connecting = Sunucuya bağlanılıyor…
+preferences-ai-state-connected = { $count ->
+    [one] Bağlandı. Sunucu 1 model sunuyor.
+   *[other] Bağlandı. Sunucu { $count } model sunuyor.
+}
+preferences-ai-state-untested = Bağlantıyı denetlemek için modelleri yükleyin.
+preferences-ai-instruction-files = Okunan talimat dosyaları
+preferences-ai-repo-disabled = Yapay zekâ kapalı. Açın
 preferences-ai-enabled-description = Bir sağlayıcı seçip değişikliklerinizin oraya gönderilmesine izin verene kadar hiçbir şey gönderilmez.
 preferences-ai-show-button = Commit kutusundaki yapay zekâ düğmesi
 preferences-ai-show-button-description = Ctrl+Shift+M her durumda bir mesaj yazar.
@@ -2110,14 +2126,12 @@ preferences-ai-claude-api = Claude API anahtarı
 preferences-ai-claude-api-detail = Claude Console'dan aldığınız kendi anahtarınız; istek başına ücretlendirilir
 preferences-ai-openai = OpenAI uyumlu ya da yerel sunucu
 preferences-ai-openai-detail = OpenAI, OpenRouter ya da bu bilgisayardaki Ollama, LM Studio, llama.cpp gibi bir sunucu
-preferences-ai-cli-sign-in = Kendi oturumunuz
 preferences-ai-cli-sign-in-description = Tenon, { $program } programını kurduğunuz ve oturum açtığınız haliyle çalıştırır; kimlik bilgilerini asla okumaz. Program boş bir klasörde, araçsız çalışır ve yalnızca Tenon'un gönderdiğini görür.
 preferences-ai-model = Model
 preferences-ai-model-cli = Boş bırakılırsa { $model }. { $program } programına model olarak verilir.
-preferences-ai-model-api = Boş bırakılırsa { $model }; mesaj başına yaklaşık { $cost }.
+preferences-ai-model-api = Boş bırakılırsa { $model }; mesaj başına { $cost }.
 preferences-ai-model-default = Boş bırakılırsa { $model }.
 preferences-ai-model-openai = Sunucunun sunduğu modelleri yükleyip birini seçin.
-preferences-ai-models-loaded = Sunucu { $count } model sunuyor.
 preferences-ai-load-models = Modelleri yükle
 preferences-ai-pick-model = Bir model seçin
 preferences-ai-models-first = Önce sunucunun modellerini yükleyin
@@ -2158,17 +2172,16 @@ preferences-ai-instructions-global = Bütün repolar için
 preferences-ai-instructions-global-description = Her istekle gönderilir ve reponun kendi dosyalarından önce gelir.
 preferences-ai-instructions-placeholder = Mesajı İngilizce yaz.
 preferences-ai-repo-files = Reponun talimat dosyalarını oku
-preferences-ai-repo-files-description = { $files }
+preferences-ai-repo-files-description = Örneğin .github/commit-instructions.md. Tümü Gizlilik sayfasında listelenir.
 preferences-ai-this-repo = Bu repo: { $name }
 preferences-ai-repo-on = Bu repoda yapay zekâyı kullan
 preferences-ai-instructions-repo = Bu reponun talimatları
 preferences-ai-instructions-repo-description = Bütün repolar için olanlardan sonra eklenir.
 preferences-ai-assisted-by = Assisted-by satırı
-preferences-ai-assisted-by-description = Yazılan mesajları "Assisted-by: Claude Code:haiku" gibi bir satırla bitirir; katkıda bulunanlardan yapay zekâ yardımını belirtmelerini isteyen projeler için.
+preferences-ai-assisted-by-description = Mesajları "Assisted-by: Claude Code:haiku" gibi bir satırla bitirir.
 preferences-ai-limit = Aylık sınır (USD)
-preferences-ai-limit-description = Bu ayın tahmini maliyeti sınırın %80'ine ulaşınca Tenon uyarır. İstekler hiçbir zaman engellenmez.
+preferences-ai-limit-description = Sınırın %80'inde uyarır; istekler hiçbir zaman engellenmez.
 preferences-ai-limit-placeholder = Yok
-preferences-ai-usage-title = Bu ay
 preferences-ai-usage-none = Henüz istek yok.
 preferences-ai-usage = { $requests } istek için { $cost } (bilinen fiyatı olmayan { $unpriced } istek).
 preferences-ai-prices = Claude API'nin { $date } tarihli liste fiyatlarından tahmin edilir; CLI abonelikleri ve diğer sunucular için maliyet gösterilmez.
@@ -2183,14 +2196,11 @@ preferences-restart-to = Tenon yeniden başlayınca dil değişir: { $language }
 preferences-restart-system = Tenon yeniden başlayınca sistem diline geçer. Açık sekmeler geri gelir.
 preferences-restart-now = Şimdi yeniden başlat
 preferences-restart-failed = Tenon yeniden başlatılamadı. Dili değiştirmek için kapatıp yeniden açın.
-preferences-repositories = Repolar
 preferences-layout = Yerleşim
 preferences-history = Geçmiş
 preferences-nav-repository = Bu repo
 preferences-applies-at-once = Değişiklikler hemen uygulanır
 preferences-search-results = Arama sonuçları
-preferences-ai-hint = Dil modeliyle yazılan commit mesajları.
-preferences-ai-month-value = { $count } mesaj · { $cost }
 preferences-folders-count = { $count ->
         [0] Yok
        *[other] { $count } klasör
@@ -2216,18 +2226,8 @@ preferences-repo-config-count = { $count ->
         [0] Yok
        *[other] { $count } giriş
     }
-preferences-ai-status-on = { $provider } ile yazılıyor, model: { $model }.
-preferences-ai-status-on-default = { $provider } ile yazılıyor.
-preferences-ai-status-no-provider = Açık, ama henüz sağlayıcı seçilmedi.
-preferences-ai-provider-none = Yok
-preferences-ai-provider-value = { $provider } · { $model }
-preferences-ai-what = Ne gönderilir
-preferences-ai-how = Yazım
+preferences-ai-how = Commit mesajları
 preferences-ai-privacy-summary = Yalnızca stage'lenmiş değişiklikler, gizli bilgiler maskeli, { $count } kalıp asla gönderilmez.
-preferences-ai-patterns-count = { $count ->
-        [0] Yok
-       *[other] { $count } kalıp
-    }
 preferences-ai-lines-count = { $count ->
         [0] Yok
        *[other] { $count } satır

@@ -353,7 +353,11 @@ fn tab_menu(workspace: &Entity<Workspace>, key: u64, cx: &App) -> Menu {
                         if let Some(ix) = this.tabs.iter().position(|tab| tab.key == key) {
                             this.activate(ix, cx);
                         }
-                        this.open_preferences_at(super::super::preferences::REPO_TAB, window, cx);
+                        this.open_preferences_at(
+                            super::super::preferences::Target::Repository,
+                            window,
+                            cx,
+                        );
                     })
                 }),
             );

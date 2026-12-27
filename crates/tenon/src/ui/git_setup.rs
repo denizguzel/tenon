@@ -25,8 +25,6 @@ const DOWNLOAD_URL: &str = if cfg!(target_os = "macos") {
 } else {
     "https://git-scm.com/downloads/win"
 };
-/// The Preferences section with the git program.
-const GIT_TAB: usize = 2;
 
 /// What looking for git found, and whether the notice was put away.
 #[derive(Default)]
@@ -227,7 +225,7 @@ impl Workspace {
                 ActionButton::outline("git-set-path", fl!("git-set-path"))
                     .small()
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.open_preferences_at(GIT_TAB, window, cx)
+                        this.open_preferences_at(super::preferences::Target::Git, window, cx)
                     })),
             )
             .action(

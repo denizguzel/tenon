@@ -9,7 +9,7 @@ use tenon_kit::feedback::EmptyState;
 use tenon_kit::navigation::SearchResultHeader;
 use tenon_kit::setting::{SettingRow, SettingsGroup, SettingsPage, match_ranges};
 
-use super::{AI_TAB, APPEARANCE, GENERAL, GIT, INTEGRATIONS_TAB, Preferences, REPO_TAB, Sub};
+use super::{AI_TAB, APPEARANCE, GENERAL, GIT, Preferences, REPO_TAB, Sub};
 use crate::i18n::fl;
 
 /// One setting search can find.
@@ -55,12 +55,6 @@ impl Preferences {
                 "language",
                 fl!("preferences-language"),
                 "locale english türkçe",
-            ),
-            on(
-                GENERAL,
-                "fetch",
-                fl!("preferences-fetch"),
-                "fetch remote background",
             ),
             on(
                 GENERAL,
@@ -154,21 +148,27 @@ impl Preferences {
             ),
             on(
                 GIT,
+                "fetch",
+                fl!("preferences-fetch"),
+                "fetch remote background",
+            ),
+            on(
+                GIT,
+                "commands",
+                fl!("preferences-commands"),
+                "custom commands integrations",
+            ),
+            on(
+                GIT,
+                "hosting",
+                fl!("preferences-hosting"),
+                "gitlab bitbucket gitea github self-hosted integrations accounts",
+            ),
+            on(
+                GIT,
                 "git-program",
                 fl!("preferences-git-program"),
                 "git.exe path",
-            ),
-            on(
-                INTEGRATIONS_TAB,
-                "commands",
-                fl!("preferences-commands"),
-                "custom commands",
-            ),
-            on(
-                INTEGRATIONS_TAB,
-                "hosting",
-                fl!("preferences-hosting"),
-                "gitlab bitbucket gitea github self-hosted",
             ),
             on(
                 AI_TAB,
@@ -178,9 +178,33 @@ impl Preferences {
             ),
             on(
                 AI_TAB,
-                "ai-button",
-                fl!("preferences-ai-show-button"),
-                "ai button",
+                "ai-provider",
+                fl!("preferences-ai-provider"),
+                "claude codex gemini openai openrouter ollama lm studio llama.cpp",
+            ),
+            on(
+                AI_TAB,
+                "ai-server",
+                fl!("preferences-ai-server"),
+                "url /v1 base",
+            ),
+            on(
+                AI_TAB,
+                "ai-key",
+                fl!("preferences-ai-key"),
+                "api key keychain anthropic",
+            ),
+            on(
+                AI_TAB,
+                "ai-model",
+                fl!("preferences-ai-model"),
+                "haiku sonnet opus",
+            ),
+            on(
+                AI_TAB,
+                "ai-consent",
+                fl!("preferences-ai-consent"),
+                "consent",
             ),
             on(
                 AI_TAB,
@@ -188,35 +212,17 @@ impl Preferences {
                 fl!("preferences-ai-assisted-by"),
                 "assisted-by trailer",
             ),
-            under(
-                Sub::AiProvider,
-                "ai-provider",
-                fl!("preferences-ai-provider"),
-                "claude codex gemini openai openrouter ollama lm studio llama.cpp",
+            on(
+                AI_TAB,
+                "ai-button",
+                fl!("preferences-ai-show-button"),
+                "ai button",
             ),
-            under(
-                Sub::AiProvider,
-                "ai-key",
-                fl!("preferences-ai-key"),
-                "api key keychain anthropic",
-            ),
-            under(
-                Sub::AiProvider,
-                "ai-model",
-                fl!("preferences-ai-model"),
-                "haiku sonnet opus",
-            ),
-            under(
-                Sub::AiProvider,
-                "ai-server",
-                fl!("preferences-ai-server"),
-                "url /v1 base",
-            ),
-            under(
-                Sub::AiProvider,
-                "ai-consent",
-                fl!("preferences-ai-consent"),
-                "consent",
+            on(
+                AI_TAB,
+                "ai-limit",
+                fl!("preferences-ai-limit"),
+                "usd cost budget usage month",
             ),
             under(
                 Sub::AiPrivacy,
@@ -232,15 +238,21 @@ impl Preferences {
             ),
             under(
                 Sub::AiPrivacy,
-                "ai-never-built-in",
-                fl!("preferences-ai-never-send-built-in"),
-                ".env .pem id_rsa",
-            ),
-            under(
-                Sub::AiPrivacy,
                 "ai-never-send",
                 fl!("preferences-ai-never-send"),
                 ".gitignore pattern",
+            ),
+            under(
+                Sub::AiPrivacy,
+                "ai-remotes",
+                fl!("preferences-ai-off-remotes"),
+                "remote url",
+            ),
+            under(
+                Sub::AiPrivacy,
+                "ai-never-built-in",
+                fl!("preferences-ai-never-send-built-in"),
+                ".env .pem id_rsa",
             ),
             under(
                 Sub::AiPrivacy,
@@ -249,10 +261,10 @@ impl Preferences {
                 "lockfile generated minified binary",
             ),
             under(
-                Sub::AiRemotes,
-                "ai-remotes",
-                fl!("preferences-ai-off-remotes"),
-                "remote url",
+                Sub::AiPrivacy,
+                "ai-instruction-files",
+                fl!("preferences-ai-instruction-files"),
+                "commitlint commitizen commit-instructions",
             ),
             under(
                 Sub::AiInstructions,
@@ -265,18 +277,6 @@ impl Preferences {
                 "ai-repo-files",
                 fl!("preferences-ai-repo-files"),
                 "claude.md agents.md copilot",
-            ),
-            under(
-                Sub::AiLimit,
-                "ai-limit",
-                fl!("preferences-ai-limit"),
-                "usd cost budget",
-            ),
-            under(
-                Sub::AiLimit,
-                "ai-usage",
-                fl!("preferences-ai-usage-title"),
-                "cost usage",
             ),
         ];
         if self.repo.is_some() {

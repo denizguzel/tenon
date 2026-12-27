@@ -233,11 +233,11 @@ fn bind_tools_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
         }),
     )
     .on_action(cx.listener(|this, _: &app_menu::Accounts, window, cx| {
-        this.open_preferences_at(preferences::INTEGRATIONS_TAB, window, cx)
+        this.open_preferences_at(preferences::Target::Hosting, window, cx)
     }))
     .on_action(
         cx.listener(|this, _: &super::OpenAiPreferences, window, cx| {
-            this.open_preferences_at(preferences::AI_TAB, window, cx)
+            this.open_preferences_at(preferences::Target::Ai, window, cx)
         }),
     )
     .on_action(
@@ -282,7 +282,7 @@ fn bind_tools_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
     .on_action(
         cx.listener(|this, _: &app_menu::RepositorySettings, window, cx| {
             if this.active_repo().is_some() {
-                this.open_preferences_at(super::super::preferences::REPO_TAB, window, cx);
+                this.open_preferences_at(preferences::Target::Repository, window, cx);
             }
         }),
     )

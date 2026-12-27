@@ -379,25 +379,26 @@ values are at 100% and scale with the window's rem.
   full-width footer band (`bar`: the `band` token of section 5, hairline on top, rounded bottom corners) with Cancel (ghost)
   and the action last at the right (off until the input is valid; `danger` for destructive ones). Views shown in a dialog (Compare, the
   update notes) keep a plain title.
-- Preferences (860 wide, 640 tall) is one large modal on the dialog's `sidebar` surface. The header
-  holds the title (15px semibold), a 16rem search field with its `Ctrl F` hint and the close button.
-  Under it the sections are icon tabs, centered (84px each, icon over name, the selected one on
-  `list_active`), with the open repository's tab after a hairline separator; a hairline closes the
-  tab row. The page scrolls under it (`px_10`): a muted hint, then cards on `background` (`radius_lg`,
-  hairline, hairlines between rows, an optional 12px medium muted title above, a muted footer under).
-  A row is a 28px icon tile, the setting's name (`text_sm`) and description (`text_xs` muted) on the
-  left and its control on the right: switches for on/off, 14rem selects, segmented controls, a stepper
-  for the code font size; a value with a chevron opens a subpage. Subpages (source folders, the AI
-  provider, custom commands) slide in from the right with a ghost back button naming the parent, a
-  16px title and a hint; lists in them (folders with the muted place badge, the providers as radio
-  rows) sit in cards like any other. The AI tab opens with a status card: a 40px accent tile, the
-  switch, and a strip of figures (this month, estimated cost, whether the open repository uses it,
-  which leads to its tab); with AI off the groups under it fade to 45%. Typing in the search replaces
-  the page with the matches, grouped under breadcrumb headers (the section's icon, `General ›
-  Repositories`, a Show link that opens the place), the matched letters on `list_active`. The
-  repository's tab starts with its path in mono and says it overrides the other tabs. Every change
-  applies at once; only the language waits for a restart, and a strip along the bottom (10% `ring`
-  tint, hairline on top, Later and Restart now) says so until it happens or is put off.
+- Preferences (`ModalShell`, 760 wide, 560 tall) is one modal. The header holds the title, the muted
+  "Changes apply at once" and the close button. On the left, `SettingsNav`: the search with its
+  `Ctrl F` hint, then General, Appearance, Git and AI, and under a divider the open repository's page;
+  under 640 px it is an icon rail. The page scrolls on its right and every move starts at the top.
+  A page is a title and groups of hairline-separated rows under small muted titles, with no cards,
+  icon tiles or page hints. A row is the name, one short line of help only where the name does not
+  say enough, and the control on the right (under the name when both do not fit): switches, selects,
+  segmented controls, a stepper; a value with a chevron opens a subpage, which slides in under a back
+  button naming its parent. A page with one kind of setting needs no group title.
+  - **General**: language, source folders. **Appearance**: theme, layout, code and diffs, history,
+    avatars. **Git**: identity, pull and fetch, custom commands and hosting services, the git program.
+  - **AI** reads in this order: the switch; the provider (radio rows until one is chosen, then one
+    row with its connection state as a `StatusDot` and a menu, followed by only what that provider
+    needs: server, key, model, consent); how messages are written; privacy and cost. With AI off only
+    the switch and Privacy show; a search reveals the rest. Fixed lists (never-sent patterns,
+    instruction files) sit in folds on the Privacy subpage, under the settings one can change.
+  - Typing in the search replaces the page with the matches, grouped under breadcrumb headers with a
+    Show link. The repository's page starts with its path in mono and says it overrides the others.
+    Only the language waits for a restart, and a strip along the bottom says so until it happens or
+    is put off.
 
 ## 8. Icons (Phosphor, regular weight)
 

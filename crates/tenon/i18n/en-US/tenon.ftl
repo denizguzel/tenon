@@ -495,18 +495,13 @@ preferences-fetch-minutes = { $minutes ->
 preferences-tab-general = General
 preferences-tab-appearance = Appearance
 preferences-tab-git = Git
-preferences-tab-integrations = Integrations
-preferences-general-hint = Language and repositories.
-preferences-appearance-hint = Theme, layout, code and avatars.
-preferences-git-hint = Your identity, pulling and the git program.
-preferences-integrations-hint = Custom commands and hosting services.
 preferences-change-signs = + and − marks
 preferences-change-signs-description = At the start of added and removed lines, besides the colors.
 preferences-avatars = Avatars
 preferences-gravatar = Load pictures from Gravatar
 preferences-gravatar-description = Sends a hash of the author's email. GitHub's private addresses use GitHub instead.
 preferences-avatar-style = Default avatar
-preferences-avatar-style-description = Used when Gravatar is off or has no picture for the author. Generated styles are downloaded from DiceBear with a hash of the email; Initials downloads nothing.
+preferences-avatar-style-description = Used when Gravatar is off or has no picture. All but Initials are downloaded from DiceBear with a hash of the email.
 avatar-style-initials = Initials (no download)
 avatar-style-glass = Glass
 avatar-style-shapes = Shapes
@@ -518,7 +513,6 @@ avatar-style-lorelei = Lorelei
 avatar-style-bottts = Bots
 avatar-style-fun-emoji = Emoji
 preferences-sidebar-counts = Sidebar counts
-preferences-sidebar-counts-description = How many items each section holds.
 preferences-commit-order = Commit order
 preferences-git-program = Git program
 preferences-git-program-description = Used for repositories on the Windows disk. Empty finds git on PATH or in Git for Windows' folder. Repositories in WSL use the git inside WSL.
@@ -526,7 +520,6 @@ preferences-git-program-description-macos = Empty finds git on PATH (Homebrew, o
 preferences-git-program-description-linux = Empty finds git on PATH.
 preferences-git-program-placeholder = Find automatically
 preferences-git-program-browse = Browse…
-preferences-program = Program
 preferences-git-program-pick = Choose git.exe
 git-status-checking = Looking for git…
 git-status-path = Git { $version } from PATH.
@@ -552,7 +545,6 @@ git-check-again = Check again
 git-not-now = Not now
 git-winget-started = winget is running in its own window. Tenon looks for git again when it closes.
 git-winget-failed = winget could not be started. Download Git from git-scm.com instead.
-preferences-pull = Pull
 preferences-pull-mode = Pull method
 preferences-pull-merge = Merge
 preferences-pull-rebase = Rebase
@@ -2133,6 +2125,30 @@ ai-sent-copy = Copy the request
 ## Preferences > AI
 preferences-tab-ai = AI
 preferences-ai-enabled = Write commit messages with AI
+preferences-sync = Pull and fetch
+preferences-tools = Commands and hosting
+preferences-ai-where = Provider
+preferences-ai-choose = Choose a provider
+preferences-ai-privacy-cost = Privacy and cost
+preferences-ai-privacy-remotes = { $count ->
+    [one] Off for 1 remote rule
+   *[other] Off for { $count } remote rules
+}
+preferences-ai-state-needs-key = Needs an API key.
+preferences-ai-state-ready = Ready. Each request is billed to your key.
+preferences-ai-state-no-model = No model picked yet.
+preferences-ai-state-pick-one = { $count ->
+    [one] Connected. Pick the model the server offers.
+   *[other] Connected. Pick one of the { $count } models the server offers.
+}
+preferences-ai-state-connecting = Connecting to the server…
+preferences-ai-state-connected = { $count ->
+    [one] Connected. The server offers 1 model.
+   *[other] Connected. The server offers { $count } models.
+}
+preferences-ai-state-untested = Load the models to check the connection.
+preferences-ai-instruction-files = Instruction files that are read
+preferences-ai-repo-disabled = AI is turned off. Turn it on
 preferences-ai-enabled-description = Nothing is sent until you pick a provider and agree to send your changes there.
 preferences-ai-show-button = AI button in the commit box
 preferences-ai-show-button-description = Ctrl+Shift+M writes a message either way.
@@ -2147,17 +2163,12 @@ preferences-ai-claude-api = Claude API key
 preferences-ai-claude-api-detail = Your own key from the Claude Console, billed per request
 preferences-ai-openai = OpenAI-compatible or local server
 preferences-ai-openai-detail = OpenAI, OpenRouter, or a server on this computer such as Ollama, LM Studio or llama.cpp
-preferences-ai-cli-sign-in = Your own sign-in
 preferences-ai-cli-sign-in-description = Tenon runs { $program } as you installed and signed in to it, and never reads its credentials. It runs in an empty folder, without tools, and only sees what Tenon sends.
 preferences-ai-model = Model
 preferences-ai-model-cli = Leave empty for { $model }. Passed to { $program } as its model.
-preferences-ai-model-api = Leave empty for { $model }, about { $cost } per message.
+preferences-ai-model-api = Leave empty for { $model }: { $cost } per message.
 preferences-ai-model-default = Leave empty for { $model }.
 preferences-ai-model-openai = Load the models the server offers, then pick one.
-preferences-ai-models-loaded = { $count ->
-        [one] The server offers 1 model.
-       *[other] The server offers { $count } models.
-    }
 preferences-ai-load-models = Load models
 preferences-ai-pick-model = Pick a model
 preferences-ai-models-first = Load the server's models first
@@ -2198,17 +2209,16 @@ preferences-ai-instructions-global = For every repository
 preferences-ai-instructions-global-description = Sent with every request, and followed before the repository's own files.
 preferences-ai-instructions-placeholder = Write the message in English.
 preferences-ai-repo-files = Read the repository's instruction files
-preferences-ai-repo-files-description = { $files }
+preferences-ai-repo-files-description = Such as .github/commit-instructions.md. Privacy lists them all.
 preferences-ai-this-repo = This repository: { $name }
 preferences-ai-repo-on = Use AI in this repository
 preferences-ai-instructions-repo = Instructions for this repository
 preferences-ai-instructions-repo-description = Added after the ones for every repository.
 preferences-ai-assisted-by = Assisted-by trailer
-preferences-ai-assisted-by-description = Ends generated messages with a line such as "Assisted-by: Claude Code:haiku", for projects that ask contributors to say when AI helped.
+preferences-ai-assisted-by-description = Ends messages with a line such as "Assisted-by: Claude Code:haiku".
 preferences-ai-limit = Monthly limit (USD)
-preferences-ai-limit-description = Tenon warns when this month's estimated cost reaches 80% of it. Requests are never blocked.
+preferences-ai-limit-description = Warns at 80% of the limit; requests are never blocked.
 preferences-ai-limit-placeholder = None
-preferences-ai-usage-title = This month
 preferences-ai-usage-none = No requests yet.
 preferences-ai-usage = { $requests ->
         [one] { $cost } for 1 request ({ $unpriced } without a known price).
@@ -2226,17 +2236,11 @@ preferences-restart-to = Tenon switches to { $language } when it restarts. Open 
 preferences-restart-system = Tenon switches to the system language when it restarts. Open tabs come back.
 preferences-restart-now = Restart now
 preferences-restart-failed = Could not restart Tenon. Close it and open it again to switch the language.
-preferences-repositories = Repositories
 preferences-layout = Layout
 preferences-history = History
 preferences-nav-repository = This repository
 preferences-applies-at-once = Changes apply at once
 preferences-search-results = Search results
-preferences-ai-hint = Commit messages written by a language model.
-preferences-ai-month-value = { $count ->
-        [one] 1 message
-       *[other] { $count } messages
-    } · { $cost }
 preferences-folders-count = { $count ->
         [0] None
         [one] 1 folder
@@ -2266,21 +2270,10 @@ preferences-repo-config-count = { $count ->
         [one] 1 entry
        *[other] { $count } entries
     }
-preferences-ai-status-on = Writing with { $provider }, model { $model }.
-preferences-ai-status-on-default = Writing with { $provider }.
-preferences-ai-status-no-provider = On, but no provider is picked yet.
-preferences-ai-provider-none = None
-preferences-ai-provider-value = { $provider } · { $model }
-preferences-ai-what = What is sent
-preferences-ai-how = Writing
+preferences-ai-how = Commit messages
 preferences-ai-privacy-summary = { $count ->
         [one] Only staged changes, secrets masked, 1 pattern never sent.
        *[other] Only staged changes, secrets masked, { $count } patterns never sent.
-    }
-preferences-ai-patterns-count = { $count ->
-        [0] None
-        [one] 1 pattern
-       *[other] { $count } patterns
     }
 preferences-ai-lines-count = { $count ->
         [0] None

@@ -121,12 +121,12 @@ impl Workspace {
     }
 
     pub(super) fn open_preferences(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_preferences_at(0, window, cx);
+        self.open_preferences_at(preferences::Target::General, window, cx);
     }
 
     pub(in crate::ui) fn open_preferences_at(
         &mut self,
-        tab: usize,
+        target: preferences::Target,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -149,7 +149,7 @@ impl Workspace {
             .filter(|path| !path.is_empty());
         preferences::open(
             cx.weak_entity(),
-            tab,
+            target,
             &self.settings,
             router,
             distros,

@@ -1,5 +1,5 @@
 //! The Preferences dialog: one modal of a fixed size (`tenon_kit::dialog::ModalShell`) with a
-//! left navigation (the search, then General, Appearance, Git, Integrations, AI and, under
+//! left navigation (the search, then General, Appearance, Git, AI and, under
 //! a divider, the open repository's own page) and the selected page of grouped, hairline
 //! separated rows on its right, which scrolls inside the dialog. Under 640 px the nav
 //! becomes an icon rail. A row with a chevron opens a subpage that slides in with a back
@@ -11,7 +11,6 @@
 //! closes. Only the language waits for a restart, which a strip at the bottom offers.
 
 use crate::ui::toast::ToastExt as _;
-use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
@@ -41,9 +40,13 @@ use crate::settings::{Settings, ThemePreference};
 use crate::ui::icons::Ph;
 
 mod ai;
+mod git;
+mod identity;
 mod pages;
 mod repo;
 mod search;
+
+use identity::{Environment, IDENTITY_KEYS, environments, save_identity};
 
 const THEMES: [ThemePreference; 3] = [
     ThemePreference::System,
@@ -55,7 +58,6 @@ const FETCH_MINUTES: [u32; 4] = [0, 5, 10, 30];
 const NAV_MARGIN: f32 = 48.;
 /// Below this dialog width the nav shows as an icon rail.
 const COMPACT_BELOW: f32 = 640.;
-const IDENTITY_KEYS: [&str; 2] = ["user.name", "user.email"];
 
 type Choice = SelectState<Vec<SharedString>>;
 
@@ -63,11 +65,34 @@ type Choice = SelectState<Vec<SharedString>>;
 const GENERAL: usize = 0;
 const APPEARANCE: usize = 1;
 const GIT: usize = 2;
-pub(super) const INTEGRATIONS_TAB: usize = 3;
-pub(super) const AI_TAB: usize = 4;
-/// The open repository's own tab (identity, AI and the rest of its `.git/config`). Opening
-/// Preferences on it without a repository open shows General.
-pub(super) const REPO_TAB: usize = 5;
+const AI_TAB: usize = 3;
+/// The open repository's own tab (identity, AI and the rest of its `.git/config`).
+const REPO_TAB: usize = 4;
+
+/// Where Preferences opens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Target {
+    General,
+    Git,
+    /// Git > Hosting services.
+    Hosting,
+    Ai,
+    /// The open repository's page; General without one.
+    Repository,
+}
+
+impl Target {
+    /// The tab, and the subpage opened on it.
+    fn place(self) -> (usize, Option<Sub>) {
+        match self {
+            Target::General => (GENERAL, None),
+            Target::Git => (GIT, None),
+            Target::Hosting => (GIT, Some(Sub::Hosting)),
+            Target::Ai => (AI_TAB, None),
+            Target::Repository => (REPO_TAB, None),
+        }
+    }
+}
 
 /// The language Tenon runs in: the setting as it was when Preferences first opened in this
 /// process (only Preferences changes it, and only a restart applies it).
@@ -77,14 +102,10 @@ static RUNNING_LANGUAGE: OnceLock<Option<String>> = OnceLock::new();
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Sub {
     Folders,
-    GitProgram,
     Commands,
     Hosting,
-    AiProvider,
     AiPrivacy,
-    AiRemotes,
     AiInstructions,
-    AiLimit,
     RepoInstructions,
     RepoConfig,
 }
@@ -94,13 +115,8 @@ impl Sub {
     fn tab(self) -> usize {
         match self {
             Sub::Folders => GENERAL,
-            Sub::GitProgram => GIT,
-            Sub::Commands | Sub::Hosting => INTEGRATIONS_TAB,
-            Sub::AiProvider
-            | Sub::AiPrivacy
-            | Sub::AiRemotes
-            | Sub::AiInstructions
-            | Sub::AiLimit => AI_TAB,
+            Sub::Commands | Sub::Hosting => GIT,
+            Sub::AiPrivacy | Sub::AiInstructions => AI_TAB,
             Sub::RepoInstructions | Sub::RepoConfig => REPO_TAB,
         }
     }
@@ -108,21 +124,17 @@ impl Sub {
     fn title(self) -> String {
         match self {
             Sub::Folders => fl!("preferences-folders"),
-            Sub::GitProgram => fl!("preferences-git-program"),
             Sub::Commands => fl!("preferences-commands"),
             Sub::Hosting => fl!("preferences-hosting"),
-            Sub::AiProvider => fl!("preferences-ai-provider"),
             Sub::AiPrivacy => fl!("preferences-ai-privacy"),
-            Sub::AiRemotes => fl!("preferences-ai-off-remotes"),
             Sub::AiInstructions => fl!("preferences-ai-instructions"),
-            Sub::AiLimit => fl!("preferences-ai-limit"),
             Sub::RepoInstructions => fl!("preferences-ai-instructions-repo"),
             Sub::RepoConfig => fl!("repo-config-entries"),
         }
     }
 }
 
-/// One server in Integrations > Hosting services.
+/// One server in Git > Hosting services.
 struct HostRow {
     host: Entity<InputState>,
     kind: Entity<Choice>,
@@ -136,16 +148,6 @@ fn kind_label(kind: ServiceKind) -> String {
         ServiceKind::Bitbucket => fl!("hosting-kind-bitbucket"),
         ServiceKind::BitbucketServer => fl!("hosting-kind-bitbucket-server"),
     }
-}
-
-/// A place with its own global git config: Windows, or a WSL distribution.
-struct Environment {
-    distro: Option<String>,
-    name: Entity<InputState>,
-    email: Entity<InputState>,
-    /// The values read when the dialog opened; `None` until they arrive (or if reading
-    /// failed), in which case nothing is written back.
-    loaded: Rc<RefCell<Option<[Option<String>; 2]>>>,
 }
 
 /// Every setting the dialog shows apart from the git identities and the repository's
@@ -208,12 +210,16 @@ pub(super) struct Preferences {
     environments: Vec<Environment>,
     /// The environment whose identity shows.
     environment: usize,
-    // Integrations
+    // Git > Custom commands and Hosting services
     commands: Entity<TextareaState>,
     hosting: Vec<HostRow>,
     // AI and the repository's tab
     ai: ai::AiForm,
     repo_form: Option<repo::RepoForm>,
+    /// Search led to the AI tab: its settings show even while AI is off.
+    ai_reveal: bool,
+    /// Which lists of Privacy are unfolded.
+    ai_folds: [bool; 3],
     /// What was last applied (or as the dialog opened).
     applied: Values,
     _subscriptions: Vec<Subscription>,
@@ -222,7 +228,7 @@ pub(super) struct Preferences {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn open(
     workspace: WeakEntity<Workspace>,
-    tab: usize,
+    target: Target,
     settings: &Settings,
     router: Arc<Router>,
     distros: Vec<String>,
@@ -230,8 +236,11 @@ pub(super) fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let view =
-        cx.new(|cx| Preferences::new(workspace, tab, settings, router, distros, repo, window, cx));
+    let view = cx.new(|cx| {
+        Preferences::new(
+            workspace, target, settings, router, distros, repo, window, cx,
+        )
+    });
     // The dialog focuses its first focusable element; the view takes that, so it does not
     // open with a focus ring on a field.
     let focus = view.read(cx).focus.clone();
@@ -312,11 +321,11 @@ fn style_choices(settings: &Settings, window: &mut Window, cx: &mut App) -> [Ent
 }
 
 impl Preferences {
-    /// Builds the controls with the values of `settings`; `tab` is the tab shown first.
+    /// Builds the controls with the values of `settings`; `target` is shown first.
     #[allow(clippy::too_many_arguments)]
     fn new(
         workspace: WeakEntity<Workspace>,
-        tab: usize,
+        target: Target,
         settings: &Settings,
         router: Arc<Router>,
         distros: Vec<String>,
@@ -382,17 +391,20 @@ impl Preferences {
         if repo.is_some() {
             cx.defer_in(window, |this, window, cx| this.load_repo(window, cx));
         }
-        let tab = if tab == REPO_TAB && repo.is_none() {
-            GENERAL
-        } else {
-            tab.min(REPO_TAB)
+        let (tab, sub) = match target.place() {
+            (REPO_TAB, _) if repo.is_none() => (GENERAL, None),
+            place => place,
         };
+        let mut nav = NavStack::new(tab);
+        if let Some(sub) = sub {
+            nav.push(sub);
+        }
 
         let mut this = Self {
             workspace,
             router,
             focus: cx.focus_handle(),
-            nav: NavStack::new(tab),
+            nav,
             search,
             repo,
             language,
@@ -423,6 +435,8 @@ impl Preferences {
             hosting,
             ai,
             repo_form: None,
+            ai_reveal: false,
+            ai_folds: [false; 3],
             applied: Values::placeholder(),
             _subscriptions: Vec::new(),
         };
@@ -661,7 +675,6 @@ impl Preferences {
             GENERAL => fl!("preferences-tab-general"),
             APPEARANCE => fl!("preferences-tab-appearance"),
             GIT => fl!("preferences-tab-git"),
-            INTEGRATIONS_TAB => fl!("preferences-tab-integrations"),
             AI_TAB => fl!("preferences-tab-ai"),
             _ => self.repo_name(),
         }
@@ -672,7 +685,6 @@ impl Preferences {
             GENERAL => Ph::SlidersHorizontal,
             APPEARANCE => Ph::PaintBrush,
             GIT => Ph::GitBranch,
-            INTEGRATIONS_TAB => Ph::PlugsConnected,
             AI_TAB => Ph::Sparkle,
             _ => Ph::BookBookmark,
         }
@@ -704,6 +716,7 @@ impl Preferences {
         cx: &Context<Self>,
     ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         cx.listener(move |this, _: &ClickEvent, window, cx| {
+            this.ai_reveal = tab == AI_TAB && !this.query(cx).is_empty();
             this.clear_search(window, cx);
             this.nav.jump(tab, pages.clone());
             cx.notify();
@@ -763,19 +776,14 @@ impl Preferences {
     fn page(&mut self, cx: &mut Context<Self>) -> SettingsPage {
         match (self.nav.tab(), self.nav.current().copied()) {
             (_, Some(Sub::Folders)) => self.folders_page(cx),
-            (_, Some(Sub::GitProgram)) => self.git_program_page(cx),
             (_, Some(Sub::Commands)) => self.commands_page(cx),
             (_, Some(Sub::Hosting)) => self.hosting_page(cx),
-            (_, Some(Sub::AiProvider)) => self.ai_provider_page(cx),
             (_, Some(Sub::AiPrivacy)) => self.ai_privacy_page(cx),
-            (_, Some(Sub::AiRemotes)) => self.ai_remotes_page(cx),
             (_, Some(Sub::AiInstructions)) => self.ai_instructions_page(cx),
-            (_, Some(Sub::AiLimit)) => self.ai_limit_page(cx),
             (_, Some(Sub::RepoInstructions)) => self.repo_instructions_page(cx),
             (_, Some(Sub::RepoConfig)) => self.repo_config_page(cx),
             (APPEARANCE, None) => self.appearance_page(cx),
             (GIT, None) => self.git_page(cx),
-            (INTEGRATIONS_TAB, None) => self.integrations_page(cx),
             (AI_TAB, None) => self.ai_page(cx),
             (REPO_TAB, None) if self.repo.is_some() => self.repo_page(cx),
             _ => self.general_page(cx),
@@ -918,6 +926,7 @@ impl Render for Preferences {
             .selected((!searching).then(|| self.nav.tab()))
             .on_change(Self::handler(cx, |this, tab, window, cx| {
                 this.clear_search(window, cx);
+                this.ai_reveal = false;
                 this.nav.select_tab(tab);
                 cx.notify();
             }));
@@ -944,6 +953,8 @@ impl Render for Preferences {
         let mut shell = ModalShell::new(fl!("preferences-title"), fl!("dialog-close"))
             .hint(fl!("preferences-applies-at-once"))
             .nav(nav)
+            // Every move to another page, and the search results, start at the top.
+            .scroll_key(self.nav.generation() * 2 + u64::from(searching))
             .children(compact_search)
             .child(content);
         if let Some(strip) = self.restart_strip(cx) {
@@ -980,29 +991,6 @@ fn host_row(service: Option<&HostService>, window: &mut Window, cx: &mut App) ->
                 .default_value(service.and_then(|s| s.web.clone()).unwrap_or_default())
         }),
     }
-}
-
-/// Windows first, then every WSL distribution with a repository open or listed, each with
-/// its global git identity being read in the background.
-fn environments(
-    distros: Vec<String>,
-    router: &Arc<Router>,
-    window: &mut Window,
-    cx: &mut App,
-) -> Vec<Environment> {
-    let environments: Vec<Environment> = std::iter::once(None)
-        .chain(distros.into_iter().map(Some))
-        .map(|distro| Environment {
-            distro,
-            name: cx.new(|cx| InputState::new(window, cx)),
-            email: cx.new(|cx| InputState::new(window, cx)),
-            loaded: Rc::new(RefCell::new(None)),
-        })
-        .collect();
-    for environment in &environments {
-        load_identity(environment, router, window, cx);
-    }
-    environments
 }
 
 /// Lets the user pick the git program with the system's file dialog; it applies at once.
@@ -1058,117 +1046,6 @@ fn choice(
 
 fn selected(state: &Entity<Choice>, cx: &App) -> Option<usize> {
     state.read(cx).selected_index(cx).map(|ix| ix.row)
-}
-
-/// Reads an environment's global identity in the background and fills its inputs.
-fn load_identity(
-    environment: &Environment,
-    router: &Arc<Router>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let router = Arc::clone(router);
-    let distro = environment.distro.clone();
-    let (name, email, loaded) = (
-        environment.name.clone(),
-        environment.email.clone(),
-        Rc::clone(&environment.loaded),
-    );
-    window
-        .spawn(cx, async move |cx| {
-            let keys = IDENTITY_KEYS.map(str::to_owned).to_vec();
-            let result = cx
-                .background_spawn(async move {
-                    router.environment(distro.as_deref())?.global_config(keys)
-                })
-                .await;
-            let values = match result {
-                Ok(values) => values,
-                Err(error) => {
-                    tracing::warn!("cannot read the global git identity: {error}");
-                    return;
-                }
-            };
-            let value = |key: &str| {
-                values
-                    .iter()
-                    .find(|value| value.key == key)
-                    .and_then(|value| value.effective.clone())
-            };
-            let current = [value(IDENTITY_KEYS[0]), value(IDENTITY_KEYS[1])];
-            let _ = cx.update(|window, cx| {
-                for (input, value) in [(&name, &current[0]), (&email, &current[1])] {
-                    let value = value.clone().unwrap_or_default();
-                    input.update(cx, |input, cx| input.set_value(value, window, cx));
-                }
-            });
-            *loaded.borrow_mut() = Some(current);
-        })
-        .detach();
-}
-
-/// The identity keys of `environment` edited in the dialog, with their new values (`None`
-/// unsets one). Empty until the current values have been read.
-fn identity_changes(environment: &Environment, cx: &App) -> Vec<(String, Option<String>)> {
-    let Some(original) = environment.loaded.borrow().clone() else {
-        return Vec::new();
-    };
-    let edited = [
-        environment.name.read(cx).value().trim().to_owned(),
-        environment.email.read(cx).value().trim().to_owned(),
-    ];
-    IDENTITY_KEYS
-        .iter()
-        .zip(edited)
-        .zip(original)
-        .filter(|((_, new), old)| *new != old.clone().unwrap_or_default())
-        .map(|((key, new), _)| ((*key).to_owned(), (!new.is_empty()).then_some(new)))
-        .collect()
-}
-
-/// Writes the identity keys of an environment that were changed in the dialog.
-fn save_identity(
-    environment: &Environment,
-    router: &Arc<Router>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let changes = identity_changes(environment, cx);
-    if changes.is_empty() {
-        return;
-    }
-    // What is written now is what a later save compares against.
-    if let Some(loaded) = environment.loaded.borrow_mut().as_mut() {
-        for (key, value) in &changes {
-            if let Some(ix) = IDENTITY_KEYS.iter().position(|k| k == key) {
-                loaded[ix] = value.clone();
-            }
-        }
-    }
-    let router = Arc::clone(router);
-    let distro = environment.distro.clone();
-    window
-        .spawn(cx, async move |cx| {
-            let result = cx
-                .background_spawn(async move {
-                    let backend = router.environment(distro.as_deref())?;
-                    for (key, value) in changes {
-                        backend.set_global_config(key, value)?;
-                    }
-                    Ok::<_, tenon_model::Error>(())
-                })
-                .await;
-            if let Err(error) = result {
-                let _ = cx.update(|window, cx| {
-                    window.push_toast(
-                        super::toast::error(crate::text::error(&error))
-                            .title(fl!("preferences-identity-failed")),
-                        cx,
-                    );
-                });
-            }
-        })
-        .detach();
 }
 
 /// A language's own name, so users can find theirs whatever the current language.
