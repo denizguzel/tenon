@@ -65,6 +65,7 @@ pub struct ModalShell {
     children: Vec<AnyElement>,
     height: f32,
     closable: bool,
+    scroll_key: u64,
 }
 
 impl ModalShell {
@@ -80,6 +81,7 @@ impl ModalShell {
             children: Vec::new(),
             height: Self::HEIGHT,
             closable: true,
+            scroll_key: 0,
         }
     }
 
@@ -113,6 +115,13 @@ impl ModalShell {
     /// tint. Leave it out when there is nothing to say.
     pub fn strip(mut self, strip: impl IntoElement) -> Self {
         self.strip = Some(strip.into_any_element());
+        self
+    }
+
+    /// Which page the content is: when it changes, the content starts at its top again
+    /// rather than where the page before it was scrolled to.
+    pub fn scroll_key(mut self, key: u64) -> Self {
+        self.scroll_key = key;
         self
     }
 
@@ -196,6 +205,7 @@ impl RenderOnce for ModalShell {
                                 .id("modal-shell-content")
                                 .size_full()
                                 .overflow_y_scrollbar()
+                                .id(("modal-shell-scroll", self.scroll_key))
                                 .px_2p5()
                                 .pb_4()
                                 .children(self.children),

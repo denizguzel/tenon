@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use gpui_kit::TestSupportExt as _;
+use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement, RenderOnce,
@@ -144,8 +145,17 @@ impl ParentElement for FoldSection {
 }
 
 impl RenderOnce for FoldSection {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // The header takes Tab, then Enter or Space.
+        let focus = window
+            .use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| {
+                cx.focus_handle().tab_stop(true)
+            })
+            .read(cx)
+            .clone();
+        let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
         let theme = cx.theme();
+        let ring = theme.ring;
         let (border, hover, muted, radius) = (
             theme.border,
             theme.list_hover,
@@ -168,9 +178,16 @@ impl RenderOnce for FoldSection {
             .gap_2()
             .items_center()
             .cursor_pointer()
+            .track_focus(&focus)
+            .border_1()
+            .border_color(gpui_kit::transparent_black())
+            .when(focus_visible, |this| this.border_color(ring))
             .hover(move |style| style.bg(hover))
             .when_some(on_toggle, |this, handler| {
+                let confirm = handler.clone();
                 this.on_click(move |_, window, cx| handler(!open, window, cx))
+                    // In a dialog, Enter is its confirm action: the focused header takes it.
+                    .on_action(move |_: &Confirm, window, cx| confirm(!open, window, cx))
             })
             .child(
                 Icon::new(if open { Ph::CaretDown } else { Ph::CaretRight })

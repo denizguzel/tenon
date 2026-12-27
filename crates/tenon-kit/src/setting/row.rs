@@ -1,10 +1,13 @@
 //! [`SettingRow`]: one setting in a group, with its control, value or link on the right.
 
+use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
+use std::rc::Rc;
+
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, Window, div, prelude::FluentBuilder as _, relative,
+    ParentElement as _, Rems, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, TestSupportExt as _, Window, div, prelude::FluentBuilder as _, relative, rems,
 };
 
 use super::highlight::marked;
@@ -51,6 +54,9 @@ pub(super) fn caption(
             )
         })
 }
+
+/// The narrowest a title column gets beside a control.
+const TITLE_MIN: Rems = rems(9.);
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -174,11 +180,13 @@ impl RenderOnce for SettingRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let toggle = self.on_toggle.is_some();
         let link = self.on_click.is_some();
-        let on_click = self.on_click.or(self.on_toggle);
+        let on_click = self.on_click.or(self.on_toggle).map(Rc::new);
         let active = on_click.is_some() && !self.disabled;
         let focus = active.then(|| {
             window
-                .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
+                .use_keyed_state(self.id.clone(), cx, |_, cx| {
+                    cx.focus_handle().tab_stop(true)
+                })
                 .read(cx)
                 .clone()
         });
@@ -203,6 +211,7 @@ impl RenderOnce for SettingRow {
                     .id("setting-control")
                     .relative()
                     .flex_none()
+                    .ml_auto()
                     // The control keeps its clicks, so the row's toggle does not run too.
                     .when(toggle, |this| {
                         this.on_click(|_, _, cx| cx.stop_propagation())
@@ -250,19 +259,34 @@ impl RenderOnce for SettingRow {
             .min_h(height::SETTING_ROW)
             .px_2()
             .py_1()
-            .gap_3p5()
+            .gap_x_3p5()
+            .gap_y_1()
+            // A control too wide for what is left beside the title goes under it, rather
+            // than squeezing the title into a column of letters.
+            .flex_wrap()
             .rounded(radius)
             .when(self.highlighted, |this| this.bg(tint))
             .when(self.disabled, |this| this.opacity(Tint::Disabled.alpha()))
-            .child(caption(self.title, self.query.as_ref(), self.description, cx).flex_1())
+            .child(
+                caption(self.title, self.query.as_ref(), self.description, cx)
+                    .flex_1()
+                    .min_w(TITLE_MIN),
+            )
             .children(trailing)
-            .when_some(focus, |this, focus| this.track_focus(&focus).tab_stop(true))
+            .when_some(focus, |this, focus| this.track_focus(&focus))
             .when_some(on_click.filter(|_| active), |this, on_click| {
                 this.cursor_pointer()
                     .hover(move |this| this.bg(hover))
                     // A click must not move the keyboard focus, as with buttons.
                     .on_any_mouse_down(|_, window, _| window.prevent_default())
-                    .on_click(move |event, window, cx| on_click(event, window, cx))
+                    .on_click({
+                        let on_click = on_click.clone();
+                        move |event, window, cx| on_click(event, window, cx)
+                    })
+                    // In a dialog, Enter is its confirm action: the focused row takes it.
+                    .on_action(move |_: &Confirm, window, cx| {
+                        on_click(&ClickEvent::default(), window, cx)
+                    })
             })
             .when(focus_visible, |this| {
                 this.child(

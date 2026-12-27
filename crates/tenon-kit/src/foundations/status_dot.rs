@@ -3,6 +3,7 @@
 use gpui_kit::component::{ActiveTheme as _, h_flex};
 use gpui_kit::{
     App, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _, Window, div,
+    prelude::FluentBuilder as _,
 };
 
 use super::Tone;
@@ -15,6 +16,7 @@ use super::tokens::icon;
 pub struct StatusDot {
     tone: Tone,
     label: SharedString,
+    wrap: bool,
 }
 
 impl StatusDot {
@@ -22,7 +24,14 @@ impl StatusDot {
         Self {
             tone,
             label: label.into(),
+            wrap: false,
         }
+    }
+
+    /// Lets a long text (a path, an error) run onto more lines instead of cutting it short.
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
+        self
     }
 }
 
@@ -32,8 +41,24 @@ impl RenderOnce for StatusDot {
         h_flex()
             .min_w_0()
             .gap_1p5()
-            .items_center()
-            .child(div().flex_none().size(icon::DOT).rounded_full().bg(color))
-            .child(div().min_w_0().truncate().child(self.label))
+            .map(|this| match self.wrap {
+                // The dot stays beside the first line.
+                true => this.items_start(),
+                false => this.items_center(),
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .size(icon::DOT)
+                    .rounded_full()
+                    .bg(color)
+                    .when(self.wrap, |this| this.mt_1p5()),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .when(!self.wrap, |this| this.truncate())
+                    .child(self.label),
+            )
     }
 }

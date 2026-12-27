@@ -6,6 +6,7 @@ use super::ClickHandler;
 use crate::foundations::Tint;
 use crate::foundations::tokens::height;
 use gpui_kit::TestSupportExt as _;
+use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, InteractiveElement as _, IntoElement, ParentElement,
@@ -109,10 +110,21 @@ impl ChoiceRow {
 }
 
 impl RenderOnce for ChoiceRow {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id.unwrap_or_else(|| ElementId::from("kit-choice-row"));
         let clickable = !self.disabled && self.on_click.is_some();
+        // A row that can be picked takes Tab, then Enter or Space.
+        let focus = clickable.then(|| {
+            window
+                .use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle().tab_stop(true))
+                .read(cx)
+                .clone()
+        });
+        let focus_visible = focus
+            .as_ref()
+            .is_some_and(|focus| focus.is_focused(window) && window.last_input_was_keyboard());
+        let theme = cx.theme();
+        let ring = theme.ring;
         let (selected, disabled) = (self.selected, self.disabled);
         let hover = theme.list_hover;
         let divided = self.divided;
@@ -140,6 +152,17 @@ impl RenderOnce for ChoiceRow {
             })
             .when(disabled, |this| this.opacity(Tint::Disabled.alpha()))
             .when(clickable, |this| this.cursor_pointer())
+            .when_some(focus, |this, focus| this.track_focus(&focus))
+            .when(focus_visible, |this| {
+                this.relative().child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .border_1()
+                        .border_color(ring)
+                        .rounded(theme.radius),
+                )
+            })
             .child(radio_mark(selected, false, cx))
             .child(
                 v_flex()
@@ -157,7 +180,12 @@ impl RenderOnce for ChoiceRow {
             )
             .when_some(self.trailing, |this, trailing| this.child(trailing))
             .when_some(self.on_click.filter(|_| !disabled), |this, handler| {
+                let confirm = handler.clone();
                 this.on_click(move |event, window, cx| handler(event, window, cx))
+                    // In a dialog, Enter is its confirm action: the focused row takes it.
+                    .on_action(move |_: &Confirm, window, cx| {
+                        confirm(&ClickEvent::default(), window, cx)
+                    })
             })
     }
 }
