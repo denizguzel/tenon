@@ -378,8 +378,10 @@ fn lnk_references_path(bytes: &[u8], normalized_target: &str) -> bool {
     }
     for offset in [0usize, 1usize] {
         let units: Vec<u16> = bytes[offset..]
-            .chunks_exact(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| u16::from_le_bytes(pair))
             .collect();
         if units.windows(needle_u16.len()).any(|window| {
             window.iter().zip(&needle_u16).all(|(&a, &b)| {
