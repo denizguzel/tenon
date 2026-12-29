@@ -177,8 +177,34 @@ pub(crate) fn finish(exe: &Path) {
     #[cfg(windows)]
     {
         setup::refresh_version(exe);
-        setup::refresh_icon();
+        setup::refresh_icon(exe);
     }
+    #[cfg(target_os = "linux")]
+    setup::refresh_icon(exe);
+    #[cfg(target_os = "macos")]
+    refresh_macos_icon(exe);
+}
+
+#[cfg(target_os = "macos")]
+fn refresh_macos_icon(exe: &Path) {
+    let Some(app) = app_bundle(exe) else {
+        return;
+    };
+    let _ = Command::new("/usr/bin/touch")
+        .arg(&app)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let _ = Command::new(
+        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
+    )
+    .arg("-f")
+    .arg(&app)
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .status();
 }
 
 /// Removes what an earlier update left behind; harmless when there is nothing.

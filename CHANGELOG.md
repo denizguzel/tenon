@@ -4,6 +4,19 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.22.1 — 2026-12-29
+
+### Fixes
+
+- **Full-size app icon on Windows and Linux.** Removed the extra margin around the
+  transparent Delta icon and added 20 px and 40 px DPI frames so Tenon matches
+  neighboring taskbar icons in visual size.
+- **Taskbar, desktop and launcher icons refresh automatically after updates.** Windows
+  updates now touch pinned taskbar, Start menu and desktop shortcuts and notify Shell
+  directly (`SHChangeNotify`), Linux updates rewrite the per-user hicolor icon and
+  refresh the icon cache, and macOS re-registers the updated app bundle with Launch
+  Services.
+
 ## 0.22.0 — 2026-12-27
 
 ### New

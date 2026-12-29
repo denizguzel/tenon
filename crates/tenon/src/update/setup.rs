@@ -2,11 +2,25 @@
 //! shortcut and an entry under "Installed apps" (HKCU, so no administrator rights).
 
 use std::io;
+use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::ptr;
+use std::time::SystemTime;
 
 use super::CREATE_NO_WINDOW;
+
+const SHCNE_UPDATEITEM: i32 = 0x0000_2000;
+const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
+const SHCNF_IDLIST: u32 = 0x0000;
+const SHCNF_PATHW: u32 = 0x0005;
+const SHCNF_FLUSHNOWAIT: u32 = 0x3000;
+
+#[link(name = "shell32")]
+unsafe extern "system" {
+    fn SHChangeNotify(event_id: i32, flags: u32, item1: *const u16, item2: *const u16);
+}
 
 const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tenon";
 const EXECUTABLE: &str = "tenon.exe";
@@ -98,6 +112,7 @@ pub(crate) fn install(exe: &Path) -> io::Result<PathBuf> {
     for (name, kind, data) in values {
         set_value(name, kind, data)?;
     }
+    refresh_icon(&target);
     Ok(target)
 }
 
@@ -226,12 +241,153 @@ pub(crate) fn refresh_version(exe: &Path) {
 }
 
 /// Windows keeps showing the icon of the old executable in the taskbar, on the desktop and
-/// in the Start menu until something tells it to read the icons again. The installer does
-/// that itself (`ChangesAssociations` in `packaging/windows/tenon.iss`).
-pub(crate) fn refresh_icon() {
-    if let Err(err) = run("ie4uinit.exe", &["-show"]) {
-        tracing::warn!("could not refresh the icon: {err}");
+/// in the Start menu until something tells it to read the icons again. Touching each `.lnk`
+/// pointing at `exe` before `SHChangeNotify` makes pinned Windows 10/11 taskbar icons
+/// reload without unpinning or restarting Explorer.
+pub(crate) fn refresh_icon(exe: &Path) {
+    let target = normalized_exe_path(exe);
+    for dir in shortcut_dirs() {
+        for lnk in matching_shortcuts(&dir, &target) {
+            let _ = touch_file(&lnk);
+            notify_shell_path(&lnk);
+        }
     }
+    notify_shell_path(exe);
+    // SAFETY: `SHChangeNotify` with `SHCNE_ASSOCCHANGED` and `SHCNF_IDLIST` takes null item
+    // pointers and notifies Explorer to flush its icon cache.
+    unsafe {
+        SHChangeNotify(
+            SHCNE_ASSOCCHANGED,
+            SHCNF_IDLIST | SHCNF_FLUSHNOWAIT,
+            ptr::null(),
+            ptr::null(),
+        );
+    }
+    if let Err(err) = run("ie4uinit.exe", &["-show"]) {
+        tracing::warn!("could not refresh the icon via ie4uinit: {err}");
+    }
+}
+
+fn notify_shell_path(path: &Path) {
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: `wide` is a NUL-terminated UTF-16 path string valid for the call duration.
+    unsafe {
+        SHChangeNotify(
+            SHCNE_UPDATEITEM,
+            SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
+            wide.as_ptr(),
+            ptr::null(),
+        );
+    }
+}
+
+fn touch_file(path: &Path) -> io::Result<()> {
+    let file = std::fs::OpenOptions::new().write(true).open(path)?;
+    file.set_modified(SystemTime::now())
+}
+
+fn shortcut_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
+        dirs.push(appdata.join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"));
+        let programs = appdata.join(r"Microsoft\Windows\Start Menu\Programs");
+        dirs.push(programs.join("Tenon"));
+        dirs.push(programs);
+    }
+    for var in [
+        "USERPROFILE",
+        "OneDrive",
+        "OneDriveConsumer",
+        "OneDriveCommercial",
+    ] {
+        if let Some(base) = std::env::var_os(var).map(PathBuf::from) {
+            let desktop = base.join("Desktop");
+            if !dirs.contains(&desktop) {
+                dirs.push(desktop);
+            }
+        }
+    }
+    dirs
+}
+
+/// Canonical lowercase Windows path without any `\\?\` verbatim prefix, for matching
+/// targets embedded inside `.lnk` files.
+fn normalized_exe_path(exe: &Path) -> String {
+    let text = exe.to_string_lossy().replace('/', "\\");
+    text.strip_prefix(r"\\?\")
+        .unwrap_or(&text)
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+/// `.lnk` files directly inside `dir` whose embedded target path matches `normalized_target`.
+fn matching_shortcuts(dir: &Path, normalized_target: &str) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut matches = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let is_lnk = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"));
+        if !is_lnk || !path.is_file() {
+            continue;
+        }
+        if let Ok(bytes) = std::fs::read(&path)
+            && lnk_references_path(&bytes, normalized_target)
+        {
+            matches.push(path);
+        }
+    }
+    matches
+}
+
+/// Whether raw `.lnk` bytes contain `normalized_target` (lowercase, backslash-separated)
+/// as ASCII or UTF-16LE. Windows stores the resolved path in `LinkInfo` in one or both
+/// encodings depending on whether the path has non-ASCII characters.
+fn lnk_references_path(bytes: &[u8], normalized_target: &str) -> bool {
+    if normalized_target.is_empty() {
+        return false;
+    }
+    if normalized_target.is_ascii() {
+        let needle = normalized_target.as_bytes();
+        if bytes
+            .windows(needle.len())
+            .any(|window| window.eq_ignore_ascii_case(needle))
+        {
+            return true;
+        }
+    }
+    let needle_u16: Vec<u16> = normalized_target.encode_utf16().collect();
+    let byte_len = needle_u16.len() * 2;
+    if bytes.len() < byte_len {
+        return false;
+    }
+    for offset in [0usize, 1usize] {
+        let units: Vec<u16> = bytes[offset..]
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        if units.windows(needle_u16.len()).any(|window| {
+            window.iter().zip(&needle_u16).all(|(&a, &b)| {
+                let ca = char::from_u32(u32::from(a));
+                let cb = char::from_u32(u32::from(b));
+                match (ca, cb) {
+                    (Some(ca), Some(cb)) => ca.to_lowercase().eq(cb.to_lowercase()),
+                    _ => a == b,
+                }
+            })
+        }) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Locale-independent Windows 10/11 taskbar and Start unpin via
@@ -370,5 +526,40 @@ mod tests {
         std::fs::create_dir(dir.path().join("sub")).unwrap();
         std::fs::write(dir.path().join("sub").join("extra.dat"), vec![0u8; 1024]).unwrap();
         assert_eq!(estimated_size_kb(dir.path()), Some(4));
+    }
+
+    #[test]
+    fn matches_shortcuts_pointing_at_the_updated_executable() {
+        let target = normalized_exe_path(Path::new(
+            r"\\?\C:\Users\Deniz\AppData\Local\Programs\Tenon\tenon.exe",
+        ));
+        assert_eq!(
+            target,
+            r"c:\users\deniz\appdata\local\programs\tenon\tenon.exe"
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let ascii_lnk = dir.path().join("Tenon.lnk");
+        std::fs::write(
+            &ascii_lnk,
+            b"\x4c\x00\x00\x00C:\\Users\\Deniz\\AppData\\Local\\Programs\\Tenon\\tenon.exe\x00",
+        )
+        .unwrap();
+
+        let utf16_lnk = dir.path().join("Pinned.lnk");
+        let mut raw = vec![0x4c, 0x00, 0x01]; // odd alignment
+        for unit in r"C:\Users\Deniz\AppData\Local\Programs\Tenon\Tenon.exe".encode_utf16() {
+            raw.extend_from_slice(&unit.to_le_bytes());
+        }
+        std::fs::write(&utf16_lnk, raw).unwrap();
+
+        let other_lnk = dir.path().join("Other.lnk");
+        std::fs::write(&other_lnk, b"C:\\Programs\\Other\\other.exe").unwrap();
+
+        let mut found = matching_shortcuts(dir.path(), &target);
+        found.sort();
+        let mut expected = vec![ascii_lnk, utf16_lnk];
+        expected.sort();
+        assert_eq!(found, expected);
     }
 }

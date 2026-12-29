@@ -5,6 +5,8 @@
 use std::io;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::SystemTime;
 
 const EXECUTABLE: &str = "tenon";
 /// Named after the window's application id, which is how desktops match the two.
@@ -52,7 +54,48 @@ fn install_into(exe: &Path, bin: &Path, data: &Path) -> io::Result<PathBuf> {
     }
     write(&data.join(ICON), ICON_PNG)?;
     write(&data.join(DESKTOP_ENTRY), desktop_entry(&target).as_bytes())?;
+    refresh_icon_cache(data);
     Ok(target)
+}
+
+/// After an in-app update, rewrites the per-user hicolor icon from the new binary and
+/// notifies the desktop's icon cache so launchers and docks pick up icon changes.
+pub(crate) fn refresh_icon(exe: &Path) {
+    let Some(data) = data_dir() else {
+        return;
+    };
+    let bin = bin_dir();
+    if let Err(err) = refresh_icon_in(exe, bin.as_deref(), &data) {
+        tracing::warn!("could not refresh the Linux icon: {err}");
+    }
+}
+
+fn refresh_icon_in(exe: &Path, bin: Option<&Path>, data: &Path) -> io::Result<()> {
+    let icon_path = data.join(ICON);
+    let installed_here = bin.is_some_and(|dir| exe == dir.join(EXECUTABLE));
+    if !installed_here && !icon_path.is_file() {
+        return Ok(());
+    }
+    write(&icon_path, ICON_PNG)?;
+    refresh_icon_cache(data);
+    Ok(())
+}
+
+/// Touches the hicolor theme directory (per the Freedesktop Icon Theme spec) and invokes
+/// `gtk-update-icon-cache` when available. Best-effort: desktop environments without the
+/// helper still watch the theme directory timestamp.
+fn refresh_icon_cache(data: &Path) {
+    let theme_dir = data.join("icons").join("hicolor");
+    if let Ok(dir) = std::fs::File::open(&theme_dir) {
+        let _ = dir.set_modified(SystemTime::now());
+    }
+    let _ = Command::new("gtk-update-icon-cache")
+        .args(["-q", "-t", "-f"])
+        .arg(&theme_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -151,6 +194,23 @@ mod tests {
         assert!(!data.join("applications/tenon.desktop").exists());
         // Nothing left to remove is not a failure.
         uninstall_from(&bin, &data).unwrap();
+    }
+
+    #[test]
+    fn refreshing_updates_an_installed_icon_and_skips_uninstalled_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let (bin, data) = (dir.path().join("bin"), dir.path().join("share"));
+        let installed = bin.join("tenon");
+        let icon = data.join(ICON);
+
+        // An uninstalled copy from another folder leaves XDG_DATA_HOME alone.
+        refresh_icon_in(&dir.path().join("other/tenon"), Some(&bin), &data).unwrap();
+        assert!(!icon.exists());
+
+        // An outdated installed icon is overwritten with the new binary's embedded PNG.
+        write(&icon, b"old-icon").unwrap();
+        refresh_icon_in(&installed, Some(&bin), &data).unwrap();
+        assert_eq!(std::fs::read(&icon).unwrap(), ICON_PNG);
     }
 
     #[test]

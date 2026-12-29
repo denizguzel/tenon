@@ -22,7 +22,7 @@ ACCENT = (0x7F, 0xDC, 0xCF)        # #7fdccf mint
 TILE_TOP = (0x13, 0x8B, 0x7F)      # #138b7f macOS tile top
 TILE_BOTTOM = (0x0B, 0x5E, 0x55)   # #0b5e55 macOS tile bottom
 TILE_PRIMARY = (0xF3, 0xF3, 0xEF)  # #f3f3ef primary Delta piece on teal tile
-SIZES = [256, 64, 48, 32, 24, 16]
+SIZES = [256, 64, 48, 40, 32, 24, 20, 16]
 SUPER = 1024
 
 SQRT3 = math.sqrt(3.0)
@@ -31,6 +31,12 @@ COS30 = SQRT3 / 2.0
 TRI_TOP = 9.0
 TRI_BOTTOM = 53.0
 TRI_CENTER_X = 32.0
+TRI_HEIGHT = TRI_BOTTOM - TRI_TOP
+TRI_WIDTH = 2.0 * TRI_HEIGHT / SQRT3
+TRI_MID_Y = (TRI_TOP + TRI_BOTTOM) / 2.0
+# Windows/Linux unboxed app icons fill 98% of the canvas width (~85% height) so the
+# bare triangle matches neighboring taskbar icons in optical weight.
+APP_MARK_WIDTH = 0.98
 KERF_MAIN_MAX = 46.215
 KERF_ACCENT_MIN = 50.222
 
@@ -92,6 +98,14 @@ def pixel(u, v):
     if piece == 2:
         return ACCENT + (255,)
     return (0, 0, 0, 0)
+
+
+def app_pixel(u, v):
+    """RGBA of the framed transparent Delta app icon at unit coordinates (u, v)."""
+    scale = (TRI_WIDTH / 64.0) / APP_MARK_WIDTH
+    mu = (u - 0.5) * scale + 0.5
+    mv = (v - 0.5) * scale + (TRI_MID_Y / 64.0)
+    return pixel(mu, mv)
 
 
 # macOS: rounded-square teal tile matching Apple's 824/1024 icon grid (100/1024 inset,
@@ -312,7 +326,7 @@ def main():
             f.write(ico(dev_icon()))
         return
     out = sys.argv[1] if len(sys.argv) > 1 else "crates/tenon/assets/tenon.ico"
-    rows = master()
+    rows = master(draw=app_pixel)
     images = [(size, png(downsample(rows, size))) for size in SIZES]
     with open(out, "wb") as f:
         f.write(ico(images))
