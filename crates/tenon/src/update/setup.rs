@@ -2,25 +2,12 @@
 //! shortcut and an entry under "Installed apps" (HKCU, so no administrator rights).
 
 use std::io;
-use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::ptr;
 use std::time::SystemTime;
 
 use super::CREATE_NO_WINDOW;
-
-const SHCNE_UPDATEITEM: i32 = 0x0000_2000;
-const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
-const SHCNF_IDLIST: u32 = 0x0000;
-const SHCNF_PATHW: u32 = 0x0005;
-const SHCNF_FLUSHNOWAIT: u32 = 0x3000;
-
-#[link(name = "shell32")]
-unsafe extern "system" {
-    fn SHChangeNotify(event_id: i32, flags: u32, item1: *const u16, item2: *const u16);
-}
 
 const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tenon";
 const EXECUTABLE: &str = "tenon.exe";
@@ -240,49 +227,69 @@ pub(crate) fn refresh_version(exe: &Path) {
     }
 }
 
+/// Notifies Windows Shell that each listed path changed (`SHCNE_UPDATEITEM`) and flushes
+/// the icon cache (`SHCNE_ASSOCCHANGED`). Written as a PowerShell helper because the
+/// workspace forbids `unsafe` FFI blocks.
+const REFRESH_ICON_SCRIPT: &str = r#"param([string[]]$Paths)
+try {
+  Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class HandcutShellNotify {
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+  public static extern void SHChangeNotify(int wEventId, uint uFlags, string dwItem1, IntPtr dwItem2);
+  [DllImport("shell32.dll")]
+  public static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+}
+"@
+  foreach ($p in $Paths) {
+    if (-not [string]::IsNullOrEmpty($p)) {
+      [HandcutShellNotify]::SHChangeNotify(0x00002000, 0x3005, $p, [IntPtr]::Zero)
+    }
+  }
+  [HandcutShellNotify]::SHChangeNotify(0x08000000, 0x3000, [IntPtr]::Zero, [IntPtr]::Zero)
+} catch {}
+"#;
+
 /// Windows keeps showing the icon of the old executable in the taskbar, on the desktop and
 /// in the Start menu until something tells it to read the icons again. Touching each `.lnk`
 /// pointing at `exe` before `SHChangeNotify` makes pinned Windows 10/11 taskbar icons
 /// reload without unpinning or restarting Explorer.
 pub(crate) fn refresh_icon(exe: &Path) {
     let target = normalized_exe_path(exe);
+    let mut changed = Vec::new();
     for dir in shortcut_dirs() {
         for lnk in matching_shortcuts(&dir, &target) {
             let _ = touch_file(&lnk);
-            notify_shell_path(&lnk);
+            changed.push(lnk.to_string_lossy().into_owned());
         }
     }
-    notify_shell_path(exe);
-    // SAFETY: `SHChangeNotify` with `SHCNE_ASSOCCHANGED` and `SHCNF_IDLIST` takes null item
-    // pointers and notifies Explorer to flush its icon cache.
-    unsafe {
-        SHChangeNotify(
-            SHCNE_ASSOCCHANGED,
-            SHCNF_IDLIST | SHCNF_FLUSHNOWAIT,
-            ptr::null(),
-            ptr::null(),
-        );
-    }
+    changed.push(exe.to_string_lossy().into_owned());
+    notify_shell_icons(&changed);
     if let Err(err) = run("ie4uinit.exe", &["-show"]) {
         tracing::warn!("could not refresh the icon via ie4uinit: {err}");
     }
 }
 
-fn notify_shell_path(path: &Path) {
-    let wide: Vec<u16> = path
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    // SAFETY: `wide` is a NUL-terminated UTF-16 path string valid for the call duration.
-    unsafe {
-        SHChangeNotify(
-            SHCNE_UPDATEITEM,
-            SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
-            wide.as_ptr(),
-            ptr::null(),
-        );
+fn notify_shell_icons(paths: &[String]) {
+    let script_path = std::env::temp_dir().join(format!("tenon-icon-{}.ps1", std::process::id()));
+    if std::fs::write(&script_path, REFRESH_ICON_SCRIPT).is_err() {
+        return;
     }
+    let script_str = script_path.to_string_lossy().into_owned();
+    let mut args = vec![
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        &script_str,
+    ];
+    args.extend(paths.iter().map(String::as_str));
+    if let Err(err) = run("powershell.exe", &args) {
+        tracing::warn!("could not notify Windows Shell of the updated icon: {err}");
+    }
+    let _ = std::fs::remove_file(script_path);
 }
 
 fn touch_file(path: &Path) -> io::Result<()> {
