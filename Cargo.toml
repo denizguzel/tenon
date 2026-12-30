@@ -58,6 +58,16 @@ unwrap_used = "warn"
 lto = "thin"
 codegen-units = 1
 
+# Backtraces keep file and line numbers in the workspace's code; without a debugger's types
+# and variables, and without debug info for dependencies, `target` takes about a third of the
+# space (5 instead of 14 GB for the workspace's tests) and a clean build is faster.
+# CARGO_PROFILE_DEV_DEBUG=full brings the workspace's back for a debugging session.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Development builds of the Windows window (scripts/dev/run-tenon.sh): the workspace stays
 # unoptimized for fast incremental builds, dependencies (GPUI, gix) are optimized once so
 # the window stays responsive. Without debug assertions the executable is a Windows GUI
