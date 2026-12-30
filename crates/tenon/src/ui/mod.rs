@@ -202,6 +202,32 @@ pub(crate) use primary;
 use crate::settings::Settings;
 use workspace::Workspace;
 
+/// Sets up what the window's views need: the kit, the theme, the settings they share and
+/// the shortcuts. Runs once, before the window opens.
+fn init(settings: &Settings, cx: &mut gpui_kit::App) {
+    gpui_kit::init(cx);
+    theme::init(settings.theme, cx);
+    diff_settings::init(settings.diff, cx);
+    theme::set_zoom(crate::settings::clamp_zoom(settings.zoom), cx);
+    sync_dialogs::init(settings.pull, cx);
+    cx.set_global(repo_view::SidebarWidth(settings.sidebar_width));
+    cx.set_global(pane_sizes::Sizes(settings.pane_sizes));
+    cx.set_global(repo_view::BranchViews(settings.branch_views.clone()));
+    cx.set_global(avatars::AvatarSeeds(settings.avatar_seeds.clone()));
+    cx.set_global(HostServices(settings.hosting.clone()));
+    cx.set_global(ViewState(settings.view));
+    cx.set_global(RepoLabels(settings.repo_labels.clone()));
+    cx.set_global(ai::AiState(settings.ai.clone()));
+    cx.bind_keys(workspace::key_bindings());
+    cx.bind_keys(app_menu::key_bindings());
+    cx.bind_keys(history::key_bindings());
+    cx.bind_keys(start::key_bindings());
+    // After `gpui_kit::init`: these win over the kit's keys in the diff.
+    cx.bind_keys(diff_view::key_bindings());
+    cx.bind_keys(local_changes::key_bindings());
+    cx.bind_keys(repo_view::key_bindings());
+}
+
 /// Runs the application until its window closes. Shows what `initial` asks for right
 /// away, and then whatever other Tenon processes hand over through `requests`.
 pub(crate) fn run(
@@ -214,27 +240,7 @@ pub(crate) fn run(
     gpui_kit::application()
         .with_assets(icons::TenonAssets)
         .run(move |cx| {
-            gpui_kit::init(cx);
-            theme::init(settings.theme, cx);
-            diff_settings::init(settings.diff, cx);
-            theme::set_zoom(crate::settings::clamp_zoom(settings.zoom), cx);
-            sync_dialogs::init(settings.pull, cx);
-            cx.set_global(repo_view::SidebarWidth(settings.sidebar_width));
-            cx.set_global(pane_sizes::Sizes(settings.pane_sizes));
-            cx.set_global(repo_view::BranchViews(settings.branch_views.clone()));
-            cx.set_global(avatars::AvatarSeeds(settings.avatar_seeds.clone()));
-            cx.set_global(HostServices(settings.hosting.clone()));
-            cx.set_global(ViewState(settings.view));
-            cx.set_global(RepoLabels(settings.repo_labels.clone()));
-            cx.set_global(ai::AiState(settings.ai.clone()));
-            cx.bind_keys(workspace::key_bindings());
-            cx.bind_keys(app_menu::key_bindings());
-            cx.bind_keys(history::key_bindings());
-            cx.bind_keys(start::key_bindings());
-            // After `gpui_kit::init`: these win over the kit's keys in the diff.
-            cx.bind_keys(diff_view::key_bindings());
-            cx.bind_keys(local_changes::key_bindings());
-            cx.bind_keys(repo_view::key_bindings());
+            init(&settings, cx);
 
             let bounds = match settings.window {
                 Some(geometry) if geometry.width >= 400. && geometry.height >= 300. => {

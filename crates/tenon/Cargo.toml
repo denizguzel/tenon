@@ -48,6 +48,11 @@ gpui-kit.workspace = true
 # Tenon's UI kit: icons, theme and components (crates/tenon-kit).
 tenon-kit.workspace = true
 
+# Window tests (`#[gpui_kit::test]`, e.g. src/ui/workspace/tests.rs) draw the real views in
+# a headless window and click in them.
+[target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+
 [features]
 # gpui-kit's driver (`gpui_kit::driver`): scripts drive the real window through it. Turned
 # on only by the dev scripts (scripts/dev/run-tenon.sh and friends), never in release

@@ -4,6 +4,13 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.22.3 — 2026-12-30
+
+### Fixes
+
+- **Expanding a tab group no longer scrolls the tab strip away.** The strip jumped to the
+  active tab when a group's tabs appeared; it now stays where you clicked.
+
 ## 0.22.2 — 2026-12-30
 
 ### Fixes

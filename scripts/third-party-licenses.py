@@ -2,8 +2,8 @@
 """Writes THIRD_PARTY_LICENSES.md: the licenses of everything shipped in Tenon.
 
 Covers the Rust crates linked into `tenon.exe` (Windows) and the WSL agent (Linux,
-musl), found with `cargo metadata` by following normal dependencies from the two
-binaries, with each crate's license files read from its source in the Cargo registry,
+musl), found with `cargo tree` by following normal dependencies from the two binaries,
+with each crate's license files read from its source in the Cargo registry,
 plus the parts that are not crates (`OTHERS` below). Identical license texts are
 printed once, with every crate that uses them.
 
@@ -91,25 +91,47 @@ def metadata(target):
     return json.loads(out)
 
 
+def shipped_crates(binary, target):
+    """The (name, version) of every crate linked into `binary`. From `cargo tree`, which
+    leaves out what only tests turn on: `cargo metadata` counts the features of
+    dev-dependencies (gpui-kit's `test-support`) and lists the crates they pull in."""
+    out = subprocess.run(
+        [
+            "cargo",
+            "tree",
+            "--locked",
+            "--package",
+            binary,
+            "--target",
+            target,
+            "--edges",
+            "normal",
+            "--prefix",
+            "none",
+            "--no-dedupe",
+            "--format",
+            "{p}",
+        ],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    # "name v1.2.3", then "(proc-macro)" or a workspace crate's path.
+    crates = (line.split() for line in set(out.splitlines()) if line.strip())
+    return {(name, version.removeprefix("v")) for name, version, *_ in crates}
+
+
 def shipped_packages():
     packages = {}
     for binary, target in SHIPPED:
         meta = metadata(target)
-        by_id = {p["id"]: p for p in meta["packages"]}
-        nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
         workspace = set(meta["workspace_members"])
-        start = next(i for i in workspace if by_id[i]["name"] == binary)
-        seen, stack = set(), [start]
-        while stack:
-            node = nodes[stack.pop()]
-            for dep in node["deps"]:
-                normal = any(kind["kind"] is None for kind in dep["dep_kinds"])
-                if normal and dep["pkg"] not in seen:
-                    seen.add(dep["pkg"])
-                    stack.append(dep["pkg"])
-        for pkg_id in seen - workspace:
-            package = by_id[pkg_id]
-            packages[(package["name"], package["version"])] = package
+        crates = shipped_crates(binary, target)
+        for package in meta["packages"]:
+            key = (package["name"], package["version"])
+            if key in crates and package["id"] not in workspace:
+                packages[key] = package
     return packages
 
 

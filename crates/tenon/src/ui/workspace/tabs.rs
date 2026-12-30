@@ -329,6 +329,8 @@ impl Workspace {
             .entry(name.to_owned())
             .or_default()
             .collapsed = collapse;
+        // The tabs that come or go must not scroll the strip away from the group's chip.
+        self.follow_active_tab = false;
         // Move away to the nearest tab that stays visible (ungrouped or in an expanded
         // group), to the right first; a tab in another collapsed group would pop up beside
         // that group's chip.

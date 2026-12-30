@@ -32,6 +32,8 @@ mod opening;
 mod tab_strip;
 mod tabs;
 mod task_pill;
+#[cfg(test)]
+mod tests;
 
 actions!(
     tenon,
@@ -127,6 +129,10 @@ pub(super) struct Workspace {
     tab_scroll: ScrollHandle,
     /// The key of the tab last scrolled into view, so a newly active tab is revealed once.
     revealed_tab: Option<u64>,
+    /// Whether the strip keeps the active tab in view while tabs change width. Expanding or
+    /// collapsing a group ends it, so the strip stays where the click was; the next tab
+    /// that becomes active starts it again.
+    follow_active_tab: bool,
     focus_handle: FocusHandle,
     /// The notifications, in the bottom right corner above everything else.
     toasts: Entity<super::toast::Toasts>,
@@ -238,6 +244,7 @@ impl Workspace {
             next_key: 0,
             tab_scroll: ScrollHandle::new(),
             revealed_tab: None,
+            follow_active_tab: true,
             focus_handle,
             toasts: cx.new(|cx| super::toast::Toasts::new(window, cx)),
             found: Vec::new(),
