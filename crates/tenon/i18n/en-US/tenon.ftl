@@ -1188,6 +1188,14 @@ tag-message = Message
 tag-message-description = Optional; with a message the tag is annotated.
 tag-push = Push to { $remote }
 
+## Delete tag dialog
+
+tag-delete-title = Delete tag
+tag-delete-description = Delete the tag { $name }?
+tag-delete-description-remotes = Delete the tag { $name }? If it stays on a remote, the next fetch can bring it back.
+tag-delete-remote = Also delete on { $remote }
+tag-delete-ok = Delete
+
 ## git-flow
 
 toolbar-git-flow = Git Flow

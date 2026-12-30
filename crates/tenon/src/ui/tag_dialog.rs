@@ -1,7 +1,7 @@
-//! The new tag dialog: a name, an optional message (which makes the tag
-//! annotated) and whether to push it right away.
+//! The tag dialogs. New tag: a name, an optional message (which makes the tag annotated)
+//! and whether to push it right away. Delete tag: which remotes to delete it on too.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui_kit::component::{
@@ -12,12 +12,14 @@ use gpui_kit::{
     App, AppContext as _, Focusable as _, ParentElement as _, Window, prelude::FluentBuilder as _,
 };
 use tenon_backend::git_commands::command_lines;
+use tenon_kit::dialog::FormDialog;
 use tenon_kit::form::{CheckRow, FormGrid, FormRow, TextArea, TextInput};
 use tenon_kit::foundations::text;
 use tenon_model::Operation;
 
 use super::icons::Ph;
 use super::repo::RepoHandle;
+use super::toast::ToastExt as _;
 use crate::i18n::fl;
 
 /// Opens the dialog for a tag on `target` (shown as `short`). `remote` is where "Push" goes;
@@ -141,6 +143,97 @@ pub(super) fn open(
                 true
             })
     });
+}
+
+/// Asks before deleting the tag `name`, with a checkbox for each of `remotes` to delete it
+/// there too. A tag left on a remote comes back with the next fetch, so the only remote is
+/// ticked from the start, unless the tag is known to be `local_only`. With several remotes
+/// the user picks.
+pub(super) fn open_delete(
+    repo: RepoHandle,
+    name: String,
+    remotes: &[String],
+    local_only: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let ticked = remotes.len() == 1 && !local_only;
+    let choices: Vec<(String, bool)> = remotes.iter().map(|r| (r.clone(), ticked)).collect();
+    let choices = Rc::new(RefCell::new(choices));
+    let operations = {
+        let (choices, name) = (Rc::clone(&choices), name.clone());
+        move || {
+            let picked: Vec<String> = choices
+                .borrow()
+                .iter()
+                .filter(|(_, on)| *on)
+                .map(|(remote, _)| remote.clone())
+                .collect();
+            crate::ref_selection::delete_tag(&name, &picked)
+        }
+    };
+    let shown = operations.clone();
+    let mut dialog = FormDialog::new(
+        fl!("tag-delete-title"),
+        fl!("dialog-cancel"),
+        fl!("tag-delete-ok"),
+    )
+    .icon(Ph::Tag)
+    .danger(true)
+    .body(move |_, cx| {
+        let rows = choices.borrow().clone();
+        let grid = rows.into_iter().enumerate().fold(
+            FormGrid::new(),
+            |grid, (index, (remote, checked))| {
+                let choices = Rc::clone(&choices);
+                grid.cell(
+                    CheckRow::new(
+                        ("tag-delete-remote", index),
+                        fl!("tag-delete-remote", remote = remote.as_str()),
+                    )
+                    .checked(checked)
+                    .on_change(move |checked, window, _| {
+                        choices.borrow_mut()[index].1 = checked;
+                        window.refresh();
+                    }),
+                )
+            },
+        );
+        let lines = shown()
+            .iter()
+            .flat_map(|operation| command_lines(operation).unwrap_or_default())
+            .collect();
+        grid.cell(super::dialogs::will_run(lines, cx))
+    });
+    dialog = dialog.hint(if remotes.is_empty() {
+        fl!("tag-delete-description", name = name.as_str())
+    } else {
+        fl!("tag-delete-description-remotes", name = name.as_str())
+    });
+    dialog
+        .on_ok(move |window, cx| {
+            let (repo, name, operations) = (repo.clone(), name.clone(), operations());
+            window
+                .spawn(cx, async move |cx| {
+                    for operation in operations {
+                        let Ok(run) = cx.update(|window, cx| repo.run(operation, window, cx))
+                        else {
+                            return;
+                        };
+                        // The failure is shown; the local tag stays, to try again.
+                        if !run.await {
+                            return;
+                        }
+                    }
+                    let _ = cx.update(|window, cx| {
+                        let done = fl!("branch-deleted", name = name.as_str());
+                        window.push_toast(super::toast::success(done), cx);
+                    });
+                })
+                .detach();
+            true
+        })
+        .open(window, cx);
 }
 
 /// The tag name for what was typed: spaces become dashes.

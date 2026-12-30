@@ -4,6 +4,15 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.22.2 — 2026-12-30
+
+### Fixes
+
+- **A deleted tag stays deleted.** Delete on a tag only removed it here, so the next fetch
+  brought it back. It now asks first and can delete the tag on the remote too, ticked from
+  the start when there is one remote that may have it. If the remote refuses, the tag
+  stays here as well.
+
 ## 0.22.1 — 2026-12-29
 
 ### Fixes

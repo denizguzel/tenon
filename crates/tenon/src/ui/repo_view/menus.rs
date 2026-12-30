@@ -17,7 +17,7 @@ use tenon_model::{Head, Operation, RefsSnapshot, RemoteInfo, WorktreeInfo};
 use super::{RepoView, RepoViewEvent, branch_name, branch_view, local_ref, update_branch_view};
 use crate::i18n::fl;
 use crate::settings::BranchMark;
-use crate::ui::dialogs;
+use crate::ui::{dialogs, tag_dialog};
 
 /// The first row of a branch's menu: its name and the Pin, Filter and Hide toggles,
 /// which leave the menu open.
@@ -485,11 +485,9 @@ fn copy_name(name: &str) -> MenuItem {
     })
 }
 
-/// The menu of a tag: push it to each remote, copy its name, delete it.
+/// The menu of a tag: push it to each remote, copy its name, delete it (after asking
+/// whether to delete it on the remotes too).
 pub(in crate::ui) fn tag_menu(view: &Entity<RepoView>, name: &str, remotes: &[String]) -> Menu {
-    let operation = Operation::DeleteTag {
-        name: name.to_owned(),
-    };
     Menu::new()
         .items(remotes.iter().map(|remote| {
             let operation = Operation::PushTag {
@@ -506,8 +504,17 @@ pub(in crate::ui) fn tag_menu(view: &Entity<RepoView>, name: &str, remotes: &[St
         .separator()
         .item(MenuItem::danger(fl!("menu-delete")).on_click({
             let view = view.clone();
+            let name = name.to_owned();
+            let remotes = remotes.to_vec();
             move |_, window, cx| {
-                view.update(cx, |this, cx| this.run(operation.clone(), window, cx));
+                let this = view.read(cx);
+                let local_only = this.refs.as_ref().is_some_and(|refs| {
+                    refs.tags
+                        .iter()
+                        .any(|tag| tag.name == name && tag.on_remote == Some(false))
+                });
+                let repo = this.handle.clone();
+                tag_dialog::open_delete(repo, name.clone(), &remotes, local_only, window, cx);
             }
         }))
 }

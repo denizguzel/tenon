@@ -1171,6 +1171,14 @@ tag-message = Mesaj
 tag-message-description = İsteğe bağlı; mesaj yazılırsa tag annotated olur.
 tag-push = { $remote } remote'una push'la
 
+## Delete tag dialog
+
+tag-delete-title = Tag'i sil
+tag-delete-description = Bu tag silinsin mi: { $name }?
+tag-delete-description-remotes = Bu tag silinsin mi: { $name }? Remote'ta kalırsa bir sonraki fetch onu geri getirebilir.
+tag-delete-remote = { $remote } remote'undan da sil
+tag-delete-ok = Sil
+
 ## git-flow
 
 toolbar-git-flow = Git Flow

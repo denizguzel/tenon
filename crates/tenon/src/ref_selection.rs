@@ -219,13 +219,31 @@ pub(crate) fn delete_plan(
             name: name.to_owned(),
         });
         if let Some(remote) = tags_remote {
-            plan.operations.push(Operation::DeleteRemoteBranch {
-                remote: remote.to_owned(),
-                name: format!("refs/tags/{name}"),
-            });
+            plan.operations.push(delete_remote_tag(remote, name));
         }
     }
     plan
+}
+
+/// Deletes the tag `name` on `remote`. By its full name, so a branch of the same name is
+/// safe and git does not fail when the remote no longer has the tag.
+fn delete_remote_tag(remote: &str, name: &str) -> Operation {
+    Operation::DeleteRemoteBranch {
+        remote: remote.to_owned(),
+        name: format!("refs/tags/{name}"),
+    }
+}
+
+/// Deletes one tag on `remotes`, then here. The local tag goes last: when a remote refuses,
+/// stopping there leaves the tag in place instead of having the next fetch bring it back.
+pub(crate) fn delete_tag(name: &str, remotes: &[String]) -> Vec<Operation> {
+    remotes
+        .iter()
+        .map(|remote| delete_remote_tag(remote, name))
+        .chain([Operation::DeleteTag {
+            name: name.to_owned(),
+        }])
+        .collect()
 }
 
 /// Pushes the picked tags to `remote`.
@@ -447,6 +465,24 @@ mod tests {
         );
         let local_only = delete_plan(&selection, &refs(), None);
         assert_eq!(local_only.operations.len(), 3);
+    }
+
+    #[test]
+    fn a_tag_goes_from_the_remotes_before_it_goes_here() {
+        assert_eq!(
+            delete_tag("v1", &["origin".into()]),
+            vec![
+                Operation::DeleteRemoteBranch {
+                    remote: "origin".into(),
+                    name: "refs/tags/v1".into()
+                },
+                Operation::DeleteTag { name: "v1".into() },
+            ]
+        );
+        assert_eq!(
+            delete_tag("v1", &[]),
+            vec![Operation::DeleteTag { name: "v1".into() }]
+        );
     }
 
     #[test]

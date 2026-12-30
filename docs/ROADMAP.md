@@ -395,6 +395,7 @@ The rail (`repo_view/rail.rs`) sits at the left of a repository, under the toolb
 The sidebar picks branches, remote branches and tags with Ctrl/Cmd and Shift clicks, Shift+Up/Down and Ctrl+A. Rules are in `ref_selection.rs`; the bar and the bulk menu are in `repo_view/bulk.rs`.
 
 - Delete in one confirmation: unmerged branches are named, the checked-out one is kept, tags optionally go from a remote too.
+  - Since 2026-12-30 a single tag's Delete asks too, with a checkbox per remote (`tag_dialog.rs`): remotes first, and the local tag stays when one refuses.
 - Push branches (the Push dialog with them checked) or tags.
 - Fast-forward.
 - Create local branches.

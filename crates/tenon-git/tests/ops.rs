@@ -459,6 +459,17 @@ fn tags_know_whether_a_remote_has_them() {
         },
     );
     assert_eq!(on_remote("v1"), Some(true));
+    // Deleted on the remote by its full name; once more is no error, the tag is just gone.
+    for _ in 0..2 {
+        ok(
+            dir,
+            Op::DeleteRemoteBranch {
+                remote: "origin".into(),
+                name: "refs/tags/v1".into(),
+            },
+        );
+        assert_eq!(on_remote("v1"), Some(false));
+    }
     // A tag made after the last check is only local.
     git(dir, &["tag", "v2"]);
     assert_eq!(on_remote("v2"), Some(false));
