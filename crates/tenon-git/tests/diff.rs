@@ -2,7 +2,7 @@
 
 use tenon_git::{CancelToken, GitRepo};
 use tenon_model::{
-    CommitId, DiffContent, DiffOptions, DiffTarget, FileDiff, Operation, PatchTarget,
+    CommitId, DiffContent, DiffOptions, DiffTarget, ErrorKind, FileDiff, Operation, PatchTarget,
 };
 use tenon_test_support::*;
 
@@ -531,6 +531,27 @@ fn lfs_pointers_are_read_from_the_local_store() {
         )
         .unwrap();
     assert_eq!(sides.new.as_deref(), Some(pointer.as_bytes()));
+}
+
+#[test]
+fn a_cancelled_diff_stops() {
+    let repo = init();
+    write(repo.path(), "a.txt", "one\n");
+    commit_all(repo.path(), "one");
+    write(repo.path(), "a.txt", "two\n");
+    let cancel = CancelToken::default();
+    cancel.cancel();
+    let error = GitRepo::discover(repo.path())
+        .unwrap()
+        .diff_cancellable(
+            &DiffTarget::Unstaged {
+                path: "a.txt".into(),
+            },
+            &DiffOptions::default(),
+            &cancel,
+        )
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Cancelled);
 }
 
 #[test]

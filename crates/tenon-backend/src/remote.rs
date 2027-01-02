@@ -369,9 +369,16 @@ impl Backend for RemoteBackend {
         }
     }
 
-    fn diff(&self, repo: RepoId, target: DiffTarget, options: DiffOptions) -> Result<FileDiff> {
+    fn diff(
+        &self,
+        repo: RepoId,
+        op: Option<OpId>,
+        target: DiffTarget,
+        options: DiffOptions,
+    ) -> Result<FileDiff> {
         match self.call(Call::Diff {
             repo,
+            op,
             target,
             options,
         })? {

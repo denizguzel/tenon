@@ -14,29 +14,44 @@ use tenon_model::{
 };
 
 use crate::GitRepo;
-use crate::ops::exec_quiet;
+use crate::ops::{CancelToken, exec};
 
 /// Files above this size on either side are not diffed.
 const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024;
 
 impl GitRepo {
     pub fn diff(&self, target: &DiffTarget, options: &DiffOptions) -> Result<FileDiff> {
+        self.diff_cancellable(target, options, &CancelToken::default())
+    }
+
+    /// Like [`Self::diff`]; `cancel` stops git and fails with [`ErrorKind::Cancelled`].
+    pub fn diff_cancellable(
+        &self,
+        target: &DiffTarget,
+        options: &DiffOptions,
+        cancel: &CancelToken,
+    ) -> Result<FileDiff> {
         match target {
-            DiffTarget::Unstaged { path } => self.diff_unstaged(path, options),
+            DiffTarget::Unstaged { path } => self.diff_unstaged(path, options, cancel),
             DiffTarget::Staged { path } => {
                 let old = self.head_blob_size(path)?;
                 let new = self.index_blob_size(path)?;
                 if let Some(too_large) = too_large(old, new) {
                     return Ok(plain_result(path, None, too_large));
                 }
-                let out = self.git_diff(&["--cached"], options, &[path])?;
+                let out = self.git_diff(&["--cached"], options, &[path], cancel)?;
                 Ok(self.finish(path, None, &out))
             }
-            DiffTarget::Commit { id, path } => self.diff_commit(&id.0, path, options),
+            DiffTarget::Commit { id, path } => self.diff_commit(&id.0, path, options, cancel),
         }
     }
 
-    fn diff_unstaged(&self, path: &str, options: &DiffOptions) -> Result<FileDiff> {
+    fn diff_unstaged(
+        &self,
+        path: &str,
+        options: &DiffOptions,
+        cancel: &CancelToken,
+    ) -> Result<FileDiff> {
         let worktree = std::fs::symlink_metadata(self.workdir().join(path))
             .ok()
             .map(|m| m.len());
@@ -55,14 +70,20 @@ impl GitRepo {
                 ));
             }
             // Untracked: the whole file as added. `--no-index` exits with 1 on differences.
-            self.git_diff(&["--no-index"], options, &["/dev/null", path])?
+            self.git_diff(&["--no-index"], options, &["/dev/null", path], cancel)?
         } else {
-            self.git_diff(&[], options, &[path])?
+            self.git_diff(&[], options, &[path], cancel)?
         };
         Ok(self.finish(path, None, &out))
     }
 
-    fn diff_commit(&self, id: &str, path: &str, options: &DiffOptions) -> Result<FileDiff> {
+    fn diff_commit(
+        &self,
+        id: &str,
+        path: &str,
+        options: &DiffOptions,
+        cancel: &CancelToken,
+    ) -> Result<FileDiff> {
         let commit = self
             .inner
             .rev_parse_single(id)
@@ -93,12 +114,12 @@ impl GitRepo {
         let run = |extra: &[&str], paths: &[&str]| -> Result<String> {
             let mut revs = extra.to_vec();
             revs.extend(range.iter().copied());
-            self.git_diff(&revs, options, paths)
+            self.git_diff(&revs, options, paths, cancel)
         };
         let out = run(&[], &[path])?;
         if out.starts_with("diff --git") && out.contains("\nnew file mode") {
             // An added file may be the new half of a rename: look for the old path.
-            if let Some(old_path) = self.renamed_from(&range, path)? {
+            if let Some(old_path) = self.renamed_from(&range, path, cancel)? {
                 let out = run(&["-M"], &[&old_path, path])?;
                 return Ok(self.finish(path, Some(old_path), &out));
             }
@@ -107,12 +128,17 @@ impl GitRepo {
     }
 
     /// The path `path` was renamed from in `base..new`, if git detects a rename.
-    fn renamed_from(&self, range: &[&str], path: &str) -> Result<Option<String>> {
+    fn renamed_from(
+        &self,
+        range: &[&str],
+        path: &str,
+        cancel: &CancelToken,
+    ) -> Result<Option<String>> {
         let mut args: Vec<String> = ["diff", "--no-ext-diff", "-M", "--name-status", "-z"]
             .map(str::to_owned)
             .into();
         args.extend(range.iter().map(|s| (*s).to_owned()));
-        let finished = exec_quiet(self.workdir(), &args)?;
+        let finished = exec(self.workdir(), &args, None, &[], cancel, &mut |_| {})?;
         let mut fields = finished.stdout.split(|&b| b == 0);
         while let Some(status) = fields.next() {
             if status.is_empty() {
@@ -135,7 +161,13 @@ impl GitRepo {
     }
 
     /// Runs `git diff` for one file and returns the raw patch text.
-    fn git_diff(&self, mode: &[&str], options: &DiffOptions, paths: &[&str]) -> Result<String> {
+    fn git_diff(
+        &self,
+        mode: &[&str],
+        options: &DiffOptions,
+        paths: &[&str],
+        cancel: &CancelToken,
+    ) -> Result<String> {
         let mut args: Vec<String> = [
             "--literal-pathspecs",
             "-c",
@@ -161,7 +193,7 @@ impl GitRepo {
         args.extend(mode.iter().map(|s| (*s).to_owned()));
         args.push("--".into());
         args.extend(paths.iter().map(|s| (*s).to_owned()));
-        let finished = exec_quiet(self.workdir(), &args)?;
+        let finished = exec(self.workdir(), &args, None, &[], cancel, &mut |_| {})?;
         // `--no-index` reports differences with exit code 1.
         let ok = finished.success() || (mode.contains(&"--no-index") && finished.code == Some(1));
         if !ok {

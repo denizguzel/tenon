@@ -45,6 +45,7 @@ fn scenario(backend: &dyn Backend) {
     let diff = backend
         .diff(
             repo,
+            None,
             DiffTarget::Unstaged {
                 path: "a.txt".into(),
             },

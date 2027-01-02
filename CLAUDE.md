@@ -229,6 +229,7 @@ The UI. Localization, the embedded agent, the command line, updates, GPUI-free h
   - `graph_rows.rs`: the rows History fetches from a backend graph session, in blocks around the view.
     - Changes are taken over once the rows in view are back, keeping the commit on top in place.
     - `ListRows` works over them and over `log_rows.rs`.
+  - `latest_load.rs`: one load at a time for Local Changes' diff. Files changing meanwhile do not restart it, another file's diff stops it (`Backend::diff`'s `op`).
   - `log_rows.rs`: History's compact rows with lane layout checkpoints.
   - `blame.rs`.
   - `ref_tree.rs`: branch folders.
@@ -273,6 +274,8 @@ The UI. Localization, the embedded agent, the command line, updates, GPUI-free h
   - `welcome.rs`: the first start's welcome screen.
   - `git_setup.rs`: the git detection and its Start page notice.
   - `diff_view.rs` and `code_view.rs`: the one diff and code component.
+    - Patches are parsed where they are loaded, off the UI thread (`diff_view::load`, `ParsedPatch`).
+    - `diff_syntax.rs`: keeps the syntax highlighters between diffs.
   - `dialogs.rs`: the shared dialog frame.
   - `toast.rs`: notifications.
   - `tasks.rs`: the running tasks behind the title bar's indicator (`workspace/task_pill.rs`).

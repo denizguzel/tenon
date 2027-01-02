@@ -21,12 +21,14 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Pixels, Stateful,
     Styled as _, Window, canvas, div, prelude::FluentBuilder as _, px,
 };
+use tenon_backend::Backend;
 use tenon_kit::chrome::ToolbarSeparator;
 use tenon_kit::code::{CodeMetrics, FileHeader};
 use tenon_kit::foundations::tokens::height;
-use tenon_model::DiffOptions;
+use tenon_model::{DiffContent, DiffOptions, DiffTarget, RepoId};
 
-use super::diff_settings;
+use super::preview::{self, Preview};
+use super::{diff_settings, diff_syntax};
 use crate::diff_cursor::{DiffLines, LineCursor};
 use crate::i18n::fl;
 use crate::patch::Side;
@@ -153,13 +155,95 @@ pub(super) fn new_state<V: 'static>(cx: &mut Context<V>) -> Entity<DiffState> {
     let mode = mode(cx);
     let context = diff_settings::shown_context();
     cx.new(|cx| {
-        DiffState::new(Vec::<DiffFile>::new(), cx)
+        let state = DiffState::new(Vec::<DiffFile>::new(), cx)
             .with_mode(mode)
             // Diffs arrive with the whole file as context; the kit folds what is farther
             // from a change than the preference and offers "show N unchanged lines" and
             // 20 lines up or down on each fold.
-            .with_context_lines(context)
+            .with_context_lines(context);
+        diff_syntax::with_kept_highlighters(state, cx)
     })
+}
+
+/// A patch read for the diff and its keys. Reading one takes time in a large file, so it
+/// is done where the patch is loaded, off the UI thread.
+pub(super) struct ParsedPatch {
+    pub(super) files: Vec<DiffFile>,
+    pub(super) lines: PatchLines,
+}
+
+impl ParsedPatch {
+    /// Reads `patch`, the output of `git diff`; the error is for the "details" of a failure.
+    pub(super) fn parse(patch: String) -> Result<Self, String> {
+        let files = DiffFile::parse(&patch).map_err(|error| error.to_string())?;
+        let lines = PatchLines::new(patch, diff_settings::shown_context());
+        Ok(Self { files, lines })
+    }
+}
+
+/// The lines the keys move over.
+#[derive(Default)]
+pub(super) struct PatchLines {
+    /// The patch as the view loaded it, with the whole file as context.
+    patch: String,
+    /// The context `lines` were cut to; the lines are cut again when the preference moves.
+    context: Option<usize>,
+    lines: DiffLines,
+}
+
+impl PatchLines {
+    /// The lines of `patch` as the diff shows them around its changes: cut to `context`
+    /// lines (all of them for `None`).
+    fn new(patch: String, context: Option<usize>) -> Self {
+        match context {
+            Some(context) => {
+                let cut = crate::patch::trim_context(&patch, context);
+                Self::cut(patch, Some(context), &cut)
+            }
+            None => {
+                let lines = DiffLines::parse(&patch);
+                Self {
+                    patch,
+                    context,
+                    lines,
+                }
+            }
+        }
+    }
+
+    /// Like [`Self::new`] where `patch` is already cut to `context`, as `cut`.
+    pub(super) fn cut(patch: String, context: Option<usize>, cut: &str) -> Self {
+        Self {
+            patch,
+            context,
+            lines: DiffLines::parse(cut),
+        }
+    }
+}
+
+/// What a file's diff turned out to be.
+pub(super) enum DiffBody {
+    Text(Result<ParsedPatch, String>),
+    Binary,
+    TooLarge { old_size: u64, new_size: u64 },
+    Unchanged,
+}
+
+/// Loads a file's diff ready to be shown. Blocking; run it on a background thread.
+pub(super) fn load(
+    backend: &dyn Backend,
+    repo: RepoId,
+    target: DiffTarget,
+    options: DiffOptions,
+) -> tenon_model::Result<(DiffBody, Option<Preview>)> {
+    let (diff, preview) = preview::diff(backend, repo, None, target, options)?;
+    let body = match diff.content {
+        DiffContent::Text { patch } => DiffBody::Text(ParsedPatch::parse(patch)),
+        DiffContent::Binary => DiffBody::Binary,
+        DiffContent::TooLarge { old_size, new_size } => DiffBody::TooLarge { old_size, new_size },
+        DiffContent::Unchanged => DiffBody::Unchanged,
+    };
+    Ok((body, preview))
 }
 
 /// Follows a preference change: switches the display mode in place, and returns whether
@@ -231,11 +315,7 @@ pub(super) struct DiffKeys(Rc<RefCell<KeysState>>);
 
 #[derive(Default)]
 pub(super) struct KeysState {
-    /// The patch as the view handed it over, with the whole file as context.
-    patch: String,
-    /// The context `lines` were cut to; the lines are cut again when the preference moves.
-    context: Option<usize>,
-    lines: DiffLines,
+    patch: PatchLines,
     cursor: Option<LineCursor>,
     /// The selection the diff showed when the keys last looked; a different one was made
     /// with the mouse and moves the cursor there.
@@ -330,7 +410,7 @@ impl DiffKeys {
             .map(|cursor| cursor.cursor)
             .or_else(|| keys.top(state))
             .unwrap_or(0);
-        keys.lines.change_position(at)
+        keys.patch.lines.change_position(at)
     }
 
     /// Moves the cursor to the next or previous change, as F7 and Shift+F7 do.
@@ -353,13 +433,11 @@ impl DiffKeys {
     /// The diff now shows `patch` (the text the kit's files were parsed from). With `keep`
     /// (the same file again, e.g. after staging a hunk of it) a cursor placed with the keys
     /// stays at its place; [`DiffKeys::restore`] shows it again once the files are set.
-    pub(super) fn set_patch(&self, patch: &str, keep: bool) {
+    pub(super) fn set_patch(&self, patch: PatchLines, keep: bool) {
         let mut keys = self.0.borrow_mut();
-        keys.context = diff_settings::shown_context();
-        keys.patch = patch.to_owned();
-        keys.lines = KeysState::cut(patch, keys.context);
+        keys.patch = patch;
         keys.shown = None;
-        let len = keys.lines.len();
+        let len = keys.patch.lines.len();
         keys.cursor = keys
             .cursor
             .filter(|_| keep && keys.by_key && len > 0)
@@ -368,7 +446,7 @@ impl DiffKeys {
 
     /// No patch is shown.
     pub(super) fn clear(&self) {
-        self.set_patch("", false);
+        self.set_patch(PatchLines::default(), false);
     }
 
     /// Selects the cursor line again after `set_files` cleared the selection.
@@ -393,7 +471,7 @@ impl DiffKeys {
             .cursor
             .map(|cursor| cursor.cursor)
             .or_else(|| keys.top(state))?;
-        keys.lines.get(ix).map(|line| line.hunk)
+        keys.patch.lines.get(ix).map(|line| line.hunk)
     }
 
     /// The hunk (of the first file) under the cursor, if the keys just made `selection`.
@@ -402,28 +480,27 @@ impl DiffKeys {
         let cursor = keys
             .cursor
             .filter(|_| keys.by_key && keys.shown == *selection)?;
-        keys.lines.get(cursor.cursor).map(|line| line.hunk)
+        keys.patch.lines.get(cursor.cursor).map(|line| line.hunk)
     }
 
     /// Whether the patch matches the files on screen (an unreadable patch has no lines).
     fn usable(&self, state: &DiffState) -> bool {
         self.follow_context();
         let keys = self.0.borrow();
-        !keys.lines.is_empty() && keys.lines.files() == state.files().len()
+        !keys.patch.lines.is_empty() && keys.patch.lines.files() == state.files().len()
     }
 
     /// Cuts the lines to the context the preferences ask for now, keeping the cursor.
     fn follow_context(&self) {
         let wanted = diff_settings::shown_context();
         let mut keys = self.0.borrow_mut();
-        if keys.context == wanted {
+        if keys.patch.context == wanted {
             return;
         }
-        keys.context = wanted;
-        let lines = KeysState::cut(&keys.patch, wanted);
-        keys.lines = lines;
+        let patch = std::mem::take(&mut keys.patch.patch);
+        keys.patch = PatchLines::new(patch, wanted);
         keys.shown = None;
-        let len = keys.lines.len();
+        let len = keys.patch.lines.len();
         keys.cursor = keys
             .cursor
             .filter(|_| len > 0)
@@ -448,8 +525,12 @@ impl DiffKeys {
         else {
             return;
         };
-        let anchor = keys.lines.find(file, to_side(range.side()), range.start());
+        let anchor = keys
+            .patch
+            .lines
+            .find(file, to_side(range.side()), range.start());
         let cursor = keys
+            .patch
             .lines
             .find(file, to_side(range.end_side()), range.end());
         if let (Some(anchor), Some(cursor)) = (anchor, cursor) {
@@ -463,7 +544,7 @@ impl DiffKeys {
         self.sync(state);
         let (target, top, visible, cursor) = {
             let keys = self.0.borrow();
-            let lines = &keys.lines;
+            let lines = &keys.patch.lines;
             let top = keys.top(state);
             let visible = keys.visible_lines();
             let current = keys.cursor.map(|cursor| cursor.cursor);
@@ -503,9 +584,10 @@ impl DiffKeys {
     fn apply(&self, cursor: LineCursor, state: &mut DiffState, cx: &mut Context<DiffState>) {
         let range = {
             let keys = self.0.borrow();
-            let (Some(anchor), Some(end)) =
-                (keys.lines.get(cursor.anchor), keys.lines.get(cursor.cursor))
-            else {
+            let (Some(anchor), Some(end)) = (
+                keys.patch.lines.get(cursor.anchor),
+                keys.patch.lines.get(cursor.cursor),
+            ) else {
                 return;
             };
             let Some(path) = state
@@ -520,7 +602,8 @@ impl DiffKeys {
                 cursor.anchor.max(cursor.cursor),
             );
             let crosses = (from..=to).any(|ix| {
-                keys.lines
+                keys.patch
+                    .lines
                     .get(ix)
                     .is_some_and(|line| line.side != anchor.side)
             });
@@ -531,8 +614,8 @@ impl DiffKeys {
             let flipped = (anchor.side == end.side && crosses)
                 .then(|| {
                     match (
-                        keys.lines.old_number(cursor.anchor),
-                        keys.lines.old_number(cursor.cursor),
+                        keys.patch.lines.old_number(cursor.anchor),
+                        keys.patch.lines.old_number(cursor.cursor),
                     ) {
                         (Some(old), _) => Some(((Side::Old, old), (end.side, end.number))),
                         (None, Some(old)) => Some(((anchor.side, anchor.number), (Side::Old, old))),
@@ -583,7 +666,7 @@ impl DiffKeys {
         };
         let position = {
             let keys = self.0.borrow();
-            let Some(line) = keys.lines.get(new_top) else {
+            let Some(line) = keys.patch.lines.get(new_top) else {
                 return;
             };
             let Some(path) = state.files().get(line.file).map(|file| file.path().clone()) else {
@@ -596,15 +679,6 @@ impl DiffKeys {
 }
 
 impl KeysState {
-    /// The lines of `patch` as the diff shows them around its changes: cut to `context`
-    /// lines (all of them for `None`).
-    fn cut(patch: &str, context: Option<usize>) -> DiffLines {
-        match context {
-            Some(context) => DiffLines::parse(&crate::patch::trim_context(patch, context)),
-            None => DiffLines::parse(patch),
-        }
-    }
-
     /// The first line in view: of the two sides' top lines the kit reports, the one that is
     /// on screen (the other side's may be a line above the view, when the view starts in a
     /// run of added or removed lines).
@@ -615,16 +689,16 @@ impl KeysState {
                 .files()
                 .iter()
                 .position(|file| file.path() == position.path())?;
-            self.lines.find(file, to_side(side), position.line())
+            self.patch.lines.find(file, to_side(side), position.line())
         };
         match (find(DiffSide::Original), find(DiffSide::Modified)) {
             (Some(old), Some(new)) => {
                 let (first, second) = (old.min(new), old.max(new));
-                let second_side = self.lines.get(second).map(|line| line.side);
+                let second_side = self.patch.lines.get(second).map(|line| line.side);
                 // Lines of the second one's side between the two were skipped as out of
                 // view, so the first one is above the view too.
                 let skipped = (first + 1..second)
-                    .any(|ix| self.lines.get(ix).map(|line| line.side) == second_side);
+                    .any(|ix| self.patch.lines.get(ix).map(|line| line.side) == second_side);
                 Some(if skipped { second } else { first })
             }
             (old, new) => old.or(new),

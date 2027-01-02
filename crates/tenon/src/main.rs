@@ -42,6 +42,9 @@ mod handoff;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod hosting;
 mod i18n;
+// Only the window loads diffs while files change.
+#[cfg_attr(not(gui), allow(dead_code))]
+mod latest_load;
 #[cfg_attr(not(gui), allow(dead_code))]
 mod licenses;
 // Only the window lists the log.

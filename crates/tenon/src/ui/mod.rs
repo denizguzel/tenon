@@ -16,6 +16,7 @@ mod compare;
 mod dev_badge;
 mod dialogs;
 mod diff_settings;
+mod diff_syntax;
 mod diff_toolbar;
 mod diff_view;
 mod file_view;

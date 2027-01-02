@@ -1,11 +1,7 @@
 //! Compares a commit with `HEAD` or with the working tree: every changed file in one diff,
 //! in a large dialog.
 
-use gpui_kit::component::{
-    ActiveTheme as _, WindowExt as _,
-    diff::{DiffFile, DiffState},
-    v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, diff::DiffState, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
@@ -14,7 +10,7 @@ use tenon_kit::feedback::EmptyState;
 use tenon_model::{CommitId, DiffOptions};
 
 use super::diff_settings;
-use super::diff_view;
+use super::diff_view::{self, ParsedPatch};
 use super::repo::{RepoHandle, next_op_id};
 use crate::i18n::fl;
 use crate::text;
@@ -72,6 +68,13 @@ enum Shown {
     Failed(String),
 }
 
+/// What git answered, read on the background thread.
+enum Compared {
+    Same,
+    TooLarge,
+    Text(Result<ParsedPatch, String>),
+}
+
 struct CompareView {
     repo: RepoHandle,
     id: CommitId,
@@ -126,23 +129,28 @@ impl CompareView {
         }
         args.push("--".to_owned());
         let op = next_op_id();
-        let task = self
-            .repo
-            .call(cx, move |backend, repo| backend.run_git(repo, op, args));
+        let task = self.repo.call(cx, move |backend, repo| {
+            let patch = backend.run_git(repo, op, args)?;
+            Ok(if patch.trim().is_empty() {
+                Compared::Same
+            } else if patch.len() > MAX_PATCH_BYTES {
+                Compared::TooLarge
+            } else {
+                Compared::Text(ParsedPatch::parse(patch))
+            })
+        });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.shown = match result {
-                    Ok(patch) if patch.trim().is_empty() => Shown::Same,
-                    Ok(patch) if patch.len() > MAX_PATCH_BYTES => Shown::TooLarge,
-                    Ok(patch) => match DiffFile::parse(&patch) {
-                        Ok(files) => {
-                            this.diff_keys.set_patch(&patch, false);
-                            this.diff.update(cx, |state, cx| state.set_files(files, cx));
-                            Shown::Text
-                        }
-                        Err(error) => Shown::Failed(format!("{error}")),
-                    },
+                    Ok(Compared::Same) => Shown::Same,
+                    Ok(Compared::TooLarge) => Shown::TooLarge,
+                    Ok(Compared::Text(Ok(ParsedPatch { files, lines }))) => {
+                        this.diff_keys.set_patch(lines, false);
+                        this.diff.update(cx, |state, cx| state.set_files(files, cx));
+                        Shown::Text
+                    }
+                    Ok(Compared::Text(Err(error))) => Shown::Failed(error),
                     Err(error) => Shown::Failed(text::error(&error)),
                 };
                 cx.notify();

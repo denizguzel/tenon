@@ -25,7 +25,7 @@ use gpui_kit::{AnyElement, App, Entity, ImageFormat, IntoElement, div};
 use tenon_backend::Backend;
 use tenon_kit::controls::Segment;
 use tenon_kit::preview::PreviewFrame;
-use tenon_model::{DiffContent, DiffOptions, DiffTarget, FileDiff, RepoId};
+use tenon_model::{DiffContent, DiffOptions, DiffTarget, FileDiff, OpId, RepoId};
 
 use super::diff_settings;
 use crate::settings::PreviewMode;
@@ -71,10 +71,11 @@ enum Kind {
 pub(crate) fn diff(
     backend: &dyn Backend,
     repo: RepoId,
+    op: Option<OpId>,
     target: DiffTarget,
     options: DiffOptions,
 ) -> tenon_model::Result<(FileDiff, Option<Preview>)> {
-    let diff = backend.diff(repo, target.clone(), options)?;
+    let diff = backend.diff(repo, op, target.clone(), options)?;
     let path = diff.path.as_str();
     let facts = match &diff.content {
         DiffContent::Text { patch } => crate::preview::git_file::facts(patch),

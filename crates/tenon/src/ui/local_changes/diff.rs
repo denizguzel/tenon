@@ -2,6 +2,7 @@
 //! shows it.
 
 use std::rc::Rc;
+use std::sync::Arc;
 use tenon_kit::menu::ContextMenuExt as _;
 
 use crate::ui::icons::Ph;
@@ -12,16 +13,17 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     Anchor, AnyElement, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window,
     anchored, canvas, deferred, div, point, prelude::FluentBuilder as _, px,
 };
+use tenon_backend::Backend;
 use tenon_kit::code::{BinaryFilePlaceholder, FileHeader, LargeFileNotice};
 use tenon_kit::controls::ActionButton;
 use tenon_kit::feedback::EmptyState;
 use tenon_kit::foundations::FileStatus;
 use tenon_kit::foundations::tokens::stroke;
 use tenon_kit::list::PaneBar;
-use tenon_model::{DiffContent, DiffTarget, Operation, PatchTarget};
+use tenon_model::{DiffContent, DiffOptions, DiffTarget, OpId, Operation, PatchTarget, RepoId};
 
 use super::menus::{file_actions_menu, hunk_menu};
 use super::{
@@ -31,21 +33,102 @@ use super::{
 use crate::changes::Section;
 use crate::diff_toolbar::PaneKind;
 use crate::i18n::fl;
+use crate::latest_load::Asked;
 use crate::patch::{LineId, Patch, Side};
 use crate::text;
 use crate::ui::dialogs;
 use crate::ui::diff_settings;
 use crate::ui::diff_toolbar::{Click, DiffToolbar, StageSpec, measured};
-use crate::ui::diff_view;
+use crate::ui::diff_view::{self, PatchLines};
 use crate::ui::preview::{self, Preview, PreviewView};
+use crate::ui::repo::next_op_id;
+
+/// What a diff is read for. While one is being read, asking for the same again waits for
+/// it instead of starting over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct DiffRequest {
+    section: Section,
+    path: String,
+    conflicted: bool,
+    options: DiffOptions,
+}
+
+/// A file's diff as the background thread leaves it.
+pub(super) enum ReadDiff {
+    /// The text that is on screen already.
+    Shown,
+    Text(Box<ReadText>),
+    Unreadable(String),
+    Binary(Option<Box<Preview>>),
+    TooLarge,
+    Unchanged,
+}
+
+pub(super) struct ReadText {
+    file: DiffFile,
+    lines: PatchLines,
+    /// The patch cut to the preferred context, and read for staging parts of it.
+    text: Arc<str>,
+    patch: Option<Patch>,
+    preview: Option<Preview>,
+}
+
+/// Loads the diff of `target` and reads its patch, unless it is `shown`. Blocking.
+fn read_diff(
+    backend: &dyn Backend,
+    repo: RepoId,
+    op: OpId,
+    target: DiffTarget,
+    options: DiffOptions,
+    shown: Option<&str>,
+) -> tenon_model::Result<ReadDiff> {
+    let (diff, preview) = preview::diff(backend, repo, Some(op), target, options)?;
+    let full_text = match diff.content {
+        DiffContent::Binary => return Ok(ReadDiff::Binary(preview.map(Box::new))),
+        DiffContent::TooLarge { .. } => return Ok(ReadDiff::TooLarge),
+        DiffContent::Unchanged => return Ok(ReadDiff::Unchanged),
+        DiffContent::Text { patch } => patch,
+    };
+    // The diff has the whole file as context (the view folds it and expands it on
+    // request); staging works on the hunks git would have cut with the preferred
+    // context. With the entire file shown, the diff is a single hunk.
+    let context = diff_settings::shown_context();
+    let text: Arc<str> = match context {
+        Some(context) => crate::patch::trim_context(&full_text, context).into(),
+        None => full_text.as_str().into(),
+    };
+    if shown == Some(&*text) {
+        return Ok(ReadDiff::Shown);
+    }
+    let file = match DiffFile::parse(&full_text) {
+        Ok(files) => files.into_iter().next(),
+        Err(error) => return Ok(ReadDiff::Unreadable(error.to_string())),
+    };
+    let Some(file) = file else {
+        return Ok(ReadDiff::Unchanged);
+    };
+    Ok(ReadDiff::Text(Box::new(ReadText {
+        file,
+        lines: PatchLines::cut(full_text, context, &text),
+        patch: Patch::parse(&text),
+        text,
+        preview,
+    })))
+}
 
 impl LocalChangesView {
     /// Fetches the diff of the cursor file. The old diff stays on screen until the new one
     /// is there, so refreshes do not flicker.
+    ///
+    /// Files changing while the diff is read do not start it over, or on a busy machine it
+    /// would never arrive: it is shown, then read once more. Another file's diff takes the
+    /// place of the one being read, which is stopped.
     pub(super) fn load_diff(&mut self, cx: &mut Context<Self>) {
-        self.diff_revision += 1;
-        let revision = self.diff_revision;
         let Some((section, path, _)) = self.cursor.clone() else {
+            if let Some(op) = self.diff_load.abandon() {
+                self.repo.cancel(op, cx);
+            }
+            self.diff_task = Task::ready(());
             self.set_diff_pane(DiffPane::None, cx);
             return;
         };
@@ -54,108 +137,117 @@ impl LocalChangesView {
             .rows
             .iter()
             .any(|row| row.path == path && row.code == "U");
+        let options = diff_settings::options(cx);
+        let request = DiffRequest {
+            section,
+            path: path.clone(),
+            conflicted,
+            options: options.clone(),
+        };
+        let op = next_op_id();
+        match self.diff_load.ask(request, op) {
+            Asked::Joined => return,
+            Asked::Start { replaced } => {
+                if let Some(replaced) = replaced {
+                    self.repo.cancel(replaced, cx);
+                }
+            }
+        }
         if conflicted {
             let task = self.repo.call(cx, {
                 let path = path.clone();
                 move |backend, id| backend.worktree_file(id, path)
             });
-            cx.spawn(async move |this, cx| {
+            self.diff_task = cx.spawn(async move |this, cx| {
                 let result = task.await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.diff_revision == revision {
+                    if let Some(again) = this.diff_load.arrived(op) {
                         this.conflict_loaded(path, result, cx);
+                        if again {
+                            this.load_diff(cx);
+                        }
                     }
                 });
-            })
-            .detach();
+            });
             return;
         }
         let target = match section {
             Section::Unstaged => DiffTarget::Unstaged { path: path.clone() },
             Section::Staged => DiffTarget::Staged { path: path.clone() },
         };
-        let options = diff_settings::options(cx);
+        let shown = match &self.diff {
+            DiffPane::Text(current) if current.section == section && current.path == path => {
+                Some(Arc::clone(&current.text))
+            }
+            _ => None,
+        };
         let task = self.repo.call(cx, move |backend, id| {
-            preview::diff(backend, id, target, options)
+            read_diff(backend, id, op, target, options, shown.as_deref())
         });
-        cx.spawn(async move |this, cx| {
+        self.diff_task = cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
-                if this.diff_revision == revision {
-                    this.diff_loaded(section, path, conflicted, result, cx);
+                if let Some(again) = this.diff_load.arrived(op) {
+                    this.diff_loaded(section, path, result, cx);
+                    if again {
+                        this.load_diff(cx);
+                    }
                 }
             });
-        })
-        .detach();
+        });
     }
 
-    pub(super) fn diff_loaded(
+    fn diff_loaded(
         &mut self,
         section: Section,
         path: String,
-        conflicted: bool,
-        result: tenon_model::Result<(tenon_model::FileDiff, Option<Preview>)>,
+        result: tenon_model::Result<ReadDiff>,
         cx: &mut Context<Self>,
     ) {
-        let (diff, preview) = match result {
+        let read = match result {
             Err(error) => {
                 tracing::warn!("diff of {path} failed: {error}");
                 self.set_diff_pane(DiffPane::Failed(text::error(&error)), cx);
                 return;
             }
-            Ok(loaded) => loaded,
+            Ok(read) => read,
         };
-        let patch_text = match diff.content {
-            DiffContent::Binary => {
+        let read = match read {
+            // Nothing new; keep the view (and its scroll position and selection).
+            ReadDiff::Shown => return,
+            ReadDiff::Binary(preview) => {
                 let pane = match preview {
                     None => DiffPane::Binary,
-                    Some(preview) => DiffPane::Preview(self.preview_view(preview, cx)),
+                    Some(preview) => DiffPane::Preview(self.preview_view(*preview, cx)),
                 };
                 return self.set_diff_pane(pane, cx);
             }
-            DiffContent::TooLarge { .. } => return self.set_diff_pane(DiffPane::TooLarge, cx),
-            DiffContent::Unchanged => return self.set_diff_pane(DiffPane::Unchanged, cx),
-            DiffContent::Text { patch } => patch,
-        };
-        // The diff has the whole file as context (the view folds it and expands it on
-        // request); staging works on the hunks git would have cut with the preferred
-        // context. With the entire file shown, the diff is a single hunk.
-        let full_text = patch_text;
-        let patch_text = match diff_settings::shown_context() {
-            Some(context) => crate::patch::trim_context(&full_text, context),
-            None => full_text.clone(),
-        };
-        if let DiffPane::Text(current) = &self.diff
-            && current.section == section
-            && current.path == path
-            && current.text == patch_text
-            && current.conflicted == conflicted
-        {
-            return; // Nothing new; keep the view (and its scroll position and selection).
-        }
-        let files = match DiffFile::parse(&full_text) {
-            Ok(files) => files,
-            Err(error) => {
+            ReadDiff::TooLarge => return self.set_diff_pane(DiffPane::TooLarge, cx),
+            ReadDiff::Unchanged => return self.set_diff_pane(DiffPane::Unchanged, cx),
+            ReadDiff::Unreadable(error) => {
                 tracing::warn!("cannot parse the diff of {path}: {error}");
-                self.set_diff_pane(DiffPane::Failed(error.to_string()), cx);
-                return;
+                return self.set_diff_pane(DiffPane::Failed(error), cx);
             }
+            ReadDiff::Text(read) => *read,
         };
-        let Some(file) = files.into_iter().next() else {
-            return self.set_diff_pane(DiffPane::Unchanged, cx);
-        };
+        let ReadText {
+            file,
+            lines,
+            text,
+            patch,
+            preview,
+        } = read;
         let same_file = matches!(&self.diff, DiffPane::Text(current)
             if current.section == section && current.path == path);
         let preview = preview.map(|preview| self.preview_view(preview, cx));
-        self.diff_keys.set_patch(&full_text, same_file);
+        self.diff_keys.set_patch(lines, same_file);
         let keys = self.diff_keys.clone();
         let loaded = LoadedDiff {
             section,
             path,
-            patch: Patch::parse(&patch_text).map(Rc::new),
-            text: patch_text,
+            patch: patch.map(Rc::new),
+            text,
             file_path: file.path().clone(),
-            conflicted,
             additions: file.additions(),
             deletions: file.deletions(),
             preview,
@@ -282,7 +374,7 @@ impl LocalChangesView {
         let DiffPane::Text(loaded) = &self.diff else {
             return;
         };
-        if loaded.conflicted || loaded.patch.is_none() {
+        if loaded.patch.is_none() {
             return;
         }
         let action = match (action, loaded.section) {
@@ -421,10 +513,9 @@ impl LocalChangesView {
             ),
             DiffPane::Text(loaded) => {
                 let file_preview = loaded.preview.clone();
-                let actions_allowed = !loaded.conflicted;
                 let section = loaded.section;
                 let mut diff = diff_view::diff(&self.diff_state, cx);
-                let patch = loaded.patch.clone().filter(|_| actions_allowed);
+                let patch = loaded.patch.clone();
                 let hovered = self.hovered_hunk.filter(|_| patch.is_some());
                 if let Some(patch) = &patch {
                     diff = self.hunk_actions(diff, patch, &loaded.file_path, section, hovered, cx);
@@ -647,16 +738,15 @@ impl LocalChangesView {
         // A binary file or an image has no lines: only the file-level buttons and the file's
         // menu apply. Anything else has nothing to name, and the bar keeps its place so the
         // hairline meets the lists'.
-        let (section, path, counts, text, can_patch) = match &self.diff {
+        let (section, path, counts, text) = match &self.diff {
             DiffPane::Text(loaded) => (
                 loaded.section,
                 loaded.path.clone(),
                 Some((loaded.additions, loaded.deletions)),
                 true,
-                !loaded.conflicted,
             ),
             DiffPane::Binary | DiffPane::Preview(_) => match &self.cursor {
-                Some((section, path, _)) => (*section, path.clone(), None, false, true),
+                Some((section, path, _)) => (*section, path.clone(), None, false),
                 None => return PaneBar::new().into_any_element(),
             },
             _ => return PaneBar::new().into_any_element(),
@@ -710,14 +800,12 @@ impl LocalChangesView {
                 let (view, path) = (view.clone(), path.clone());
                 move || file_actions_menu(&view, &path, untracked)
             });
-        if can_patch {
-            toolbar = toolbar.stage(StageSpec {
-                staged: section == Section::Staged,
-                selected,
-                on_stage,
-                on_discard,
-            });
-        }
+        toolbar = toolbar.stage(StageSpec {
+            staged: section == Section::Staged,
+            selected,
+            on_stage,
+            on_discard,
+        });
         let copied = path.to_string();
         let mut header = FileHeader::new("local-changes-file", path)
             .on_copy(fl!("file-header-copy-path"), move |_, window, cx| {

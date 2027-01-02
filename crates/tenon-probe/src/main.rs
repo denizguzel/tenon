@@ -182,6 +182,7 @@ fn time_reads(backend: &RemoteBackend, repo: RepoId) -> Result<()> {
             timed("commit diff", || {
                 backend.diff(
                     repo,
+                    None,
                     tenon_model::DiffTarget::Commit {
                         id: commit.id.clone(),
                         path: file.path.clone(),

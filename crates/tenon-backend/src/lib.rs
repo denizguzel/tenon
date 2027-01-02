@@ -150,7 +150,14 @@ pub trait Backend: Send + Sync + std::fmt::Debug {
     /// Blame of `path` at commit `rev`, or in the worktree if `None`.
     fn blame(&self, repo: RepoId, path: String, rev: Option<CommitId>) -> Result<Blame>;
 
-    fn diff(&self, repo: RepoId, target: DiffTarget, options: DiffOptions) -> Result<FileDiff>;
+    /// The diff of one file. With an `op`, [`Self::cancel`] stops it.
+    fn diff(
+        &self,
+        repo: RepoId,
+        op: Option<OpId>,
+        target: DiffTarget,
+        options: DiffOptions,
+    ) -> Result<FileDiff>;
 
     /// Both sides of `target` as bytes, for previewing images; `old_path` is where a
     /// renamed file was before.

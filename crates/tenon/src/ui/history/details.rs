@@ -4,11 +4,11 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use tenon_kit::menu::ContextMenuExt as _;
 
+use crate::ui::diff_view::{DiffBody, ParsedPatch};
 use crate::ui::icons::Ph;
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::{
-    ActiveTheme as _, StyledExt as _, diff::DiffFile, h_flex, text::TextView, tooltip::Tooltip,
-    v_flex,
+    ActiveTheme as _, StyledExt as _, h_flex, text::TextView, tooltip::Tooltip, v_flex,
 };
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
@@ -27,8 +27,8 @@ use tenon_kit::menu::{Menu, MenuItem};
 use tenon_kit::table::VirtualList;
 use tenon_kit::tree::TreeRow as KitTreeRow;
 use tenon_model::{
-    CommitDetails, CommitId, DiffContent, DiffTarget, FileChange, FileContent, Signature,
-    TreeEntry, TreeEntryKind,
+    CommitDetails, CommitId, DiffTarget, FileChange, FileContent, Signature, TreeEntry,
+    TreeEntryKind,
 };
 
 use super::{DetailTab, HistoryView, Loadable, Selected, ShowLocalChanges, paint};
@@ -315,7 +315,7 @@ impl HistoryView {
         };
         let options = self.diff_options.clone();
         let task = self.repo.call(cx, move |backend, repo| {
-            crate::ui::preview::diff(backend, repo, target, options)
+            diff_view::load(backend, repo, target, options)
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -329,10 +329,10 @@ impl HistoryView {
                     return;
                 }
                 let shown = match result {
-                    Ok((diff, image)) => match diff.content {
-                        DiffContent::Text { patch } => match DiffFile::parse(&patch) {
-                            Ok(files) => {
-                                this.diff_keys.set_patch(&patch, false);
+                    Ok((body, image)) => match body {
+                        DiffBody::Text(parsed) => match parsed {
+                            Ok(ParsedPatch { files, lines }) => {
+                                this.diff_keys.set_patch(lines, false);
                                 this.diff.update(cx, |state, cx| state.set_files(files, cx));
                                 DiffShown::Text(image.map(|image| image.into_view(&root, None, cx)))
                             }
@@ -341,13 +341,13 @@ impl HistoryView {
                                 format!("cannot parse the diff of {path}: {error}"),
                             )),
                         },
-                        DiffContent::Binary => image.map_or(DiffShown::Binary, |image| {
+                        DiffBody::Binary => image.map_or(DiffShown::Binary, |image| {
                             DiffShown::Preview(image.into_view(&root, None, cx))
                         }),
-                        DiffContent::TooLarge { old_size, new_size } => {
+                        DiffBody::TooLarge { old_size, new_size } => {
                             DiffShown::TooLarge(old_size.max(new_size))
                         }
-                        DiffContent::Unchanged => DiffShown::Unchanged,
+                        DiffBody::Unchanged => DiffShown::Unchanged,
                     },
                     Err(error) => DiffShown::Failed(error),
                 };

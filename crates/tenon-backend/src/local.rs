@@ -477,8 +477,24 @@ impl Backend for LocalBackend {
         self.git(repo)?.blame(&path, rev.as_ref())
     }
 
-    fn diff(&self, repo: RepoId, target: DiffTarget, options: DiffOptions) -> Result<FileDiff> {
-        self.git(repo)?.diff(&target, &options)
+    fn diff(
+        &self,
+        repo: RepoId,
+        op: Option<OpId>,
+        target: DiffTarget,
+        options: DiffOptions,
+    ) -> Result<FileDiff> {
+        let git = self.git(repo)?;
+        let cancel = CancelToken::default();
+        // Only reads, so unlike `with_op` it neither asks for passwords nor refreshes.
+        if let Some(op) = op {
+            lock(&self.shared.ops).insert(op, (repo, cancel.clone()));
+        }
+        let result = git.diff_cancellable(&target, &options, &cancel);
+        if let Some(op) = op {
+            self.finish_op(op);
+        }
+        result
     }
 
     fn diff_sides(

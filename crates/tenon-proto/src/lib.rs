@@ -19,7 +19,7 @@ use tenon_model::{
 };
 
 /// Bump it on every incompatible change to the types in this crate or in `tenon-model`.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CallId(pub u64);
@@ -92,6 +92,8 @@ pub enum Call {
     },
     Diff {
         repo: RepoId,
+        /// What [`Call::Cancel`] stops it by.
+        op: Option<OpId>,
         target: DiffTarget,
         options: DiffOptions,
     },

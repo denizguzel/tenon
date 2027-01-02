@@ -172,7 +172,9 @@ pub(crate) fn measure(
                                 id: id.clone(),
                                 path: file.path.clone(),
                             };
-                            backend.diff(repo, target, DiffOptions::default()).map(drop)
+                            backend
+                                .diff(repo, None, target, DiffOptions::default())
+                                .map(drop)
                         }),
                     },
                 },

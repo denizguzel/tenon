@@ -10,10 +10,13 @@ mod conflicts;
 mod diff;
 mod lists;
 mod menus;
+#[cfg(test)]
+mod tests;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_kit::component::{
@@ -25,7 +28,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Point, Render, SharedString, Styled as _,
-    Subscription, UniformListScrollHandle, Window, div,
+    Subscription, Task, UniformListScrollHandle, Window, div,
 };
 use tenon_kit::layout::{Split, SplitSize};
 use tenon_model::{CommitId, Operation, PatchTarget, RefsSnapshot, RepoStatus};
@@ -38,6 +41,7 @@ use super::preview::PreviewView;
 use super::repo::RepoHandle;
 use crate::changes::{self, ChangeRow, Section};
 use crate::i18n::fl;
+use crate::latest_load::LatestLoad;
 use crate::patch::Patch;
 use crate::ref_tree::TreeRow;
 
@@ -251,11 +255,10 @@ struct LoadedDiff {
     section: Section,
     path: String,
     /// The patch text, to skip updating the view when a refresh brings nothing new.
-    text: String,
+    text: Arc<str>,
     patch: Option<Rc<Patch>>,
     /// The path the diff component knows the file by.
     file_path: SharedString,
-    conflicted: bool,
     additions: usize,
     deletions: usize,
     /// The file's preview (an SVG's pictures, rendered Markdown…), if it has one.
@@ -317,8 +320,10 @@ pub(super) struct LocalChangesView {
     diff_state: Entity<DiffState>,
     /// The keyboard's line cursor in the diff.
     diff_keys: diff_view::DiffKeys,
-    /// Bumped for every diff request; older answers are dropped.
-    diff_revision: u64,
+    /// The diff being read, if any.
+    diff_load: LatestLoad<diff::DiffRequest>,
+    /// Reads it; replacing the task drops a read that has not started.
+    diff_task: Task<()>,
     selected_lines: Option<DiffLineRange>,
 
     subject: Entity<InputState>,
@@ -440,7 +445,8 @@ impl LocalChangesView {
             diff: DiffPane::None,
             diff_state,
             diff_keys: diff_view::DiffKeys::default(),
-            diff_revision: 0,
+            diff_load: LatestLoad::default(),
+            diff_task: Task::ready(()),
             selected_lines: None,
             subject,
             description,

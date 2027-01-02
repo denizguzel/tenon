@@ -86,9 +86,10 @@ fn dispatch(backend: &LocalBackend, call: Call) -> Result<Reply> {
         Call::Blame { repo, path, rev } => backend.blame(repo, path, rev).map(Reply::Blame),
         Call::Diff {
             repo,
+            op,
             target,
             options,
-        } => backend.diff(repo, target, options).map(Reply::Diff),
+        } => backend.diff(repo, op, target, options).map(Reply::Diff),
         Call::DiffSides {
             repo,
             target,

@@ -3,9 +3,7 @@
 use std::ops::Range;
 
 use gpui_kit::component::{
-    ActiveTheme as _, Theme, WindowExt as _,
-    diff::{DiffFile, DiffState},
-    h_flex, v_flex,
+    ActiveTheme as _, Theme, WindowExt as _, diff::DiffState, h_flex, v_flex,
 };
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, Entity, IntoElement,
@@ -13,13 +11,12 @@ use gpui_kit::{
     UniformListScrollHandle, Window, div, px, rems,
 };
 use tenon_model::{
-    Blame, CommitId, CommitSummary, DiffContent, DiffOptions, DiffTarget, Error, ErrorKind,
-    LogQuery,
+    Blame, CommitId, CommitSummary, DiffOptions, DiffTarget, Error, ErrorKind, LogQuery,
 };
 
 use super::code_view::{CodeText, CodeView, Margin};
 use super::diff_settings;
-use super::diff_view;
+use super::diff_view::{self, DiffBody, ParsedPatch};
 use super::repo::RepoHandle;
 use crate::blame::{self, LineMeta};
 use crate::commits;
@@ -331,7 +328,7 @@ impl FileView {
         };
         let options = self.diff_options.clone();
         let task = self.repo.call(cx, move |backend, repo| {
-            super::preview::diff(backend, repo, target, options)
+            super::diff_view::load(backend, repo, target, options)
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -341,10 +338,10 @@ impl FileView {
                     return;
                 }
                 this.diff_shown = match result {
-                    Ok((diff, image)) => match diff.content {
-                        DiffContent::Text { patch } => match DiffFile::parse(&patch) {
-                            Ok(files) => {
-                                this.diff_keys.set_patch(&patch, false);
+                    Ok((body, image)) => match body {
+                        DiffBody::Text(parsed) => match parsed {
+                            Ok(ParsedPatch { files, lines }) => {
+                                this.diff_keys.set_patch(lines, false);
                                 this.diff.update(cx, |state, cx| state.set_files(files, cx));
                                 DiffShown::Text(image.map(|image| image.into_view(&root, None, cx)))
                             }
@@ -353,11 +350,11 @@ impl FileView {
                                 format!("cannot parse the diff of {}: {error}", this.path),
                             )),
                         },
-                        DiffContent::Binary => image.map_or(DiffShown::Binary, |image| {
+                        DiffBody::Binary => image.map_or(DiffShown::Binary, |image| {
                             DiffShown::Preview(image.into_view(&root, None, cx))
                         }),
-                        DiffContent::TooLarge { .. } => DiffShown::TooLarge,
-                        DiffContent::Unchanged => DiffShown::Unchanged,
+                        DiffBody::TooLarge { .. } => DiffShown::TooLarge,
+                        DiffBody::Unchanged => DiffShown::Unchanged,
                     },
                     Err(error) => DiffShown::Failed(error),
                 };
