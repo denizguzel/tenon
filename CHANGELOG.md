@@ -4,6 +4,17 @@ What changed in each Tenon release, newest first. Each section is also that
 release's notes on GitHub (and in Tenon's update dialog): the release workflow
 publishes it, and `scripts/release.sh` refuses to tag a version that has none.
 
+## 0.22.4 — 2027-01-02
+
+### Fixes
+
+- **Diffs in Local Changes no longer lag while files are changing.** Every change in the
+  repository started the diff you were waiting for over, so during a build or a test run
+  it could take long to appear, or not appear at all. It is now shown as soon as it is
+  read, then brought up to date. Clicking another file stops reading the previous one.
+- **Large diffs open more smoothly.** They are now read in the background in every view, and
+  syntax colors appear sooner, since the highlighters are kept from one diff to the next.
+
 ## 0.22.3 — 2026-12-30
 
 ### Fixes
